@@ -1,9 +1,10 @@
 # NixOS vxwm starter
 
-This repo packages [vxwm](https://codeberg.org/wh1tepearl/vxwm) and gives you two ways to boot it with `startx` on NixOS:
+This repo packages [vxwm](https://codeberg.org/wh1tepearl/vxwm) and exposes:
 
 - a reusable module
-- a single-file standalone host config
+- a bootable flake host in `hosts/nixos`
+- a helper app that generates `hardware-configuration.nix`
 
 ## What is included
 
@@ -15,7 +16,8 @@ This repo packages [vxwm](https://codeberg.org/wh1tepearl/vxwm) and gives you tw
 - optional upstream extras like zoom and external bars removed
 - A NixOS module in `modules/vxwm.nix`
 - A sample host config in `examples/configuration.nix`
-- A standalone host config in `examples/standalone-vxwm.nix`
+- A bootable host config in `hosts/nixos`
+- An app: `nix run .#generate-hardware-config -- hosts/nixos`
 
 ## Upstream startup model
 
@@ -49,23 +51,26 @@ sudo nixos-rebuild switch --flake .#your-host
 startx
 ```
 
-## Minimal standalone config
+## Bootable flake
 
-If you want one file instead of a custom module, use `examples/standalone-vxwm.nix`.
+The repo now includes `nixosConfigurations.nixos`, so you can rebuild directly from this checkout:
 
-Copy it into your system config, place your generated `hardware-configuration.nix` next to it, then rebuild.
+```bash
+nix run .#generate-hardware-config -- hosts/nixos
+sudo nixos-rebuild switch --flake .#nixos
+startx
+```
 
-The only values you will usually change first are:
+Change these first in `hosts/nixos/configuration.nix`:
 
 - `users.users.vxwwx`
 - `networking.hostName`
 - `time.timeZone`
 
-The startup path stays the same:
+If you move this config to another machine, regenerate the hardware file again:
 
 ```bash
-sudo nixos-rebuild switch
-startx
+nix run .#generate-hardware-config -- hosts/nixos
 ```
 
 ## Default keybindings
@@ -84,4 +89,5 @@ startx
 - `packages/vxwm/config.h`: colors, keybindings, layouts, commands
 - `packages/vxwm/modules.h`: feature toggles
 - `modules/vxwm.nix`: reusable session module
-- `examples/standalone-vxwm.nix`: all-in-one startup config
+- `hosts/nixos/configuration.nix`: bootable host config
+- `hosts/nixos/hardware-configuration.nix`: generated machine hardware config

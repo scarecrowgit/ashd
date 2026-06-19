@@ -1,0 +1,9 @@
+result
+
+# Local Nix environment caches
+.direnv/
+
+# Editor junk
+*~
+*.swp
+*.swo

@@ -14,6 +14,9 @@ in
 
   "zen.watermark.enabled" = false;
   "zen.welcome-screen.seen" = true;
+  "zen.theme.glass-morph" = false;
+  "zen.theme.transparent" = false;
+  "browser.tabs.allow_transparent_browser" = false;
 
   # enable custom userchrome
   "toolkit.legacyUserProfileCustomizations.stylesheets" = true;

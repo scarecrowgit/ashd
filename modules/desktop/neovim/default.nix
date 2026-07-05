@@ -16,6 +16,8 @@ in
   home-manager.sharedModules = [
     (_: {
       programs.neovim.enable = true;
+      programs.neovim.withRuby = false;
+      programs.neovim.withPython3 = false;
       xdg.configFile."nvim".source = ./config;
       xdg.desktopEntries = {
         "nvim" = {

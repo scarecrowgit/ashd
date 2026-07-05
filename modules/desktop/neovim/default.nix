@@ -1,0 +1,40 @@
+{ hostVars, pkgs, ... }:
+
+let
+  terminal = hostVars.terminal or "kitty";
+in
+{
+  environment.systemPackages = with pkgs; [
+    gcc
+    nodejs
+    nil
+    nixfmt-tree
+    ripgrep
+    gnumake
+  ];
+
+  home-manager.sharedModules = [
+    (_: {
+      programs.neovim.enable = true;
+      xdg.configFile."nvim".source = ./config;
+      xdg.desktopEntries = {
+        "nvim" = {
+          name = "Neovim wrapper";
+          genericName = "Text Editor";
+          comment = "Edit text files";
+          exec = "${pkgs.${terminal}}/bin/${terminal} --class \"nvim-wrapper\" -e nvim %F";
+          icon = "nvim";
+          mimeType = [
+            "text/plain"
+            "text/x-makefile"
+          ];
+          categories = [
+            "Development"
+            "TextEditor"
+          ];
+          terminal = false;
+        };
+      };
+    })
+  ];
+}

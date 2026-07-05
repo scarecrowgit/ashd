@@ -59,7 +59,6 @@ in
     services.xserver.xkb.layout = cfg.xkb.layout;
     services.xserver.xkb.variant = cfg.xkb.variant;
 
-    # Boot to tty so startx owns the session lifecycle.
     systemd.defaultUnit = lib.mkForce "multi-user.target";
 
     environment.systemPackages = with pkgs; [

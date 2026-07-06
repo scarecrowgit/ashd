@@ -1,23 +1,20 @@
 return {
-  -- Ghostty custom theme (matches your terminal colors)
+  -- Ghostty custom theme (disabled — using catppuccin)
   {
     "ghostty-theme",
     dir = vim.fn.stdpath("config") .. "/lua/ghostty-theme",
-    lazy = false,
+    lazy = true,
     priority = 1000,
-    config = function()
-      vim.cmd.colorscheme("ghostty")
-    end,
   },
 
-  -- Catppuccin theme (optional alternative)
+  -- Catppuccin Mocha, Latte Mauve accent
   {
     "catppuccin/nvim",
     name = "catppuccin",
-    lazy = true,
-    priority = 999,
+    lazy = false,
+    priority = 1000,
     opts = {
-      flavour = "mocha", -- latte, frappe, macchiato, mocha
+      flavour = "mocha",
       transparent_background = false,
       term_colors = true,
       integrations = {
@@ -30,6 +27,10 @@ return {
         mini = true,
       },
     },
+    config = function(_, opts)
+      require("catppuccin").setup(opts)
+      vim.cmd.colorscheme("catppuccin")
+    end,
   },
 
   -- Tokyo Night theme (optional alternative)

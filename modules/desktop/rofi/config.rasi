@@ -1,14 +1,14 @@
 configuration {
-    modi: "drun,run";
+    modi: "run";
     font: "CozetteCrossedSeven 10";
     location: 0;
     fixed-num-lines: true;
     show-icons: false;
-    terminal: "st";
+    terminal: "kitty";
     run-shell-command: "{terminal} -e {cmd}";
     disable-history: false;
     matching: "fuzzy";
-    
+
     // Remove shortcuts
     kb-remove-to-eol: "";
     kb-accept-entry: "Return,KP_Enter";
@@ -17,10 +17,13 @@ configuration {
 }
 
 * {
-    black: #000000;
-    white: #FFFFFF;
-    background-color: @black;
-    text-color: @white;
+    bg:     #1e1e2e;
+    fg:     #e6e9ef;
+    accent: #8839ef;
+    fg-sel: #eff1f5;
+    bg-sel: #302d41;
+    background-color: @bg;
+    text-color: @fg;
 }
 
 window {
@@ -29,7 +32,7 @@ window {
     padding: 0;
     border: 2px;
     border-radius: 0px;
-    border-color: @white;
+    border-color: @accent;
 }
 
 mainbox {
@@ -40,19 +43,19 @@ mainbox {
 
 inputbar {
     children: [prompt, entry];
-    background-color: @black;
+    background-color: @bg;
     padding: 2px;
 }
 
 prompt {
-    background-color: @black;
-    text-color: @white;
+    background-color: @bg;
+    text-color: @accent;
     padding: 2px;
 }
 
 entry {
-    background-color: @black;
-    text-color: @white;
+    background-color: @bg;
+    text-color: @fg;
     padding: 2px;
 }
 
@@ -67,8 +70,8 @@ element {
 }
 
 element selected {
-    background-color: @white;
-    text-color: @black;
+    background-color: @accent;
+    text-color: @fg-sel;
 }
 
 element-text {

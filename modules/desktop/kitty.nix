@@ -7,7 +7,7 @@
   environment.sessionVariables.KITTY_CONFIG_DIRECTORY = "/etc/kitty";
 
   environment.etc."kitty/kitty.conf".text = ''
-    # Neon Amethyst — dark neon purple. Managed by nix-new.
+    # Catppuccin Latte Dark (Mauve) — Managed by nix-new.
     font_family      JetBrainsMono Nerd Font
     font_size        11.0
 
@@ -25,43 +25,43 @@
     macos_quit_when_last_window_closed yes
     update_check_interval 0
 
-    # ---- Neon Amethyst palette ----
-    background            #0d0b14
-    foreground           #e0d8f5
-    cursor               #bd00ff
-    cursor_text_color    #0d0b14
-    selection_background #2a2340
-    selection_foreground #f4eeff
-    url_color            #4de0ff
+    # ---- Catppuccin Latte Dark palette ----
+    background            #1e1e2e
+    foreground            #e6e9ef
+    cursor                #8839ef
+    cursor_text_color     #1e1e2e
+    selection_background  #302d41
+    selection_foreground  #eff1f5
+    url_color             #1e66f5
 
     # normal
-    color0  #16121f
-    color1  #ff5370
-    color2  #4ee6a8
-    color3  #f7c744
-    color4  #7a5cff
-    color5  #bd00ff
-    color6  #4de0ff
-    color7  #d8cff0
+    color0  #45475a
+    color1  #d20f39
+    color2  #40a02b
+    color3  #df8e1d
+    color4  #1e66f5
+    color5  #8839ef
+    color6  #179299
+    color7  #e6e9ef
     # bright
-    color8  #4a3d63
-    color9  #ff7a93
-    color10 #6ffcc0
-    color11 #ffe08a
-    color12 #9d86ff
-    color13 #e04dff
-    color14 #82ecff
-    color15 #f4eeff
+    color8  #7c7f93
+    color9  #d20f39
+    color10 #40a02b
+    color11 #df8e1d
+    color12 #7287fd
+    color13 #ea76cb
+    color14 #04a5e5
+    color15 #eff1f5
 
     # ---- tab bar ----
     tab_bar_style powerline
     tab_powerline_style round
     tab_title_template {index}
-    active_tab_background   #bd00ff
-    active_tab_foreground   #0d0b14
+    active_tab_background   #8839ef
+    active_tab_foreground   #eff1f5
     active_tab_font_style   bold
-    inactive_tab_background #16121f
-    inactive_tab_foreground #7a6ca8
+    inactive_tab_background #1e1e2e
+    inactive_tab_foreground #7c7f93
     inactive_tab_font_style normal
 
     # ---- keymaps (preserved from previous config) ----

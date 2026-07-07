@@ -1,56 +1,59 @@
--- Ghostty One Dark Pro Monokai Darker color palette
+-- Monochrome (ported from wh1tepearl/dotfiles foot.ini palette)
 local colors = {
-  -- Base colors from ghostty theme
-  bg = "#121212",
-  fg = "#bbbbbb",
+  -- Base colors
+  bg = "#19120e",
+  fg = "#c5c3c2",
 
-  -- ANSI colors
-  black = "#121212",
-  red = "#e06c75",
-  green = "#98c379",
-  yellow = "#e5c07b",
-  blue = "#61afef",
-  magenta = "#c678dd",
-  cyan = "#56b6c2",
-  white = "#abb2bf",
+  -- ANSI colors (foot regular0-7)
+  black   = "#19120e",
+  red     = "#978479",
+  green   = "#AC8B7A",
+  yellow  = "#CB9779",
+  blue    = "#AF9789",
+  magenta = "#ACA097",
+  cyan    = "#B7A699",
+  white   = "#c5c3c2",
 
-  -- Bright colors
-  bright_black = "#5c6370",
-  bright_red = "#e06c75",
-  bright_green = "#98c379",
-  bright_yellow = "#e5c07b",
-  bright_blue = "#61afef",
-  bright_magenta = "#c678dd",
-  bright_cyan = "#56b6c2",
-  bright_white = "#bbbbbb",
+  -- Bright colors (foot bright0-7)
+  bright_black   = "#6f615b",
+  bright_red     = "#978479",
+  bright_green   = "#AC8B7A",
+  bright_yellow  = "#CB9779",
+  bright_blue    = "#AF9789",
+  bright_magenta = "#ACA097",
+  bright_cyan    = "#B7A699",
+  bright_white   = "#c5c3c2",
 
   -- UI colors
-  cursor = "#f8f8f0",
-  cursor_text = "#121212",
-  selection_bg = "#3e4451",
-  selection_fg = "#d7dae0",
+  cursor      = "#c5c3c2",
+  cursor_text = "#19120e",
+  selection_bg = "#444444",
+  selection_fg = "#c5c3c2",
 
-  -- Derived colors for better UI
-  bg_darker = "#0d0d0d",
-  bg_lighter = "#1a1a1a",
-  bg_float = "#181818",
-  bg_popup = "#1e1e1e",
+  -- Derived UI
+  bg_darker = "#0e0b08",
+  bg_lighter = "#241a14",
+  bg_float   = "#1c1510",
+  bg_popup   = "#201610",
 
   -- Additional UI elements
-  border = "#3e4451",
-  line_number = "#5c6370",
-  comment = "#5c6370",
+  border      = "#444444",
+  line_number = "#6f615b",
+  comment     = "#6f615b",
 
   -- Git colors
-  git_add = "#98c379",
-  git_change = "#e5c07b",
-  git_delete = "#e06c75",
+  git_add    = "#B7A699",
+  git_change = "#CB9779",
+  git_delete = "#978479",
 
   -- Diagnostics
-  error = "#e06c75",
-  warning = "#e5c07b",
-  info = "#61afef",
-  hint = "#56b6c2",
+  error   = "#978479",
+  warning = "#CB9779",
+  info    = "#AF9789",
+  hint    = "#B7A699",
+
+  -- Accent
+  accent = "#c9b890",
 
   none = "NONE",
 }

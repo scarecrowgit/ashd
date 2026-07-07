@@ -7,7 +7,7 @@
   environment.sessionVariables.KITTY_CONFIG_DIRECTORY = "/etc/kitty";
 
   environment.etc."kitty/kitty.conf".text = ''
-    # Catppuccin Latte Dark (Mauve) — Managed by nix-new.
+    # Monochrome (ported from wh1tepearl/dotfiles) — Managed by nix-new.
     font_family      JetBrainsMono Nerd Font
     font_size        11.0
 
@@ -25,43 +25,43 @@
     macos_quit_when_last_window_closed yes
     update_check_interval 0
 
-    # ---- Catppuccin Latte Dark palette ----
-    background            #1e1e2e
-    foreground            #e6e9ef
-    cursor                #8839ef
-    cursor_text_color     #1e1e2e
-    selection_background  #302d41
-    selection_foreground  #eff1f5
-    url_color             #1e66f5
+    # ---- Monochrome palette (foot.ini, wh1tepearl/dotfiles) ----
+    background            #19120e
+    foreground            #c5c3c2
+    cursor                #c5c3c2
+    cursor_text_color     #19120e
+    selection_background  #444444
+    selection_foreground  #c5c3c2
+    url_color             #c9b890
 
     # normal
-    color0  #45475a
-    color1  #d20f39
-    color2  #40a02b
-    color3  #df8e1d
-    color4  #1e66f5
-    color5  #8839ef
-    color6  #179299
-    color7  #e6e9ef
+    color0  #19120e
+    color1  #978479
+    color2  #AC8B7A
+    color3  #CB9779
+    color4  #AF9789
+    color5  #ACA097
+    color6  #B7A699
+    color7  #c5c3c2
     # bright
-    color8  #7c7f93
-    color9  #d20f39
-    color10 #40a02b
-    color11 #df8e1d
-    color12 #7287fd
-    color13 #ea76cb
-    color14 #04a5e5
-    color15 #eff1f5
+    color8  #6f615b
+    color9  #978479
+    color10 #AC8B7A
+    color11 #CB9779
+    color12 #AF9789
+    color13 #ACA097
+    color14 #B7A699
+    color15 #c5c3c2
 
     # ---- tab bar ----
     tab_bar_style powerline
     tab_powerline_style round
     tab_title_template {index}
-    active_tab_background   #8839ef
-    active_tab_foreground   #eff1f5
+    active_tab_background   #c9b890
+    active_tab_foreground   #19120e
     active_tab_font_style   bold
-    inactive_tab_background #1e1e2e
-    inactive_tab_foreground #7c7f93
+    inactive_tab_background #19120e
+    inactive_tab_foreground #6f615b
     inactive_tab_font_style normal
 
     # ---- keymaps (preserved from previous config) ----

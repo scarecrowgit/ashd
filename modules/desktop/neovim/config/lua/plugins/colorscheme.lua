@@ -1,18 +1,21 @@
 return {
-  -- Ghostty custom theme (disabled — using catppuccin)
+  -- Monochrome custom theme (ported from wh1tepearl/dotfiles)
   {
     "ghostty-theme",
     dir = vim.fn.stdpath("config") .. "/lua/ghostty-theme",
-    lazy = true,
+    lazy = false,
     priority = 1000,
+    config = function()
+      require("ghostty-theme").setup()
+    end,
   },
 
-  -- Catppuccin Mocha, Latte Mauve accent
+  -- Catppuccin (disabled — using ghostty-theme)
   {
     "catppuccin/nvim",
     name = "catppuccin",
-    lazy = false,
-    priority = 1000,
+    lazy = true,
+    priority = 999,
     opts = {
       flavour = "mocha",
       transparent_background = false,
@@ -29,7 +32,6 @@ return {
     },
     config = function(_, opts)
       require("catppuccin").setup(opts)
-      vim.cmd.colorscheme("catppuccin")
     end,
   },
 

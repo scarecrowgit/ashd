@@ -17,11 +17,11 @@ configuration {
 }
 
 * {
-    bg:     #1e1e2e;
-    fg:     #e6e9ef;
-    accent: #8839ef;
-    fg-sel: #eff1f5;
-    bg-sel: #302d41;
+    bg:     #000000;
+    fg:     #ffffff;
+    accent: #ffffff;
+    fg-sel: #ffffff;
+    bg-sel: #1a1919;
     background-color: @bg;
     text-color: @fg;
 }

@@ -28,13 +28,19 @@ in
     xkb.layout = lib.mkOption {
       type = lib.types.str;
       default = "us";
-      description = "XKB keyboard layout.";
+      description = "XKB keyboard layout(s), comma-separated for multiple layouts.";
     };
 
     xkb.variant = lib.mkOption {
       type = lib.types.str;
       default = "";
-      description = "XKB keyboard variant.";
+      description = "XKB keyboard variant(s), comma-separated for multiple layouts.";
+    };
+
+    xkb.options = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = "XKB keyboard options (e.g. layout switching keybind).";
     };
 
     extraPackages = lib.mkOption {
@@ -58,6 +64,7 @@ in
     services.xserver.videoDrivers = cfg.videoDrivers;
     services.xserver.xkb.layout = cfg.xkb.layout;
     services.xserver.xkb.variant = cfg.xkb.variant;
+    services.xserver.xkb.options = cfg.xkb.options;
 
     systemd.defaultUnit = lib.mkForce "multi-user.target";
 

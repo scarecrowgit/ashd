@@ -5,6 +5,8 @@
     ({ pkgs, ... }: {
       programs.yazi = {
         enable = true;
+        # Keep the legacy `yy` shell wrapper; silences the stateVersion < 26.05 default-change warning
+        shellWrapperName = "yy";
 
         theme = {
           manager = {

@@ -9,12 +9,16 @@ Multi-host NixOS flake with shared modules and host-local configuration.
 ├── flake.nix
 ├── flake.lock
 ├── hosts/
-│   ├── host1/
-│   └── host2/
+│   └── host1/
 ├── modules/
 │   ├── base/
 │   └── desktop/
 └── packages/
+    ├── adspower/
+    ├── dolphin-anty/
+    ├── keybinds-help/
+    ├── octo-browser/
+    ├── st/
     ├── vcompmgr/
     └── vxwm/
 ```
@@ -25,10 +29,10 @@ Multi-host NixOS flake with shared modules and host-local configuration.
 - `hosts/<name>/`: one machine
 - `hosts/<name>/vars.nix`: simple host variables
 - `hosts/<name>/default.nix`: assembles the host
+- `hosts/<name>/boot.nix`: bootloader configuration
 - `hosts/<name>/desktop.nix`: selects and configures the desktop stack
 - `hosts/<name>/packages.nix`: host-specific package list
 - `hosts/<name>/hardware-configuration.nix`: generated hardware config
-- `hosts/<name>/features/`: optional host-only feature modules
 - `modules/base/`: shared settings for all hosts
 - `modules/desktop/`: reusable desktop modules like `vxwm` and `hyprland`
 - `packages/`: custom packages built by this repo

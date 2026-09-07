@@ -110,11 +110,11 @@ return {
         rust_analyzer = {},
       }
 
-      -- Setup each LSP server
-      local lspconfig = require("lspconfig")
+      -- Setup each LSP server (vim.lsp.config merges with nvim-lspconfig's lsp/ definitions)
       for server_name, server_config in pairs(servers) do
         server_config.capabilities = vim.tbl_deep_extend("force", {}, capabilities, server_config.capabilities or {})
-        lspconfig[server_name].setup(server_config)
+        vim.lsp.config(server_name, server_config)
+        vim.lsp.enable(server_name)
       end
     end,
   },

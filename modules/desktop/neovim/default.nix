@@ -11,6 +11,7 @@ in
     nixfmt-tree
     ripgrep
     gnumake
+    xclip # clipboard provider for clipboard=unnamedplus
   ];
 
   home-manager.sharedModules = [

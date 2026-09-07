@@ -190,7 +190,7 @@ function M.setup()
   -- Neo-tree
   hi("NeoTreeNormal", { fg = colors.fg, bg = colors.bg })
   hi("NeoTreeNormalNC", { fg = colors.fg, bg = colors.bg })
-  hi("NeoTreeDirectoryIcon", { fg = colors.blue })
+  hi("NeoTreeDirectoryIcon", { fg = colors.accent })
   hi("NeoTreeDirectoryName", { fg = colors.blue })
   hi("NeoTreeGitAdded", { fg = colors.git_add })
   hi("NeoTreeGitModified", { fg = colors.git_change })

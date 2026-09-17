@@ -68,6 +68,15 @@ in
 
     systemd.defaultUnit = lib.mkForce "multi-user.target";
 
+    # Wire portal packages into the DBus session and XDG_DATA_DIRS so flameshot
+    # (and other portal clients) can discover the GTK backend. The daemons still
+    # need to be launched in the session (see xinitrc below) because startx has
+    # no systemd-logind user session to autostart the portal user services.
+    xdg.portal = {
+      enable = true;
+      config.common.default = "*";
+      extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
+    };
     environment.systemPackages = with pkgs; [
       alacritty
       dbus
@@ -86,6 +95,12 @@ in
         exec ${pkgs.dbus}/bin/dbus-run-session ${pkgs.runtimeShell} <<'EOF'
         ${pkgs.xsetroot}/bin/xsetroot -cursor_name left_ptr
         ${cfg.compositorPackage}/bin/${cfg.compositorPackage.meta.mainProgram or cfg.compositorPackage.pname} &
+
+        # XDG desktop portal + GTK backend. Must run inside this DBus session so
+        # screenshotters (flameshot) can reach org.freedesktop.portal.*
+        ${pkgs.xdg-desktop-portal}/libexec/xdg-desktop-portal &
+        sleep 1
+        ${pkgs.xdg-desktop-portal-gtk}/libexec/xdg-desktop-portal-gtk &
 
         ${cfg.extraSessionCommands}
         exec ${cfg.package}/bin/${cfg.package.meta.mainProgram or cfg.package.pname}

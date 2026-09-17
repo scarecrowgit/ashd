@@ -184,7 +184,15 @@ in
   "extensions.screenshots.disabled" = lock-true;
   "extensions.getAddons.showPane" = lock-false;
   "extensions.htmlaboutaddons.recommendations.enabled" = lock-false;
-  "extensions.extensions.activeThemeID" = "firefox-compact-dark@mozilla.org";
+  # Explicitly back to Zen's own default theme. Forcing Firefox's classic
+  # "compact dark" lightweight theme conflicts with Zen's own theme engine/
+  # userChrome.css (black-on-dark, broken colors in both light and dark).
+  # This has to be an explicit value, not just absent: user.js only
+  # overwrites prefs.js for keys it actually declares, so merely removing
+  # the override left the broken value sitting in the live profile.
+  # Zen has its own appearance system (see zen.theme.* above) — a real dark
+  # UI needs a Zen-native setting, not the classic theme prefs.
+  "extensions.activeThemeID" = "default-theme@mozilla.org";
   # "extensions.update.enabled" = false;
   "extensions.webcompat.enable_picture_in_picture_overrides" = true;
   "extensions.webcompat.enable_shims" = true;

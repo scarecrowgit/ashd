@@ -1,16 +1,28 @@
 return {
-  -- Monochrome custom theme (ported from wh1tepearl/dotfiles)
+  -- iNiR Material You theme: reads ~/.local/state/quickshell/user/generated/
+  -- and live-reloads when the shell theme/wallpaper changes
+  {
+    "yukazakiri/inir.nvim",
+    lazy = false,
+    priority = 1000,
+    opts = {},
+    config = function(_, opts)
+      require("inir").setup(opts)
+      vim.cmd.colorscheme("inir")
+    end,
+  },
+
+  -- Monochrome custom theme (ported from wh1tepearl/dotfiles; :colorscheme ghostty)
   {
     "ghostty-theme",
     dir = vim.fn.stdpath("config") .. "/lua/ghostty-theme",
-    lazy = false,
-    priority = 1000,
+    lazy = true,
     config = function()
       require("ghostty-theme").setup()
     end,
   },
 
-  -- Catppuccin (disabled — using ghostty-theme)
+  -- Catppuccin (disabled — using inir)
   {
     "catppuccin/nvim",
     name = "catppuccin",

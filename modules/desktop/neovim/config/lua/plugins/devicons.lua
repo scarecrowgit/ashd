@@ -1,9 +1,12 @@
 return {
-  -- Monochrome file icons: everything in the wallpaper accent color
+  -- Monochrome file icons: everything in the iNiR accent color
   {
     "nvim-tree/nvim-web-devicons",
     opts = function()
-      local colors = require("ghostty-theme.colors")
+      local ok, palette = pcall(function()
+        return require("inir.palette").load(require("inir.config").resolve())
+      end)
+      local colors = ok and palette or require("ghostty-theme.colors")
       return {
         -- With color_icons off, every icon uses the default icon's color
         color_icons = false,

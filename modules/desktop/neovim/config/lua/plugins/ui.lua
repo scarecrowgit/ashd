@@ -76,12 +76,8 @@ return {
     "nvim-lualine/lualine.nvim",
     lazy = false, -- Load immediately
     opts = function()
-      -- Use ghostty theme if available, otherwise auto-detect
-      local theme = "auto"
-      local ok, ghostty_theme = pcall(require, "ghostty-theme.lualine")
-      if ok then
-        theme = ghostty_theme
-      end
+      -- inir.nvim ships a lualine theme derived from its highlight groups
+      local theme = "inir"
 
       return {
         options = {

@@ -83,6 +83,23 @@ in
       description = "Enable natural mouse scrolling.";
     };
 
+    focusFollowsMouse.enable = lib.mkEnableOption "focusing windows when the mouse hovers over them";
+
+    focusFollowsMouse.maxScrollAmount = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = "0%";
+      description = ''
+        Only focus a hovered window if that scrolls the view by at most this
+        much of the screen. "0%" focuses fully visible windows only; null
+        allows any scroll.
+      '';
+    };
+
+    disablePowerKeyHandling = lib.mkEnableOption ''
+      leaving the power button to logind (HandlePowerKey) instead of niri,
+      which otherwise grabs it and always requests suspend
+    '';
+
     outputs.connectors = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -195,7 +212,9 @@ in
               accel-profile "${cfg.mouse.accelProfile}"
               accel-speed ${renderedAccelSpeed}
       ${lib.optionalString cfg.mouse.naturalScroll "        natural-scroll"}
-          }
+                  }
+      ${lib.optionalString cfg.focusFollowsMouse.enable "    focus-follows-mouse${lib.optionalString (cfg.focusFollowsMouse.maxScrollAmount != null) " max-scroll-amount=\"${cfg.focusFollowsMouse.maxScrollAmount}\""}"}
+      ${lib.optionalString cfg.disablePowerKeyHandling "    disable-power-key-handling"}
       }
       ${lib.optionalString (cfg.outputs.mode != null) (lib.concatMapStrings (connector: ''
       output "${connector}" { mode "${cfg.outputs.mode}"; }

@@ -1,0 +1,18 @@
+[package]
+name = "rice-panel-media"
+description = "Media popup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui.workspace = true
+rice-ui.workspace = true
+rice-shell-core.workspace = true
+rice-ipc.workspace = true
+rice-svc-mpris.workspace = true
+rice-tokens.workspace = true

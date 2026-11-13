@@ -1,0 +1,19 @@
+[package]
+name = "rice-greeter"
+description = "rice-greeter: greetd greeter."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rice-gfx.workspace = true
+rice-lockui.workspace = true
+rice-tokens.workspace = true
+anyhow.workspace = true
+greetd_ipc.workspace = true
+smithay-client-toolkit.workspace = true
+zeroize.workspace = true

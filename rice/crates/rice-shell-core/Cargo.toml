@@ -1,0 +1,27 @@
+[package]
+name = "rice-shell-core"
+description = "Shell runtime: Shell root state, Panel trait, OverlayHost, surface registry, IPC dispatch, service bridges."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+rice-tokens.workspace = true
+rice-ui.workspace = true
+rice-ipc.workspace = true
+rice-niri.workspace = true
+rice-svc-apps.workspace = true
+rice-svc-notifications.workspace = true
+rice-svc-audio.workspace = true
+rice-svc-logind.workspace = true
+rice-svc-sysinfo.workspace = true
+anyhow.workspace = true
+async-channel.workspace = true
+tracing.workspace = true
+uuid.workspace = true

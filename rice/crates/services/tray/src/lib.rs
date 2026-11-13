@@ -1,0 +1,1 @@
+//! StatusNotifierItem tray.

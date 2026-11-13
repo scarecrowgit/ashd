@@ -1,0 +1,12 @@
+[package]
+name = "rice-svc-network"
+description = "NetworkManager state (Wi-Fi, ethernet, VPN)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

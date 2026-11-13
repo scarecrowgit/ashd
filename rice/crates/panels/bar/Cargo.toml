@@ -1,0 +1,21 @@
+[package]
+name = "rice-panel-bar"
+description = "Bottom status bar and bottom-right workspace label + Scroll|Canvas toggle."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui.workspace = true
+rice-ui.workspace = true
+rice-shell-core.workspace = true
+rice-ipc.workspace = true
+rice-tokens.workspace = true
+rice-niri.workspace = true
+rice-svc-sysinfo.workspace = true
+rice-svc-audio.workspace = true
+chrono.workspace = true

@@ -1,0 +1,51 @@
+[package]
+name = "rice-shell"
+description = "The rice-shell binary: registers every panel and runs rice-shell-core. Wiring only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "rice-shell"
+path = "src/main.rs"
+
+[dependencies]
+rice-shell-core.workspace = true
+rice-tokens.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+rice-panel-rail.workspace = true
+rice-panel-bar.workspace = true
+rice-panel-dock.workspace = true
+rice-panel-launcher.workspace = true
+rice-panel-toasts.workspace = true
+rice-panel-osd.workspace = true
+rice-panel-quick-settings.workspace = true
+rice-panel-session.workspace = true
+rice-panel-scratchpad.workspace = true
+rice-panel-strip-header.workspace = true
+rice-panel-canvas-hud.workspace = true
+rice-panel-minimap.workspace = true
+rice-panel-calendar.workspace = true
+rice-panel-media.workspace = true
+rice-panel-clipboard.workspace = true
+rice-panel-cheatsheet.workspace = true
+rice-panel-notification-center.workspace = true
+rice-panel-screenshot.workspace = true
+rice-panel-polkit-dialog.workspace = true
+rice-panel-battery.workspace = true
+rice-panel-theme-switcher.workspace = true
+
+[dev-dependencies]
+# examples/spike.rs
+gpui.workspace = true
+gpui_platform.workspace = true
+rice-ui.workspace = true
+async-channel.workspace = true
+uuid.workspace = true

@@ -1,0 +1,90 @@
+//! Layout constants in logical px, measured on the Ash reference board
+//! (`docs/design/pages/desk-05-ash-soft-graphite-amber.html`, 1920×1080) and the details
+//! pages. Theme-dependent sizes (rail width, dock height, gap) are in
+//! [`crate::Shape`]; use these consts for the Ash defaults and for everything that does
+//! not change between themes.
+//!
+//! Owner: kit. Other agents may ADD constants (list them in the final report); never
+//! change an existing value without checking the design page it cites.
+
+// ── frame surfaces (layer-shell) ──────────────────────────────────────────────
+
+/// Left rail width (Ash `num` rail). Anchored top|bottom|left, exclusive zone = width.
+pub const RAIL_W: f32 = 64.0;
+/// Rail header cell (output name) height.
+pub const RAIL_HEADER_H: f32 = 52.0;
+/// First workspace button top offset inside the rail.
+pub const RAIL_BUTTONS_TOP: f32 = 64.0;
+/// Workspace button (square) and gap between buttons.
+pub const RAIL_BUTTON: f32 = 52.0;
+pub const RAIL_BUTTON_GAP: f32 = 6.0;
+/// Rail hover flyout: x offset (= rail width) and row height ("Rename / Move / Canvas").
+pub const RAIL_FLYOUT_W: f32 = 180.0;
+
+/// Bottom bar height (Ash `bar` dock). Anchored left|right|bottom, exclusive zone = height.
+pub const BAR_H: f32 = 46.0;
+/// Status bar block at the bottom-left (clock, meters, network, volume, battery, layout, bell).
+pub const STATUS_W: f32 = 560.0;
+/// Dock centre x (desk-05: `left 822px; transform: translateX(-50%)`), from the left edge.
+pub const DOCK_CENTER_X: f32 = 822.0;
+/// Dock launcher button and app buttons.
+pub const DOCK_BUTTON: f32 = 36.0;
+/// Bottom-right group (workspace label + Scroll|Canvas segmented control) right inset.
+pub const BAR_END_INSET: f32 = 14.0;
+
+/// Gap between strip columns (desk-05 `gap 12`); also niri's `layout { gaps }`.
+pub const STRIP_GAP: f32 = 12.0;
+
+/// Right scratchpad panel. Anchored top|bottom|right, exclusive zone = width while shown.
+pub const SCRATCH_W: f32 = 340.0;
+
+// ── overlays (drawn inside the full-output overlay surfaces) ──────────────────
+
+/// Popups that grow upward from the status bar: gap between bar top and popup bottom.
+pub const POPUP_GAP: f32 = 8.0;
+pub const QUICK_SETTINGS_W: f32 = 400.0;
+pub const NOTIFICATION_CENTER_W: f32 = 400.0;
+pub const CALENDAR_W: f32 = 320.0;
+pub const MEDIA_W: f32 = 360.0;
+/// Launcher (centred).
+pub const LAUNCHER_W: f32 = 620.0;
+/// Launcher top offset from the top of the usable area.
+pub const LAUNCHER_TOP: f32 = 180.0;
+/// Toasts stack above the status bar, left-aligned with it.
+pub const TOAST_W: f32 = 380.0;
+pub const TOAST_GAP: f32 = 8.0;
+/// OSD: bottom-centre above the dock.
+pub const OSD_W: f32 = 260.0;
+pub const OSD_H: f32 = 48.0;
+pub const OSD_BOTTOM: f32 = BAR_H + 24.0;
+/// Clipboard picker (det-10).
+pub const CLIPBOARD_W: f32 = 980.0;
+pub const CLIPBOARD_H: f32 = 620.0;
+/// Session buttons (det-13): 40×40 with a 17px icon.
+pub const SESSION_BUTTON: f32 = 40.0;
+pub const SESSION_ICON: f32 = 17.0;
+
+// ── type scale (TOKENS.md §3): (size, line height) ────────────────────────────
+
+pub mod type_scale {
+    pub const DISPLAY: (f32, f32) = (28.0, 34.0);
+    pub const TITLE: (f32, f32) = (15.0, 20.0);
+    pub const BODY: (f32, f32) = (13.0, 20.0);
+    pub const UI: (f32, f32) = (12.5, 16.0);
+    pub const LABEL: (f32, f32) = (10.5, 14.0);
+    pub const CODE: (f32, f32) = (12.0, 19.0);
+    pub const NUMERIC: (f32, f32) = (16.0, 18.0);
+}
+
+/// Icon sizes (TOKENS.md §8): 13–14 dense rows/buttons, 16 status/menus, 18 dock, 22 empty states.
+pub mod icon_size {
+    pub const DENSE: f32 = 14.0;
+    pub const STATUS: f32 = 16.0;
+    pub const DOCK: f32 = 18.0;
+    pub const EMPTY: f32 = 22.0;
+}
+
+/// Standard control heights.
+pub const CONTROL_H: f32 = 30.0;
+pub const INPUT_H: f32 = 34.0;
+pub const ROW_H: f32 = 30.0;

@@ -1,0 +1,18 @@
+[package]
+name = "rice-panel-canvas-hud"
+description = "Canvas-mode HUD chip, top-left of the canvas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui.workspace = true
+rice-ui.workspace = true
+rice-shell-core.workspace = true
+rice-ipc.workspace = true
+rice-niri.workspace = true
+rice-tokens.workspace = true

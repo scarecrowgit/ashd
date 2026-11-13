@@ -1,11 +1,18 @@
 {
+  config,
+  hostVars,
   inputs,
   lib,
   pkgs,
   ...
 }:
 {
-  # environment.systemPackages = with pkgs; [inputs.zen-browser.packages.${stdenv.hostPlatform.system}.default];
+  # Same wrapped Zen as home-manager builds (policies, prefs), also on the system PATH.
+  # Claude Desktop narrows PATH for xdg-open to /run/current-system/sw/bin and friends,
+  # so `Exec=zen-twilight` from the user profile is not found and links never open.
+  environment.systemPackages = [
+    config.home-manager.users.${hostVars.userName}.programs.zen-browser.finalPackage
+  ];
   home-manager.sharedModules = [
     (_: {
       imports = [ inputs.zen-browser.homeModules.twilight ];
@@ -27,6 +34,35 @@
             search = import ./search.nix { inherit pkgs; };
             userChrome = builtins.readFile ./userChrome.css;
             userContent = builtins.readFile ./userContent.css;
+            mods = [
+              "f7c71d9a-bce2-420f-ae44-a64bd92975ab" # Better Unloaded Tabs
+            ];
+            # Workspace look mirrored from the MacBook profile. Applied to
+            # zen-sessions.jsonlz4 on activation — only while Zen is closed.
+            # Only Main exists, as on the MacBook — undeclared spaces are deleted.
+            spacesForce = true;
+            spaces.Main = {
+              id = "045a59e3-f218-48f4-b608-f6a391657b43";
+              position = 0; # keep it first (module default 1000 would push it last)
+              icon = "chrome://browser/skin/zen-icons/selectable/coins.svg";
+              theme = {
+                opacity = 0.555;
+                colors =
+                  map
+                    (c: {
+                      inherit (c) red green blue primary;
+                      algorithm = "analogous";
+                      lightness = 10;
+                      type = "explicit-lightness";
+                      position = { inherit (c) x y; };
+                    })
+                    [
+                      { red = 19; green = 9; blue = 42; primary = true; x = 165; y = 112; }
+                      { red = 42; green = 9; blue = 38; primary = false; x = 221; y = 125; }
+                      { red = 9; green = 26; blue = 42; primary = false; x = 119; y = 147; }
+                    ];
+              };
+            };
             extraConfig = ''
               ${builtins.readFile "${inputs.betterfox}/Fastfox.js"}
               ${builtins.readFile "${inputs.betterfox}/Peskyfox.js"}

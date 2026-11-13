@@ -118,6 +118,17 @@
       installation_mode = "force_installed";
       install_url = "https://addons.mozilla.org/firefox/downloads/latest/frankerfacez/latest.xpi";
     };
+    "firefox@betterttv.net" = {
+      private_browsing = true;
+      installation_mode = "force_installed";
+      install_url = "https://addons.mozilla.org/firefox/downloads/latest/betterttv/latest.xpi";
+    };
+    # ZeroOmega (Proxy SwitchyOmega V3)
+    "suziwen1@gmail.com" = {
+      private_browsing = true;
+      installation_mode = "force_installed";
+      install_url = "https://addons.mozilla.org/firefox/downloads/latest/zeroomega/latest.xpi";
+    };
     # View Xpi Id's in Firefox Extension Store
     "queryamoid@kaply.com" = {
       private_browsing = true;

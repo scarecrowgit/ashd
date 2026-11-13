@@ -9,7 +9,8 @@ let
   };
 in
 {
-  "zen.view.use-single-toolbar" = false;
+  # Single toolbar (URL bar in the sidebar), as on the MacBook
+  "zen.view.use-single-toolbar" = true;
   "zen.view.compact.hide-tabbar" = true;
 
   "zen.watermark.enabled" = false;
@@ -17,6 +18,10 @@ in
   "zen.theme.glass-morph" = false;
   "zen.theme.transparent" = false;
   "browser.tabs.allow_transparent_browser" = false;
+  # Synced from the MacBook profile
+  "zen.view.window.scheme" = 0; # 0 = dark, 1 = light, 2 = follow system
+  "zen.library.media.enabled" = true;
+  "sidebar.visibility" = "hide-launcher";
 
   # enable custom userchrome
   "toolkit.legacyUserProfileCustomizations.stylesheets" = true;
@@ -221,45 +226,51 @@ in
   "extensions.ui.sitepermission.hidden" = lock-true;
   "extensions.ui.locale.hidden" = lock-true;
 
+  # Toolbar layout mirrored from the MacBook profile: every extension lives in
+  # the extensions menu, sidebar gets compact-mode toggle + library/spaces.
   "browser.uiCustomization.state" = builtins.toJSON {
-    currentVersion = 20;
-    newElementCount = 7;
+    currentVersion = 28;
+    newElementCount = 3;
     placements = {
       widget-overflow-fixed-list = [ ];
       unified-extensions-area = [
         "ublock0_raymondhill_net-browser-action"
         "firefox_tampermonkey_net-browser-action"
+        "_c4b582ec-4343-438c-bda2-2f691c16c262_-browser-action"
         "addon_darkreader_org-browser-action"
+        "sponsorblocker_ajay_app-browser-action"
+        "_762f9885-5a13-4abd-9c77-433dcd38b8fd_-browser-action"
+        "frankerfacez_frankerfacez_com-browser-action"
+        "firefox_betterttv_net-browser-action"
+        "suziwen1_gmail_com-browser-action"
         "queryamoid_kaply_com-browser-action"
-        # "_aecec67f-0d10-4fa7-b7c7-609a2db280cf_-browser-action"
       ];
       nav-bar = [
         "back-button"
         "forward-button"
         "stop-reload-button"
+        "customizableui-special-spring1"
+        "vertical-spacer"
         "urlbar-container"
-        # "developer-button"
-        "downloads-button"
+        "customizableui-special-spring2"
         "unified-extensions-button"
-
-        # Extensions
-        "_c4b582ec-4343-438c-bda2-2f691c16c262_-browser-action"
-        "firefox_tampermonkey_net-browser-action"
-        "ublock0_raymondhill_net-browser-action"
-        # "addon_darkreader_org-browser-action"
-        # "queryamoid_kaply_com-browser-action"
-        # "_aecec67f-0d10-4fa7-b7c7-609a2db280cf_-browser-action"
+        "reset-pbm-toolbar-button"
       ];
       toolbar-menubar = [ "menubar-items" ];
       TabsToolbar = [
-        "firefox-view-button"
         "tabbrowser-tabs"
-        "new-tab-button"
-        "alltabs-button"
+        "smartwindow-group-tabs-button"
+        "ai-window-toggle"
+        "zen-media-controls-toolbar"
+        "customizableui-special-spring3"
       ];
-      PersonalToolbar = [
-        "personal-bookmarks"
-        "managed-bookmarks"
+      vertical-tabs = [ ];
+      PersonalToolbar = [ "personal-bookmarks" ];
+      zen-sidebar-top-buttons = [ "zen-toggle-compact-mode" ];
+      zen-sidebar-foot-buttons = [
+        "zen-library-button"
+        "zen-workspaces-button"
+        "zen-create-new-button"
       ];
     };
   };

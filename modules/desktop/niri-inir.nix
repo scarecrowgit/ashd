@@ -230,9 +230,11 @@ in
       spawn-at-startup "${pkgs.bash}/bin/bash" "-c" "export PATH=${runtimePath}:$PATH; exec ${pkgs.wl-clipboard}/bin/wl-paste --no-newline --type text --watch ${pyEnv}/bin/python3 ${runtime}/scripts/clipboard-store.py"
       spawn-at-startup "${pkgs.bash}/bin/bash" "-c" "export PATH=${runtimePath}:$PATH; exec ${pkgs.wl-clipboard}/bin/wl-paste --type image --watch ${pkgs.bash}/bin/bash ${runtime}/scripts/clipboard-image-store.sh"
       binds {
-          Super+E { spawn "thunar"; }
+          Super+E { spawn "~/.local/bin/fm"; }
           // iNiR binds Mod+T (terminal); niri keys Mod+T and Super+T apart
           Mod+T { spawn "zen-twilight"; }
+          // mic mute for keyboards without XF86AudioMicMute; iNiR shows the OSD
+          Mod+Alt+M allow-when-locked=true { spawn "inir" "audio" "micMute"; }
       }
       ${cfg.extraConfig}
     '';

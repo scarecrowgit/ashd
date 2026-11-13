@@ -99,6 +99,23 @@ pub fn output_uuid(name: &str) -> uuid::Uuid {
     uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_DNS, name.as_bytes())
 }
 
+/// The parts of a theme's `Shape` baked into frame surfaces at creation (size, exclusive
+/// zone, margins). A theme switch that changes any of them recreates the frame surfaces;
+/// everything else (colours, fonts, radii) is a re-render.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShapeKey {
+    pub layout: LayoutVariant,
+    pub gap: Pixels,
+    pub rail_w: Pixels,
+    pub bar_h: Pixels,
+}
+
+impl ShapeKey {
+    pub fn of(theme: &Theme) -> Self {
+        Self { layout: theme.layout, gap: theme.gap, rail_w: theme.rail_w, bar_h: theme.bar_h }
+    }
+}
+
 /// The layer-shell options for a frame/overlay surface on `display` with `theme`.
 /// Public so tests and the verification agent can assert geometry.
 pub fn layer_options(kind: SurfaceKind, display: &DisplayInfo, theme: &Theme) -> WindowOptions {
@@ -269,6 +286,7 @@ pub(crate) fn open_surface(
 ) -> anyhow::Result<WindowHandle<SurfaceRoot>> {
     let (opts, slots) = {
         let s = shell.read(cx);
+        anyhow::ensure!(!s.shutting_down, "shell is shutting down");
         let ds = s.displays.get(&display).ok_or_else(|| anyhow::anyhow!("unknown display {display:?}"))?;
         if let Some(h) = ds.windows.get(&kind) {
             return Ok(*h);
@@ -306,10 +324,26 @@ pub(crate) fn open_surface(
 pub(crate) fn close_surface(shell: &Entity<Shell>, display: DisplayId, kind: SurfaceKind, cx: &mut App) {
     let handle = shell.update(cx, |s, _| s.displays.get_mut(&display).and_then(|d| d.windows.remove(&kind)));
     if let Some(h) = handle {
-        let _ = h.update(cx, |_, window, _| window.remove_window());
+        overlay::forget_window(h.window_id(), cx);
+        remove_window(h, kind, 0, cx);
         let id = display;
         tracing::info!("closed {} on {id:?}", kind.name());
     }
+}
+
+/// `remove_window` fails while the window is being dispatched to (a close triggered by
+/// its own event handler): retry at the end of the effect cycle so no layer surface is
+/// left behind.
+fn remove_window(h: WindowHandle<SurfaceRoot>, kind: SurfaceKind, attempt: u32, cx: &mut App) {
+    if h.update(cx, |_, window, _| window.remove_window()).is_ok() {
+        return;
+    }
+    if attempt >= 3 {
+        // Already gone (the platform closed it) or never coming back: nothing to remove.
+        tracing::debug!("{} window {:?} not removable (already closed?)", kind.name(), h.window_id());
+        return;
+    }
+    cx.defer(move |cx| remove_window(h, kind, attempt + 1, cx));
 }
 
 /// Create surfaces + panel instances for displays that appeared, drop those that went,
@@ -321,15 +355,21 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
     let gone: Vec<DisplayId> =
         shell.read(cx).displays.keys().copied().filter(|id| !current.iter().any(|(c, _, _)| c == id)).collect();
     for id in gone {
+        tracing::info!("display {id:?} removed");
+        // A modal shown there is dismissed properly (`on_close`), not just forgotten.
+        if shell.read(cx).modal.as_ref().is_some_and(|m| m.display == id) {
+            overlay::close_modal(shell, cx);
+        }
         for kind in [SurfaceKind::OverlayModal, SurfaceKind::OverlayPassive, SurfaceKind::Scratchpad, SurfaceKind::Rail, SurfaceKind::Bar] {
             close_surface(shell, id, kind, cx);
         }
+        // Dropping the DisplaySurfaces releases that display's frame/passive panels.
         shell.update(cx, |s, _| {
             s.displays.remove(&id);
-            if s.modal.as_ref().is_some_and(|m| m.display == id) {
-                s.modal = None;
-            }
         });
+    }
+    if shell.read(cx).shutting_down {
+        return;
     }
 
     let outputs: Vec<String> = shell.read(cx).services.niri.state.read(cx).outputs.keys().cloned().collect();
@@ -349,6 +389,7 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
             continue;
         }
         let info = DisplayInfo { id, output, bounds };
+        tracing::info!("display {id:?} added: {} {:?}", info.output_label(), bounds.size);
         let (registry, ctx, scratch) = {
             let s = shell.read(cx);
             let ctx = PanelContext {
@@ -378,6 +419,40 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
     if changed {
         shell.update(cx, |_, cx| cx.notify());
     }
+}
+
+/// Recreate the frame surfaces of every display if the theme's frame geometry changed
+/// since they were created (rail width, bar height, floating gap/margins). Layer-shell
+/// margins and anchors cannot change on a live surface (GPUI-NOTES §2 item 9), so this
+/// closes bar/rail/scratchpad and reopens them in creation order (bar first: exclusive
+/// zones). Panel instances are kept — only their windows are new.
+pub(crate) fn sync_shape(shell: &Entity<Shell>, cx: &mut App) {
+    let key = ShapeKey::of(theme(cx));
+    let (old, ids, scratch) = {
+        let s = shell.read(cx);
+        (s.shape, s.displays.keys().copied().collect::<Vec<_>>(), s.scratch_visible)
+    };
+    if old == Some(key) || shell.read(cx).shutting_down {
+        return;
+    }
+    shell.update(cx, |s, _| s.shape = Some(key));
+    let Some(old) = old else { return };
+    tracing::info!("frame shape changed {old:?} -> {key:?}: recreating frame surfaces");
+    for id in ids {
+        for kind in [SurfaceKind::Scratchpad, SurfaceKind::Rail, SurfaceKind::Bar] {
+            close_surface(shell, id, kind, cx);
+        }
+        let mut kinds = vec![SurfaceKind::Bar, SurfaceKind::Rail];
+        if scratch {
+            kinds.push(SurfaceKind::Scratchpad);
+        }
+        for kind in kinds {
+            if let Err(e) = open_surface(shell, id, kind, cx) {
+                tracing::error!("cannot reopen {} on {id:?}: {e:#}", kind.name());
+            }
+        }
+    }
+    shell.update(cx, |_, cx| cx.notify());
 }
 
 pub(crate) fn set_scratch_visible(shell: &Entity<Shell>, visible: bool, cx: &mut App) {

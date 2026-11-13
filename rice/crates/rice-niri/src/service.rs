@@ -1,14 +1,33 @@
-use std::{path::PathBuf, rc::Rc, time::Duration};
+use std::{
+    panic::{AssertUnwindSafe, catch_unwind},
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use async_channel::{Receiver, Sender};
-use futures_lite::{AsyncBufReadExt, AsyncWriteExt, StreamExt, io::BufReader};
+use futures_lite::{AsyncBufReadExt, AsyncWriteExt, Future, future, io::BufReader};
 use niri_ipc::{Action, Event, Reply, Request, Response};
 use smol::{LocalExecutor, Timer, net::unix::UnixStream};
 
 use crate::{NiriError, NiriState, SOCKET_ENV};
 
-enum Cmd {
-    Request(Request, Sender<Result<Response, NiriError>>),
+/// A single request/answer exchange (connect, write, read) must finish within this.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+/// First and longest pause between reconnect attempts (doubling in between).
+const BACKOFF_MIN: Duration = Duration::from_millis(250);
+const BACKOFF_MAX: Duration = Duration::from_secs(5);
+/// A connection that lived this long counts as healthy: the next retry starts fast again.
+const HEALTHY_AFTER: Duration = Duration::from_secs(2);
+/// Read buffer of the event stream: the initial dump (all windows) arrives as one batch.
+const EVENT_BUF: usize = 256 * 1024;
+/// How long after the first events of a connection we wait for the rest of the initial dump.
+const SETTLE: Duration = Duration::from_millis(40);
+
+struct Cmd {
+    request: Request,
+    /// `None` = fire-and-forget: errors are logged by the rice-niri thread.
+    reply: Option<Sender<Result<Response, NiriError>>>,
 }
 
 /// Cheap, cloneable handle to the `rice-niri` thread.
@@ -20,18 +39,10 @@ pub struct NiriHandle {
 impl NiriHandle {
     /// Fire-and-forget action (errors are logged). Use from GPUI listeners.
     pub fn send_action(&self, action: Action) {
-        let (tx, rx) = async_channel::bounded(1);
         let name = format!("{action:?}");
-        if self.tx.try_send(Cmd::Request(Request::Action(action), tx)).is_err() {
+        if self.tx.try_send(Cmd { request: Request::Action(action), reply: None }).is_err() {
             tracing::warn!("niri action {name}: rice-niri thread is gone");
-            return;
         }
-        smol::spawn(async move {
-            if let Ok(Err(e)) = rx.recv().await {
-                tracing::warn!("niri action {name}: {e}");
-            }
-        })
-        .detach();
     }
 
     /// Run an action and wait for niri's answer.
@@ -43,9 +54,12 @@ impl NiriHandle {
     }
 
     /// Any niri request (`Request::Outputs`, `Request::FocusedOutput`, …).
+    ///
+    /// Do not send `Request::EventStream` here: the answer is only the acknowledgement
+    /// and the connection is closed. The event stream is [`start`]'s job.
     pub async fn request(&self, request: Request) -> Result<Response, NiriError> {
         let (tx, rx) = async_channel::bounded(1);
-        self.tx.send(Cmd::Request(request, tx)).await.map_err(|_| NiriError::Gone)?;
+        self.tx.send(Cmd { request, reply: Some(tx) }).await.map_err(|_| NiriError::Gone)?;
         rx.recv().await.map_err(|_| NiriError::Gone)?
     }
 
@@ -58,54 +72,89 @@ impl NiriHandle {
 }
 
 /// Start following niri at `$NIRI_SOCKET`. Never fails: without a socket (or while niri
-/// is down) the published state has `connected == false` and the thread keeps retrying.
+/// is down) the published state has `connected == false` and the thread keeps retrying
+/// (250 ms doubling to 5 s) — niri may be started later or restarted.
 ///
 /// The receiver yields the latest full [`NiriState`] (bounded(1) + `force_send`: a
-/// slow consumer only ever sees the newest snapshot).
+/// slow consumer only ever sees the newest snapshot). A snapshot is published per event
+/// *batch*, not per event: the initial dump of a busy session arrives as one snapshot.
 pub fn start() -> (NiriHandle, Receiver<NiriState>) {
-    start_with(std::env::var_os(SOCKET_ENV).map(PathBuf::from))
+    start_with(std::env::var_os(SOCKET_ENV).filter(|s| !s.is_empty()).map(PathBuf::from))
 }
 
+/// [`start`] with an explicit socket path (tests; `None` = no compositor).
 pub fn start_with(socket: Option<PathBuf>) -> (NiriHandle, Receiver<NiriState>) {
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
     let (state_tx, state_rx) = async_channel::bounded::<NiriState>(1);
-    std::thread::Builder::new()
-        .name("rice-niri".into())
-        .spawn(move || {
-            let ex = Rc::new(LocalExecutor::new());
-            let socket = Rc::new(socket);
-            ex.spawn(command_loop(socket.clone(), cmd_rx)).detach();
-            smol::block_on(ex.run(event_loop(socket, state_tx)));
-        })
-        .expect("spawn rice-niri thread");
+    let spawned = std::thread::Builder::new().name("rice-niri".into()).spawn(move || {
+        let ex = Rc::new(LocalExecutor::new());
+        let main = future::zip(command_loop(ex.clone(), socket.clone(), cmd_rx), event_loop(socket, state_tx));
+        smol::block_on(ex.run(main));
+    });
+    if let Err(e) = spawned {
+        // Out of threads: behave like a compositor-less session (the closure, and with it
+        // the channels, was dropped).
+        tracing::error!("cannot spawn the rice-niri thread: {e}");
+        let (tx, rx) = async_channel::bounded(1);
+        let _ = tx.force_send(NiriState::default());
+        return (NiriHandle::disconnected(), rx);
+    }
     (NiriHandle { tx: cmd_tx }, state_rx)
 }
 
-async fn command_loop(socket: Rc<Option<PathBuf>>, rx: Receiver<Cmd>) {
-    while let Ok(Cmd::Request(req, reply)) = rx.recv().await {
-        let res = match socket.as_ref() {
-            Some(path) => oneshot(path, &req).await,
-            None => Err(NiriError::NoSocket),
-        };
-        let _ = reply.try_send(res);
+/// Fail with `TimedOut` if `fut` takes longer than `dur`.
+async fn timeout<T>(dur: Duration, fut: impl Future<Output = Result<T, NiriError>>) -> Result<T, NiriError> {
+    future::or(fut, async {
+        Timer::after(dur).await;
+        Err(NiriError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "niri did not answer in time")))
+    })
+    .await
+}
+
+async fn command_loop(ex: Rc<LocalExecutor<'static>>, socket: Option<PathBuf>, rx: Receiver<Cmd>) {
+    while let Ok(Cmd { request, reply }) = rx.recv().await {
+        let socket = socket.clone();
+        // One task per command: a slow request must not hold up the others.
+        ex.spawn(async move {
+            let res = match &socket {
+                Some(path) => oneshot(path, &request).await,
+                None => Err(NiriError::NoSocket),
+            };
+            match reply {
+                Some(reply) => {
+                    let _ = reply.try_send(res);
+                }
+                None => match res {
+                    Ok(Response::Handled) => {}
+                    Ok(other) => tracing::warn!("niri {request:?}: unexpected answer {other:?}"),
+                    Err(e) => tracing::warn!("niri {request:?}: {e}"),
+                },
+            }
+        })
+        .detach();
     }
 }
 
-/// One request on a fresh connection.
-pub(crate) async fn oneshot(path: &PathBuf, req: &Request) -> Result<Response, NiriError> {
-    let stream = UnixStream::connect(path).await?;
-    let mut writer = stream.clone();
-    let mut line = serde_json::to_string(req)?;
-    line.push('\n');
-    writer.write_all(line.as_bytes()).await?;
-    writer.flush().await?;
-    let mut buf = String::new();
-    BufReader::new(stream).read_line(&mut buf).await?;
-    let reply: Reply = serde_json::from_str(&buf)?;
-    reply.map_err(NiriError::Niri)
+/// One request on a fresh connection, bounded by [`REQUEST_TIMEOUT`].
+pub(crate) async fn oneshot(path: &Path, req: &Request) -> Result<Response, NiriError> {
+    timeout(REQUEST_TIMEOUT, async {
+        let stream = UnixStream::connect(path).await?;
+        let mut writer = stream.clone();
+        let mut line = serde_json::to_string(req)?;
+        line.push('\n');
+        writer.write_all(line.as_bytes()).await?;
+        writer.flush().await?;
+        let mut buf = String::new();
+        if BufReader::new(stream).read_line(&mut buf).await? == 0 {
+            return Err(NiriError::Gone);
+        }
+        let reply: Reply = serde_json::from_str(&buf)?;
+        reply.map_err(NiriError::Niri)
+    })
+    .await
 }
 
-async fn refresh_outputs(path: &PathBuf, state: &mut NiriState) {
+async fn refresh_outputs(path: &Path, state: &mut NiriState) {
     match oneshot(path, &Request::Outputs).await {
         Ok(Response::Outputs(outputs)) => state.outputs = outputs.into_iter().collect(),
         Ok(other) => tracing::warn!("niri outputs: unexpected {other:?}"),
@@ -113,66 +162,119 @@ async fn refresh_outputs(path: &PathBuf, state: &mut NiriState) {
     }
 }
 
-fn publish(tx: &Sender<NiriState>, state: &NiriState) {
+/// Publish a snapshot. `false` once the consumer is gone.
+fn publish(tx: &Sender<NiriState>, state: &NiriState) -> bool {
     // force_send replaces the queued snapshot if the consumer has not taken it yet.
-    let _ = tx.force_send(state.clone());
+    tx.force_send(state.clone()).is_ok()
 }
 
-async fn event_loop(socket: Rc<Option<PathBuf>>, tx: Sender<NiriState>) {
+async fn event_loop(socket: Option<PathBuf>, tx: Sender<NiriState>) {
     let mut state = NiriState::default();
-    publish(&tx, &state);
-    let Some(path) = socket.as_ref().clone() else {
+    if !publish(&tx, &state) {
+        return;
+    }
+    let Some(path) = socket else {
         tracing::warn!("{SOCKET_ENV} is not set: niri state stays disconnected");
         return;
     };
-    let mut backoff = Duration::from_millis(250);
+    let mut backoff = BACKOFF_MIN;
+    let mut warned = false;
     loop {
+        let started = Instant::now();
         match follow(&path, &mut state, &tx).await {
             Ok(()) => tracing::info!("niri event stream closed"),
-            Err(e) => tracing::warn!("niri event stream: {e}"),
+            Err(e) if !warned || started.elapsed() > HEALTHY_AFTER => tracing::warn!("niri event stream: {e}"),
+            Err(e) => tracing::debug!("niri event stream: {e}"),
         }
+        warned = true;
         if tx.is_closed() {
             return;
         }
         if state.connected {
-            backoff = Duration::from_millis(250);
+            state.connected = false;
+            if !publish(&tx, &state) {
+                return;
+            }
         }
-        state.connected = false;
-        publish(&tx, &state);
+        if started.elapsed() > HEALTHY_AFTER {
+            backoff = BACKOFF_MIN;
+            warned = false;
+        }
         Timer::after(backoff).await;
-        backoff = (backoff * 2).min(Duration::from_secs(5));
+        backoff = (backoff * 2).min(BACKOFF_MAX);
     }
 }
 
-async fn follow(path: &PathBuf, state: &mut NiriState, tx: &Sender<NiriState>) -> Result<(), NiriError> {
-    let stream = UnixStream::connect(path).await?;
+/// Follow one event-stream connection until it ends. `Ok(())` = closed by niri or by the
+/// consumer going away.
+async fn follow(path: &Path, state: &mut NiriState, tx: &Sender<NiriState>) -> Result<(), NiriError> {
+    let stream = timeout(REQUEST_TIMEOUT, async { Ok(UnixStream::connect(path).await?) }).await?;
     let mut writer = stream.clone();
+    let mut reader = BufReader::with_capacity(EVENT_BUF, stream);
     let mut line = serde_json::to_string(&Request::EventStream)?;
     line.push('\n');
-    writer.write_all(line.as_bytes()).await?;
-    writer.flush().await?;
-    let mut lines = BufReader::new(stream).lines();
-    let first = lines.next().await.ok_or(NiriError::Gone)??;
-    let reply: Reply = serde_json::from_str(&first)?;
+    timeout(REQUEST_TIMEOUT, async {
+        writer.write_all(line.as_bytes()).await?;
+        writer.flush().await?;
+        Ok(())
+    })
+    .await?;
+
+    line.clear();
+    let n = timeout(REQUEST_TIMEOUT, async { Ok(reader.read_line(&mut line).await?) }).await?;
+    if n == 0 {
+        return Err(NiriError::Gone);
+    }
+    let reply: Reply = serde_json::from_str(&line)?;
     reply.map_err(NiriError::Niri)?;
 
+    // From here on `state` is rebuilt from niri's initial dump. Nothing is published until
+    // that dump (one batch) is in, so consumers never see "connected but empty".
     *state = NiriState { connected: true, ..NiriState::default() };
-    refresh_outputs(path, state).await;
-    publish(tx, state);
-    while let Some(line) = lines.next().await {
-        let line = line?;
-        let event: Event = match serde_json::from_str(&line) {
-            Ok(e) => e,
-            Err(e) => {
-                // A newer niri may send events this niri-ipc copy does not know yet.
-                tracing::debug!("niri: skipping unknown event ({e}): {line}");
-                continue;
-            }
-        };
-        if state.apply(event) {
-            refresh_outputs(path, state).await;
+    let (mut dirty, mut refresh, mut first) = (false, false, true);
+    loop {
+        line.clear();
+        if reader.read_line(&mut line).await? == 0 {
+            return Ok(());
         }
-        publish(tx, state);
+        match serde_json::from_str::<Event>(&line) {
+            Ok(event) => {
+                // Belt and braces: `apply` guards the known panics of niri-ipc's reducers.
+                match catch_unwind(AssertUnwindSafe(|| state.apply(event))) {
+                    Ok(outputs) => refresh |= outputs,
+                    Err(_) => return Err(NiriError::Niri("the state reducer panicked; reconnecting".into())),
+                }
+                dirty = true;
+            }
+            // A newer niri may send events this niri-ipc copy does not know yet.
+            Err(e) => tracing::debug!("niri: skipping unknown event ({e}): {}", line.trim_end()),
+        }
+        // Batch boundary: nothing more buffered.
+        if reader.buffer().is_empty() {
+            // The initial dump is written event by event: wait a moment for the rest of it
+            // so the first snapshot is complete. (`fill_buf` only waits, it loses no data.)
+            if first {
+                let more = future::or(async { reader.fill_buf().await.map(|b| !b.is_empty()).ok() }, async {
+                    Timer::after(SETTLE).await;
+                    Some(false)
+                })
+                .await;
+                match more {
+                    Some(true) => continue,
+                    None => return Ok(()), // read error: let the next read_line report it
+                    Some(false) => {}
+                }
+            }
+            if refresh {
+                refresh_outputs(path, state).await;
+                refresh = false;
+                dirty = true;
+            }
+            if (dirty || first) && !publish(tx, state) {
+                return Ok(());
+            }
+            dirty = false;
+            first = false;
+        }
     }
-    Ok(())
 }

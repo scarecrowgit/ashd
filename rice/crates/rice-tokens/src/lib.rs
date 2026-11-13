@@ -438,6 +438,81 @@ mod tests {
         assert_eq!(s.scrim.power.alpha(), 0.6);
     }
 
+    /// Cross-check every value against docs/design/TOKENS.md (skipped when the docs are not
+    /// next to the crate, e.g. in a crane source-filtered build).
+    #[test]
+    fn matches_tokens_md() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/design/TOKENS.md");
+        let Ok(md) = std::fs::read_to_string(&path) else {
+            eprintln!("TOKENS.md not found, skipping");
+            return;
+        };
+        // table rows of one `## N.` section as trimmed cells
+        let rows = |section: &str| -> Vec<Vec<String>> {
+            let body = md.split(&format!("\n## {section}")).nth(1).unwrap_or_else(|| panic!("section {section}"));
+            let body = body.split("\n## ").next().unwrap();
+            body.lines()
+                .filter(|l| l.starts_with('|') && !l.starts_with("|---"))
+                .skip(1)
+                .map(|l| l.trim_matches('|').split('|').map(|c| c.trim().trim_matches('`').to_string()).collect())
+                .collect()
+        };
+        let themes = ThemeName::ALL;
+        // 1. colours: `--bg` | role | 5 values (each maybe followed by "(12.6:1)")
+        let mut n = 0;
+        for row in rows("1.") {
+            let css = row[0].trim_start_matches("--");
+            for (i, name) in themes.into_iter().enumerate() {
+                let hex = row[2 + i].split_whitespace().next().unwrap();
+                assert_eq!(tokens(name).colors.get(css).unwrap().hex(), hex.to_uppercase(), "{name} {css}");
+            }
+            n += 1;
+        }
+        assert_eq!(n, 17);
+        // 2. fonts
+        for row in rows("2.") {
+            let name = ThemeName::from_label(&row[0]).unwrap();
+            assert_eq!((tokens(name).fonts.sans.as_str(), tokens(name).fonts.mono.as_str()), (row[1].as_str(), row[2].as_str()));
+        }
+        // 4. spacing
+        let space: Vec<f32> = rows("4.").iter().map(|r| r[1].trim_end_matches("px").parse().unwrap()).collect();
+        assert_eq!(shared().space, space);
+        // 5. radii
+        for row in rows("5.") {
+            let name = ThemeName::from_label(&row[0]).unwrap();
+            let v: Vec<f32> = row[1..4].iter().map(|c| c.parse().unwrap()).collect();
+            let r = tokens(name).radius;
+            assert_eq!(vec![r.panel, r.window, r.control], v, "{name} radii");
+        }
+        // 6. structure: layout | rail (variant . width) | dock (variant . height) | scratchpad | radius | gap | default mode
+        for row in rows("6.").into_iter().filter(|r| ThemeName::from_label(&r[0]).is_some()) {
+            let name = ThemeName::from_label(&row[0]).unwrap();
+            let sh = tokens(name).shape;
+            let layout = if sh.layout == LayoutVariant::Attached { "attached" } else { "floating" };
+            assert_eq!(row[1], layout, "{name}");
+            let rail = format!("{} . {}px", serde_json::to_string(&sh.rail).unwrap().trim_matches('"'), sh.rail_width);
+            assert_eq!(row[2].replace('\u{b7}', "."), rail, "{name} rail");
+            let dock = format!("{} . {}px", serde_json::to_string(&sh.dock).unwrap().trim_matches('"'), sh.dock_height);
+            assert_eq!(row[3].replace('\u{b7}', "."), dock, "{name} dock");
+            assert_eq!(row[4], serde_json::to_string(&sh.scratchpad).unwrap().trim_matches('"'), "{name}");
+            assert_eq!(row[5], format!("{}px", tokens(name).radius.panel), "{name} panel radius");
+            assert_eq!(row[6], format!("{}px", sh.gap), "{name} gap");
+            let mode = if sh.default_mode == WindowMode::Canvas { "canvas" } else { "niri" };
+            assert_eq!(row[7], mode, "{name} mode");
+        }
+        // 9. springs
+        let sp = shared().spring;
+        for (name, spring) in [
+            ("view", sp.view), ("workspace", sp.workspace_switch), ("canvas zoom", sp.canvas_zoom),
+            ("canvas pan", sp.canvas_pan), ("scratchpad", sp.scratchpad), ("wrong password", sp.shake),
+        ] {
+            let row = md.lines().find(|l| l.to_lowercase().starts_with(&format!("| {name}"))).unwrap_or_else(|| panic!("{name}"));
+            let cells: Vec<&str> = row.trim_matches('|').split('|').map(str::trim).collect();
+            assert_eq!(cells[1].parse::<f32>().unwrap(), spring.damping, "{name}");
+            assert_eq!(cells[2].parse::<f32>().unwrap(), spring.stiffness, "{name}");
+        }
+    }
+
     #[test]
     fn theme_name_roundtrip() {
         for n in ThemeName::ALL {

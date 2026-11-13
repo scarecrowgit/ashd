@@ -17,8 +17,11 @@ struct Args {
     /// Do not start D-Bus / pulse / sysinfo services (screenshots, tests).
     #[arg(long)]
     no_services: bool,
-    /// Start with the scratchpad hidden.
-    #[arg(long)]
+    /// Show the scratchpad at startup (hidden by default in M1; `rice scratch toggle`).
+    #[arg(long, conflicts_with = "no_scratchpad")]
+    scratchpad: bool,
+    /// Start with the scratchpad hidden (the default; kept for scripts).
+    #[arg(long, hide = true)]
     no_scratchpad: bool,
 }
 
@@ -35,7 +38,7 @@ fn main() -> anyhow::Result<()> {
         socket: args.socket,
         ipc: true,
         services: !args.no_services,
-        scratch_visible: !args.no_scratchpad,
+        scratch_visible: args.scratchpad && !args.no_scratchpad,
     };
     rice_shell_core::run(options, |reg| {
         // frame (per display)
@@ -45,6 +48,7 @@ fn main() -> anyhow::Result<()> {
             .register::<rice_panel_bar::BarEndPanel>()
             .register::<rice_panel_scratchpad::ScratchpadPanel>()
             // passive overlay (per display)
+            .register::<rice_panel_rail::RailFlyoutPanel>()
             .register::<rice_panel_toasts::ToastsPanel>()
             .register::<rice_panel_osd::OsdPanel>()
             .register::<rice_panel_strip_header::StripHeaderPanel>()
@@ -62,6 +66,7 @@ fn main() -> anyhow::Result<()> {
             .register::<rice_panel_screenshot::ScreenshotPanel>()
             .register::<rice_panel_polkit_dialog::PolkitDialogPanel>()
             .register::<rice_panel_battery::BatteryPanel>()
-            .register::<rice_panel_theme_switcher::ThemeSwitcherPanel>();
+            .register::<rice_panel_theme_switcher::ThemeSwitcherPanel>()
+            .register::<rice_panel_rail::RailRenamePanel>();
     })
 }

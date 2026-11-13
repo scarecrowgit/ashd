@@ -18,3 +18,4 @@ smol.workspace = true
 async-channel.workspace = true
 futures-lite.workspace = true
 tracing.workspace = true
+freedesktop-icons.workspace = true

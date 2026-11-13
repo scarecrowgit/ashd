@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "cargo xtask: screenshot checks against docs/design, nested-session runner."
+description = "cargo xtask: nested-session runner, screenshot checks, IPC smoke test, CI driver (all Rust; no shell scripts)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,4 +14,8 @@ anyhow.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 image.workspace = true
+libc.workspace = true
+nix.workspace = true
+tempfile.workspace = true
 rice-ipc.workspace = true
+rice-tokens.workspace = true

@@ -1,95 +1,96 @@
-//! Bottom row (desk-05 `top 1034, 1920 × 46`), two panels:
+//! Bottom row (desk-05 `top 1034, 1920 × 46`), two panels of this crate (the dock in the
+//! middle is `rice-panel-dock`):
 //!
-//! - [`BarPanel`] (`Slot::BarStart`, STATUS_W 560): clock + date, cpu/mem meters, network,
-//!   volume, battery, keyboard layout chip, bell. Buttons open popups growing upward:
-//!   `ctx.shell.toggle_modal(PanelId("quick-settings"), Some(anchor), cx)` with `anchor`
-//!   = the button bounds converted by `DisplayInfo::bar_to_output`.
-//! - [`BarEndPanel`] (`Slot::BarEnd`): workspace label ("02 code") + Scroll | Canvas.
+//! - [`BarPanel`] (`Slot::BarStart`, STATUS_W 560): clock + date, cpu/mem meters, the
+//!   network + volume control, battery (if any), keyboard layout chip, bell. Controls
+//!   open popups owned by other panels through `ShellHandle::request` with their own
+//!   bounds as anchor (`DisplayInfo::bar_to_output`), and show the "open" look
+//!   (surface-2 + 2px accent underline) while their popup is the open modal.
+//! - [`BarEndPanel`] (`Slot::BarEnd`): workspace label ("02 code scroll"), Scroll | Canvas,
+//!   session button.
 //!
-//! Owner: shell frame. M0: placeholders with the final structure.
+//! Owner: shell frame.
 
-use gpui::{Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
-use rice_shell_core::{Panel, PanelContext, PanelId, Placement, Slot};
-use rice_tokens::metrics;
-use rice_ui::{Icon, icon, label, numeric, theme};
+mod end;
+pub mod geom;
+mod status;
 
-#[derive(Default)]
-pub struct BarState {}
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-pub struct BarPanel {
-    pub ctx: PanelContext,
-    pub state: BarState,
+pub use end::BarEndPanel;
+use gpui::{
+    App, Bounds, Div, Hsla, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, canvas, div, px,
+};
+use rice_shell_core::{ModalAnchor, PanelContext, PanelId};
+use rice_ui::{Theme, theme};
+pub use status::{BarPanel, layout_code};
+
+/// Panel ids of the popups the bar opens (no crate dependency between panels).
+pub mod ids {
+    use rice_shell_core::PanelId;
+    pub const QUICK_SETTINGS: PanelId = PanelId("quick-settings");
+    pub const NOTIFICATION_CENTER: PanelId = PanelId("notification-center");
+    pub const CALENDAR: PanelId = PanelId("calendar");
+    pub const SESSION: PanelId = PanelId("session");
 }
 
-impl Panel for BarPanel {
-    const ID: PanelId = PanelId("bar");
-    const PLACEMENT: Placement = Placement::Frame(Slot::BarStart);
+/// Last painted bounds of the bar's controls (bar-surface px), for popup anchors.
+#[derive(Clone, Default)]
+pub(crate) struct BoundsStore(Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>);
 
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.services.audio.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.niri, |_, _, cx| cx.notify()).detach();
-        Self { ctx, state: BarState::default() }
+impl BoundsStore {
+    /// An invisible absolute child that records its parent's bounds under `key`.
+    pub fn track(&self, key: &'static str) -> impl IntoElement {
+        let store = self.0.clone();
+        canvas(
+            move |bounds, _, _| {
+                store.borrow_mut().insert(key, bounds);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// Output-local anchor of control `key` on the panel's display.
+    pub fn anchor(&self, key: &'static str, ctx: &PanelContext, cx: &App) -> Option<ModalAnchor> {
+        let bounds = *self.0.borrow().get(key)?;
+        let info = ctx.shell.display(ctx.display.as_ref()?.id, cx)?;
+        Some(info.bar_to_output(bounds, theme(cx)))
     }
 }
 
-impl Render for BarPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = theme(cx).clone();
-        let now = chrono::Local::now();
-        let sys = self.ctx.services.sysinfo.state.read(cx).clone();
-        let layout = self.ctx.niri.read(cx).current_layout().map(|l| l.chars().take(2).collect::<String>().to_uppercase());
-        div()
-            .size_full()
-            .px(px(14.))
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .child(numeric(now.format("%H:%M").to_string(), cx))
-            .child(label(now.format("%a %d %b").to_string(), cx))
-            .child(label("cpu", cx))
-            .child(rice_ui::meter(sys.cpu, 36., cx))
-            .child(label("mem", cx))
-            .child(rice_ui::meter(sys.mem_fraction(), 36., cx))
-            .child(icon(Icon::Wifi, metrics::icon_size::STATUS).text_color(t.fg))
-            .child(icon(Icon::Volume, metrics::icon_size::STATUS).text_color(t.fg))
-            .child(icon(Icon::Battery, metrics::icon_size::STATUS).text_color(t.fg))
-            .child(rice_ui::keycap(layout.unwrap_or_else(|| "EN".into()), cx))
-    }
+/// Whether `panel` is the open modal on this panel's display.
+pub(crate) fn is_open(panel: PanelId, ctx: &PanelContext, cx: &App) -> bool {
+    let Some(m) = ctx.shell.modal(cx) else { return false };
+    m.panel == panel && ctx.display.as_ref().is_none_or(|d| d.id == m.display)
 }
 
-#[derive(Default)]
-pub struct BarEndState {}
-
-pub struct BarEndPanel {
-    pub ctx: PanelContext,
-    pub state: BarEndState,
+/// The "my popup is open" look: surface-2 background + 2px accent underline.
+pub(crate) fn open_look<E: gpui::Styled + gpui::ParentElement>(el: E, open: bool, t: &Theme) -> E {
+    if !open {
+        return el;
+    }
+    el.bg(t.surface_2).child(
+        div().absolute().left_0().right_0().bottom_0().h(px(geom::UNDERLINE_H)).bg(t.accent),
+    )
 }
 
-impl Panel for BarEndPanel {
-    const ID: PanelId = PanelId("bar-end");
-    const PLACEMENT: Placement = Placement::Frame(Slot::BarEnd);
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        cx.observe(&ctx.niri, |_, _, cx| cx.notify()).detach();
-        Self { ctx, state: BarEndState::default() }
-    }
+/// Mono caps text (labels, values) at `size`.
+pub(crate) fn caps(text: impl Into<SharedString>, size: f32, color: Hsla, t: &Theme) -> Div {
+    let text: SharedString = text.into();
+    div()
+        .flex_none()
+        .font_family(t.font_mono.clone())
+        .text_size(px(size))
+        .line_height(px((size * 1.3).round()))
+        .text_color(color)
+        .child(SharedString::from(text.to_uppercase()))
 }
 
-impl Render for BarEndPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let niri = self.ctx.niri.read(cx);
-        let ws = niri
-            .focused_workspace()
-            .map(|w| format!("{:02} {}", w.idx, w.name.clone().unwrap_or_default()))
-            .unwrap_or_default();
-        div()
-            .h_full()
-            .pr(px(metrics::BAR_END_INSET))
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(label(ws, cx))
-            .child(rice_ui::segmented("mode", ["Scroll", "Canvas"], 0, |_, _, _| {}, cx))
-    }
+/// 1×22 vertical separator.
+pub(crate) fn sep(t: &Theme) -> Div {
+    div().flex_none().w(px(1.)).h(px(geom::SEP_H)).bg(t.line)
 }

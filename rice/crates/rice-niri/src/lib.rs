@@ -20,7 +20,7 @@ mod state;
 pub mod strip;
 
 pub use niri_ipc;
-pub use service::{NiriHandle, start};
+pub use service::{NiriHandle, REQUEST_TIMEOUT, start, start_with};
 pub use state::NiriState;
 pub use strip::{Strip, StripColumn};
 

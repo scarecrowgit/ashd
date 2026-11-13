@@ -19,10 +19,11 @@
 
 mod client;
 mod server;
+mod sock;
 
-use std::path::PathBuf;
+use std::{ffi::OsString, path::PathBuf};
 
-pub use client::{Client, request};
+pub use client::{Client, is_running, request};
 use rice_tokens::ThemeName;
 use serde::{Deserialize, Serialize};
 pub use server::{Incoming, Server};
@@ -33,18 +34,36 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// Env var overriding the socket path (tests, nested sessions).
 pub const SOCKET_ENV: &str = "RICE_SOCKET";
 
+/// Longest line (request or response, without the newline) either side accepts.
+pub const MAX_LINE: usize = 64 * 1024;
+
+/// `$XDG_RUNTIME_DIR/rice`, else `/tmp/rice-$UID`: the directory [`socket_path`] uses when
+/// `$RICE_SOCKET` is not set. The server keeps it at mode 0700.
+pub(crate) fn default_socket_dir() -> Option<PathBuf> {
+    Some(resolve_socket_dir(std::env::var_os("XDG_RUNTIME_DIR"), rustix::process::getuid().as_raw()))
+}
+
+fn resolve_socket_dir(xdg_runtime_dir: Option<OsString>, uid: u32) -> PathBuf {
+    match xdg_runtime_dir.filter(|d| !d.is_empty()) {
+        Some(dir) => PathBuf::from(dir).join("rice"),
+        None => PathBuf::from(format!("/tmp/rice-{uid}")),
+    }
+}
+
+fn resolve_socket_path(socket: Option<OsString>, xdg_runtime_dir: Option<OsString>, uid: u32) -> PathBuf {
+    match socket.filter(|p| !p.is_empty()) {
+        Some(p) => PathBuf::from(p),
+        None => resolve_socket_dir(xdg_runtime_dir, uid).join("shell.sock"),
+    }
+}
+
 /// `$RICE_SOCKET`, else `$XDG_RUNTIME_DIR/rice/shell.sock`, else `/tmp/rice-$UID/shell.sock`.
 pub fn socket_path() -> PathBuf {
-    if let Some(p) = std::env::var_os(SOCKET_ENV) {
-        return PathBuf::from(p);
-    }
-    match std::env::var_os("XDG_RUNTIME_DIR") {
-        Some(dir) => PathBuf::from(dir).join("rice").join("shell.sock"),
-        None => {
-            let uid = rustix::process::getuid().as_raw();
-            PathBuf::from(format!("/tmp/rice-{uid}")).join("shell.sock")
-        }
-    }
+    resolve_socket_path(
+        std::env::var_os(SOCKET_ENV),
+        std::env::var_os("XDG_RUNTIME_DIR"),
+        rustix::process::getuid().as_raw(),
+    )
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -61,6 +80,18 @@ pub enum IpcError {
     /// The shell answered with [`Response::Error`].
     #[error("rice-shell: {0}")]
     Remote(String),
+}
+
+impl IpcError {
+    /// No shell is listening.
+    pub fn is_not_running(&self) -> bool {
+        matches!(self, Self::NotRunning(_))
+    }
+
+    /// The shell did not answer within [`Client::TIMEOUT`].
+    pub fn is_timeout(&self) -> bool {
+        matches!(self, Self::Io(e) if e.kind() == std::io::ErrorKind::TimedOut)
+    }
 }
 
 // ── requests ──────────────────────────────────────────────────────────────────
@@ -278,6 +309,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn socket_path_resolution() {
+        let os = |s: &str| Some(OsString::from(s));
+        assert_eq!(resolve_socket_path(os("/x/y.sock"), os("/run/user/1000"), 1000), PathBuf::from("/x/y.sock"));
+        assert_eq!(
+            resolve_socket_path(None, os("/run/user/1000"), 1000),
+            PathBuf::from("/run/user/1000/rice/shell.sock")
+        );
+        // Empty variables count as unset.
+        assert_eq!(
+            resolve_socket_path(os(""), os("/run/user/1000"), 1000),
+            PathBuf::from("/run/user/1000/rice/shell.sock")
+        );
+        assert_eq!(resolve_socket_path(None, None, 1234), PathBuf::from("/tmp/rice-1234/shell.sock"));
+        assert_eq!(resolve_socket_path(None, os(""), 1234), PathBuf::from("/tmp/rice-1234/shell.sock"));
+    }
+
+    #[test]
     fn wire_format_is_stable() {
         let cases: Vec<(Request, &str)> = vec![
             (Request::Ping, r#""ping""#),
@@ -303,5 +351,16 @@ mod tests {
         );
         assert_eq!(serde_json::to_string(&Response::Ok).unwrap(), r#""ok""#);
         assert_eq!(serde_json::to_string(&Response::error("x")).unwrap(), r#"{"error":"x"}"#);
+    }
+
+    #[test]
+    fn error_helpers() {
+        assert!(IpcError::NotRunning(PathBuf::from("/x")).is_not_running());
+        assert!(!IpcError::Closed.is_not_running());
+        let timeout = IpcError::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "t"));
+        assert!(timeout.is_timeout());
+        assert!(!IpcError::Closed.is_timeout());
+        assert!(matches!(Response::error("boom").into_result(), Err(IpcError::Remote(m)) if m == "boom"));
+        assert_eq!(Response::Ok.into_result().unwrap(), Response::Ok);
     }
 }

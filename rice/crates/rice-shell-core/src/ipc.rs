@@ -37,7 +37,7 @@ pub fn dispatch(shell: &WeakEntity<Shell>, request: &Request, cx: &mut App) -> R
         },
         Request::Status => handle.status(cx),
         Request::Quit => {
-            cx.defer(|cx| cx.quit());
+            handle.shutdown(cx);
             Response::Ok
         }
         Request::Dismiss => {

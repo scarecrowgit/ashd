@@ -1,0 +1,85 @@
+[2m2026-11-13T18:10:21.639857Z[0m [32m INFO[0m [2mrice_shell_core[0m[2m:[0m config: [] (dock [], apps AppsConfig { terminal: None, browser: None, file_manager: None })
+[2m2026-11-13T18:10:21.658546Z[0m [33m WARN[0m [2mfontdb[0m[2m:[0m Failed to load a font face 0 from '/nix/store/sdcchiz6rh3qv1xh2aysvp88f079vm56-ibm-plex-mono-variable-1.0.0/share/fonts/truetype/._IBM Plex Mono Var-Roman.ttf' cause malformed font.
+[2m2026-11-13T18:10:21.663702Z[0m [33m WARN[0m [2mfontdb[0m[2m:[0m Failed to load a font face 0 from '/nix/store/sdcchiz6rh3qv1xh2aysvp88f079vm56-ibm-plex-mono-variable-1.0.0/share/fonts/truetype/._IBM Plex Mono Var-Italic.ttf' cause malformed font.
+[2m2026-11-13T18:10:21.831277Z[0m [32m INFO[0m [2mgpui_linux::linux::platform[0m[2m:[0m Compositor GPU hint: vendor=0x1002, device=0x73ef (from dev 226:128)
+[2m2026-11-13T18:10:21.832567Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m display DisplayId(4) added: display-4 Size { 1920px × 1080px }
+[2m2026-11-13T18:10:21.833086Z[0m [33m WARN[0m [2mrice_svc_notifications::bus[0m[2m:[0m notifications: Failed to connect to address `unix:path=/tmp/rice-nested.qimihi/bus`: No such file or directory (os error 2)
+[2m2026-11-13T18:10:21.925447Z[0m [33m WARN[0m [2mwgpu_hal::vulkan::instance[0m[2m:[0m GENERAL [Loader Message (0x0)]
+	terminator_CreateInstance: Received return code -9 from call to vkCreateInstance in ICD /nix/store/4cvv9wbvhz36a1fhd9px1rvjr8j61ycr-mesa-26.2.1/lib/libvulkan_dzn.so. Skipping this driver.
+[2m2026-11-13T18:10:21.925475Z[0m [33m WARN[0m [2mwgpu_hal::vulkan::instance[0m[2m:[0m 	objects: (type: INSTANCE, hndl: 0x62107fafeb40, name: ?)
+[2m2026-11-13T18:10:22.036479Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m Found 3 GPU adapter(s):
+[2m2026-11-13T18:10:22.036549Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m   - AMD Radeon RX 6650 XT (RADV NAVI23) (vendor=0x1002, device=0x73ef, backend=Vulkan, type=DiscreteGpu)
+[2m2026-11-13T18:10:22.036554Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m   - AMD Radeon RX 6650 XT (radeonsi, navi23, ACO, DRM 3.64, 6.18.45) (vendor=0x1002, device=0x0000, backend=Gl, type=Other)
+[2m2026-11-13T18:10:22.036558Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m   - llvmpipe (LLVM 21.1.8, 256 bits) (vendor=0x10005, device=0x0000, backend=Vulkan, type=Cpu)
+[2m2026-11-13T18:10:22.036562Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m Testing adapter: AMD Radeon RX 6650 XT (RADV NAVI23) (Vulkan)...
+[2m2026-11-13T18:10:22.833239Z[0m [33m WARN[0m [2mrice_svc_notifications::bus[0m[2m:[0m notifications: Failed to connect to address `unix:path=/tmp/rice-nested.qimihi/bus`: No such file or directory (os error 2)
+[2m2026-11-13T18:10:24.833411Z[0m [33m WARN[0m [2mrice_svc_notifications::bus[0m[2m:[0m notifications: Failed to connect to address `unix:path=/tmp/rice-nested.qimihi/bus`: No such file or directory (os error 2)
+[2m2026-11-13T18:10:24.858756Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m Selected GPU (passed configuration test): AMD Radeon RX 6650 XT (RADV NAVI23) (Vulkan)
+[2m2026-11-13T18:10:24.858818Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m Selected GPU adapter: "AMD Radeon RX 6650 XT (RADV NAVI23)" (Vulkan)
+[2m2026-11-13T18:10:24.993831Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:25.031677Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T18:10:25.080651Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:25.081119Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T18:10:25.081143Z[0m [32m INFO[0m [2mrice_shell_core::ipc[0m[2m:[0m ipc listening on /tmp/rice-nested.qimihi/rice/shell.sock
+[2m2026-11-13T18:10:25.102627Z[0m [32m INFO[0m [2mrice_shell_core[0m[2m:[0m niri ipc connected
+[2m2026-11-13T18:10:25.178984Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:25.179182Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T18:10:25.699262Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T18:10:26.081770Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:26.081965Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T18:10:26.550835Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m frame shape changed ShapeKey { layout: Attached, gap: 0px, rail_w: 64px, bar_h: 46px } -> ShapeKey { layout: Floating, gap: 10px, rail_w: 92px, bar_h: 52px }: recreating frame surfaces
+[2m2026-11-13T18:10:26.580682Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T18:10:26.596919Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed rail on DisplayId(4)
+[2m2026-11-13T18:10:26.612884Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed bar on DisplayId(4)
+[2m2026-11-13T18:10:26.684437Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:26.715605Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T18:10:26.775734Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:26.785130Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T18:10:26.845579Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:26.845858Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T18:10:28.835932Z[0m [33m WARN[0m [2mrice_svc_notifications::bus[0m[2m:[0m notifications: Failed to connect to address `unix:path=/tmp/rice-nested.qimihi/bus`: No such file or directory (os error 2)
+[2m2026-11-13T18:10:35.831431Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T18:10:36.836087Z[0m [33m WARN[0m [2mrice_svc_notifications::bus[0m[2m:[0m notifications: Failed to connect to address `unix:path=/tmp/rice-nested.qimihi/bus`: No such file or directory (os error 2)
+[2m2026-11-13T18:10:44.216684Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:44.216923Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T18:10:44.279140Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m frame shape changed ShapeKey { layout: Floating, gap: 10px, rail_w: 92px, bar_h: 52px } -> ShapeKey { layout: Floating, gap: 10px, rail_w: 60px, bar_h: 54px }: recreating frame surfaces
+[2m2026-11-13T18:10:44.299243Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T18:10:44.315286Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed rail on DisplayId(4)
+[2m2026-11-13T18:10:44.348119Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed bar on DisplayId(4)
+[2m2026-11-13T18:10:44.411087Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:44.435114Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T18:10:44.484998Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:44.493438Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T18:10:44.544737Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:10:44.544961Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T18:10:52.859991Z[0m [33m WARN[0m [2mrice_svc_notifications::bus[0m[2m:[0m notifications: Failed to connect to address `unix:path=/tmp/rice-nested.qimihi/bus`: No such file or directory (os error 2)
+[2m2026-11-13T18:10:53.780851Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T18:11:02.191295Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:11:02.272452Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T18:11:02.335996Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m frame shape changed ShapeKey { layout: Floating, gap: 10px, rail_w: 60px, bar_h: 54px } -> ShapeKey { layout: Floating, gap: 8px, rail_w: 64px, bar_h: 52px }: recreating frame surfaces
+[2m2026-11-13T18:11:02.356701Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T18:11:02.373079Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed rail on DisplayId(4)
+[2m2026-11-13T18:11:02.389826Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed bar on DisplayId(4)
+[2m2026-11-13T18:11:02.478178Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:11:02.489087Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T18:11:02.535680Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:11:02.536370Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T18:11:02.585881Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:11:02.586075Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T18:11:12.033779Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T18:11:20.541939Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:11:20.542171Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T18:11:21.074322Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m frame shape changed ShapeKey { layout: Floating, gap: 8px, rail_w: 64px, bar_h: 52px } -> ShapeKey { layout: Floating, gap: 12px, rail_w: 92px, bar_h: 54px }: recreating frame surfaces
+[2m2026-11-13T18:11:21.094948Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T18:11:21.111555Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed rail on DisplayId(4)
+[2m2026-11-13T18:11:21.129014Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed bar on DisplayId(4)
+[2m2026-11-13T18:11:22.292297Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:11:22.297327Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T18:11:22.404024Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:11:22.552219Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T18:11:22.659733Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:11:22.660044Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T18:11:22.860557Z[0m [33m WARN[0m [2mrice_svc_notifications::bus[0m[2m:[0m notifications: Failed to connect to address `unix:path=/tmp/rice-nested.qimihi/bus`: No such file or directory (os error 2)
+[2m2026-11-13T18:11:32.263537Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T18:11:40.976069Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T18:11:40.976325Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)

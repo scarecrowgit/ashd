@@ -1,0 +1,145 @@
+//! Bar end (desk-05 l.1745–1771 + det-13 session button): "02 code scroll", the
+//! Scroll | Canvas segmented control, │ session button.
+
+use gpui::{
+    App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
+};
+use rice_ipc::{CanvasOp, PanelOp, Request};
+use rice_shell_core::{Panel, PanelContext, PanelId, Placement, Slot};
+use rice_tokens::metrics;
+use rice_ui::{Icon, icon, theme};
+
+use crate::{BoundsStore, caps, geom, ids, is_open, open_look, sep};
+
+#[derive(Default)]
+pub struct BarEndState {}
+
+pub struct BarEndPanel {
+    pub ctx: PanelContext,
+    pub state: BarEndState,
+    bounds: BoundsStore,
+}
+
+impl BarEndPanel {
+    /// (index, name) of the active workspace of this panel's output (focused one if the
+    /// output is unknown).
+    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>)> {
+        let niri = self.ctx.niri.read(cx);
+        let output = self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).and_then(|d| d.output);
+        let ws = match output {
+            Some(o) => niri.active_workspace(&o),
+            None => niri.focused_workspace(),
+        }?;
+        Some((ws.idx, ws.name.clone()))
+    }
+}
+
+impl Panel for BarEndPanel {
+    const ID: PanelId = PanelId("bar-end");
+    const PLACEMENT: Placement = Placement::Frame(Slot::BarEnd);
+
+    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
+        // Only the active workspace label depends on niri: skip window-only churn.
+        cx.observe(&ctx.niri, {
+            let mut last = None;
+            move |this: &mut Self, _, cx| {
+                let now = this.workspace(cx);
+                if now != last {
+                    last = now;
+                    cx.notify();
+                }
+            }
+        })
+        .detach();
+        if let Some(shell) = ctx.shell.entity() {
+            cx.observe(&shell, |_, _, cx| cx.notify()).detach();
+        }
+        Self { ctx, state: BarEndState::default(), bounds: BoundsStore::default() }
+    }
+}
+
+impl Render for BarEndPanel {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx).clone();
+        let (fg, muted, s2) = (t.fg, t.fg_muted, t.surface_2);
+        let ws = self.workspace(cx);
+
+        let label = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(geom::END_LABEL_GAP))
+            .children(ws.as_ref().map(|(idx, _)| caps(format!("{idx:02}"), geom::END_INDEX_SIZE, fg, &t)))
+            .children(ws.and_then(|(_, n)| n).filter(|n| !n.is_empty()).map(|n| caps(n, metrics::type_scale::LABEL.0, muted, &t)))
+            .child(caps("scroll", metrics::type_scale::LABEL.0, muted, &t));
+
+        // Scroll is the only mode the compositor has today. Canvas is offered (it sends
+        // `Request::Canvas(Toggle)` for whoever implements it) but never becomes selected.
+        let segment = |id: &'static str, ic: Icon, text: &'static str, active: bool| {
+            let color = if active { t.on_accent } else { muted };
+            div()
+                .id(id)
+                .h(px(geom::SEG_H))
+                .px(px(geom::SEG_PAD_X))
+                .flex()
+                .items_center()
+                .gap(px(geom::SEG_ICON_GAP))
+                .rounded(t.radius_control)
+                .font_family(t.font_sans.clone())
+                .text_size(px(geom::SEG_TEXT))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(color)
+                .when(active, |d| d.bg(t.accent))
+                .when(!active, |d| d.cursor_pointer().hover(move |s| s.bg(s2)))
+                .child(icon(ic, geom::SEG_ICON).text_color(color))
+                .child(text)
+        };
+        let modes = div()
+            .flex()
+            .flex_none()
+            .gap(px(geom::SEG_PAD))
+            .p(px(geom::SEG_PAD))
+            .border_1()
+            .border_color(t.line)
+            .rounded(t.radius_control)
+            .child(segment("bar-mode-scroll", Icon::Columns, "Scroll", true))
+            .child(segment("bar-mode-canvas", Icon::Canvas, "Canvas", false).on_click(cx.listener(|this, _, _, cx| {
+                this.ctx.shell.request(Request::Canvas(CanvasOp::Toggle), None, cx);
+            })));
+
+        let session_open = is_open(ids::SESSION, &self.ctx, cx);
+        let session = open_look(
+            div()
+                .id("bar-session")
+                .relative()
+                .flex_none()
+                .size(px(geom::SESSION))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(t.radius_control)
+                .cursor_pointer()
+                .when(!session_open, |d| d.hover(move |s| s.bg(s2)))
+                .child(icon(Icon::Power, geom::SESSION_ICON).text_color(fg))
+                .child(self.bounds.track("session"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let anchor = this.bounds.anchor("session", &this.ctx, cx);
+                    this.ctx.shell.request(Request::Session { op: PanelOp::Toggle }, anchor, cx);
+                })),
+            session_open,
+            &t,
+        );
+
+        div()
+            .h_full()
+            .pr(px(metrics::BAR_END_INSET - 4.))
+            .flex()
+            .items_center()
+            .gap(px(geom::END_GAP))
+            .child(label)
+            .child(modes)
+            .child(sep(&t))
+            .child(session)
+    }
+}

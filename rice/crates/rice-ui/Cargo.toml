@@ -15,3 +15,6 @@ gpui.workspace = true
 anyhow.workspace = true
 rust-embed.workspace = true
 unicode-segmentation.workspace = true
+
+[dev-dependencies]
+gpui_platform.workspace = true

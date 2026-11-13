@@ -19,3 +19,7 @@ shlex.workspace = true
 smol.workspace = true
 async-channel.workspace = true
 tracing.workspace = true
+rustix.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

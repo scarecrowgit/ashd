@@ -172,6 +172,33 @@ impl Theme {
         color(rice_tokens::shared().scrim.power)
     }
 
+    /// Primary-button hover fill as drawn on the components page: the accent lifted
+    /// ~7 % in lightness (less for already light accents), then `filter: brightness(1.06)`.
+    pub fn accent_hover(&self) -> Hsla {
+        let lift = 0.07 * ((1.0 - self.accent.l) / 0.4).clamp(0.3, 1.0);
+        let lifted = Hsla { l: (self.accent.l + lift).min(1.0), ..self.accent };
+        shade(lifted, 1.06)
+    }
+
+    /// Primary-button pressed fill: `filter: brightness(.92)`.
+    pub fn accent_pressed(&self) -> Hsla {
+        shade(self.accent, 0.92)
+    }
+
+    /// Keyboard focus ring: 1px outline in `fg`, 2px offset, drawn as two spread shadows
+    /// (`gap` fills the offset with the surface behind the control).
+    pub fn focus_ring(&self, gap: Hsla) -> Vec<BoxShadow> {
+        let ring = |spread: f32, color: Hsla| BoxShadow {
+            color,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(spread),
+            inset: false,
+        };
+        let off = metrics::FOCUS_RING_OFFSET;
+        vec![ring(off + metrics::FOCUS_RING_W, self.fg), ring(off, gap)]
+    }
+
     /// Colour interpolation between two themes (`t` in 0..=1). Non-colour fields come
     /// from `self` before the midpoint and from `to` after it.
     pub fn lerp(&self, to: &Theme, t: f32) -> Theme {
@@ -209,6 +236,12 @@ impl Theme {
     }
 }
 
+/// CSS `filter: brightness(f)` on an sRGB colour (channel multiply, clamped).
+pub fn shade(c: Hsla, f: f32) -> Hsla {
+    let c: Rgba = c.into();
+    Rgba { r: (c.r * f).min(1.0), g: (c.g * f).min(1.0), b: (c.b * f).min(1.0), a: c.a }.into()
+}
+
 /// Install the initial theme (resolved fonts). Call once at startup, before opening
 /// windows.
 pub fn init(name: ThemeName, cx: &mut App) {
@@ -242,7 +275,7 @@ pub fn set_theme(name: ThemeName, animate: bool, cx: &mut App) {
         cx.refresh_windows();
         return;
     }
-    let total = Duration::from_millis(motion::timing::THEME_CROSSFADE);
+    let total = Duration::from_millis(crate::anim::duration_ms(motion::timing::THEME_CROSSFADE));
     let start = Instant::now();
     cx.spawn(async move |cx| {
         loop {
@@ -278,5 +311,32 @@ mod tests {
         assert_eq!(t.rail_w, px(metrics::RAIL_W));
         let mid = t.lerp(&Theme::get(ThemeName::Ink), 0.5);
         assert_eq!(mid.name, ThemeName::Ink);
+    }
+
+    #[test]
+    fn crossfade_lerp_endpoints_and_midpoint_swap() {
+        let (a, b) = (Theme::get(ThemeName::Ash), Theme::get(ThemeName::Dusk));
+        assert_eq!(a.lerp(&b, 0.0).bg, a.bg);
+        assert_eq!(a.lerp(&b, 1.0).accent, b.accent);
+        let before = a.lerp(&b, 0.49);
+        let after = a.lerp(&b, 0.51);
+        // fonts / radii / shape swap at the midpoint, colours are continuous
+        assert_eq!((before.font_sans.clone(), before.radius_panel, before.rail_w), (a.font_sans.clone(), a.radius_panel, a.rail_w));
+        assert_eq!((after.font_sans.clone(), after.radius_panel, after.rail_w), (b.font_sans.clone(), b.radius_panel, b.rail_w));
+        let (x, y): (Rgba, Rgba) = (before.accent.into(), after.accent.into());
+        assert!((x.r - y.r).abs() < 0.03);
+        let q: Rgba = a.lerp(&b, 0.5).bg.into();
+        let (p0, p1): (Rgba, Rgba) = (a.bg.into(), b.bg.into());
+        assert!((q.r - (p0.r + p1.r) / 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn primary_hover_and_pressed() {
+        let t = Theme::get(ThemeName::Ash);
+        let hover: Rgba = t.accent_hover().into();
+        let acc: Rgba = t.accent.into();
+        let pressed: Rgba = t.accent_pressed().into();
+        assert!(hover.r > acc.r && pressed.r < acc.r);
+        assert_eq!(t.focus_ring(t.surface).len(), 2);
     }
 }

@@ -88,3 +88,43 @@ pub mod icon_size {
 pub const CONTROL_H: f32 = 30.0;
 pub const INPUT_H: f32 = 34.0;
 pub const ROW_H: f32 = 30.0;
+
+// ── component sizes (docs/design/pages/sys-04-components-ash.html) ────────────
+
+/// Text button height; the small variant; the square icon button.
+pub const BUTTON_H: f32 = 32.0;
+pub const BUTTON_SM_H: f32 = 26.0;
+pub const ICON_BUTTON: f32 = 32.0;
+/// Toggle: 34×18 incl. 1px border, 12×12 knob, 2px inset.
+pub const TOGGLE_W: f32 = 34.0;
+pub const TOGGLE_H: f32 = 18.0;
+pub const TOGGLE_KNOB: f32 = 12.0;
+/// Checkbox / radio box.
+pub const CHECK: f32 = 14.0;
+/// Slider: 4px track, 2×14 thumb. Meter: 40×4.
+pub const SLIDER_TRACK_H: f32 = 4.0;
+pub const SLIDER_THUMB_W: f32 = 2.0;
+pub const SLIDER_THUMB_H: f32 = 14.0;
+pub const METER_W: f32 = 40.0;
+pub const METER_H: f32 = 4.0;
+/// Segmented control button height (inside a 2px padded, 1px bordered box).
+pub const SEGMENT_H: f32 = 28.0;
+/// Tab height (2px accent underline).
+pub const TAB_H: f32 = 34.0;
+pub const BADGE_H: f32 = 22.0;
+pub const STATUS_DOT: f32 = 6.0;
+/// Menu: 240 wide, 4px padding, 30px rows.
+pub const MENU_W: f32 = 240.0;
+pub const MENU_PAD: f32 = 4.0;
+pub const MENU_ROW_H: f32 = 30.0;
+/// Rich list row (icon, mono text, trailing label).
+pub const RICH_ROW_H: f32 = 40.0;
+/// Progress bar heights.
+pub const PROGRESS_THIN: f32 = 2.0;
+pub const PROGRESS_MID: f32 = 3.0;
+pub const PROGRESS_THICK: f32 = 4.0;
+/// Toast card width on the components page (notification toasts use [`TOAST_W`]).
+pub const TOAST_CARD_W: f32 = 360.0;
+/// Keyboard focus ring: 1px outline, 2px offset.
+pub const FOCUS_RING_W: f32 = 1.0;
+pub const FOCUS_RING_OFFSET: f32 = 2.0;

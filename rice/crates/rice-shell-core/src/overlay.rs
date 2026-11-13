@@ -43,6 +43,15 @@ pub(crate) struct HitState {
     applied: Option<Vec<Bounds<Pixels>>>,
 }
 
+/// Drop the hit rects recorded for a window that is going away.
+pub(crate) fn forget_window(id: WindowId, cx: &mut App) {
+    if let Some(h) = cx.try_global::<HitRegions>()
+        && h.by_window.contains_key(&id)
+    {
+        cx.global_mut::<HitRegions>().by_window.remove(&id);
+    }
+}
+
 /// Wrap the interactive part of a passive-overlay panel (a toast, the OSD, a flyout):
 /// its bounds are added to the passive surface's input region every frame. Outside all
 /// hit areas the passive overlay is click-through.
@@ -135,10 +144,16 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, _window: &mut Window, cx: &mu
         })
         .unzip();
     let shell = root.shell.clone();
+    // Deferred: these handlers run inside this very window's event dispatch, where
+    // `remove_window` on it cannot run (the window is checked out) — closing inline left a
+    // zombie Exclusive-keyboard layer surface that swallowed all input.
     let dismiss = move |cx: &mut App| {
-        if let Some(s) = shell.upgrade() {
-            close_modal(&s, cx);
-        }
+        let shell = shell.clone();
+        cx.defer(move |cx| {
+            if let Some(s) = shell.upgrade() {
+                close_modal(&s, cx);
+            }
+        });
     };
     let dismiss2 = dismiss.clone();
     div()
@@ -169,6 +184,10 @@ pub(crate) fn open_modal(shell: &Entity<Shell>, panel: PanelId, anchor: Option<M
         let Some(display) = s.focused_display(cx) else { return };
         (instance, display, s.modal.clone())
     };
+    // A bar button dispatching through `ShellHandle::request` supplies the anchor.
+    let anchor = anchor.or(shell.read(cx).request_anchor);
+    let on = display;
+    tracing::debug!("open modal {panel} on {on:?} anchor {anchor:?}");
 
     if let Some(prev) = prev {
         if prev.panel == panel && prev.display == display {

@@ -1,16 +1,26 @@
-//! `cargo xtask <task>` — verification tooling (owner: verification).
+//! `cargo xtask <task>` — the project's test harness (owner: verification). All Rust, no
+//! shell scripts. See `xtask/README.md`.
 //!
-//! - `nested [-- cmd…]`: start the headless sway → niri session
-//!   (`xtask/scripts/nested-session.sh`), run rice-shell in it.
-//! - `shot-check <page>`: screenshot the nested session and compare regions against the
-//!   reference geometry in docs/design/pages.
-//!
-//! M0: stub.
+//! - `nested start|stop|env|run|list|gc`: the headless sway → niri session
+//! - `shot`: screenshot of a nested session
+//! - `shot-check`: rice-shell frame geometry and token colours, by pixel probes
+//! - `smoke`: every IPC request, shell liveness, a screenshot per step
+//! - `ci`: check, clippy, test, shot-check, smoke
+
+mod check;
+mod ci;
+mod harness;
+mod nested;
+mod shot;
+mod smoke;
+mod util;
+
+use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "xtask")]
+#[command(name = "xtask", about = "rice verification harness")]
 struct Args {
     #[command(subcommand)]
     task: Task,
@@ -18,18 +28,43 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Task {
-    /// Run a command in the headless nested niri session.
+    /// Headless nested niri session (sway headless → niri winit).
     Nested {
-        #[arg(trailing_var_arg = true)]
-        cmd: Vec<String>,
+        #[command(subcommand)]
+        cmd: nested::Cmd,
     },
-    /// Compare a nested-session screenshot with a design page.
-    ShotCheck { page: String },
+    /// Screenshot of a nested session's output.
+    Shot(shot::ShotArgs),
+    /// Start rice-shell in a nested session and check frame geometry / token colours.
+    ShotCheck(check::CheckArgs),
+    /// Drive every IPC request against rice-shell in a nested session.
+    Smoke(smoke::SmokeArgs),
+    /// check + clippy + test + shot-check + smoke.
+    Ci(ci::CiArgs),
 }
 
-fn main() -> anyhow::Result<()> {
-    match Args::parse().task {
-        Task::Nested { cmd } => anyhow::bail!("xtask nested {cmd:?}: not implemented yet; use xtask/scripts/nested-session.sh"),
-        Task::ShotCheck { page } => anyhow::bail!("xtask shot-check {page}: not implemented yet"),
+fn main() -> ExitCode {
+    let result = match Args::parse().task {
+        Task::Nested { cmd } => nested::dispatch(cmd),
+        Task::Shot(a) => shot::dispatch(a),
+        Task::ShotCheck(a) => check::dispatch(a),
+        Task::Smoke(a) => smoke::dispatch(a),
+        Task::Ci(a) => ci::dispatch(a),
+    };
+    match result {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("xtask: {e:#}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn cli_definition_is_valid() {
+        use clap::CommandFactory;
+        super::Args::command().debug_assert();
     }
 }

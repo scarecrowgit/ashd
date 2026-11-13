@@ -17,3 +17,4 @@ rice-ipc.workspace = true
 rice-svc-notifications.workspace = true
 rice-tokens.workspace = true
 chrono.workspace = true
+image.workspace = true

@@ -54,7 +54,7 @@ EOF
         WAYLAND_DISPLAY=wayland-1 RUST_LOG=${NIRI_LOG:-niri=info} \
             setsid "$NIRI" -c "$root/niri.kdl" >"$root/niri.log" 2>&1 &
         echo $! >"$root/niri.pid"
-        for _ in $(seq 100); do ls "$root"/niri.wayland-*.sock >/dev/null 2>&1 && break; sleep 0.1; done
+        for _ in $(seq 600); do ls "$root"/niri.wayland-*.sock >/dev/null 2>&1 && break; sleep 0.1; done
     )
     niri_sock=$(ls "$root"/niri.wayland-*.sock 2>/dev/null | head -1 || true)
     [ -n "$niri_sock" ] || { echo "niri did not start, see $root/niri.log" >&2; exit 1; }
@@ -69,6 +69,10 @@ export HOME='$root/home'
 export XDG_CONFIG_HOME='$root/home/.config'
 export XDG_STATE_HOME='$root/home/.local/state'
 export XDG_DATA_HOME='$root/home/.local/share'
+export RICE_NESTED=1
+export RICE_FAKE_POWER=1
+export RICE_NO_RELOAD=1
+export PULSE_SERVER='unix:$root/no-pulse'
 $(cat "$root/dbus.env")
 # sway (parent) socket, for grim of the whole headless output:
 export RICE_PARENT_WAYLAND_DISPLAY='wayland-1'

@@ -9,6 +9,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# DEBUG ONLY: replace PAM with a comparison against $RICE_LOCK_TEST_PASSWORD so the nested
+# test session can unlock. A release build with it is a compile_error! (src/pam.rs). Never
+# enable it in the Nix build.
+test-auth = []
+
 [dependencies]
 rice-gfx.workspace = true
 rice-lockui.workspace = true
@@ -16,9 +22,14 @@ rice-tokens.workspace = true
 anyhow.workspace = true
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true
+wayland-backend.workspace = true
 wayland-protocols.workspace = true
 calloop.workspace = true
 pam-client.workspace = true
 zeroize.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+zbus.workspace = true
+smol.workspace = true
+nix.workspace = true
+rustix.workspace = true

@@ -1,0 +1,103 @@
+# xtask — the rice test harness
+
+All tooling is Rust (project rule: no bash/python helper scripts). Run inside the dev shell:
+
+    nix-shell rice/shell.nix --run 'cd rice && cargo xtask <task> …'
+
+(`cargo xtask` is the alias from `rice/.cargo/config.toml`; `xtask` builds with `-p xtask`
+only, it does not wait for the rest of the workspace.)
+
+## Nested session
+
+Headless sway (wlroots headless backend) → niri (winit) with `assets/nested-niri.kdl`, in
+a private `XDG_RUNTIME_DIR` (`/tmp/rice-nested.XXXXXX`, mode 0700). Same root layout and
+`env` contract as the old `scripts/nested-session.sh` (which the integrator removes; the
+KDL now lives in `xtask/assets/`).
+
+| command | what |
+|---|---|
+| `nested start [--size 1920x1080] [--with-bus] [--theme ash]` | start, print the root (`root=$(cargo xtask nested start)`); `source "$root/env"` |
+| `nested env <root>` | print the `export …` lines (`eval "$(cargo xtask nested env $root)"`) |
+| `nested run [--keep] [--size …] [--with-bus] -- <cmd…>` | start, run `cmd` inside, tear down; exit code = the command's |
+| `nested stop <root> [--keep]` | kill everything started in the session, remove the root |
+| `nested list` | roots, alive / dead, pids, age |
+| `nested gc` | remove roots of dead sessions (never a live or just-starting one) |
+
+Environment inside a session (`env`, `run`, and every process xtask starts):
+`XDG_RUNTIME_DIR=$root`, `WAYLAND_DISPLAY` (niri's socket), `NIRI_SOCKET`,
+`RICE_STATE_DIR=$root/rice-state`, `HOME`/`XDG_{CONFIG,STATE,DATA}_HOME` under
+`$root/home`, `RICE_NESTED=1`, `RICE_FAKE_POWER=1` (logind / power panels log instead of
+rebooting the real machine), `RICE_NO_RELOAD=1` (theme switching never signals the real
+kitty/niri), `PULSE_SERVER=unix:$root/no-pulse` (no path to real audio), `RICE_PARENT_WAYLAND_DISPLAY` (sway's
+socket, for `grim`), and with `--with-bus` `DBUS_SESSION_BUS_ADDRESS` of a private
+`dbus-daemon --session` (`$root/bus`, no bus-activation directories). **Scrubbed** (removed
+from every child, and `unset` in `env`): `WAYLAND_DISPLAY` of the live desktop, `DISPLAY`,
+`WAYLAND_SOCKET`, `NIRI_SOCKET`, `SWAYSOCK`, `DBUS_SESSION_BUS_ADDRESS`, `RICE_SOCKET`,
+other `PULSE_*`, `PIPEWIRE_*`, `XAUTHORITY`, activation tokens. Without `--with-bus`
+`DBUS_SESSION_BUS_ADDRESS` is unset (services report `available: false`).
+
+Teardown: sway/niri/dbus are process-group leaders; teardown SIGTERMs, then SIGKILLs the
+pid-file groups **and every process whose environment carries the root as
+`XDG_RUNTIME_DIR`** (so nothing a test spawned survives), then removes the root. It runs
+on normal exit, on error/panic (drop guard), and on SIGINT/SIGTERM/SIGHUP. Children of
+`run`/`shot-check`/`smoke` also get `PR_SET_PDEATHSIG(SIGKILL)`, so they die even if xtask
+is SIGKILLed; `nested gc` cleans the leftover roots.
+
+## Screenshots
+
+`cargo xtask shot [--out png] [--root dir] [--via grim|niri]` — screenshot of the session
+(`--root` defaults to `$XDG_RUNTIME_DIR` when it is a session, else the only live one).
+`grim` captures sway's headless output (the whole 1920x1080); `niri` uses niri's
+`screenshot-screen --path` action. Output is decoded with the `image` crate. Default
+`rice/target-notes/shot.png`.
+
+## shot-check
+
+`cargo xtask shot-check [--theme ash|ink|midnight|moss|dusk|all] [--no-build] [--keep]`
+
+Builds `rice-shell` and `rice`, starts a session and the shell, waits for `rice ping`, and
+asserts, per theme (`all` switches live with `rice theme set <t> --no-reload`, also
+rewriting the nested niri background):
+
+- `rice status`: theme, `niri_connected`, no modal, surfaces rail / bar / scratchpad with
+  the sizes from the theme's `Shape` (Ash: rail 64x1034, bar 1920x46, scratchpad 340x1034;
+  floating themes inset by `gap`);
+- pixels (exact token colours): main area = `bg`, rail / bar / status / scratchpad fill =
+  `surface`, 1px borders = `line` (or `frame`), accent pixels in the rail, plus *measured*
+  widths from the image (rail width, bar height, status width 560 with its right border,
+  scratchpad 340), with the scratchpad shown (`rice scratch show`) and hidden;
+- the shell is still running and logged no panic.
+
+Prints PASS/FAIL per probe, exits non-zero on any failure. Saves
+`target-notes/check-<theme>.png`, `check-<theme>-annotated.png` (probe points: green pass,
+red fail) and `check-<theme>-noscratch.png`.
+
+## smoke
+
+`cargo xtask smoke [--no-build] [--skip <step>] [--include-lock] [--keep]`
+
+Nested session **with private bus**; every `rice` command that talks to the shell
+(`ping status launcher[--mode calc] quick-settings session notifications clipboard
+cheatsheet dismiss osd volume ±N|mute, mic-mute, brightness scratch toggle|hide|show
+canvas … theme get|cycle|set app quit`, finally `quit-shell`; `lock` only with
+`--include-lock` because it locks the nested session). Each answer is classified `ok`,
+`not-impl` (documented "no panel handles `x` yet") or `FAIL`; after each step the shell must
+be alive with no new panic (and `smoke` refuses to start unless `RICE_FAKE_POWER=1` and `RICE_NO_RELOAD=1` are in the shell's own environment), and shell-core-guaranteed state is verified (modal open/closed,
+scratchpad surface, theme). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
+table; exit 1 on any FAIL, dead shell or panic.
+
+## ci
+
+`cargo xtask ci [--fast]`: `cargo check --workspace --all-targets`,
+`cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, then
+build + `shot-check` + `smoke` (`--fast` skips the nested steps). Summary table, exit 1 if
+anything failed (all steps always run).
+
+## Notes for agents
+
+- Run anything with a window only through these commands or `nested run` — never on the
+  live desktop.
+- `cargo xtask nested run -- true` is the quickest "is the nested stack healthy" check.
+- Extra tools are looked up as `$SWAY`, `$NIRI`, `$DBUS_DAEMON`, `$GRIM`, then `PATH`, then
+  `nix-build '<nixpkgs>' -A <pkg>`.
+- Failure artefacts: `target-notes/{check,smoke}-shell.log` (the shell's stderr).

@@ -23,3 +23,6 @@ emojis.workspace = true
 ignore.workspace = true
 dirs.workspace = true
 shlex.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

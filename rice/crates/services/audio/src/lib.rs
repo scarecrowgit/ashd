@@ -1,13 +1,32 @@
-//! Audio: PulseAudio / pipewire-pulse sinks and sources, volume and mute. No GPUI.
+//! Audio: PulseAudio / pipewire-pulse sinks, sources, volume and mute. No GPUI.
 //!
 //! Contract (ARCHITECTURE.md "Services"): `start() -> (Handle, Receiver<AudioState>)`,
 //! newest-snapshot channel. Commands are fire-and-forget; the resulting change comes
-//! back as a new `AudioState`. Owner: quick settings.
+//! back as a new `AudioState` (the model is updated optimistically, so repeated
+//! `step_volume` calls compose before the server answers). Owner: quick settings.
 //!
-//! Testing: the nested session shares the user's pulse server — reading is fine, but
-//! never change volumes from automated tests.
+//! Layout: `model` is the pure core (commands → actions, volume maths; unit-tested),
+//! `pulse` the libpulse backend (threaded mainloop; its callbacks only post events).
+//! The service reconnects with a back-off when the server goes away and publishes
+//! `available: false` meanwhile. It never autospawns a pulse daemon.
+//!
+//! Testing: the nested session may share the user's pulse server — reading is fine, but
+//! never send mutating commands to it from automated tests. `tests/private_server.rs`
+//! drives a throw-away `pulseaudio` with null sinks instead (opt-in, see there).
+
+mod model;
+mod pulse;
+
+use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
+use libpulse_binding::context::State as PaState;
+use smol::future::or;
+
+use crate::{
+    model::Model,
+    pulse::{Event, Pulse},
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum DeviceKind {
@@ -21,7 +40,7 @@ pub enum DeviceKind {
     Microphone,
 }
 
-/// A sink (output) or source (input).
+/// A sink (output) or source (input). Monitor sources are not listed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Device {
     /// Pulse index (changes when the device is re-added).
@@ -35,6 +54,8 @@ pub struct Device {
     pub muted: bool,
     pub is_default: bool,
     pub kind: DeviceKind,
+    /// Description of the active port ("Headphones", "HDMI / DisplayPort 3"), if any.
+    pub port: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -107,19 +128,140 @@ impl Handle {
     }
 }
 
-/// Spawn the `rice-svc-audio` thread (libpulse threaded mainloop + command loop).
+/// Spawn the `rice-svc-audio` thread (libpulse threaded mainloop + command loop). The
+/// server is the default one (`$PULSE_SERVER`, else the user's runtime dir).
 pub fn start() -> (Handle, Receiver<AudioState>) {
+    start_with_server(None)
+}
+
+/// Like [`start`], for an explicit server address (`unix:/path/native`, tests).
+pub fn start_with_server(server: Option<String>) -> (Handle, Receiver<AudioState>) {
     let (tx, rx) = async_channel::unbounded();
     let (state_tx, state_rx) = async_channel::bounded(1);
     std::thread::Builder::new()
         .name("rice-svc-audio".into())
-        .spawn(move || smol::block_on(run(rx, state_tx)))
+        .spawn(move || smol::block_on(run(rx, state_tx, server)))
         .expect("spawn rice-svc-audio");
     (Handle { tx }, state_rx)
 }
 
-async fn run(_commands: Receiver<Command>, state: Sender<AudioState>) {
-    // M0 stub (owner: quick settings): connect with libpulse-binding, subscribe to
-    // sink/source/server events, publish snapshots with `state.force_send(..)`.
-    let _ = state.force_send(AudioState::default());
+const RETRY_MIN: Duration = Duration::from_millis(500);
+const RETRY_MAX: Duration = Duration::from_secs(5);
+
+enum End {
+    /// Every `Handle` is gone: stop the service.
+    Closed,
+    /// The server went away (or never answered): reconnect.
+    Lost,
+}
+
+async fn run(commands: Receiver<Command>, state: Sender<AudioState>, server: Option<String>) {
+    let mut model = Model::default();
+    let _ = state.force_send(model.state());
+    let mut backoff = RETRY_MIN;
+    loop {
+        // Commands queued while there is no server are meaningless afterwards.
+        while commands.try_recv().is_ok() {}
+        match session(&commands, &state, &mut model, server.as_deref()).await {
+            End::Closed => return,
+            End::Lost => {}
+        }
+        if model.available {
+            backoff = RETRY_MIN;
+        }
+        model = Model::default();
+        let _ = state.force_send(model.state());
+        // Wait before reconnecting, but notice when the last handle is dropped.
+        let closed = or(
+            async {
+                smol::Timer::after(backoff).await;
+                false
+            },
+            async {
+                loop {
+                    if commands.recv().await.is_err() {
+                        return true;
+                    }
+                }
+            },
+        )
+        .await;
+        if closed {
+            return;
+        }
+        backoff = (backoff * 2).min(RETRY_MAX);
+    }
+}
+
+enum Wake {
+    Command(Result<Command, async_channel::RecvError>),
+    Event(Result<Event, async_channel::RecvError>),
+}
+
+/// One connection's lifetime.
+async fn session(commands: &Receiver<Command>, state: &Sender<AudioState>, model: &mut Model, server: Option<&str>) -> End {
+    let (ev_tx, ev_rx) = async_channel::unbounded::<Event>();
+    let mut pulse = match Pulse::connect(server, ev_tx.clone()) {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::debug!("audio: {e}");
+            return End::Lost;
+        }
+    };
+    let (mut got_sinks, mut got_sources, mut got_defaults) = (false, false, false);
+    loop {
+        let wake = or(async { Wake::Command(commands.recv().await) }, async { Wake::Event(ev_rx.recv().await) }).await;
+        match wake {
+            Wake::Command(Err(_)) => return End::Closed,
+            Wake::Command(Ok(cmd)) => {
+                let actions = model.apply(cmd);
+                if !actions.is_empty() {
+                    for a in actions {
+                        pulse.exec(a);
+                    }
+                    let _ = state.force_send(model.state());
+                }
+            }
+            Wake::Event(Err(_)) => return End::Lost,
+            Wake::Event(Ok(ev)) => {
+                match ev {
+                    Event::StateChanged => match pulse.state() {
+                        PaState::Ready => {
+                            tracing::debug!("audio: connected");
+                            pulse.subscribe();
+                            pulse.refresh(&ev_tx);
+                        }
+                        PaState::Failed | PaState::Terminated => {
+                            tracing::debug!("audio: connection lost");
+                            return End::Lost;
+                        }
+                        _ => {}
+                    },
+                    Event::Changed => {
+                        pulse.refresh(&ev_tx);
+                    }
+                    Event::Sinks(v) => {
+                        model.sinks = v;
+                        got_sinks = true;
+                    }
+                    Event::Sources(v) => {
+                        model.sources = v;
+                        got_sources = true;
+                    }
+                    Event::Defaults { sink, source } => {
+                        model.default_sink = sink;
+                        model.default_source = source;
+                        got_defaults = true;
+                    }
+                }
+                // `available` only once the first full picture is in.
+                if got_sinks && got_sources && got_defaults {
+                    model.available = true;
+                }
+                if model.available {
+                    let _ = state.force_send(model.state());
+                }
+            }
+        }
+    }
 }

@@ -11,22 +11,26 @@
 //! })
 //! ```
 
+pub mod apps;
+pub mod config;
 mod ipc;
 mod overlay;
 mod panel;
 mod shell;
+mod signals;
 mod surfaces;
 
 use std::{collections::HashMap, path::PathBuf};
 
 use async_channel::Receiver;
 use gpui::{App, AppContext as _, Entity, QuitMode};
+pub use config::{AppsConfig, ShellConfig, config};
 pub use ipc::dispatch;
 pub use overlay::{ModalDismiss, hit_area};
 pub use panel::{ModalAnchor, ModalStyle, Panel, PanelContext, PanelId, PanelInstance, PanelRegistry, Placement, Slot};
 use rice_tokens::ThemeName;
 pub use shell::{ModalState, Service, Services, Shell, ShellHandle};
-pub use surfaces::{DisplayInfo, SurfaceKind, SurfaceRoot, layer_options, output_uuid};
+pub use surfaces::{DisplayInfo, ShapeKey, SurfaceKind, SurfaceRoot, layer_options, output_uuid};
 
 /// Startup options (`rice-shell --help`).
 #[derive(Clone, Debug)]
@@ -39,28 +43,36 @@ pub struct ShellOptions {
     /// Start the D-Bus / pulse / sysinfo service threads. Off: panels get default states
     /// and disconnected handles (for screenshots and tests).
     pub services: bool,
-    /// Show the scratchpad at startup.
+    /// Show the scratchpad at startup. Default `false` in M1 (the scratchpad panel arrives
+    /// in M2; `rice scratch toggle` still shows the placeholder surface).
     pub scratch_visible: bool,
 }
 
 impl Default for ShellOptions {
     fn default() -> Self {
-        Self { theme: None, socket: None, ipc: true, services: true, scratch_visible: true }
+        Self { theme: None, socket: None, ipc: true, services: true, scratch_visible: false }
     }
 }
 
 /// Run the shell until `Request::Quit` (or `cx.quit()`). Fails fast — before any window
 /// opens — if another shell already serves the IPC socket.
 pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> anyhow::Result<()> {
+    // First, before any thread exists (async-io, GPUI, services): SIGTERM/SIGINT/SIGHUP
+    // are blocked process-wide and received by one thread (clean shutdown / reload).
+    let signals = signals::install();
+
     let mut registry = PanelRegistry::default();
     register(&mut registry);
 
-    let server = if options.ipc {
-        let path = options.socket.clone().unwrap_or_else(rice_ipc::socket_path);
-        Some(rice_ipc::Server::bind(&path).map_err(|e| anyhow::anyhow!("ipc socket {}: {e}", path.display()))?)
-    } else {
-        None
+    let socket = options.ipc.then(|| options.socket.clone().unwrap_or_else(rice_ipc::socket_path));
+    let server = match &socket {
+        Some(path) => {
+            Some(rice_ipc::Server::bind(path).map_err(|e| anyhow::anyhow!("ipc socket {}: {e}", path.display()))?)
+        }
+        None => None,
     };
+    let shell_config = ShellConfig::load();
+    tracing::info!("config: {:?} (dock {:?}, apps {:?})", shell_config.sources, shell_config.dock, shell_config.apps);
 
     gpui_platform::application()
         .with_assets(rice_ui::Assets)
@@ -69,6 +81,7 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
             rice_ui::init(options.theme.unwrap_or_else(rice_tokens::state::current_theme), cx);
+            cx.set_global(shell_config);
             overlay::bind_keys(cx);
             let services = start_services(options.services, cx);
             let shell = cx.new(|_| Shell {
@@ -78,6 +91,11 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
                 displays: HashMap::new(),
                 modal: None,
                 scratch_visible: options.scratch_visible,
+                request_anchor: None,
+                shape: None,
+                socket,
+                niri_connected: false,
+                shutting_down: false,
             });
             // Panels are built outside any Shell update: their `new` may read the shell.
             let ctx = PanelContext {
@@ -90,7 +108,9 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
             let modal_panels = registry.build(|p| matches!(p, Placement::Modal(_)), &ctx, cx);
             shell.update(cx, |s, _| s.modal_panels = modal_panels);
             surfaces::sync_displays(&shell, cx);
+            surfaces::sync_shape(&shell, cx);
 
+            // Display hotplug: create / destroy per-output surfaces and panels.
             let weak = shell.downgrade();
             cx.observe_displays(move |_, cx| {
                 if let Some(s) = weak.upgrade() {
@@ -98,11 +118,34 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
                 }
             })
             .detach();
-            // Output names come from niri (display uuid = v5(output name)).
+            // Output names come from niri (display uuid = v5(output name)); after a niri
+            // IPC reconnect the fresh state re-maps them.
             let weak = shell.downgrade();
-            cx.observe(&services.niri.state, move |_, cx| {
-                if let Some(s) = weak.upgrade() {
-                    surfaces::sync_displays(&s, cx);
+            cx.observe(&services.niri.state, move |niri, cx| {
+                let Some(s) = weak.upgrade() else { return };
+                let connected = niri.read(cx).connected;
+                if s.read(cx).niri_connected != connected {
+                    if connected {
+                        tracing::info!("niri ipc connected");
+                    } else {
+                        tracing::warn!("niri ipc disconnected (rice-niri reconnects with backoff)");
+                    }
+                    s.update(cx, |s, cx| {
+                        s.niri_connected = connected;
+                        cx.notify();
+                    });
+                }
+                surfaces::sync_displays(&s, cx);
+            })
+            .detach();
+            // Theme switch: a different frame Shape (rail width, bar height, floating
+            // gap) needs new frame surfaces. `set_theme` swaps the shape at the
+            // crossfade midpoint; recreate outside the global update.
+            let weak = shell.downgrade();
+            cx.observe_global::<rice_ui::Theme>(move |cx| {
+                let Some(s) = weak.upgrade() else { return };
+                if s.read(cx).shape != Some(ShapeKey::of(rice_ui::theme(cx))) {
+                    cx.defer(move |cx| surfaces::sync_shape(&s, cx));
                 }
             })
             .detach();
@@ -110,10 +153,39 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
             if let Some(server) = server {
                 ipc::serve(server, shell.downgrade(), cx);
             }
+            if let Some(rx) = signals {
+                signals::listen(rx, shell.downgrade(), cx);
+            }
             // The app owns the root entity for the whole run (windows/panels hold weak refs).
             cx.set_global(ShellGlobal(shell));
         });
     Ok(())
+}
+
+/// Clean shutdown: dismiss the modal (`on_close`), close every surface of every display
+/// (overlays first, bar last), remove the IPC socket, quit the app.
+pub(crate) fn shutdown(shell: &Entity<Shell>, cx: &mut App) {
+    if shell.read(cx).shutting_down {
+        return;
+    }
+    tracing::info!("shutting down");
+    overlay::close_modal(shell, cx);
+    shell.update(cx, |s, _| s.shutting_down = true);
+    let ids: Vec<_> = shell.read(cx).displays.keys().copied().collect();
+    for id in ids {
+        for kind in [SurfaceKind::OverlayModal, SurfaceKind::OverlayPassive, SurfaceKind::Scratchpad, SurfaceKind::Rail, SurfaceKind::Bar] {
+            surfaces::close_surface(shell, id, kind, cx);
+        }
+    }
+    if let Some(path) = shell.read(cx).socket.clone() {
+        let _ = std::fs::remove_file(&path);
+    }
+    // Let the surface removals and the last IPC response reach the wire first.
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(std::time::Duration::from_millis(50)).await;
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
 }
 
 /// Strong handle to the root [`Shell`] entity, owned by the app.

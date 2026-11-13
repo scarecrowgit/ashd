@@ -34,50 +34,78 @@ pub struct NiriState {
 }
 
 impl NiriState {
-    /// Apply one event using niri-ipc's reducers. Returns `true` if the event changed
-    /// workspaces (callers refresh [`Self::outputs`] then).
+    /// Apply one event using niri-ipc's reducers. Never panics: events that refer to
+    /// workspaces / windows / casts we do not know (niri-ipc's own reducers `expect()` them)
+    /// are ignored or trimmed — they happen when an event overtakes the one that announces
+    /// its subject, see the niri-ipc docs.
+    ///
+    /// Returns `true` if the event may have changed the set of outputs (workspaces were
+    /// replaced, or the config was (re)loaded): callers then refresh [`Self::outputs`],
+    /// which have no event of their own.
     pub fn apply(&mut self, event: Event) -> bool {
-        let workspaces_changed = matches!(event, Event::WorkspacesChanged { .. });
+        let Some(event) = self.sanitize(event) else { return false };
+        let outputs_may_change = matches!(event, Event::WorkspacesChanged { .. } | Event::ConfigLoaded { .. });
 
         let mut ws = WorkspacesState { workspaces: std::mem::take(&mut self.workspaces) };
         let rest = ws.apply(event);
         self.workspaces = ws.workspaces;
-        let Some(event) = rest else { return workspaces_changed };
+        let Some(event) = rest else { return outputs_may_change };
 
         let mut win = WindowsState { windows: std::mem::take(&mut self.windows) };
         let rest = win.apply(event);
         self.windows = win.windows;
-        let Some(event) = rest else { return false };
+        let Some(event) = rest else { return outputs_may_change };
 
         let mut kb = KeyboardLayoutsState { keyboard_layouts: self.keyboard_layouts.take() };
         let rest = kb.apply(event);
         self.keyboard_layouts = kb.keyboard_layouts;
-        let Some(event) = rest else { return false };
+        let Some(event) = rest else { return outputs_may_change };
 
         let mut ov = OverviewState { is_open: self.overview_open };
         let rest = ov.apply(event);
         self.overview_open = ov.is_open;
-        let Some(event) = rest else { return false };
+        let Some(event) = rest else { return outputs_may_change };
 
         let mut cfg = ConfigState { failed: self.config_failed };
         let rest = cfg.apply(event);
         self.config_failed = cfg.failed;
-        let Some(event) = rest else { return false };
+        let Some(event) = rest else { return outputs_may_change };
 
         let mut casts = CastsState { casts: std::mem::take(&mut self.casts) };
         let rest = casts.apply(event);
         self.casts = casts.casts;
-        let Some(event) = rest else { return false };
+        let Some(event) = rest else { return outputs_may_change };
 
         let mut tp = TouchpadState { on: self.touchpad_on };
         let rest = tp.apply(event);
         self.touchpad_on = tp.on;
-        let Some(event) = rest else { return false };
+        let Some(event) = rest else { return outputs_may_change };
 
         if let Event::ScreenshotCaptured { path } = event {
             self.last_screenshot = path;
         }
-        false
+        outputs_may_change
+    }
+
+    /// Drop the parts of `event` that would make niri-ipc's reducers panic.
+    fn sanitize(&self, event: Event) -> Option<Event> {
+        let known = match &event {
+            Event::WorkspaceActivated { id, .. } => self.workspaces.contains_key(id),
+            Event::WorkspaceActiveWindowChanged { workspace_id, .. } => self.workspaces.contains_key(workspace_id),
+            Event::WindowClosed { id } => self.windows.contains_key(id),
+            Event::KeyboardLayoutSwitched { .. } => self.keyboard_layouts.is_some(),
+            Event::CastStopped { stream_id } => self.casts.contains_key(stream_id),
+            Event::WindowLayoutsChanged { changes } => {
+                let changes: Vec<_> =
+                    changes.iter().filter(|(id, _)| self.windows.contains_key(id)).cloned().collect();
+                return (!changes.is_empty()).then_some(Event::WindowLayoutsChanged { changes });
+            }
+            _ => true,
+        };
+        if !known {
+            tracing::debug!("niri: ignoring event about an unknown subject: {event:?}");
+        }
+        known.then_some(event)
     }
 
     /// Workspaces of `output`, in on-screen order (`idx`).
@@ -97,12 +125,12 @@ impl NiriState {
 
     /// The globally focused workspace.
     pub fn focused_workspace(&self) -> Option<&Workspace> {
-        self.workspaces.values().find(|w| w.is_focused)
+        self.workspaces.values().filter(|w| w.is_focused).min_by_key(|w| w.id)
     }
 
     /// The visible workspace of `output`.
     pub fn active_workspace(&self, output: &str) -> Option<&Workspace> {
-        self.workspaces.values().find(|w| w.is_active && w.output.as_deref() == Some(output))
+        self.workspaces.values().filter(|w| w.is_active && w.output.as_deref() == Some(output)).min_by_key(|w| w.id)
     }
 
     /// Name of the focused output (output of the focused workspace).
@@ -111,7 +139,7 @@ impl NiriState {
     }
 
     pub fn focused_window(&self) -> Option<&Window> {
-        self.windows.values().find(|w| w.is_focused)
+        self.windows.values().filter(|w| w.is_focused).min_by_key(|w| w.id)
     }
 
     /// Windows on workspace `id`, tiled first in strip order, then floating by id.
@@ -130,8 +158,12 @@ impl NiriState {
     }
 
     /// Scrolling-strip columns of workspace `id`.
+    ///
+    /// On a workspace that is not focused no window is focused; the column of the
+    /// workspace's active window is then reported as focused instead.
     pub fn strip(&self, workspace_id: u64) -> Strip {
-        strip::strip(self.windows.values().filter(|w| w.workspace_id == Some(workspace_id)))
+        let active = self.workspaces.get(&workspace_id).and_then(|w| w.active_window_id);
+        strip::strip_with_active(self.windows.values().filter(|w| w.workspace_id == Some(workspace_id)), active)
     }
 
     /// Current keyboard layout name (`English (US)`), if known.
@@ -143,7 +175,7 @@ impl NiriState {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use niri_ipc::{Window, WindowLayout, Workspace};
+    use niri_ipc::{CastKind, CastTarget, Timestamp, Window, WindowLayout, Workspace};
 
     use super::*;
 
@@ -181,6 +213,40 @@ pub(crate) mod tests {
         }
     }
 
+    fn cast(stream_id: u64) -> Cast {
+        Cast {
+            stream_id,
+            session_id: 1,
+            kind: CastKind::PipeWire,
+            target: CastTarget::Nothing {},
+            is_dynamic_target: false,
+            is_active: true,
+            pid: None,
+            pw_node_id: None,
+        }
+    }
+
+    /// Two outputs: DP-1 with workspaces 1 (active, focused) and 2, HDMI-A-1 with 3 (active).
+    fn session() -> NiriState {
+        let mut s = NiriState::default();
+        s.apply(Event::WorkspacesChanged {
+            workspaces: vec![
+                ws(1, 1, "DP-1", true, true),
+                ws(2, 2, "DP-1", false, false),
+                ws(3, 1, "HDMI-A-1", true, false),
+            ],
+        });
+        s.apply(Event::WindowsChanged {
+            windows: vec![
+                win(10, 1, Some((1, 1)), 600.0, true),
+                win(11, 1, Some((2, 1)), 400.0, false),
+                win(12, 2, Some((1, 1)), 500.0, false),
+                win(13, 3, None, 300.0, false),
+            ],
+        });
+        s
+    }
+
     #[test]
     fn reducer() {
         let mut s = NiriState::default();
@@ -210,5 +276,257 @@ pub(crate) mod tests {
         assert!(s.overview_open);
         s.apply(Event::ScreenshotCaptured { path: Some("/tmp/a.png".into()) });
         assert_eq!(s.last_screenshot.as_deref(), Some("/tmp/a.png"));
+    }
+
+    #[test]
+    fn workspace_events() {
+        let mut s = session();
+        assert_eq!(s.focused_output(), Some("DP-1"));
+        assert_eq!(s.workspaces_sorted().iter().map(|w| w.id).collect::<Vec<_>>(), vec![1, 2, 3]);
+
+        // Urgency.
+        s.apply(Event::WorkspaceUrgencyChanged { id: 2, urgent: true });
+        assert!(s.workspaces[&2].is_urgent && !s.workspaces[&1].is_urgent);
+        s.apply(Event::WorkspaceUrgencyChanged { id: 2, urgent: false });
+        assert!(!s.workspaces[&2].is_urgent);
+
+        // Activating without focus only changes the output's active workspace.
+        s.apply(Event::WorkspaceActivated { id: 2, focused: false });
+        assert_eq!(s.active_workspace("DP-1").map(|w| w.id), Some(2));
+        assert_eq!(s.focused_workspace().map(|w| w.id), Some(1), "focus stays");
+        assert!(!s.workspaces[&1].is_active && s.workspaces[&3].is_active, "other output untouched");
+
+        // Focusing a workspace on the other output moves the focused output.
+        s.apply(Event::WorkspaceActivated { id: 3, focused: true });
+        assert_eq!(s.focused_output(), Some("HDMI-A-1"));
+        assert_eq!(s.workspaces.values().filter(|w| w.is_focused).count(), 1);
+
+        // Active window.
+        s.apply(Event::WorkspaceActiveWindowChanged { workspace_id: 1, active_window_id: Some(11) });
+        assert_eq!(s.workspaces[&1].active_window_id, Some(11));
+        s.apply(Event::WorkspaceActiveWindowChanged { workspace_id: 1, active_window_id: None });
+        assert_eq!(s.workspaces[&1].active_window_id, None);
+
+        // A workspace disappearing (output unplugged) is a full replacement.
+        assert!(s.apply(Event::WorkspacesChanged { workspaces: vec![ws(1, 1, "DP-1", true, true)] }));
+        assert_eq!(s.workspaces.len(), 1);
+        assert!(s.workspaces_on("HDMI-A-1").is_empty());
+        assert!(s.active_workspace("HDMI-A-1").is_none());
+    }
+
+    #[test]
+    fn window_events() {
+        let mut s = session();
+        assert_eq!(s.windows_on(1).iter().map(|w| w.id).collect::<Vec<_>>(), vec![10, 11]);
+        assert_eq!(s.windows_on(3).iter().map(|w| w.id).collect::<Vec<_>>(), vec![13]);
+        assert_eq!(s.windows_of_app("kitty").iter().map(|w| w.id).collect::<Vec<_>>(), vec![10, 12]);
+        assert_eq!(s.windows_of_app("zen").iter().map(|w| w.id).collect::<Vec<_>>(), vec![11, 13]);
+        assert!(s.windows_of_app("nothing").is_empty());
+
+        // A new focused window takes focus from the old one.
+        s.apply(Event::WindowOpenedOrChanged { window: win(14, 1, Some((3, 1)), 300.0, true) });
+        assert_eq!(s.windows.len(), 5);
+        assert_eq!(s.focused_window().map(|w| w.id), Some(14));
+        assert!(!s.windows[&10].is_focused);
+
+        // An update of an existing window replaces it (title change).
+        let mut changed = win(11, 1, Some((2, 1)), 400.0, false);
+        changed.title = Some("renamed".into());
+        s.apply(Event::WindowOpenedOrChanged { window: changed });
+        assert_eq!(s.windows[&11].title.as_deref(), Some("renamed"));
+        assert_eq!(s.focused_window().map(|w| w.id), Some(14), "unfocused update keeps focus");
+
+        // Focus to nothing.
+        s.apply(Event::WindowFocusChanged { id: None });
+        assert!(s.focused_window().is_none());
+        s.apply(Event::WindowFocusChanged { id: Some(12) });
+        assert_eq!(s.focused_window().map(|w| w.id), Some(12));
+
+        s.apply(Event::WindowFocusTimestampChanged { id: 12, focus_timestamp: Some(Timestamp { secs: 7, nanos: 9 }) });
+        assert_eq!(s.windows[&12].focus_timestamp.map(|t| (t.secs, t.nanos)), Some((7, 9)));
+        s.apply(Event::WindowUrgencyChanged { id: 13, urgent: true });
+        assert!(s.windows[&13].is_urgent);
+
+        // Layout changes: columns move.
+        let mut layout = s.windows[&10].layout.clone();
+        layout.pos_in_scrolling_layout = Some((2, 1));
+        layout.tile_size = (700.0, 1000.0);
+        let mut other = s.windows[&11].layout.clone();
+        other.pos_in_scrolling_layout = Some((1, 1));
+        s.apply(Event::WindowLayoutsChanged { changes: vec![(10, layout), (11, other)] });
+        assert_eq!(s.windows_on(1).iter().map(|w| w.id).collect::<Vec<_>>(), vec![11, 10, 14]);
+        assert_eq!(s.strip(1).columns[1].width, 700.0);
+
+        // Closing.
+        s.apply(Event::WindowClosed { id: 12 });
+        assert!(!s.windows.contains_key(&12) && s.focused_window().is_none());
+        s.apply(Event::WindowsChanged { windows: vec![] });
+        assert!(s.windows.is_empty());
+    }
+
+    #[test]
+    fn keyboard_overview_config_touchpad_casts_screenshot() {
+        let mut s = NiriState::default();
+        assert_eq!(s.current_layout(), None);
+        s.apply(Event::KeyboardLayoutsChanged {
+            keyboard_layouts: KeyboardLayouts { names: vec!["us".into(), "ru".into(), "de".into()], current_idx: 0 },
+        });
+        assert_eq!(s.current_layout(), Some("us"));
+        s.apply(Event::KeyboardLayoutSwitched { idx: 2 });
+        assert_eq!(s.current_layout(), Some("de"));
+        s.apply(Event::KeyboardLayoutSwitched { idx: 9 });
+        assert_eq!(s.current_layout(), None, "out-of-range index is not a panic");
+
+        assert!(!s.overview_open);
+        s.apply(Event::OverviewOpenedOrClosed { is_open: true });
+        assert!(s.overview_open);
+        s.apply(Event::OverviewOpenedOrClosed { is_open: false });
+        assert!(!s.overview_open);
+
+        assert!(s.apply(Event::ConfigLoaded { failed: true }), "a config load may change outputs");
+        assert!(s.config_failed);
+        s.apply(Event::ConfigLoaded { failed: false });
+        assert!(!s.config_failed);
+
+        assert!(!s.touchpad_on);
+        s.apply(Event::TouchpadToggled { on: true });
+        assert!(s.touchpad_on);
+
+        s.apply(Event::CastsChanged { casts: vec![cast(1), cast(2)] });
+        assert_eq!(s.casts.len(), 2);
+        let mut c3 = cast(3);
+        s.apply(Event::CastStartedOrChanged { cast: c3.clone() });
+        c3.is_active = false;
+        s.apply(Event::CastStartedOrChanged { cast: c3 });
+        assert_eq!(s.casts.len(), 3);
+        assert!(!s.casts[&3].is_active);
+        s.apply(Event::CastStopped { stream_id: 1 });
+        assert_eq!(s.casts.keys().copied().collect::<std::collections::BTreeSet<_>>(), [2, 3].into());
+
+        s.apply(Event::ScreenshotCaptured { path: None });
+        assert_eq!(s.last_screenshot, None);
+        s.apply(Event::ScreenshotCaptured { path: Some("/x.png".into()) });
+        s.apply(Event::ScreenshotCaptured { path: None });
+        assert_eq!(s.last_screenshot, None, "clipboard-only screenshot clears the path");
+    }
+
+    #[test]
+    fn only_workspace_and_config_events_ask_for_an_outputs_refresh() {
+        let mut s = session();
+        assert!(s.apply(Event::WorkspacesChanged { workspaces: vec![ws(1, 1, "DP-1", true, true)] }));
+        for ev in [
+            Event::WorkspaceActivated { id: 1, focused: true },
+            Event::WindowFocusChanged { id: None },
+            Event::OverviewOpenedOrClosed { is_open: true },
+            Event::TouchpadToggled { on: true },
+            Event::ScreenshotCaptured { path: None },
+        ] {
+            assert!(!s.apply(ev));
+        }
+    }
+
+    /// niri-ipc's own reducers `expect()` their subjects; our `apply` must shrug instead.
+    #[test]
+    fn events_about_unknown_subjects_never_panic() {
+        let mut empty = NiriState::default();
+        let before = session();
+        let mut s = before.clone();
+        for state in [&mut empty, &mut s] {
+            state.apply(Event::WorkspaceActivated { id: 999, focused: true });
+            state.apply(Event::WorkspaceActiveWindowChanged { workspace_id: 999, active_window_id: Some(1) });
+            state.apply(Event::WindowClosed { id: 999 });
+            state.apply(Event::WindowLayoutsChanged { changes: vec![(999, win(1, 1, None, 1.0, false).layout)] });
+            state.apply(Event::CastStopped { stream_id: 999 });
+            state.apply(Event::WorkspaceUrgencyChanged { id: 999, urgent: true });
+            state.apply(Event::WindowUrgencyChanged { id: 999, urgent: true });
+            state.apply(Event::WindowFocusTimestampChanged { id: 999, focus_timestamp: None });
+        }
+        empty.apply(Event::KeyboardLayoutSwitched { idx: 1 });
+        assert!(empty.keyboard_layouts.is_none());
+        // A known layout change next to an unknown one is still applied.
+        let mut layout = s.windows[&10].layout.clone();
+        layout.tile_size = (123.0, 456.0);
+        s.apply(Event::WindowLayoutsChanged {
+            changes: vec![(999, layout.clone()), (10, layout), (998, win(1, 1, None, 1.0, false).layout)],
+        });
+        assert_eq!(s.windows[&10].layout.tile_size, (123.0, 456.0));
+        // Nothing else moved.
+        assert_eq!(s.workspaces, before.workspaces);
+        assert_eq!(s.windows.len(), before.windows.len());
+    }
+
+    /// Replay of a recorded event stream in niri's actual JSON encoding. Guards both the
+    /// vendored wire format and the reducer on a realistic sequence.
+    #[test]
+    fn recorded_stream_replay() {
+        let lines = [
+            r#"{"WorkspacesChanged":{"workspaces":[{"id":1,"idx":1,"name":null,"output":"winit","is_urgent":false,"is_active":true,"is_focused":true,"active_window_id":null},{"id":2,"idx":2,"name":"web","output":"winit","is_urgent":false,"is_active":false,"is_focused":false,"active_window_id":null}]}}"#,
+            r#"{"WindowsChanged":{"windows":[]}}"#,
+            r#"{"KeyboardLayoutsChanged":{"keyboard_layouts":{"names":["English (US)","Russian"],"current_idx":0}}}"#,
+            r#"{"OverviewOpenedOrClosed":{"is_open":false}}"#,
+            r#"{"ConfigLoaded":{"failed":false}}"#,
+            r#"{"CastsChanged":{"casts":[]}}"#,
+            r#"{"TouchpadToggled":{"on":true}}"#,
+            r#"{"WindowOpenedOrChanged":{"window":{"id":1,"title":null,"app_id":null,"pid":4242,"workspace_id":1,"is_focused":false,"is_floating":false,"is_urgent":false,"layout":{"pos_in_scrolling_layout":[1,1],"tile_size":[960.0,1080.0],"window_size":[956,1076],"tile_pos_in_workspace_view":null,"window_offset_in_tile":[2.0,2.0]},"focus_timestamp":null}}}"#,
+            r#"{"WorkspaceActiveWindowChanged":{"workspace_id":1,"active_window_id":1}}"#,
+            r#"{"WindowOpenedOrChanged":{"window":{"id":1,"title":"~","app_id":"kitty","pid":4242,"workspace_id":1,"is_focused":true,"is_floating":false,"is_urgent":false,"layout":{"pos_in_scrolling_layout":[1,1],"tile_size":[960.0,1080.0],"window_size":[956,1076],"tile_pos_in_workspace_view":[0.0,0.0],"window_offset_in_tile":[2.0,2.0]},"focus_timestamp":{"secs":12,"nanos":500}}}}"#,
+            r#"{"WindowFocusChanged":{"id":1}}"#,
+            r#"{"WindowOpenedOrChanged":{"window":{"id":2,"title":"nvim","app_id":"kitty","pid":4243,"workspace_id":1,"is_focused":true,"is_floating":false,"is_urgent":false,"layout":{"pos_in_scrolling_layout":[2,1],"tile_size":[640.0,1080.0],"window_size":[636,1076],"tile_pos_in_workspace_view":[972.0,0.0],"window_offset_in_tile":[2.0,2.0]},"focus_timestamp":null}}}"#,
+            r#"{"WindowLayoutsChanged":{"changes":[[1,{"pos_in_scrolling_layout":[1,1],"tile_size":[900.0,1080.0],"window_size":[896,1076],"tile_pos_in_workspace_view":[0.0,0.0],"window_offset_in_tile":[2.0,2.0]}]]}}"#,
+            r#"{"SomethingNewFromANewerNiri":{"x":1}}"#,
+            r#"{"WorkspaceActivated":{"id":2,"focused":true}}"#,
+            r#"{"WindowClosed":{"id":2}}"#,
+            r#"{"ScreenshotCaptured":{"path":"/home/u/Pictures/Screenshots/a.png"}}"#,
+        ];
+        let mut s = NiriState::default();
+        let mut skipped = 0;
+        for line in lines {
+            match serde_json::from_str::<Event>(line) {
+                Ok(ev) => {
+                    s.apply(ev);
+                }
+                Err(_) => skipped += 1,
+            }
+        }
+        assert_eq!(skipped, 1, "only the unknown event is skipped");
+        assert_eq!(s.workspaces.len(), 2);
+        assert_eq!(s.focused_workspace().and_then(|w| w.name.as_deref()), Some("web"));
+        assert_eq!(s.windows.len(), 1);
+        assert_eq!(s.windows[&1].app_id.as_deref(), Some("kitty"));
+        assert_eq!(s.windows[&1].layout.tile_size.0, 900.0);
+        assert!(s.focused_window().is_none(), "window 2 held the focus and was closed");
+        assert_eq!(s.current_layout(), Some("English (US)"));
+        assert!(s.touchpad_on && !s.config_failed && !s.overview_open);
+        assert_eq!(s.last_screenshot.as_deref(), Some("/home/u/Pictures/Screenshots/a.png"));
+        let strip = s.strip(1);
+        assert_eq!(strip.columns.len(), 1);
+        assert_eq!(strip.columns[0].width, 900.0);
+        assert_eq!(strip.columns[0].view_x, Some(0.0));
+        assert!(strip.columns[0].focused, "workspace 1's active window is 1");
+    }
+
+    #[test]
+    fn strip_follows_state() {
+        let mut s = session();
+        let strip = s.strip(1);
+        assert_eq!(strip.columns.iter().map(|c| (c.index, c.width, c.x)).collect::<Vec<_>>(), vec![(1, 600.0, 0.0), (2, 400.0, 600.0)]);
+        assert_eq!(strip.focused_column().map(|c| c.index), Some(1));
+        // Workspace 2 has no focused window; its active window decides.
+        assert!(s.strip(2).focused_column().is_none());
+        s.apply(Event::WorkspaceActiveWindowChanged { workspace_id: 2, active_window_id: Some(12) });
+        assert_eq!(s.strip(2).focused_column().map(|c| c.windows.clone()), Some(vec![12]));
+        // Floating-only workspace.
+        let floating = s.strip(3);
+        assert!(floating.columns.is_empty() && floating.floating == vec![13]);
+        assert!(s.strip(404).is_empty());
+    }
+
+    #[test]
+    fn current_layout_edge_cases() {
+        let s = NiriState {
+            keyboard_layouts: Some(KeyboardLayouts { names: vec![], current_idx: 0 }),
+            ..NiriState::default()
+        };
+        assert_eq!(s.current_layout(), None);
     }
 }

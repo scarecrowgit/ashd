@@ -18,4 +18,6 @@ parley.workspace = true
 raw-window-handle.workspace = true
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true
+wayland-protocols.workspace = true
 pollster.workspace = true
+log.workspace = true

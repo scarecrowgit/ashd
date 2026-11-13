@@ -14,3 +14,7 @@ rice-gfx.workspace = true
 rice-tokens.workspace = true
 chrono.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+image.workspace = true

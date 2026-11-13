@@ -1,14 +1,14 @@
 //! `Shell`: the root state entity, and `ShellHandle`, what panels use to talk to it.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, path::PathBuf};
 
 use gpui::{App, Context, DisplayId, Entity, WeakEntity};
-use rice_ipc::{Response, ShellStatus, SurfaceStatus};
+use rice_ipc::{Request, Response, ShellStatus, SurfaceStatus};
 use rice_niri::{NiriHandle, NiriState, niri_ipc};
 
 use crate::{
-    DisplayInfo, ModalAnchor, PanelId, PanelInstance, PanelRegistry,
-    surfaces::DisplaySurfaces,
+    DisplayInfo, ModalAnchor, PanelId, PanelInstance, PanelRegistry, ShellConfig,
+    surfaces::{DisplaySurfaces, ShapeKey},
 };
 
 /// A running service: its latest published state (observe it) + its command handle.
@@ -54,6 +54,16 @@ pub struct Shell {
     pub(crate) modal: Option<ModalState>,
     /// Scratchpad shown (all displays). Toggled by `rice scratch …`.
     pub scratch_visible: bool,
+    /// Anchor of the request being dispatched by [`ShellHandle::request`] (a bar button):
+    /// `open_modal(.., None)` falls back to it until the end of that effect cycle.
+    pub(crate) request_anchor: Option<ModalAnchor>,
+    /// Frame geometry the current frame surfaces were created with.
+    pub(crate) shape: Option<ShapeKey>,
+    /// IPC socket path (removed on shutdown).
+    pub(crate) socket: Option<PathBuf>,
+    /// Last seen `NiriState::connected` (logged on change).
+    pub(crate) niri_connected: bool,
+    pub(crate) shutting_down: bool,
 }
 
 impl Shell {
@@ -194,6 +204,66 @@ impl ShellHandle {
             Some(s) => Response::Status(s.read(cx).status(cx)),
             None => Response::error("shell is gone"),
         }
+    }
+
+    /// Dispatch `request` exactly like `rice …` would (offered to the panels, shell-level
+    /// fallbacks), with `anchor` as the popup anchor: a panel that answers with
+    /// `open_modal(id, None, cx)` gets this anchor. This is how bar buttons open popups
+    /// owned by other panels (`Request::QuickSettings { op: Toggle }` + the button bounds
+    /// from `DisplayInfo::bar_to_output`). Deferred to the end of the effect cycle (safe
+    /// from inside your own update); errors are logged.
+    pub fn request(&self, request: Request, anchor: Option<ModalAnchor>, cx: &mut App) {
+        self.deferred(cx, move |shell, cx| {
+            shell.update(cx, |s, _| s.request_anchor = anchor);
+            let response = crate::dispatch(&shell.downgrade(), &request, cx);
+            if let Response::Error(e) = &response {
+                tracing::warn!("{}: {e}", request.name());
+            }
+            // Runs after the deferred `open_modal` the panel queued while answering.
+            let weak = shell.downgrade();
+            cx.defer(move |cx| {
+                if let Some(s) = weak.upgrade() {
+                    s.update(cx, |s, _| s.request_anchor = None);
+                }
+            });
+        });
+    }
+
+    /// The anchor of the request currently being dispatched through [`Self::request`]
+    /// (for panels that want to read it in `on_request`).
+    pub fn request_anchor(&self, cx: &App) -> Option<ModalAnchor> {
+        self.0.upgrade().and_then(|s| s.read(cx).request_anchor)
+    }
+
+    /// The merged `shell.json` configuration (dock pins, well-known apps).
+    pub fn config(&self, cx: &App) -> ShellConfig {
+        crate::config(cx).clone()
+    }
+
+    /// Launch an app by desktop id (or a command line if no installed app has that id),
+    /// through niri; `Terminal=true` apps run in `config.apps.terminal`. Records the
+    /// launch in the apps service. Returns false if nothing could be resolved.
+    pub fn launch(&self, id_or_command: &str, cx: &App) -> bool {
+        let Some(shell) = self.0.upgrade() else { return false };
+        let apps = shell.read(cx).services.apps.clone();
+        let state = apps.state.read(cx);
+        let terminal = crate::config(cx).apps.terminal.clone();
+        let Some(argv) = crate::config::resolve_argv(id_or_command, &state.apps, terminal.as_deref()) else {
+            tracing::warn!("launch `{id_or_command}`: nothing to run");
+            return false;
+        };
+        let id = crate::config::normalize_id(id_or_command);
+        if state.apps.iter().any(|a| a.id == id) {
+            apps.handle.record_launch(&id);
+        }
+        tracing::info!("launch {id_or_command}: {argv:?}");
+        self.spawn(argv, cx);
+        true
+    }
+
+    /// Close every surface, remove the IPC socket and quit (also on SIGTERM/SIGINT).
+    pub fn shutdown(&self, cx: &mut App) {
+        self.deferred(cx, crate::shutdown);
     }
 
     fn deferred(&self, cx: &mut App, f: impl FnOnce(&Entity<Shell>, &mut App) + 'static) {

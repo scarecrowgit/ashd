@@ -17,3 +17,9 @@ rice-ipc.workspace = true
 rice-svc-audio.workspace = true
 rice-svc-logind.workspace = true
 rice-tokens.workspace = true
+rice-niri.workspace = true
+rustix.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

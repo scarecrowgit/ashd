@@ -1,0 +1,88 @@
+[2m2026-11-13T19:05:16.505744Z[0m [32m INFO[0m [2mrice_shell_core[0m[2m:[0m config: [] (dock [], apps AppsConfig { terminal: None, browser: None, file_manager: None })
+[2m2026-11-13T19:05:16.549056Z[0m [33m WARN[0m [2mfontdb[0m[2m:[0m Failed to load a font face 0 from '/nix/store/sdcchiz6rh3qv1xh2aysvp88f079vm56-ibm-plex-mono-variable-1.0.0/share/fonts/truetype/._IBM Plex Mono Var-Roman.ttf' cause malformed font.
+[2m2026-11-13T19:05:16.552671Z[0m [33m WARN[0m [2mfontdb[0m[2m:[0m Failed to load a font face 0 from '/nix/store/sdcchiz6rh3qv1xh2aysvp88f079vm56-ibm-plex-mono-variable-1.0.0/share/fonts/truetype/._IBM Plex Mono Var-Italic.ttf' cause malformed font.
+[2m2026-11-13T19:05:16.617713Z[0m [32m INFO[0m [2mgpui_linux::linux::platform[0m[2m:[0m Compositor GPU hint: vendor=0x1002, device=0x73ef (from dev 226:128)
+[2m2026-11-13T19:05:16.619427Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m display DisplayId(4) added: display-4 Size { 1920px × 1080px }
+[2m2026-11-13T19:05:16.626927Z[0m [33m WARN[0m [1m{}[0m[1m{[0m[3mtask_name[0m[2m=[0m"org.freedesktop.portal.Settings proxy caching"[1m}[0m[2m:[0m [2mzbus::proxy[0m[2m:[0m Failed to populate properties cache via GetAll: org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.portal.Desktop was not provided by any .service files. Property change streams will not produce values.
+[2m2026-11-13T19:05:16.633029Z[0m [32m INFO[0m [2mrice_svc_notifications::bus[0m[2m:[0m notifications: acquired org.freedesktop.Notifications
+[2m2026-11-13T19:05:16.664415Z[0m [33m WARN[0m [2mwgpu_hal::vulkan::instance[0m[2m:[0m GENERAL [Loader Message (0x0)]
+	terminator_CreateInstance: Received return code -9 from call to vkCreateInstance in ICD /nix/store/4cvv9wbvhz36a1fhd9px1rvjr8j61ycr-mesa-26.2.1/lib/libvulkan_dzn.so. Skipping this driver.
+[2m2026-11-13T19:05:16.664442Z[0m [33m WARN[0m [2mwgpu_hal::vulkan::instance[0m[2m:[0m 	objects: (type: INSTANCE, hndl: 0x5632701ac4c0, name: ?)
+[2m2026-11-13T19:05:16.744174Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m Found 3 GPU adapter(s):
+[2m2026-11-13T19:05:16.744203Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m   - AMD Radeon RX 6650 XT (RADV NAVI23) (vendor=0x1002, device=0x73ef, backend=Vulkan, type=DiscreteGpu)
+[2m2026-11-13T19:05:16.744208Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m   - AMD Radeon RX 6650 XT (radeonsi, navi23, ACO, DRM 3.64, 6.18.45) (vendor=0x1002, device=0x0000, backend=Gl, type=Other)
+[2m2026-11-13T19:05:16.744212Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m   - llvmpipe (LLVM 21.1.8, 256 bits) (vendor=0x10005, device=0x0000, backend=Vulkan, type=Cpu)
+[2m2026-11-13T19:05:16.744216Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m Testing adapter: AMD Radeon RX 6650 XT (RADV NAVI23) (Vulkan)...
+[2m2026-11-13T19:05:16.771100Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m Selected GPU (passed configuration test): AMD Radeon RX 6650 XT (RADV NAVI23) (Vulkan)
+[2m2026-11-13T19:05:16.771179Z[0m [32m INFO[0m [2mgpui_wgpu::wgpu_context[0m[2m:[0m Selected GPU adapter: "AMD Radeon RX 6650 XT (RADV NAVI23)" (Vulkan)
+[2m2026-11-13T19:05:16.967375Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:16.972842Z[0m [33m WARN[0m [1m{}[0m[1m{[0m[3mtask_name[0m[2m=[0m"org.a11y.Status proxy caching"[1m}[0m[2m:[0m [2mzbus::proxy[0m[2m:[0m Failed to populate properties cache via GetAll: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files. Property change streams will not produce values.
+[2m2026-11-13T19:05:17.023228Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T19:05:17.100055Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:17.100655Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T19:05:17.100694Z[0m [32m INFO[0m [2mrice_shell_core::ipc[0m[2m:[0m ipc listening on /tmp/rice-nested.ttieK6/rice/shell.sock
+[2m2026-11-13T19:05:17.130720Z[0m [32m INFO[0m [2mrice_shell_core[0m[2m:[0m niri ipc connected
+[2m2026-11-13T19:05:18.188937Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:18.206117Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened overlay-modal on DisplayId(4)
+[2m2026-11-13T19:05:18.832092Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed overlay-modal on DisplayId(4)
+[2m2026-11-13T19:05:19.309714Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:19.310415Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened overlay-modal on DisplayId(4)
+[2m2026-11-13T19:05:19.929571Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed overlay-modal on DisplayId(4)
+[2m2026-11-13T19:05:20.422473Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:20.424823Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened overlay-modal on DisplayId(4)
+[2m2026-11-13T19:05:21.036124Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed overlay-modal on DisplayId(4)
+[2m2026-11-13T19:05:21.485915Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:21.487088Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened overlay-modal on DisplayId(4)
+[2m2026-11-13T19:05:22.103593Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed overlay-modal on DisplayId(4)
+[2m2026-11-13T19:05:25.768762Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:25.769060Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened overlay-passive on DisplayId(4)
+[2m2026-11-13T19:05:27.917896Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:27.918100Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:28.425628Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:28.618228Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed overlay-passive on DisplayId(4)
+[2m2026-11-13T19:05:29.469622Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:29.469821Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:33.043821Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m frame shape changed ShapeKey { layout: Attached, gap: 0px, rail_w: 64px, bar_h: 46px } -> ShapeKey { layout: Floating, gap: 10px, rail_w: 92px, bar_h: 52px }: recreating frame surfaces
+[2m2026-11-13T19:05:33.073822Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:33.090007Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed rail on DisplayId(4)
+[2m2026-11-13T19:05:33.105897Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed bar on DisplayId(4)
+[2m2026-11-13T19:05:33.181629Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:33.260792Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T19:05:33.309927Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:33.318273Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T19:05:33.371407Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:33.371661Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:35.198624Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m frame shape changed ShapeKey { layout: Floating, gap: 10px, rail_w: 92px, bar_h: 52px } -> ShapeKey { layout: Floating, gap: 8px, rail_w: 64px, bar_h: 52px }: recreating frame surfaces
+[2m2026-11-13T19:05:35.228618Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:35.244742Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed rail on DisplayId(4)
+[2m2026-11-13T19:05:35.260898Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed bar on DisplayId(4)
+[2m2026-11-13T19:05:35.329355Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:35.360301Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T19:05:35.412504Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:35.421372Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T19:05:35.475111Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:35.475318Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:36.237209Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m frame shape changed ShapeKey { layout: Floating, gap: 8px, rail_w: 64px, bar_h: 52px } -> ShapeKey { layout: Floating, gap: 12px, rail_w: 92px, bar_h: 54px }: recreating frame surfaces
+[2m2026-11-13T19:05:36.267109Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:36.283375Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed rail on DisplayId(4)
+[2m2026-11-13T19:05:36.299576Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed bar on DisplayId(4)
+[2m2026-11-13T19:05:36.367354Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:36.369110Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T19:05:36.421517Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:36.422117Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T19:05:36.477051Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:36.477245Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:37.249536Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m frame shape changed ShapeKey { layout: Floating, gap: 12px, rail_w: 92px, bar_h: 54px } -> ShapeKey { layout: Attached, gap: 0px, rail_w: 64px, bar_h: 46px }: recreating frame surfaces
+[2m2026-11-13T19:05:37.267982Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:37.284008Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed rail on DisplayId(4)
+[2m2026-11-13T19:05:37.300417Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed bar on DisplayId(4)
+[2m2026-11-13T19:05:37.372593Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:37.374470Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened bar on DisplayId(4)
+[2m2026-11-13T19:05:37.435001Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:37.435641Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened rail on DisplayId(4)
+[2m2026-11-13T19:05:37.498901Z[0m [32m INFO[0m [2mgpui_linux::linux::wayland::window[0m[2m:[0m Server-side decorations requested, but the Wayland server does not support them. Falling back to client-side decorations.
+[2m2026-11-13T19:05:37.499096Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m opened scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:38.812845Z[0m [32m INFO[0m [2mrice_shell_core[0m[2m:[0m shutting down
+[2m2026-11-13T19:05:38.813590Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed scratchpad on DisplayId(4)
+[2m2026-11-13T19:05:38.814676Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed rail on DisplayId(4)
+[2m2026-11-13T19:05:38.815806Z[0m [32m INFO[0m [2mrice_shell_core::surfaces[0m[2m:[0m closed bar on DisplayId(4)

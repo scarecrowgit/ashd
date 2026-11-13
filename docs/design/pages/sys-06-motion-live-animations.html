@@ -1,0 +1,548 @@
+<!-- reference extract: Linux rice — UI-design-sys.html | page 6 | board "Motion · live animations" 1840x1500 | source uuid bb27eaec-fd76-420a-8adb-1ca3bd4ccd8a -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Motion</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@keyframes colscroll{0%,18%{transform:translateX(0)}28%,46%{transform:translateX(-96px)}56%,74%{transform:translateX(-192px)}84%,100%{transform:translateX(0)}}
+@keyframes ring{0%,18%{left:20px}28%,46%{left:116px}56%,74%{left:212px}84%,100%{left:20px}}
+@keyframes winopen{0%{opacity:0;transform:scale(.95)}10%,62%{opacity:1;transform:scale(1)}70%,100%{opacity:0;transform:scale(.98)}}
+@keyframes wsswitch{0%,25%{transform:translateY(0)}35%,60%{transform:translateY(-120px)}70%,100%{transform:translateY(0)}}
+@keyframes railbar{0%,25%{top:14px}35%,60%{top:46px}70%,100%{top:14px}}
+@keyframes flyout{0%,12%{opacity:0;transform:translateX(-4px)}20%,70%{opacity:1;transform:translateX(0)}76%,100%{opacity:0;transform:translateX(-4px)}}
+@keyframes scratch{0%,10%{transform:translateX(110%)}24%,70%{transform:translateX(0)}82%,100%{transform:translateX(110%)}}
+@keyframes fade{0%,12%{opacity:0}26%,70%{opacity:1}80%,100%{opacity:0}}
+@keyframes toast{0%,8%{opacity:0;transform:translateX(-16px)}16%,72%{opacity:1;transform:translateX(0)}78%,100%{opacity:0;transform:translateX(0)}}
+@keyframes timer{0%,16%{width:100%}72%,100%{width:0%}}
+@keyframes zoom{0%,20%{transform:scale(1)}40%,62%{transform:scale(.52)}82%,100%{transform:scale(1)}}
+@keyframes vp{0%,20%{width:44px;height:28px;left:46px;top:24px}40%,62%{width:84px;height:54px;left:26px;top:11px}82%,100%{width:44px;height:28px;left:46px;top:24px}}
+@keyframes osd{0%,6%{opacity:0}12%,74%{opacity:1}86%,100%{opacity:0}}
+@keyframes osdbar{0%,20%{width:40%}30%,44%{width:52%}54%,100%{width:64%}}
+@keyframes dockind{0%,30%{width:4px;background:#96938B}42%,80%{width:14px;background:#E0A458}92%,100%{width:4px;background:#96938B}}
+@keyframes launch{0%,8%{opacity:0;transform:scale(.98)}16%,70%{opacity:1;transform:scale(1)}78%,100%{opacity:0;transform:scale(1)}}
+@keyframes shake{0%,30%{transform:translateX(0)}33%{transform:translateX(-8px)}36%{transform:translateX(7px)}39%{transform:translateX(-5px)}42%{transform:translateX(3px)}45%,100%{transform:translateX(0)}}
+@keyframes errc{0%,30%{border-color:#2A2A27}31%,60%{border-color:#E07A62}70%,100%{border-color:#2A2A27}}
+@keyframes modeswap{0%,30%{opacity:1;transform:scale(1)}40%,70%{opacity:0;transform:scale(.96)}80%,100%{opacity:1;transform:scale(1)}}
+@keyframes modeswap2{0%,30%{opacity:0;transform:scale(1.04)}40%,70%{opacity:1;transform:scale(1)}80%,100%{opacity:0;transform:scale(1.04)}}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1840px; min-height: 1500px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #DAD7CF">Motion</h1>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B; max-width: 720px">The animations below are live and looping. Space uses niri springs, appearance uses short tweens. Values come from the niri config, extended for the shell.</p>
+</div>
+<div style="display: grid; grid-template-columns: 520px minmax(0, 1fr); gap: 48px; align-items: start">
+<div style="display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Durations</h2>
+</div>
+<div>
+<div style="display: grid; grid-template-columns: 90px 90px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #E0A458; ">instant</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">80 ms</span>
+<span style="font-size: 12px; color: #96938B">hover, press</span>
+</div>
+<div style="display: grid; grid-template-columns: 90px 90px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #E0A458; ">fast</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">120–160 ms</span>
+<span style="font-size: 12px; color: #96938B">submenus, flyouts, tooltips</span>
+</div>
+<div style="display: grid; grid-template-columns: 90px 90px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #E0A458; ">base</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">180–240 ms</span>
+<span style="font-size: 12px; color: #96938B">toasts, crossfades, mode switch</span>
+</div>
+<div style="display: grid; grid-template-columns: 90px 90px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #E0A458; ">slow</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">300 ms</span>
+<span style="font-size: 12px; color: #96938B">lock screen</span>
+</div>
+</div>
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Curves</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px">
+<div style="display: flex; gap: 16px; align-items: center">
+<svg width="120" height="72" sc-camel-view-box="-2 -2 124 76" aria-hidden="true">
+<rect x="0" y="0" width="120" height="72" fill="none" stroke="#2A2A27">
+</rect>
+<path d="M0 72 C 24.0 14.399999999999999, 24.0 0.0, 120 0" fill="none" stroke="#E0A458" stroke-width="1.6">
+</path>
+</svg>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">standard</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">cubic-bezier(.2, .8, .2, 1)</span>
+<span style="font-size: 11.5px; color: #96938B">hover, focus, flyouts</span>
+</div>
+</div>
+<div style="display: flex; gap: 16px; align-items: center">
+<svg width="120" height="72" sc-camel-view-box="-2 -2 124 76" aria-hidden="true">
+<rect x="0" y="0" width="120" height="72" fill="none" stroke="#2A2A27">
+</rect>
+<path d="M0 72 C 19.2 0.0, 36.0 0.0, 120 0" fill="none" stroke="#E0A458" stroke-width="1.6">
+</path>
+</svg>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">enter · out-expo</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">cubic-bezier(.16, 1, .3, 1)</span>
+<span style="font-size: 11.5px; color: #96938B">window open, launcher</span>
+</div>
+</div>
+<div style="display: flex; gap: 16px; align-items: center">
+<svg width="120" height="72" sc-camel-view-box="-2 -2 124 76" aria-hidden="true">
+<rect x="0" y="0" width="120" height="72" fill="none" stroke="#2A2A27">
+</rect>
+<path d="M0 72 C 60.0 0.0, 106.8 0.0, 120 0" fill="none" stroke="#E0A458" stroke-width="1.6">
+</path>
+</svg>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">exit · out-quad</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">cubic-bezier(.5, 1, .89, 1)</span>
+<span style="font-size: 11.5px; color: #96938B">close, dismiss</span>
+</div>
+</div>
+<div style="display: flex; gap: 16px; align-items: center">
+<svg width="120" height="72" sc-camel-view-box="-2 -2 124 76" aria-hidden="true">
+<rect x="0" y="0" width="120" height="72" fill="none" stroke="#2A2A27">
+</rect>
+<path d="M0 72 C 0.0 72.0, 120.0 0.0, 120 0" fill="none" stroke="#E0A458" stroke-width="1.6">
+</path>
+</svg>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">linear</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">cubic-bezier(0, 0, 1, 1)</span>
+<span style="font-size: 11.5px; color: #96938B">toast timer, progress</span>
+</div>
+</div>
+</div>
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Springs</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">damping · stiffness</span>
+</div>
+<div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 70px 70px; gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-size: 12.5px">view · window move/resize</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">1.0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">800</span>
+</div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 70px 70px; gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-size: 12.5px">workspace switch</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">1.0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">1000</span>
+</div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 70px 70px; gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-size: 12.5px">canvas zoom</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">1.0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">600</span>
+</div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 70px 70px; gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-size: 12.5px">canvas pan · fly-to</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">1.0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">500</span>
+</div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 70px 70px; gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-size: 12.5px">scratchpad</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">1.0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">700</span>
+</div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 70px 70px; gap: 12px; padding: 8px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-size: 12.5px">wrong password shake</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">0.4</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">900</span>
+</div>
+</div>
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">niri · config.kdl</h2>
+</div>
+<div style="padding: 14px 16px; background: #1B1B19; border: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.7; white-space: nowrap; overflow: hidden">
+<div>
+<span style="color: #E0A458">animations</span> {</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #E0A458">window-open</span> { <span style="color: #E0A458">duration-ms</span> <span style="color: #DAD7CF">150</span>; <span style="color: #E0A458">curve</span> <span style="color: #C2BEB4">"ease-out-expo"</span>; }</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #E0A458">window-close</span> { <span style="color: #E0A458">duration-ms</span> <span style="color: #DAD7CF">150</span>; <span style="color: #E0A458">curve</span> <span style="color: #C2BEB4">"ease-out-quad"</span>; }</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #E0A458">horizontal-view-movement</span> {</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #E0A458">spring</span> damping-ratio=<span style="color: #DAD7CF">1.0</span> stiffness=<span style="color: #DAD7CF">800</span> epsilon=<span style="color: #DAD7CF">0.0001</span>
+</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;}</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #E0A458">workspace-switch</span> {</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #E0A458">spring</span> damping-ratio=<span style="color: #DAD7CF">1.0</span> stiffness=<span style="color: #DAD7CF">1000</span> epsilon=<span style="color: #DAD7CF">0.0001</span>
+</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;}</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #E0A458">window-movement</span> { <span style="color: #E0A458">spring</span> damping-ratio=<span style="color: #DAD7CF">1.0</span> stiffness=<span style="color: #DAD7CF">800</span> epsilon=<span style="color: #DAD7CF">0.0001</span>; }</div>
+<div>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: #E0A458">config-notification-open-close</span> { <span style="color: #E0A458">spring</span> damping-ratio=<span style="color: #DAD7CF">1.0</span> stiffness=<span style="color: #DAD7CF">1000</span> epsilon=<span style="color: #DAD7CF">0.001</span>; }</div>
+<div>}</div>
+</div>
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Rules</h2>
+</div>
+<ul style="margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: #96938B">
+<li style="margin-bottom: 6px">No bounce: every UI spring has damping 1.0. The one exception is the error shake.</li>
+<li style="margin-bottom: 6px">Anything spatial (strip, workspaces, canvas) is a spring. Anything that appears is a tween.</li>
+<li style="margin-bottom: 6px">Exits are about a third faster than entrances.</li>
+<li style="margin-bottom: 6px">List filtering is never animated: results are instant.</li>
+<li style="margin-bottom: 6px">Reduce motion: movement → 0 ms, only 80 ms fades remain.</li>
+<li style="margin-bottom: 6px">Critical (battery 5%) pulses twice, then stays still — no endless blinking.</li>
+</ul>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 16px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 20px; top: 30px; display: flex; gap: 8px; animation: colscroll 6s cubic-bezier(.2,.8,.2,1) infinite">
+<span style="width: 88px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 88px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 88px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 88px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 88px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+</div>
+<div style="position: absolute; top: 26px; width: 88px; height: 118px; margin-left: -4px; padding: 0 4px; box-sizing: content-box; border: 1px solid #E0A458; animation: ring 6s cubic-bezier(.2,.8,.2,1) infinite; left: 20px">
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Column strip</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">spring 1.0 / 800</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 50%; top: 50%; width: 160px; height: 110px; margin: -55px 0 0 -80px; border: 1px solid #E0A458; background: #1B1B19; transform-origin: 50% 50%; animation: winopen 3s cubic-bezier(.16,1,.3,1) infinite">
+<div style="height: 18px; border-bottom: 1px solid #2A2A27">
+</div>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Window open</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">150 · out-expo · .95→1</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 0; top: 0; bottom: 0; width: 34px; border-right: 1px solid #2A2A27; background: #161615">
+<span style="position: absolute; left: 0; width: 2px; height: 22px; background: #E0A458; animation: railbar 4s cubic-bezier(.2,.8,.2,1) infinite">
+</span>
+<span style="position: absolute; left: 10px; top: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">01</span>
+</span>
+<span style="position: absolute; left: 10px; top: 48px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">02</span>
+</span>
+<span style="position: absolute; left: 10px; top: 80px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">03</span>
+</span>
+<span style="position: absolute; left: 10px; top: 112px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">04</span>
+</span>
+</div>
+<div style="position: absolute; left: 50px; top: 30px; animation: wsswitch 4s cubic-bezier(.2,.8,.2,1) infinite">
+<div style="height: 110px; margin-bottom: 10px; display: flex; gap: 6px; padding: 0 4px">
+<span style="width: 70px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 100px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; border-color: #E0A458">
+</span>
+<span style="width: 46px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+</div>
+<div style="height: 110px; margin-bottom: 10px; display: flex; gap: 6px; padding: 0 4px">
+<span style="width: 70px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 100px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; border-color: #2A2A27">
+</span>
+<span style="width: 46px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+</div>
+<div style="height: 110px; margin-bottom: 10px; display: flex; gap: 6px; padding: 0 4px">
+<span style="width: 70px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 100px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; border-color: #2A2A27">
+</span>
+<span style="width: 46px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+</div>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Workspace switch</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">spring 1.0 / 1000</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 0; top: 0; bottom: 0; width: 34px; border-right: 1px solid #2A2A27; background: #161615">
+</div>
+<div style="position: absolute; left: 44px; top: 24px; width: 170px; padding: 10px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 12px 30px rgba(0,0,0,.4); animation: flyout 3s cubic-bezier(.5,1,.89,1) infinite">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">02 · code</span>
+<div style="height: 6px; width: 90%; background: #2A2A27; margin-top: 10px">
+</div>
+<div style="height: 6px; width: 70%; background: #2A2A27; margin-top: 10px">
+</div>
+<div style="height: 6px; width: 80%; background: #2A2A27; margin-top: 10px">
+</div>
+<div style="height: 6px; width: 55%; background: #2A2A27; margin-top: 10px">
+</div>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Rail submenu</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">120 in · 100 out</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 0; top: 0; bottom: 0; right: 0; background: rgba(0,0,0,.35); animation: fade 4s linear infinite">
+</div>
+<div style="position: absolute; right: 0; top: 0; bottom: 0; width: 120px; padding: 12px; box-sizing: border-box; background: #161615; border-left: 1px solid #2A2A27; animation: scratch 4s cubic-bezier(.2,.8,.2,1) infinite">
+<div style="height: 18px; margin-bottom: 6px; background: #1B1B19; border: 1px solid #2A2A27; opacity: 0; animation: fade 4s cubic-bezier(.2,.8,.2,1) 0.00s infinite">
+</div>
+<div style="height: 18px; margin-bottom: 6px; background: #1B1B19; border: 1px solid #2A2A27; opacity: 0; animation: fade 4s cubic-bezier(.2,.8,.2,1) 0.06s infinite">
+</div>
+<div style="height: 18px; margin-bottom: 6px; background: #1B1B19; border: 1px solid #2A2A27; opacity: 0; animation: fade 4s cubic-bezier(.2,.8,.2,1) 0.12s infinite">
+</div>
+<div style="height: 18px; margin-bottom: 6px; background: #1B1B19; border: 1px solid #2A2A27; opacity: 0; animation: fade 4s cubic-bezier(.2,.8,.2,1) 0.18s infinite">
+</div>
+<div style="height: 18px; margin-bottom: 6px; background: #1B1B19; border: 1px solid #2A2A27; opacity: 0; animation: fade 4s cubic-bezier(.2,.8,.2,1) 0.24s infinite">
+</div>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Scratchpad</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">spring 1.0 / 700 · stagger 60</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 26px; background: #161615; border-top: 1px solid #2A2A27">
+</div>
+<div style="position: absolute; left: 10px; bottom: 36px; width: 200px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 12px 30px rgba(0,0,0,.4); animation: toast 5s cubic-bezier(.33,1,.68,1) infinite">
+<div style="padding: 10px; display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #96938B; ">matrix · #rice</span>
+<div style="height: 6px; width: 80%; background: #DAD7CF">
+</div>
+<div style="height: 6px; width: 60%; background: #2A2A27">
+</div>
+</div>
+<div style="height: 2px; background: #E0A458; animation: timer 5s linear infinite">
+</div>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Toast</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">180 in · linear timer</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 30px; top: 0; width: 150px; height: 170px; transform-origin: 70px 60px; animation: zoom 5s cubic-bezier(.2,.8,.2,1) infinite">
+<span style="position: absolute; left: -80px; top: 10px; width: 70px; height: 90px; border: 1px solid #2A2A27; background: #1B1B19">
+</span>
+<span style="position: absolute; left: 10px; top: 20px; width: 120px; height: 80px; border: 1px solid #E0A458; background: #1B1B19">
+</span>
+<span style="position: absolute; left: 150px; top: 10px; width: 80px; height: 50px; border: 1px solid #2A2A27; background: #1B1B19">
+</span>
+<span style="position: absolute; left: 150px; top: 70px; width: 80px; height: 40px; border: 1px solid #2A2A27; background: #1B1B19">
+</span>
+<span style="position: absolute; left: 20px; top: 120px; width: 80px; height: 60px; border: 1px solid #2A2A27; background: #1B1B19">
+</span>
+<span style="position: absolute; left: -90px; top: 120px; width: 90px; height: 60px; border: 1px solid #2A2A27; background: #1B1B19">
+</span>
+</div>
+<div style="position: absolute; right: 10px; bottom: 10px; width: 136px; height: 76px; background: #161615; border: 1px solid #2A2A27">
+<span style="position: absolute; border: 1px solid #DAD7CF; animation: vp 5s cubic-bezier(.2,.8,.2,1) infinite">
+</span>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Canvas zoom</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">spring 1.0 / 600 · from cursor</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 50%; top: 50%; width: 200px; margin: -24px 0 0 -100px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; background: #161615; border: 1px solid #2A2A27; animation: osd 3s linear infinite; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="flex: 1; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; background: #E0A458; animation: osdbar 3s cubic-bezier(.2,.8,.2,1) infinite">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #DAD7CF; ">64</span>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Volume OSD</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">100 · hold 1200 · 200</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 10px; padding: 8px 12px; background: #161615; border: 1px solid #2A2A27">
+<span style="position: relative; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 17 10 11 4 5">
+</polyline>
+<line x1="12" y1="19" x2="20" y2="19">
+</line>
+</svg>
+<span style="position: absolute; left: 50%; bottom: 0; width: 4px; height: 2px; transform: translateX(-50%); background: #96938B">
+</span>
+</span>
+<span style="position: relative; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<circle cx="12" cy="12" r="9">
+</circle>
+<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18">
+</path>
+</svg>
+<span style="position: absolute; left: 50%; bottom: 0; width: 4px; height: 2px; transform: translateX(-50%); background: #96938B">
+</span>
+</span>
+<span style="position: relative; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="16 18 22 12 16 6">
+</polyline>
+<polyline points="8 6 2 12 8 18">
+</polyline>
+</svg>
+<span style="position: absolute; left: 50%; bottom: 0; height: 2px; transform: translateX(-50%); animation: dockind 4s cubic-bezier(.2,.8,.2,1) infinite">
+</span>
+</span>
+<span style="position: relative; width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+<span style="position: absolute; left: 50%; bottom: 0; width: 4px; height: 2px; transform: translateX(-50%); background: #96938B">
+</span>
+</span>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Dock indicator</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">160 · standard</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 50%; top: 22px; width: 220px; margin-left: -110px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 12px 30px rgba(0,0,0,.4); transform-origin: 50% 0; animation: launch 3.5s cubic-bezier(.16,1,.3,1) infinite">
+<div style="height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #DAD7CF; ">fir</span>
+<span style="width: 1px; height: 12px; background: #E0A458">
+</span>
+</div>
+<div style="padding: 4px">
+<div style="height: 22px; display: flex; align-items: center; gap: 8px; padding: 0 8px; background: #1B1B19;">
+<span style="width: 12px; height: 12px; border: 1px solid #96938B">
+</span>
+<span style="height: 5px; width: 90px; background: #DAD7CF">
+</span>
+</div>
+<div style="height: 22px; display: flex; align-items: center; gap: 8px; padding: 0 8px; ">
+<span style="width: 12px; height: 12px; border: 1px solid #96938B">
+</span>
+<span style="height: 5px; width: 120px; background: #2A2A27">
+</span>
+</div>
+<div style="height: 22px; display: flex; align-items: center; gap: 8px; padding: 0 8px; ">
+<span style="width: 12px; height: 12px; border: 1px solid #96938B">
+</span>
+<span style="height: 5px; width: 70px; background: #2A2A27">
+</span>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Launcher</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">140 · out-expo · .98→1</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; left: 50%; top: 50%; width: 200px; margin: -17px 0 0 -100px; height: 34px; border: 1px solid #2A2A27; background: #1B1B19; display: flex; align-items: center; gap: 6px; padding: 0 12px; box-sizing: border-box; animation: shake 3s linear infinite, errc 3s linear infinite">
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #DAD7CF">
+</span>
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #DAD7CF">
+</span>
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #DAD7CF">
+</span>
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #DAD7CF">
+</span>
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #DAD7CF">
+</span>
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #DAD7CF">
+</span>
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #DAD7CF">
+</span>
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #DAD7CF">
+</span>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Wrong password</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">spring 0.4 / 900</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="position: relative; height: 170px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div style="position: absolute; inset: 28px 16px; display: flex; gap: 6px; animation: modeswap 4s cubic-bezier(.33,1,.68,1) infinite">
+<span style="width: 60px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 60px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 60px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+<span style="width: 60px; height: 110px; flex-shrink: 0; border: 1px solid #2A2A27; background: #1B1B19; ">
+</span>
+</div>
+<div style="position: absolute; inset: 0; animation: modeswap2 4s cubic-bezier(.33,1,.68,1) infinite; background-image: radial-gradient(#2A2A27 1px, transparent 1.2px); background-size: 16px 16px">
+<span style="position: absolute; left: 30px; top: 30px; width: 80px; height: 60px; border: 1px solid #2A2A27; background: #1B1B19">
+</span>
+<span style="position: absolute; left: 130px; top: 20px; width: 90px; height: 70px; border: 1px solid #2A2A27; background: #1B1B19">
+</span>
+<span style="position: absolute; left: 60px; top: 104px; width: 120px; height: 46px; border: 1px solid #2A2A27; background: #1B1B19">
+</span>
+<span style="position: absolute; left: 200px; top: 100px; width: 60px; height: 50px; border: 1px solid #2A2A27; background: #1B1B19">
+</span>
+</div>
+</div>
+<div style="display: flex; justify-content: space-between; gap: 8px">
+<span style="font-size: 13px; font-weight: 600">Scroll ↔ Canvas</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">280 · out-cubic</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1840, &quot;height&quot;: 1500}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

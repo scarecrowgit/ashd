@@ -1,0 +1,465 @@
+<!-- reference extract: Linux rice — UI-details.html | page 2 | board "FM · operations and menus" 1600x1080 | source uuid a6ff6be9-beb4-4c60-8690-cbb29be1c750 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>File manager dialogs</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@keyframes job1{0%{width:18%}100%{width:96%}}
+@keyframes job2{0%{width:4%}100%{width:61%}}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1600px; min-height: 1080px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #DAD7CF">File manager · operations and menus</h1>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B; max-width: 720px">Copy progress lives in the tab; the conflict dialog only goes modal when an answer is needed.</p>
+</div>
+<div style="display: flex; gap: 32px; align-items: flex-start">
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); width: 520px;">
+<div style="padding: 16px 18px; display: flex; flex-direction: column">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Operations</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">3 jobs</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-bottom: 1px solid #2A2A27">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="color: #E0A458; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="font-size: 13px; font-weight: 600; flex: 1">Copy 214 files</span>
+<button style="height: 32px; padding: 0 0px; width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; " aria-label="pause">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="9" y1="5" x2="9" y2="19">
+</line>
+<line x1="15" y1="5" x2="15" y2="19">
+</line>
+</svg>
+</button>
+<button style="height: 32px; padding: 0 0px; width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; " aria-label="minus">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="5" y1="12" x2="19" y2="12">
+</line>
+</svg>
+</button>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">~/Downloads/rice-assets → ~/src/dots/wallpapers</span>
+<span style="display: block; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; background: #E0A458; animation: job1 9s linear infinite;">
+</span>
+</span>
+<div style="display: flex; justify-content: space-between">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #DAD7CF; ">182 MB/s · 1.4 / 1.6 G</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">≈ 2 s</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-bottom: 1px solid #2A2A27">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="color: #E0A458; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="font-size: 13px; font-weight: 600; flex: 1">Move dots-2026-11.tar.zst</span>
+<button style="height: 32px; padding: 0 0px; width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; " aria-label="pause">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="9" y1="5" x2="9" y2="19">
+</line>
+<line x1="15" y1="5" x2="15" y2="19">
+</line>
+</svg>
+</button>
+<button style="height: 32px; padding: 0 0px; width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; " aria-label="minus">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="5" y1="12" x2="19" y2="12">
+</line>
+</svg>
+</button>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">~/src/dots → /run/media/KINGSTON</span>
+<span style="display: block; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; background: #E0A458; animation: job2 9s linear infinite;">
+</span>
+</span>
+<div style="display: flex; justify-content: space-between">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #DAD7CF; ">21 MB/s · USB 2.0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">≈ 1 min 40 s</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; padding: 14px 0; border-bottom: 1px solid #2A2A27">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="color: #E0A458; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="font-size: 13px; font-weight: 600; flex: 1">Trash 12 items</span>
+<button style="height: 32px; padding: 0 0px; width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; " aria-label="play">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="7 4 19 12 7 20 7 4">
+</polygon>
+</svg>
+</button>
+<button style="height: 32px; padding: 0 0px; width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; " aria-label="minus">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="5" y1="12" x2="19" y2="12">
+</line>
+</svg>
+</button>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">~/Downloads → trash</span>
+<span style="display: block; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; background: #96938B; width: 42%;">
+</span>
+</span>
+<div style="display: flex; justify-content: space-between">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #DAD7CF; ">paused · waiting for confirmation</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">
+</span>
+</div>
+</div>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); width: 560px;">
+<div style="padding: 18px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 15px; font-weight: 600">palette.png already exists</span>
+<span style="font-size: 12.5px; color: #96938B">Copying to ~/src/dots · conflict 1 of 3</span>
+</div>
+<div style="display: flex; gap: 12px">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">in folder</span>
+<div style="height: 90px; display: flex">
+<span style="flex: 1; background: #111110">
+</span>
+<span style="flex: 1; background: #1B1B19">
+</span>
+<span style="flex: 1; background: #96938B">
+</span>
+<span style="flex: 1; background: #DAD7CF">
+</span>
+</div>
+<div style="display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 4px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px">
+<span style="color: #96938B">size</span>
+<span>38K</span>
+<span style="color: #96938B">modified</span>
+<span>13 Nov 12:47</span>
+<span style="color: #96938B">dims</span>
+<span>1400×200</span>
+</div>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid #E0A458">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">incoming · newer</span>
+<div style="height: 90px; display: flex">
+<span style="flex: 1; background: #111110">
+</span>
+<span style="flex: 1; background: #1B1B19">
+</span>
+<span style="flex: 1; background: #2A2A27">
+</span>
+<span style="flex: 1; background: #E0A458">
+</span>
+</div>
+<div style="display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 4px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px">
+<span style="color: #96938B">size</span>
+<span>41K</span>
+<span style="color: #96938B">modified</span>
+<span>13 Nov 15:02</span>
+<span style="color: #96938B">dims</span>
+<span>1400×200</span>
+</div>
+</div>
+</div>
+<label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px">
+<span style="width: 14px; height: 14px; border: 1px solid #96938B">
+</span>Apply to all (2 more)</label>
+<div style="display: flex; gap: 8px; justify-content: flex-end">
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Skip</button>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Keep both</button>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Rename…</button>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Replace</button>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; gap: 240px; align-items: flex-start">
+<div style="position: relative">
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); width: 250px;">
+<div style="padding: 4px">
+<div style="padding: 6px 10px 4px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">README.md</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Open</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">↵</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: #1B1B19; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="16 18 22 12 16 6">
+</polyline>
+<polyline points="8 6 2 12 8 18">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">Open with</span>
+<span style="color: #96938B; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1">Rename</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">r</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="8" y="2" width="8" height="4" rx="1">
+</rect>
+<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Copy path</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">ctrl ⇧ c</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Add tag</span>
+<span style="color: #96938B; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</span>
+</div>
+<div style="height: 1px; background: #2A2A27; margin: 4px 0">
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="7" height="7">
+</rect>
+<rect x="14" y="3" width="7" height="7">
+</rect>
+<rect x="3" y="14" width="7" height="7">
+</rect>
+<rect x="14" y="14" width="7" height="7">
+</rect>
+</svg>
+</span>
+<span style="flex: 1">Compress…</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="7" x2="20" y2="7">
+</line>
+<line x1="4" y1="17" x2="20" y2="17">
+</line>
+<circle cx="9" cy="7" r="2">
+</circle>
+<circle cx="15" cy="17" r="2">
+</circle>
+</svg>
+</span>
+<span style="flex: 1">Properties</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">alt ↵</span>
+</div>
+<div style="height: 1px; background: #2A2A27; margin: 4px 0">
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #E07A62; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #E07A62; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="3 6 5 6 21 6">
+</polyline>
+<path d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Move to trash</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">d</span>
+</div>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); width: 210px; position: absolute; left: 244px; top: 56px;">
+<div style="padding: 4px">
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="16 18 22 12 16 6">
+</polyline>
+<polyline points="8 6 2 12 8 18">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">nvim</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">default</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="16 18 22 12 16 6">
+</polyline>
+<polyline points="8 6 2 12 8 18">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">Helix</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<circle cx="12" cy="12" r="9">
+</circle>
+<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Firefox</span>
+</div>
+<div style="height: 1px; background: #2A2A27; margin: 4px 0">
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<circle cx="11" cy="11" r="7">
+</circle>
+<line x1="21" y1="21" x2="16" y2="16">
+</line>
+</svg>
+</span>
+<span style="flex: 1">Other application…</span>
+</div>
+</div>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); width: 250px;">
+<div style="padding: 4px">
+<div style="padding: 6px 10px 4px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">~/src/dots · empty space</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">New file</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">a</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">New folder</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">⇧ a</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 0.4">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="8" y="2" width="8" height="4" rx="1">
+</rect>
+<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Paste</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">p</span>
+</div>
+<div style="height: 1px; background: #2A2A27; margin: 4px 0">
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 17 10 11 4 5">
+</polyline>
+<line x1="12" y1="19" x2="20" y2="19">
+</line>
+</svg>
+</span>
+<span style="flex: 1">Open terminal here</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">t</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; opacity: 1">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="7" x2="20" y2="7">
+</line>
+<line x1="4" y1="17" x2="20" y2="17">
+</line>
+<circle cx="9" cy="7" r="2">
+</circle>
+<circle cx="15" cy="17" r="2">
+</circle>
+</svg>
+</span>
+<span style="flex: 1">Show hidden</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">.</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1600, &quot;height&quot;: 1080}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

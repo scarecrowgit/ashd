@@ -1,0 +1,258 @@
+<!-- reference extract: Linux rice — UI-design-sys.html | page 3 | board "Shape and layout" 1840x1120 | source uuid 65ca1620-e98e-4cf2-b13a-523fcc68f428 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shape and layout</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1840px; min-height: 1120px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #DAD7CF">Shape and layout</h1>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B; max-width: 720px">Spacing is a multiple of 2. Radius comes from the theme in three steps: panel, window, control.</p>
+</div>
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Spacing</h2>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; width: 80px">space-2</span>
+<span style="height: 12px; width: 12px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">2px</span>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; width: 80px">space-4</span>
+<span style="height: 12px; width: 24px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">4px</span>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; width: 80px">space-6</span>
+<span style="height: 12px; width: 36px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">6px</span>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; width: 80px">space-8</span>
+<span style="height: 12px; width: 48px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">8px</span>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; width: 80px">space-10</span>
+<span style="height: 12px; width: 60px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">10px</span>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; width: 80px">space-12</span>
+<span style="height: 12px; width: 72px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">12px</span>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; width: 80px">space-16</span>
+<span style="height: 12px; width: 96px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">16px</span>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; width: 80px">space-24</span>
+<span style="height: 12px; width: 144px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">24px</span>
+</div>
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; width: 80px">space-32</span>
+<span style="height: 12px; width: 192px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">32px</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Radii</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">panel / window / control</span>
+</div>
+<div style="display: flex; gap: 24px">
+<div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
+<span style="width: 88px; height: 64px; border: 1px solid #E0A458; border-radius: 0px; background: #1B1B19">
+</span>
+<span style="font-size: 13px; font-weight: 600">Ash</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">0 / 0 / 0</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
+<span style="width: 88px; height: 64px; border: 1px solid #FF5B3A; border-radius: 0px; background: #1A1D21">
+</span>
+<span style="font-size: 13px; font-weight: 600">Ink</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">0 / 0 / 0</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
+<span style="width: 88px; height: 64px; border: 1px solid #7088FF; border-radius: 8px; background: #171B24">
+</span>
+<span style="font-size: 13px; font-weight: 600">Midnight</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">8 / 6 / 4</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
+<span style="width: 88px; height: 64px; border: 1px solid #A6D1A4; border-radius: 4px; background: #171B17">
+</span>
+<span style="font-size: 13px; font-weight: 600">Moss</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">4 / 3 / 2</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
+<span style="width: 88px; height: 64px; border: 1px solid #B7A4FF; border-radius: 12px; background: #1C1822">
+</span>
+<span style="font-size: 13px; font-weight: 600">Dusk</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">12 / 8 / 6</span>
+</div>
+</div>
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Layers</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="height: 90px; border: 1px solid #2A2A27; background: #161615">
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">0 · flat</span>
+<span style="font-size: 12px; color: #96938B">panels, dock, status bar</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="height: 90px; border: 1px solid #2A2A27; background: #1B1B19">
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">1 · window</span>
+<span style="font-size: 12px; color: #96938B">windows; focus = accent frame</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="height: 90px; border: 1px solid #2A2A27; background: #161615; box-shadow: 0 18px 40px rgba(0,0,0,.35)">
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">2 · overlay</span>
+<span style="font-size: 12px; color: #96938B">menus, submenus, toasts, OSD</span>
+</div>
+</div>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 482.0px minmax(0, 1fr); gap: 56px; align-items: start">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Screen grid</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Ash · 1920×1080 · 1:4</span>
+</div>
+<div style="position: relative; width: 480.0px; height: 270.0px; background: #111110; border: 1px solid #2A2A27">
+<div style="position: absolute; left: 0.0px; top: 0.0px; width: 16.0px; height: 258.5px; box-sizing: border-box; border: 1px solid #2A2A27; background: #161615; display: flex; align-items: center; justify-content: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #96938B; ">64</span>
+</div>
+<div style="position: absolute; left: 395.0px; top: 0.0px; width: 85.0px; height: 258.5px; box-sizing: border-box; border: 1px solid #2A2A27; background: #161615; display: flex; align-items: center; justify-content: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #96938B; ">scratch 340</span>
+</div>
+<div style="position: absolute; left: 16.0px; top: 0.0px; width: 379.0px; height: 258.5px; box-sizing: border-box; border: 1px solid #E0A458; background: #161615; display: flex; align-items: center; justify-content: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #E0A458; ">main · strip / canvas</span>
+</div>
+<div style="position: absolute; left: 0.0px; top: 258.5px; width: 140.0px; height: 11.5px; box-sizing: border-box; border: 1px solid #2A2A27; background: #161615; display: flex; align-items: center; justify-content: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #96938B; ">status 560</span>
+</div>
+<div style="position: absolute; left: 140.0px; top: 258.5px; width: 340.0px; height: 11.5px; box-sizing: border-box; border: 1px solid #2A2A27; background: #161615; display: flex; align-items: center; justify-content: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #96938B; ">dock 46</span>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Theme structure</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); border-top: 1px solid #2A2A27">
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Theme</span>
+</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Layout</span>
+</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Rail</span>
+</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Dock</span>
+</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Scratchpad</span>
+</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Radius</span>
+</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Gap</span>
+</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Default mode</span>
+</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-weight: 600;">Ash</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">attached</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">num · 64px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">bar · 46px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">stack</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">0px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">0px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">niri</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-weight: 600;">Ink</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">floating</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">thumb · 92px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">split · 52px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">tabs</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">0px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">10px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">canvas</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-weight: 600;">Midnight</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">floating</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">pill · 60px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">pill · 54px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">stack</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">8px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">10px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">niri</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-weight: 600;">Moss</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">floating</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">num · 64px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">split · 52px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">tabs</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">4px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">8px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">canvas</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-weight: 600;">Dusk</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">floating</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">thumb · 92px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">pill · 54px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">stack</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">12px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">12px</div>
+<div style="padding: 10px 0; border-bottom: 1px solid #2A2A27; font-size: 12.5px; font-family: 'JetBrains Mono', monospace; color: #96938B;">niri</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1840, &quot;height&quot;: 1120}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1102 @@
+<!-- reference extract: Linux rice — UI-details.html | page 0 | board "FM · main screen (interactive)" 1600x960 | source uuid b46a8103-2dc1-4dc9-9181-2a0a3a11b6e6 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>File manager</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@keyframes qlin{0%{opacity:0;transform:scale(.96)}100%{opacity:1;transform:scale(1)}}
+@keyframes qlfade{0%{opacity:0}100%{opacity:1}}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1600px; min-height: 960px; box-sizing: border-box; padding: 0px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="position: absolute; inset: 0; display: flex; flex-direction: column; background: #1B1B19; border: 1px solid #E0A458">
+<div style="height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 11px">
+<span>fm</span>
+<span style="color: #96938B">~/src/dots</span>
+</div>
+<div style="display: flex; align-items: flex-end; gap: 2px; height: 36px; padding: 0 10px; border-bottom: 1px solid #2A2A27; background: #161615">
+<button style="height: 30px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid #2A2A27; border-bottom: 0; margin-bottom: -1px; background: #1B1B19; color: #DAD7CF; font: 400 12px 'JetBrains Mono', monospace; cursor: pointer; position: relative">
+<span style="position: absolute; left: 0; right: 0; top: 0; height: 1px; background: #E0A458">
+</span>dots</button>
+<button style="height: 30px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; background: transparent; color: #96938B; font: 400 12px 'JetBrains Mono', monospace; cursor: pointer; position: relative">Downloads<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">1 job</span>
+</button>
+<button style="height: 30px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border: 1px solid transparent; border-bottom: 0; margin-bottom: -1px; background: transparent; color: #96938B; font: 400 12px 'JetBrains Mono', monospace; cursor: pointer; position: relative">wallpapers</button>
+<button aria-label="New tab" style="width: 30px; height: 30px; border: 0; background: transparent; color: #96938B; display: flex; align-items: center; justify-content: center">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="12" y1="5" x2="12" y2="19">
+</line>
+<line x1="5" y1="12" x2="19" y2="12">
+</line>
+</svg>
+</button>
+<span style="flex: 1">
+</span>
+<span style="align-self: center; display: flex; gap: 14px; padding-bottom: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">yazi-like · fm</span>
+</span>
+</div>
+<div style="display: flex; flex: 1; min-height: 0">
+<nav aria-label="Places" style="width: 230px; flex-shrink: 0; border-right: 1px solid #2A2A27; background: #161615; display: flex; flex-direction: column; padding: 6px 6px 10px; box-sizing: border-box; overflow: hidden">
+<div style="padding: 14px 10px 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">places</span>
+</div>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #96938B; font: 400 12.5px 'Inter', sans-serif; position: relative">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+<span style="flex: 1; color: #DAD7CF">home</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: #1B1B19; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; position: relative">
+<span style="position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; background: #E0A458">
+</span>
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="16 18 22 12 16 6">
+</polyline>
+<polyline points="8 6 2 12 8 18">
+</polyline>
+</svg>
+<span style="flex: 1; color: #DAD7CF">dots</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">git</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #96938B; font: 400 12.5px 'Inter', sans-serif; position: relative">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+<span style="flex: 1; color: #DAD7CF">Downloads</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">14</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #96938B; font: 400 12.5px 'Inter', sans-serif; position: relative">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+<span style="flex: 1; color: #DAD7CF">Documents</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #96938B; font: 400 12.5px 'Inter', sans-serif; position: relative">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18" rx="2">
+</rect>
+<circle cx="9" cy="9" r="2">
+</circle>
+<path d="M21 15l-5-5L5 21">
+</path>
+</svg>
+<span style="flex: 1; color: #DAD7CF">Pictures</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #96938B; font: 400 12.5px 'Inter', sans-serif; position: relative">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M9 18V5l12-2v13">
+</path>
+<circle cx="6" cy="18" r="3">
+</circle>
+<circle cx="18" cy="16" r="3">
+</circle>
+</svg>
+<span style="flex: 1; color: #DAD7CF">Music</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #96938B; font: 400 12.5px 'Inter', sans-serif; position: relative">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="3 6 5 6 21 6">
+</polyline>
+<path d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2">
+</path>
+</svg>
+<span style="flex: 1; color: #DAD7CF">Trash</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">3</span>
+</button>
+<div style="padding: 14px 10px 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">devices</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 6px 10px">
+<div style="display: flex; align-items: center; gap: 10px; font-size: 12.5px">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="7" x2="20" y2="7">
+</line>
+<line x1="4" y1="17" x2="20" y2="17">
+</line>
+<circle cx="9" cy="7" r="2">
+</circle>
+<circle cx="15" cy="17" r="2">
+</circle>
+</svg>
+<span style="flex: 1">nvme0n1p2</span>
+</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<span style="display: block; flex: 1; height: 3px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 44%; background: #E0A458; ">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #96938B; ">412G/931G</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 6px 10px">
+<div style="display: flex; align-items: center; gap: 10px; font-size: 12.5px">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="7" x2="20" y2="7">
+</line>
+<line x1="4" y1="17" x2="20" y2="17">
+</line>
+<circle cx="9" cy="7" r="2">
+</circle>
+<circle cx="15" cy="17" r="2">
+</circle>
+</svg>
+<span style="flex: 1">KINGSTON</span>
+<button aria-label="Eject KINGSTON" style="width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: #96938B; cursor: pointer; display: flex; align-items: center; justify-content: center">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="12 5 19 14 5 14 12 5">
+</polygon>
+<line x1="5" y1="19" x2="19" y2="19">
+</line>
+</svg>
+</button>
+</div>
+<div style="display: flex; align-items: center; gap: 8px">
+<span style="display: block; flex: 1; height: 3px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 87%; background: #E6C25A; ">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #96938B; ">25.1G/28.8G</span>
+</div>
+</div>
+<div style="padding: 14px 10px 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">bookmarks</span>
+</div>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #96938B; font: 400 12.5px 'Inter', sans-serif; position: relative">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+<span style="flex: 1; color: #DAD7CF">~/.config</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #96938B; font: 400 12.5px 'Inter', sans-serif; position: relative">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+<span style="flex: 1; color: #DAD7CF">~/src/rice</span>
+</button>
+<div style="padding: 14px 10px 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">tags</span>
+</div>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; text-align: left">
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #E0A458; margin: 0 3px">
+</span>
+<span style="flex: 1">rice</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">18</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; text-align: left">
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #8DB0D6; margin: 0 3px">
+</span>
+<span style="flex: 1">work</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">6</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 28px; padding: 0 10px; border: 0; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter', sans-serif; text-align: left">
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #96938B; margin: 0 3px">
+</span>
+<span style="flex: 1">archive</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">41</span>
+</button>
+</nav>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 12px; border-bottom: 1px solid #2A2A27">
+<button aria-label="Back" style="width: 30px; height: 30px; padding: 0; border: 0; background: transparent; color: #DAD7CF; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="15 18 9 12 15 6">
+</polyline>
+</svg>
+</button>
+<button aria-label="Forward" style="width: 30px; height: 30px; padding: 0; border: 0; background: transparent; color: #DAD7CF; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</button>
+<sc-if value="{{crumbMode}}" hint-placeholder-val="{{ true }}">
+<button sc-camel-on-click="{{editPath}}" aria-label="Edit path" style="flex: 1; height: 32px; display: flex; align-items: center; gap: 4px; padding: 0 10px; border: 1px solid #2A2A27; background: #111110; cursor: text; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B">
+<span style="padding: 2px 6px; color: #96938B">~</span>
+<span>/</span>
+<span style="padding: 2px 6px; color: #96938B">src</span>
+<span>/</span>
+<span style="padding: 2px 6px; color: #DAD7CF">dots</span>
+<span>/</span>
+<span style="flex: 1">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">ctrl+l</span>
+</button>
+</sc-if>
+<sc-if value="{{editMode}}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1; position: relative">
+<label style="height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #E0A458; background: #111110">
+<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Path</span>
+<input value="~/src/dots/ni" style="flex: 1; border: 0; outline: none; background: transparent; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF">
+<button sc-camel-on-click="{{closePath}}" style="border: 0; background: transparent; color: #96938B; font: 400 10.5px 'JetBrains Mono', monospace; cursor: pointer">esc</button>
+</label>
+<div style="position: absolute; left: 0; right: 0; top: 36px; z-index: 5; padding: 4px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45);">
+<div style="display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 10px; background: #1B1B19; font-family: 'JetBrains Mono', monospace; font-size: 12px">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+<span>
+<span style="color: #E0A458">~/src/dots/ni</span>ri/</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 28px; padding: 0 10px;  font-family: 'JetBrains Mono', monospace; font-size: 12px">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+<span>
+<span style="color: #E0A458">~/src/dots/ni</span>ri/backups/</span>
+</div>
+</div>
+</div>
+</sc-if>
+<label style="width: 200px; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #2A2A27; color: #96938B">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<circle cx="11" cy="11" r="7">
+</circle>
+<line x1="21" y1="21" x2="16" y2="16">
+</line>
+</svg>
+<span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Filter</span>
+<input placeholder="filter  /" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF">
+</label>
+<div role="group" aria-label="View" style="display: flex; gap: 2px; padding: 2px; border: 1px solid #2A2A27">
+<button sc-camel-on-click="{{setList}}" aria-label="List view" style="width: 30px; height: 26px; padding: 0; border: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; background: {{vLB}}; color: {{vLF}}">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</button>
+<button sc-camel-on-click="{{setGrid}}" aria-label="Grid view" style="width: 30px; height: 26px; padding: 0; border: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; background: {{vGB}}; color: {{vGF}}">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="7" height="7">
+</rect>
+<rect x="14" y="3" width="7" height="7">
+</rect>
+<rect x="3" y="14" width="7" height="7">
+</rect>
+<rect x="14" y="14" width="7" height="7">
+</rect>
+</svg>
+</button>
+</div>
+<button sc-camel-on-click="{{qlToggle}}" aria-label="Quick Look (space)" style="height: 30px; padding: 0 10px; display: flex; align-items: center; gap: 8px; cursor: pointer; border: 1px solid {{qlBtnB}}; background: {{qlBtnBg}}; color: {{qlBtnF}}; font: 500 12px 'Inter', sans-serif">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z">
+</path>
+<circle cx="12" cy="12" r="3">
+</circle>
+</svg>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">space</span>
+</button>
+<button aria-label="Sort and hidden files" style="width: 30px; height: 30px; padding: 0; border: 0; background: transparent; color: #DAD7CF; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="7" x2="20" y2="7">
+</line>
+<line x1="4" y1="17" x2="20" y2="17">
+</line>
+<circle cx="9" cy="7" r="2">
+</circle>
+<circle cx="15" cy="17" r="2">
+</circle>
+</svg>
+</button>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden">
+<sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column">
+<div style="display: grid; grid-template-columns: 22px minmax(0, 1fr) 70px 120px 96px 24px; gap: 12px; align-items: center; height: 30px; padding: 0 14px; border-bottom: 1px solid #2A2A27">
+<span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">name</span>
+<span style="color: #E0A458; display: flex">
+<svg width="10" height="10" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+<polyline points="6 9 12 15 18 9">
+</polyline>
+</svg>
+</span>
+</span>
+<span style="text-align: right">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">size</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">modified</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">perms</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">git</span>
+</div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="11">
+<button sc-camel-on-click="{{r.pick}}" sc-camel-on-key-down="{{r.key}}" aria-label="{{r.label}}" style="outline: none; display: grid; grid-template-columns: 22px minmax(0, 1fr) 70px 120px 96px 24px; gap: 12px; align-items: center; width: 100%; height: 30px; padding: 0 14px; box-sizing: border-box; border: 0; border-left: 2px solid {{r.mark}}; cursor: pointer; text-align: left; background: {{r.bg}}; color: {{r.fg}}; opacity: {{r.op}}; font-family: 'JetBrains Mono', monospace; font-size: 12px">
+<span style="display: flex; color: {{r.icc}}">
+<sc-if value="{{r.is_dir}}" hint-placeholder-val="{{ true }}">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</sc-if>
+<sc-if value="{{r.is_text}}" hint-placeholder-val="{{ false }}">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</sc-if>
+<sc-if value="{{r.is_image}}" hint-placeholder-val="{{ false }}">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18" rx="2">
+</rect>
+<circle cx="9" cy="9" r="2">
+</circle>
+<path d="M21 15l-5-5L5 21">
+</path>
+</svg>
+</sc-if>
+<sc-if value="{{r.is_archive}}" hint-placeholder-val="{{ false }}">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="7" height="7">
+</rect>
+<rect x="14" y="3" width="7" height="7">
+</rect>
+<rect x="3" y="14" width="7" height="7">
+</rect>
+<rect x="14" y="14" width="7" height="7">
+</rect>
+</svg>
+</sc-if>
+</span>
+<span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.label}}</span>
+<span style="text-align: right; color: {{r.mc}}">{{r.size}}</span>
+<span style="color: {{r.mc}}">{{r.mtime}}</span>
+<span style="color: {{r.mc}}">{{r.perms}}</span>
+<span style="color: {{r.gc}}">{{r.git}}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{isGrid}}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding: 14px">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="11">
+<button sc-camel-on-click="{{r.pick}}" sc-camel-on-key-down="{{r.key}}" style="outline: none; display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid {{r.tb}}; background: {{r.bg}}; cursor: pointer; opacity: {{r.op}}; text-align: left">
+<span style="height: 74px; display: flex; align-items: center; justify-content: center; background: #111110; color: {{r.icc}}">
+<sc-if value="{{r.is_dir}}" hint-placeholder-val="{{ true }}">
+<svg width="26" height="26" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</sc-if>
+<sc-if value="{{r.is_text}}" hint-placeholder-val="{{ false }}">
+<svg width="26" height="26" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</sc-if>
+<sc-if value="{{r.is_image}}" hint-placeholder-val="{{ false }}">
+<svg width="26" height="26" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18" rx="2">
+</rect>
+<circle cx="9" cy="9" r="2">
+</circle>
+<path d="M21 15l-5-5L5 21">
+</path>
+</svg>
+</sc-if>
+<sc-if value="{{r.is_archive}}" hint-placeholder-val="{{ false }}">
+<svg width="26" height="26" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="7" height="7">
+</rect>
+<rect x="14" y="3" width="7" height="7">
+</rect>
+<rect x="3" y="14" width="7" height="7">
+</rect>
+<rect x="14" y="14" width="7" height="7">
+</rect>
+</svg>
+</sc-if>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: {{r.fg}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.label}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #96938B">{{r.size}}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+</div>
+</div>
+<aside aria-label="Preview" style="width: 340px; flex-shrink: 0; border-left: 1px solid #2A2A27; padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 14px; font-weight: 500; color: #DAD7CF">{{selName}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">{{selMeta}}</span>
+</div>
+<sc-if value="{{pv_dir}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+<span style="flex: 1">config.kdl</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">6.8K</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+<span style="flex: 1">binds.kdl</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">5.1K</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+<span style="flex: 1">rules.kdl</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">2.3K</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">git · niri/</span>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #96938B; line-height: 1.7">
+<span style="color: #E6C25A">M</span> config.kdl · +14 −3<br>a1f3e09 gaps 12, center column<br>7c22b4d canvas toggle bind</div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{pv_text}}" hint-placeholder-val="{{ false }}">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.7; color: #C2BEB4; white-space: pre-wrap">
+<span style="color: #E0A458"># dots</span>
+
+niri + ags rice. Ash theme.
+
+<span style="color: #E0A458">## install</span>
+<span style="color: #DAD7CF">./install.sh --theme ash</span>
+
+<span style="color: #E0A458">## layout</span>
+- rail · left
+- status · bottom-left
+- scratchpad · right</div>
+</sc-if>
+<sc-if value="{{pv_image}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; height: 150px; border: 1px solid #2A2A27">
+<span style="flex: 1; background: #111110">
+</span>
+<span style="flex: 1; background: #161615">
+</span>
+<span style="flex: 1; background: #1B1B19">
+</span>
+<span style="flex: 1; background: #2A2A27">
+</span>
+<span style="flex: 1; background: #96938B">
+</span>
+<span style="flex: 1; background: #DAD7CF">
+</span>
+<span style="flex: 1; background: #E0A458">
+</span>
+</div>
+<div style="display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 4px 10px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px">
+<span style="color: #96938B">size</span>
+<span>1400 × 200</span>
+<span style="color: #96938B">format</span>
+<span>PNG · RGBA</span>
+<span style="color: #96938B">colors</span>
+<span>7</span>
+<span style="color: #96938B">created</span>
+<span>13 Nov 12:47</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{pv_archive}}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 6px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">zstd · 2.8M → 11.4M · 214 files</span>
+<div style="display: flex; gap: 10px">
+<span style="color: #96938B; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">dots/</span>
+<span style="color: #96938B">
+</span>
+</div>
+<div style="display: flex; gap: 10px">
+<span style="color: #96938B; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">dots/ags/</span>
+<span style="color: #96938B">
+</span>
+</div>
+<div style="display: flex; gap: 10px">
+<span style="color: #96938B; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">dots/niri/</span>
+<span style="color: #96938B">
+</span>
+</div>
+<div style="display: flex; gap: 10px">
+<span style="color: #96938B; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">dots/README.md</span>
+<span style="color: #96938B">4.0K</span>
+</div>
+<div style="display: flex; gap: 10px">
+<span style="color: #96938B; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">dots/install.sh</span>
+<span style="color: #96938B">1.1K</span>
+</div>
+<div style="display: flex; gap: 6px; margin-top: 10px">
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Extract here</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Browse</button>
+</div>
+</div>
+</sc-if>
+</aside>
+</div>
+<div style="height: 30px; display: flex; align-items: center; gap: 18px; padding: 0 14px; border-top: 1px solid #2A2A27; background: #161615">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">11 items</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">1 selected · {{selSize}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">hidden: on</span>
+<span style="flex: 1">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">main ↑2 · 3 modified</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">nvme0n1p2 · 519G free</span>
+</div>
+<div style="height: 34px; display: flex; align-items: center; gap: 18px; padding: 0 14px; border-top: 1px solid #2A2A27">
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">↵</span>
+<span style="font-size: 11.5px; color: #96938B">open</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">space</span>
+<span style="font-size: 11.5px; color: #96938B">quick look</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">↑</span>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">↓</span>
+<span style="font-size: 11.5px; color: #96938B">move</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">r</span>
+<span style="font-size: 11.5px; color: #96938B">rename</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">y</span>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">p</span>
+<span style="font-size: 11.5px; color: #96938B">copy · paste</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">d</span>
+<span style="font-size: 11.5px; color: #96938B">trash</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">/</span>
+<span style="font-size: 11.5px; color: #96938B">filter</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">?</span>
+<span style="font-size: 11.5px; color: #96938B">all keys</span>
+</span>
+</div>
+<sc-if value="{{qlOpen}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; z-index: 40; background: rgba(0,0,0,.55); animation: qlfade 120ms linear">
+<div role="dialog" aria-label="Quick Look" style="position: absolute; inset: {{qlInset}}; display: flex; flex-direction: column; background: #1B1B19; border: 1px solid #E0A458; box-shadow: 0 30px 80px rgba(0,0,0,.55); animation: qlin 160ms cubic-bezier(.16,1,.3,1); transition: inset 220ms cubic-bezier(.2,.8,.2,1)">
+<div style="height: 52px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 18px; border-bottom: 1px solid #2A2A27">
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 13.5px; font-weight: 500; color: #DAD7CF">{{qlName}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">{{qlMeta}}</span>
+</div>
+<button sc-camel-on-key-down="{{qlKey}}" style="height: 30px; padding: 0 12px; border: 1px solid #E0A458; background: #E0A458; color: #161615; font: 500 12px 'Inter', sans-serif; cursor: pointer">{{qlOpenLbl}}</button>
+<button sc-camel-on-click="{{qlCopy}}" sc-camel-on-key-down="{{qlKey}}" aria-label="Copy path" style="width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF; cursor: pointer; ">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="8" y="2" width="8" height="4" rx="1">
+</rect>
+<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2">
+</path>
+</svg>
+</button>
+<button sc-camel-on-click="{{qlFullT}}" sc-camel-on-key-down="{{qlKey}}" aria-label="Toggle full screen (f)" style="width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF; cursor: pointer; ">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5">
+</path>
+</svg>
+</button>
+<button sc-camel-on-click="{{qlClose}}" sc-camel-on-key-down="{{qlKey}}" aria-label="Close (space / esc)" style="width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF; cursor: pointer; ">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="6" y1="6" x2="18" y2="18">
+</line>
+<line x1="18" y1="6" x2="6" y2="18">
+</line>
+</svg>
+</button>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden; background: #1B1B19">
+<sc-if value="{{ql_md}}" hint-placeholder-val="{{ false }}">
+<div style="max-width: 680px; margin: 0 auto; padding: 36px 0; font-family: 'Inter', sans-serif; color: #DAD7CF; display: flex; flex-direction: column; gap: 14px">
+<h1 style="margin: 0; font-size: 30px; font-weight: 600; letter-spacing: -0.02em">dots</h1>
+<p style="margin: 0; font-size: 14px; line-height: 1.6; color: #96938B">niri + ags rice. Five themes on one token set — Ash is the default. Scrollable tiling with an infinite-canvas mode, a scratchpad on the right and a status bar bottom-left.</p>
+<h2 style="margin: 12px 0 0; font-size: 17px; font-weight: 600; padding-bottom: 8px; border-bottom: 1px solid #2A2A27">Install</h2>
+<div style="padding: 12px 14px; background: #161615; border: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B">$</span> ./install.sh --theme ash</div>
+<h2 style="margin: 12px 0 0; font-size: 17px; font-weight: 600; padding-bottom: 8px; border-bottom: 1px solid #2A2A27">Layout</h2>
+<ul style="margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.8; color: #96938B">
+<li>rail — left, hover for workspace menu</li>
+<li>status — bottom-left</li>
+<li>dock — bottom, Scroll / Canvas toggle</li>
+<li>scratchpad — right, <span style="font-family: 'JetBrains Mono', monospace; color: #DAD7CF">mod+s</span>
+</li>
+</ul>
+</div>
+</sc-if>
+<sc-if value="{{ql_sh}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 20px 8px; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.75">
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">1</span>
+<span>
+<span style="color: #E0A458">#!/usr/bin/env</span> bash</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">2</span>
+<span>
+<span style="color: #E0A458">set</span> -euo pipefail</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">3</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">4</span>
+<span>THEME=<span style="color: #C2BEB4">"${2:-ash}"</span>
+</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">5</span>
+<span>DOTS=<span style="color: #C2BEB4">"$(cd "$(dirname "$0")" &amp;&amp; pwd)"</span>
+</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">6</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">7</span>
+<span>
+<span style="color: #8A877F"># link configs</span>
+</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">8</span>
+<span>
+<span style="color: #E0A458">for</span> d <span style="color: #E0A458">in</span> niri kitty nvim ags; <span style="color: #E0A458">do</span>
+</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">9</span>
+<span>&nbsp;&nbsp;ln -sfn <span style="color: #C2BEB4">"$DOTS/$d"</span> <span style="color: #C2BEB4">"$HOME/.config/$d"</span>
+</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">10</span>
+<span>
+<span style="color: #E0A458">done</span>
+</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">11</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">12</span>
+<span>
+<span style="color: #8A877F"># apply theme tokens</span>
+</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">13</span>
+<span>
+<span style="color: #C2BEB4">"$DOTS/scripts/theme.sh"</span> <span style="color: #C2BEB4">"$THEME"</span>
+</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">14</span>
+<span>niri msg action load-config-file</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">15</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 18px; white-space: nowrap">
+<span style="width: 26px; text-align: right; color: #8A877F">16</span>
+<span>
+<span style="color: #E0A458">echo</span> <span style="color: #C2BEB4">"installed · theme: $THEME"</span>
+</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ql_plain}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 20px 8px; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.75">
+<div style="display: flex; gap: 18px">
+<span style="width: 26px; text-align: right; color: #8A877F">1</span>
+<span>*.log</span>
+</div>
+<div style="display: flex; gap: 18px">
+<span style="width: 26px; text-align: right; color: #8A877F">2</span>
+<span>nvim/lazy-lock.json</span>
+</div>
+<div style="display: flex; gap: 18px">
+<span style="width: 26px; text-align: right; color: #8A877F">3</span>
+<span>wallpapers/*.raw</span>
+</div>
+<div style="display: flex; gap: 18px">
+<span style="width: 26px; text-align: right; color: #8A877F">4</span>
+<span>.cache/</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ql_image}}" hint-placeholder-val="{{ false }}">
+<div style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; box-sizing: border-box; background-color: #111110; background-image: linear-gradient(45deg, #161615 25%, transparent 25%, transparent 75%, #161615 75%), linear-gradient(45deg, #161615 25%, transparent 25%, transparent 75%, #161615 75%); background-size: 20px 20px; background-position: 0 0, 10px 10px">
+<div style="width: 100%; max-width: 980px; aspect-ratio: 7 / 1; display: flex; border: 1px solid #2A2A27">
+<span style="flex: 1; background: #111110">
+</span>
+<span style="flex: 1; background: #161615">
+</span>
+<span style="flex: 1; background: #1B1B19">
+</span>
+<span style="flex: 1; background: #2A2A27">
+</span>
+<span style="flex: 1; background: #96938B">
+</span>
+<span style="flex: 1; background: #DAD7CF">
+</span>
+<span style="flex: 1; background: #E0A458">
+</span>
+</div>
+<div style="width: 100%; max-width: 980px; display: flex">
+<span style="flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; text-align: center">#111110</span>
+<span style="flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; text-align: center">#161615</span>
+<span style="flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; text-align: center">#1B1B19</span>
+<span style="flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; text-align: center">#2A2A27</span>
+<span style="flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; text-align: center">#96938B</span>
+<span style="flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; text-align: center">#DAD7CF</span>
+<span style="flex: 1; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; text-align: center">#E0A458</span>
+</div>
+<span style="height: 24px; padding: 0 10px; display: flex; align-items: center; background: #161615; border: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #DAD7CF">1400 × 200 · PNG · RGBA · 100%</span>
+</div>
+</sc-if>
+<sc-if value="{{ql_dir}}" hint-placeholder-val="{{ true }}">
+<div style="padding: 24px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{qlItems}}" as="q" hint-placeholder-count="6">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 8px; border: 1px solid #2A2A27; background: #161615">
+<span style="color: #96938B; display: flex">
+<sc-if value="{{q.is_d}}" hint-placeholder-val="{{ false }}">
+<svg width="26" height="26" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</sc-if>
+<sc-if value="{{q.is_i}}" hint-placeholder-val="{{ false }}">
+<svg width="26" height="26" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18" rx="2">
+</rect>
+<circle cx="9" cy="9" r="2">
+</circle>
+<path d="M21 15l-5-5L5 21">
+</path>
+</svg>
+</sc-if>
+<sc-if value="{{q.is_t}}" hint-placeholder-val="{{ true }}">
+<svg width="26" height="26" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</sc-if>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #DAD7CF">{{q.name}}</span>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ql_archive}}" hint-placeholder-val="{{ false }}">
+<div style="padding: 20px 24px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 16px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">zstd -19</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">2.8M → 11.4M</span>
+<span style="width: 160px; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 25%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #96938B; ">25% · 214 files</span>
+</div>
+<div style="display: flex; flex-direction: column; border-top: 1px solid #2A2A27">
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 12px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">dots/</span>
+<span style="color: #96938B">
+</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 34px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">ags/</span>
+<span style="color: #96938B">412K</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 34px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">niri/</span>
+<span style="color: #96938B">14.2K</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 56px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">config.kdl</span>
+<span style="color: #96938B">6.8K</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 56px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">binds.kdl</span>
+<span style="color: #96938B">5.1K</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 56px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">rules.kdl</span>
+<span style="color: #96938B">2.3K</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 34px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">nvim/</span>
+<span style="color: #96938B">1.1M</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 34px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">wallpapers/</span>
+<span style="color: #96938B">9.6M</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 34px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">README.md</span>
+<span style="color: #96938B">4.0K</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding-left: 34px; padding-right: 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z">
+</path>
+<polyline points="14 3 14 9 20 9">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">install.sh</span>
+<span style="color: #96938B">1.1K</span>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+<div style="height: 38px; flex-shrink: 0; display: flex; align-items: center; gap: 18px; padding: 0 18px; border-top: 1px solid #2A2A27; background: #161615">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #E0A458; ">{{qlIdx}}</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">↑</span>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">↓</span>
+<span style="font-size: 11.5px; color: #96938B">previous · next</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">space</span>
+<span style="font-size: 11.5px; color: #96938B">close</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">f</span>
+<span style="font-size: 11.5px; color: #96938B">full screen</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">↵</span>
+<span style="font-size: 11.5px; color: #96938B">open</span>
+</span>
+<span style="flex: 1">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">quick look</span>
+</div>
+</div>
+<button sc-camel-on-click="{{qlPrev}}" sc-camel-on-key-down="{{qlKey}}" aria-label="Previous file" style="position: absolute; left: {{qlSideL}}; top: 50%; margin-top: -22px; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; background: #161615; color: #DAD7CF; cursor: pointer; z-index: 2">
+<svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="18 15 12 9 6 15">
+</polyline>
+</svg>
+</button>
+<button sc-camel-on-click="{{qlNext}}" sc-camel-on-key-down="{{qlKey}}" aria-label="Next file" style="position: absolute; right: {{qlSideR}}; top: 50%; margin-top: -22px; width: 44px; height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; background: #161615; color: #DAD7CF; cursor: pointer; z-index: 2">
+<svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="6 9 12 15 18 9">
+</polyline>
+</svg>
+</button>
+</div>
+</sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1600, &quot;height&quot;: 960}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {"sel": 2, "view": "list", "edit": false, "ql": false, "qlFull": false}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    const F = [{"name": "ags", "kind": "dir", "size": "—", "mtime": "12 Nov 21:04", "perms": "drwxr-xr-x", "git": "M"}, {"name": "kitty", "kind": "dir", "size": "—", "mtime": "02 Nov 10:12", "perms": "drwxr-xr-x", "git": ""}, {"name": "niri", "kind": "dir", "size": "—", "mtime": "13 Nov 14:31", "perms": "drwxr-xr-x", "git": "M"}, {"name": "nvim", "kind": "dir", "size": "—", "mtime": "09 Nov 18:40", "perms": "drwxr-xr-x", "git": ""}, {"name": "scripts", "kind": "dir", "size": "—", "mtime": "09 Nov 08:15", "perms": "drwxr-xr-x", "git": ""}, {"name": "wallpapers", "kind": "dir", "size": "—", "mtime": "28 Oct 22:51", "perms": "drwxr-xr-x", "git": ""}, {"name": "README.md", "kind": "text", "size": "4.2K", "mtime": "13 Nov 14:02", "perms": "-rw-r--r--", "git": "M"}, {"name": "install.sh", "kind": "text", "size": "1.1K", "mtime": "01 Nov 11:20", "perms": "-rwxr-xr-x", "git": ""}, {"name": "palette.png", "kind": "image", "size": "38K", "mtime": "13 Nov 12:47", "perms": "-rw-r--r--", "git": "?"}, {"name": "dots-2026-11.tar.zst", "kind": "archive", "size": "2.8M", "mtime": "10 Nov 09:03", "perms": "-rw-r--r--", "git": ""}, {"name": ".gitignore", "kind": "text", "size": "64B", "mtime": "19 Oct 16:44", "perms": "-rw-r--r--", "git": ""}];
+    const sel = s.sel ?? 2, view = s.view ?? 'list';
+    const acc = '#E0A458', fg = '#DAD7CF', mute = '#96938B', line = '#2A2A27', p2 = '#1B1B19', accFg = '#161615';
+    const gitc = { M: '#E6C25A', '?': '#8DB0D6' };
+    v.rows = F.map((f, i) => {
+      const on = i === sel;
+      return { ...f, label: f.kind === 'dir' ? f.name + '/' : f.name,
+        is_dir: f.kind === 'dir', is_text: f.kind === 'text', is_image: f.kind === 'image', is_archive: f.kind === 'archive',
+        bg: on ? p2 : 'transparent', fg: on ? fg : (f.kind === 'dir' ? fg : fg), mark: on ? acc : 'transparent', tb: on ? acc : line,
+        icc: on ? acc : mute, mc: mute, gc: gitc[f.git] || mute, op: f.name.startsWith('.') ? 0.55 : 1,
+        pick: () => this.setState({ sel: i }) };
+    });
+    const cur = F[sel];
+    v.selName = cur.kind === 'dir' ? cur.name + '/' : cur.name;
+    v.selMeta = cur.kind === 'dir' ? 'folder · 3 items · 14.2K · ' + cur.mtime : cur.kind + ' · ' + cur.size + ' · ' + cur.perms;
+    v.selSize = cur.kind === 'dir' ? '14.2K' : cur.size;
+    v.pv_dir = cur.kind === 'dir'; v.pv_text = cur.kind === 'text'; v.pv_image = cur.kind === 'image'; v.pv_archive = cur.kind === 'archive';
+    v.isList = view === 'list'; v.isGrid = view === 'grid';
+    v.setList = () => this.setState({ view: 'list' }); v.setGrid = () => this.setState({ view: 'grid' });
+    v.vLB = view === 'list' ? acc : 'transparent'; v.vLF = view === 'list' ? accFg : mute;
+    v.vGB = view === 'grid' ? acc : 'transparent'; v.vGF = view === 'grid' ? accFg : mute;
+    v.crumbMode = !s.edit; v.editMode = !!s.edit;
+    v.editPath = () => this.setState({ edit: true }); v.closePath = () => this.setState({ edit: false });
+
+    const QD = {"ags": ["widgets/", "dock/", "config.js", "style.scss", "scratchpad.ts", "statusbar.ts", "rail.ts", "theme.ts"], "kitty": ["sessions/", "kitty.conf", "ash.conf", "ink.conf"], "niri": ["config.kdl", "binds.kdl", "rules.kdl"], "nvim": ["lua/", "after/", "init.lua", "lazy-lock.json"], "scripts": ["shot.sh", "clip-pin.sh", "canvas-toggle.sh", "theme.sh", "wall.sh"], "wallpapers": ["ridge.jpg", "grain.png", "ash-01.png", "ash-02.png", "ink.png", "dusk.png"]};
+    const n = F.length;
+    const mv = (d) => this.setState({ sel: Math.max(0, Math.min(n - 1, (this.state.sel ?? 2) + d)) });
+    const onKey = (e) => {
+      const k = e.key;
+      if (k === ' ' || k === 'Spacebar') { e.preventDefault(); this.setState({ ql: !this.state.ql, qlFull: false }); }
+      else if (k === 'Escape') { if (this.state.ql) { e.preventDefault(); this.setState({ ql: false }); } }
+      else if (k === 'ArrowDown' || k === 'ArrowRight') { e.preventDefault(); mv(1); }
+      else if (k === 'ArrowUp' || k === 'ArrowLeft') { e.preventDefault(); mv(-1); }
+      else if ((k === 'f' || k === 'F') && this.state.ql) { e.preventDefault(); this.setState({ qlFull: !this.state.qlFull }); }
+    };
+    v.rows = v.rows.map((r) => ({ ...r, key: onKey }));
+    const ql = !!s.ql, full = !!s.qlFull;
+    const qk = cur.name === 'README.md' ? 'md' : cur.name === 'install.sh' ? 'sh' : cur.kind === 'text' ? 'plain' : cur.kind;
+    v.qlOpen = ql;
+    v.qlKey = onKey;
+    v.qlToggle = () => this.setState({ ql: !this.state.ql, qlFull: false });
+    v.qlClose = () => this.setState({ ql: false });
+    v.qlPrev = () => mv(-1); v.qlNext = () => mv(1); v.qlCopy = () => {};
+    v.qlSideL = full ? '28px' : '168px'; v.qlSideR = full ? '28px' : '168px';
+    v.qlFullT = () => this.setState({ qlFull: !this.state.qlFull });
+    v.qlBtnB = ql ? acc : line; v.qlBtnBg = ql ? acc : 'transparent'; v.qlBtnF = ql ? accFg : fg;
+    v.qlInset = full ? '16px' : '72px 230px 80px';
+    v.qlIdx = (sel + 1) + ' / ' + n;
+    v.qlName = v.selName;
+    v.qlMeta = cur.kind === 'dir' ? 'folder · ' + (QD[cur.name] || []).length + ' items · ' + cur.mtime : cur.size + ' · ' + cur.perms + ' · ' + cur.mtime;
+    v.qlOpenLbl = { dir: 'Open', md: 'Open in nvim', sh: 'Open in nvim', plain: 'Open in nvim', image: 'Open in imv', archive: 'Extract here' }[qk];
+    v.ql_dir = qk === 'dir'; v.ql_md = qk === 'md'; v.ql_sh = qk === 'sh'; v.ql_plain = qk === 'plain'; v.ql_image = qk === 'image'; v.ql_archive = qk === 'archive';
+    v.qlItems = (QD[cur.name] || []).map((x) => ({ name: x, is_d: x.endsWith('/'), is_i: /\.(png|jpg)$/.test(x), is_t: !x.endsWith('/') && !/\.(png|jpg)$/.test(x) }));
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

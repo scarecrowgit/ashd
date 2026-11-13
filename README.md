@@ -1,58 +1,57 @@
-# NixOS Config
+# NixOS flake
 
-Multi-host NixOS flake with shared modules and host-local configuration.
+Personal NixOS configuration: a niri fork plus the `rice` Rust shell. One host,
+`Ivant-main` (AMD GPU, Secure Boot via lanzaboote, home-manager as a NixOS module).
 
-## Structure
+## Layout
 
 ```text
-.
-├── flake.nix
-├── flake.lock
-├── hosts/
-│   └── host1/
-├── modules/
-│   ├── base/
-│   └── desktop/
-└── packages/
-    ├── adspower/
-    ├── dolphin-anty/
-    ├── keybinds-help/
-    ├── octo-browser/
-    ├── st/
-    ├── vcompmgr/
-    └── vxwm/
+flake.nix  flake.lock
+hosts/Ivant-main/     one machine: default, boot, storage, hardware-configuration,
+                      vars (plain data), packages, desktop (sets the rice.* options)
+modules/base/         shared system settings: nix, locale, boot, fonts, zsh, starship,
+                      tmux, gh, hermes, docker/, openvpn/
+modules/apps/         kitty, yazi, files (fm), flclashx, claude-desktop, browsers,
+                      neovim/, zen-twilight/
+modules/desktop/      the rice desktop; default.nix declares the rice.* options
+  niri.nix            /etc/niri/config.kdl, assembled from niri/*.nix (Nix data -> KDL)
+  shell.nix           rice-shell user service, /etc/rice/*, theme-apply activation hook
+  session.nix portals.nix audio.nix env.nix theme.nix lock.nix
+packages/             adspower, octo-browser, dolphin-anty, flclashx, learnharness,
+                      multica, fm (GPUI file manager), rice (Cargo workspace in ./rice)
+overlays/             discord.nix, rice.nix (adds pkgs.rice and pkgs.fm)
+docs/KEYBINDS.md      keybind table (source: modules/desktop/niri/binds.nix)
 ```
 
-## Directories
+## Inputs worth knowing
 
-- `flake.nix`: flake entrypoint, exports all hosts from `hosts/`
-- `hosts/<name>/`: one machine
-- `hosts/<name>/vars.nix`: simple host variables
-- `hosts/<name>/default.nix`: assembles the host
-- `hosts/<name>/boot.nix`: bootloader configuration
-- `hosts/<name>/desktop.nix`: selects and configures the desktop stack
-- `hosts/<name>/packages.nix`: host-specific package list
-- `hosts/<name>/hardware-configuration.nix`: generated hardware config
-- `modules/base/`: shared settings for all hosts
-- `modules/desktop/`: reusable desktop modules like `vxwm` and `hyprland`
-- `packages/`: custom packages built by this repo
+- `niri`: the fork, `git+file` on branch `rice`. After committing there run
+  `nix flake update niri`. It becomes a GitHub URL once the fork is published.
+- `fm-src`: the file manager checkout (`git+file`, `flake = false`), built by `packages/fm`.
+- `crane`: builds the `rice` workspace.
 
 ## Commands
 
-Build a host:
-
-```bash
-sudo nixos-rebuild switch --flake .#host1
+```sh
+sudo nixos-rebuild switch --flake .#Ivant-main     # or the `rebuild` zsh alias
+nix build .#niri                                   # the compositor fork
+nix build .#fm                                     # file manager
+nix build .#rice                                   # shell workspace (needs rice/Cargo.lock)
+nix develop                                        # dev shell from rice/shell.nix, if present
 ```
 
-Generate hardware config for a host:
+`rice.shell.enable` (in `hosts/Ivant-main/desktop.nix`) stays `false` until `.#rice`
+builds; with it off the keybinds that need the shell are omitted or use fallbacks.
 
-```bash
-nix run .#generate-hardware-config -- hosts/host1
+The compositor config lives in `/etc/niri/config.kdl`; `niri.service` gets
+`NIRI_CONFIG` pointing at it, so a leftover `~/.config/niri` is ignored.
+
+## New host / hardware config
+
+```sh
+rice sys generate-hardware-config <host>
 ```
 
-Evaluate a host without switching:
-
-```bash
-nix eval "path:$PWD#nixosConfigurations.\"host1\".config.system.build.toplevel.drvPath"
-```
+writes `hosts/<host>/hardware-configuration.nix` (wraps `nixos-generate-config
+--show-hardware-config`). Until the CLI exists, run
+`nixos-generate-config --show-hardware-config > hosts/<host>/hardware-configuration.nix`.

@@ -1,0 +1,192 @@
+<!-- reference extract: Linux rice — UI-design-sys.html | page 0 | board "Overview and principles" 1600x900 | source uuid 27186344-20fc-4893-aa7a-f0a8f0e0a0c0 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overview</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1600px; min-height: 900px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; justify-content: space-between; align-items: flex-end">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">rice design system · v0.1</span>
+<h1 style="margin: 0; font-size: 64px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">Ash<span style="color: #E0A458">.</span>
+</h1>
+<p style="margin: 0; font-size: 15px; line-height: 1.5; color: #96938B; max-width: 620px">A system for a niri desktop: workspaces on the left, status bar bottom-left, dock, scratchpad on the right and two window modes — the strip and the infinite canvas. Five themes on one token structure; Ash is the reference.</p>
+</div>
+<div style="display: flex; gap: 24px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; ">5 themes</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; ">17 color tokens</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; ">4 durations</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 20px; border: 1px solid #2A2A27; background: #161615">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">01</span>
+<h3 style="margin: 0; font-size: 16px; font-weight: 600">One accent</h3>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B">Color only marks focus, active state and live data. Everything else is four background steps and two text steps.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 20px; border: 1px solid #2A2A27; background: #161615">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">02</span>
+<h3 style="margin: 0; font-size: 16px; font-weight: 600">Lines, not shadows</h3>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B">A 1px border separates layers. Only things floating above windows cast a shadow: menus, toasts, submenus.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 20px; border: 1px solid #2A2A27; background: #161615">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">03</span>
+<h3 style="margin: 0; font-size: 16px; font-weight: 600">Mono for data</h3>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B">Time, sizes, paths, hotkeys and counters are monospace. Interface labels are sans.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 20px; border: 1px solid #2A2A27; background: #161615">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">04</span>
+<h3 style="margin: 0; font-size: 16px; font-weight: 600">Motion is physics</h3>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B">The strip glides, windows grow from a point, no bounce, no flicker. Springs with damping 1.0.</p>
+</div>
+</div>
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Themes</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">one structure · different palette, fonts and shape</span>
+</div>
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 12px; padding: 16px; background: #161615; border: 1px solid #E0A458; border-radius: 0px; font-family: 'Inter', sans-serif">
+<div style="display: flex; height: 44px">
+<span style="flex: 1; background: #111110">
+</span>
+<span style="flex: 1; background: #161615">
+</span>
+<span style="flex: 1; background: #1B1B19">
+</span>
+<span style="flex: 1; background: #2A2A27">
+</span>
+<span style="flex: 1; background: #96938B">
+</span>
+<span style="flex: 1; background: #DAD7CF">
+</span>
+<span style="flex: 1; background: #E0A458">
+</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 16px; font-weight: 600; color: #DAD7CF">Ash</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">primary</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B">Inter · JetBrains Mono</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; padding: 16px; background: #15171A; border: 1px solid #4A4F57; border-radius: 0px; font-family: 'IBM Plex Sans', sans-serif">
+<div style="display: flex; height: 44px">
+<span style="flex: 1; background: #0E0F11">
+</span>
+<span style="flex: 1; background: #15171A">
+</span>
+<span style="flex: 1; background: #1A1D21">
+</span>
+<span style="flex: 1; background: #2A2E34">
+</span>
+<span style="flex: 1; background: #9C998F">
+</span>
+<span style="flex: 1; background: #E6E2D9">
+</span>
+<span style="flex: 1; background: #FF5B3A">
+</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 16px; font-weight: 600; color: #E6E2D9">Ink</span>
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #9C998F; ">#FF5B3A</span>
+</div>
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: #9C998F">IBM Plex Sans · IBM Plex Mono</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; padding: 16px; background: #12151C; border: 1px solid #252B38; border-radius: 8px; font-family: 'Inter Tight', sans-serif">
+<div style="display: flex; height: 44px">
+<span style="flex: 1; background: #0B0D12">
+</span>
+<span style="flex: 1; background: #12151C">
+</span>
+<span style="flex: 1; background: #171B24">
+</span>
+<span style="flex: 1; background: #252B38">
+</span>
+<span style="flex: 1; background: #9098A9">
+</span>
+<span style="flex: 1; background: #E3E6EE">
+</span>
+<span style="flex: 1; background: #7088FF">
+</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 16px; font-weight: 600; color: #E3E6EE">Midnight</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; letter-spacing: 0.01em; color: #9098A9; ">#7088FF</span>
+</div>
+<span style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #9098A9">Inter Tight · Geist Mono</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; padding: 16px; background: #121512; border: 1px solid #2E352E; border-radius: 4px; font-family: 'Geist', sans-serif">
+<div style="display: flex; height: 44px">
+<span style="flex: 1; background: #0C0E0C">
+</span>
+<span style="flex: 1; background: #121512">
+</span>
+<span style="flex: 1; background: #171B17">
+</span>
+<span style="flex: 1; background: #262C26">
+</span>
+<span style="flex: 1; background: #8F998C">
+</span>
+<span style="flex: 1; background: #DCE2D8">
+</span>
+<span style="flex: 1; background: #A6D1A4">
+</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 16px; font-weight: 600; color: #DCE2D8">Moss</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #8F998C; ">#A6D1A4</span>
+</div>
+<span style="font-family: 'Geist Mono', monospace; font-size: 11px; color: #8F998C">Geist · Geist Mono</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 12px; padding: 16px; background: #16131B; border: 1px solid #2C2734; border-radius: 12px; font-family: 'Manrope', sans-serif">
+<div style="display: flex; height: 44px">
+<span style="flex: 1; background: #0F0D13">
+</span>
+<span style="flex: 1; background: #16131B">
+</span>
+<span style="flex: 1; background: #1C1822">
+</span>
+<span style="flex: 1; background: #2C2734">
+</span>
+<span style="flex: 1; background: #A098AB">
+</span>
+<span style="flex: 1; background: #E7E2EE">
+</span>
+<span style="flex: 1; background: #B7A4FF">
+</span>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 16px; font-weight: 600; color: #E7E2EE">Dusk</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.01em; color: #A098AB; ">#B7A4FF</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #A098AB">Manrope · JetBrains Mono</span>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1600, &quot;height&quot;: 900}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

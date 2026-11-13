@@ -1,0 +1,851 @@
+<!-- reference extract: Linux rice — UI-design-sys.html | page 4 | board "Components · Ash" 1840x1640 | source uuid d8a2276a-bc77-4c49-90ca-fc5819b82230 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Components</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1840px; min-height: 1640px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #DAD7CF">Components</h1>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B; max-width: 720px">Ash. Every state in one place: default, hover, pressed, focus, disabled. Keyboard focus is a 1px outline with a 2px offset.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Buttons</h2>
+</div>
+<div style="display: grid; grid-template-columns: 90px repeat(5, minmax(0, 1fr)); gap: 12px">
+<span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">default</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">hover</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">pressed</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">focus</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">disabled</span>
+</div>
+<div style="display: grid; grid-template-columns: 90px repeat(5, minmax(0, 1fr)); gap: 12px; align-items: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">primary</span>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Paste</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E9B46C; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; filter: brightness(1.06);">Paste</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; transform: translateY(1px);filter: brightness(.92);">Paste</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; outline: 1px solid #DAD7CF; outline-offset: 2px;">Paste</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; opacity: .4; cursor: not-allowed;">Paste</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 90px repeat(5, minmax(0, 1fr)); gap: 12px; align-items: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">secondary</span>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Rename</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #1B1B19; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Rename</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #2A2A27; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; transform: translateY(1px);">Rename</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; outline: 1px solid #DAD7CF; outline-offset: 2px;">Rename</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; opacity: .4; cursor: not-allowed;">Rename</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 90px repeat(5, minmax(0, 1fr)); gap: 12px; align-items: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">ghost</span>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Cancel</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #1B1B19; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Cancel</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #2A2A27; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; transform: translateY(1px);">Cancel</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; outline: 1px solid #DAD7CF; outline-offset: 2px;">Cancel</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; opacity: .4; cursor: not-allowed;">Cancel</button>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 90px repeat(5, minmax(0, 1fr)); gap: 12px; align-items: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">danger</span>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #E07A62; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="3 6 5 6 21 6">
+</polyline>
+<path d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2">
+</path>
+</svg>Delete</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #1B1B19; color: #E07A62; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="3 6 5 6 21 6">
+</polyline>
+<path d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2">
+</path>
+</svg>Delete</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #2A2A27; color: #E07A62; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; transform: translateY(1px);">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="3 6 5 6 21 6">
+</polyline>
+<path d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2">
+</path>
+</svg>Delete</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #E07A62; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; outline: 1px solid #DAD7CF; outline-offset: 2px;">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="3 6 5 6 21 6">
+</polyline>
+<path d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2">
+</path>
+</svg>Delete</button>
+</div>
+<div>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #E07A62; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; opacity: .4; cursor: not-allowed;">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="3 6 5 6 21 6">
+</polyline>
+<path d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2">
+</path>
+</svg>Delete</button>
+</div>
+</div>
+<div style="display: flex; gap: 10px; align-items: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; width: 90px">icon</span>
+<button style="height: 32px; padding: 0 0px; width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; " aria-label="plus">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="12" y1="5" x2="12" y2="19">
+</line>
+<line x1="5" y1="12" x2="19" y2="12">
+</line>
+</svg>
+</button>
+<button style="height: 32px; padding: 0 0px; width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; " aria-label="search">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<circle cx="11" cy="11" r="7">
+</circle>
+<line x1="21" y1="21" x2="16" y2="16">
+</line>
+</svg>
+</button>
+<button style="height: 32px; padding: 0 0px; width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; " aria-label="fit">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5">
+</path>
+</svg>
+</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Small</button>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Inputs</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<label style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">default</span>
+<span style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid #2A2A27; border-radius: 0px; background: #1B1B19">
+<input value="" placeholder="search clipboard, windows, images" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF">
+</span>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">focus</span>
+<span style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid #E0A458; border-radius: 0px; background: #1B1B19">
+<input value="~/dots/niri" placeholder="" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF">
+<span style="width: 1px; height: 14px; background: #E0A458">
+</span>
+</span>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">error</span>
+<span style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid #E07A62; border-radius: 0px; background: #1B1B19">
+<input value="config.kdl" placeholder="" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF">
+</span>
+<span style="font-size: 11.5px; color: #E07A62">A file with this name already exists</span>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">filled</span>
+<span style="display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid #2A2A27; border-radius: 0px; background: #1B1B19">
+<input value="wallpapers" placeholder="" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF">
+</span>
+</label>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Toggles and meters</h2>
+</div>
+<div style="display: flex; gap: 28px; align-items: center">
+<button aria-label="toggle" style="width: 34px; height: 18px; padding: 0; border: 1px solid #E0A458; background: #E0A458; position: relative; cursor: pointer">
+<span style="position: absolute; top: 2px; left: 18px; width: 12px; height: 12px; background: #161615">
+</span>
+</button>
+<button aria-label="toggle" style="width: 34px; height: 18px; padding: 0; border: 1px solid #2A2A27; background: transparent; position: relative; cursor: pointer">
+<span style="position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; background: #96938B">
+</span>
+</button>
+<span style="display: flex; gap: 10px; align-items: center">
+<span style="width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #E0A458; background: #E0A458">
+<svg width="10" height="10" sc-camel-view-box="0 0 24 24" fill="none" stroke="#161615" stroke-width="3.5" aria-hidden="true">
+<polyline points="4 12 10 18 20 6">
+</polyline>
+</svg>
+</span>
+<span style="width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #E0A458; background: #E0A458">
+<span style="width: 8px; height: 2px; background: #161615">
+</span>
+</span>
+<span style="width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #96938B; background: transparent">
+</span>
+</span>
+<span style="display: flex; gap: 6px; align-items: center">
+<span style="width: 14px; height: 14px; border-radius: 7px; border: 1px solid #E0A458; display: inline-flex; align-items: center; justify-content: center">
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #E0A458">
+</span>
+</span>
+<span style="width: 14px; height: 14px; border-radius: 7px; border: 1px solid #96938B">
+</span>
+</span>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="flex: 1; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 62%; background: #E0A458">
+</span>
+<span style="position: absolute; left: 62%; top: -5px; width: 2px; height: 14px; margin-left: -1px; background: #DAD7CF">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #DAD7CF; ">62</span>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="flex: 1; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: #E0A458">
+</span>
+<span style="position: absolute; left: 100%; top: -5px; width: 2px; height: 14px; margin-left: -1px; background: #DAD7CF">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #DAD7CF; ">100</span>
+</div>
+<div style="display: flex; gap: 20px">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 40px; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #DAD7CF; ">34%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">disk</span>
+<span style="width: 40px; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 86%; background: #E6C25A">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #DAD7CF; ">86%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">bat</span>
+<span style="width: 40px; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 8%; background: #E07A62">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #DAD7CF; ">8%</span>
+</span>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Segments and tabs</h2>
+</div>
+<div style="display: flex; gap: 2px; padding: 2px; border: 1px solid #2A2A27; width: max-content">
+<button style="height: 28px; padding: 0 10px; display: flex; align-items: center; gap: 6px; border: 0; background: #E0A458; color: #161615; font: 500 12px 'Inter'">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="4" width="5" height="16">
+</rect>
+<rect x="10" y="4" width="5" height="16">
+</rect>
+<rect x="17" y="4" width="4" height="16">
+</rect>
+</svg>Scroll</button>
+<button style="height: 28px; padding: 0 10px; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; color: #96938B; font: 500 12px 'Inter'">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18">
+</rect>
+<rect x="6.5" y="6.5" width="6" height="5">
+</rect>
+<rect x="13" y="12" width="5" height="6">
+</rect>
+</svg>Canvas</button>
+</div>
+<div style="display: flex; gap: 20px; border-bottom: 1px solid #2A2A27">
+<button style="height: 34px; padding: 0; border: 0; border-bottom: 2px solid #E0A458; margin-bottom: -1px; background: transparent; color: #DAD7CF; font: 500 12.5px 'Inter'">Clipboard <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">24</span>
+</button>
+<button style="height: 34px; padding: 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: #96938B; font: 500 12.5px 'Inter'">Images <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">6</span>
+</button>
+<button style="height: 34px; padding: 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: #96938B; font: 500 12.5px 'Inter'">Windows <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">4</span>
+</button>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Badges and status</h2>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<span style="height: 22px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF; font-family: 'JetBrains Mono', monospace; font-size: 10.5px">EN</span>
+<span style="height: 22px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #E0A458; background: #E0A458; color: #161615; font-family: 'JetBrains Mono', monospace; font-size: 10.5px">24</span>
+<span style="height: 22px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF; font-family: 'JetBrains Mono', monospace; font-size: 10.5px">mod+s</span>
+<span style="height: 22px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF; font-family: 'JetBrains Mono', monospace; font-size: 10.5px">rust</span>
+<span style="height: 22px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF; font-family: 'JetBrains Mono', monospace; font-size: 10.5px">dots</span>
+<span style="height: 22px; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF; font-family: 'JetBrains Mono', monospace; font-size: 10.5px">S-1</span>
+</div>
+<div style="display: flex; gap: 18px">
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px">
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #9DBF86">
+</span>connected</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px">
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #E6C25A">
+</span>12% free</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px">
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #E07A62">
+</span>failed</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px">
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #8DB0D6">
+</span>syncing</span>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Menu and tooltip</h2>
+</div>
+<div style="display: flex; gap: 24px; align-items: flex-start">
+<div role="menu" style="width: 240px; padding: 4px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 18px 40px rgba(0,0,0,.35)">
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter'">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Open</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">↵</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: #1B1B19; color: #DAD7CF; font: 400 12.5px 'Inter'">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="16 18 22 12 16 6">
+</polyline>
+<polyline points="8 6 2 12 8 18">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1">Open with</span>
+<span style="color: #96938B; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter'">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1">Rename</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">F2</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter'">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="8" y="2" width="8" height="4" rx="1">
+</rect>
+<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Copy path</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">ctrl+⇧+c</span>
+</button>
+<div style="height: 1px; background: #2A2A27; margin: 4px 0">
+</div>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #DAD7CF; font: 400 12.5px 'Inter'">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Pin to sidebar</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; cursor: pointer; text-align: left; background: transparent; color: #E07A62; font: 400 12.5px 'Inter'">
+<span style="color: #E07A62; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="3 6 5 6 21 6">
+</polyline>
+<path d="M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2">
+</path>
+</svg>
+</span>
+<span style="flex: 1">Move to trash</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #96938B; ">del</span>
+</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; align-items: flex-start">
+<div style="padding: 6px 8px; background: #DAD7CF; color: #111110; font: 500 11.5px 'Inter'; display: flex; gap: 8px">Fit all windows <span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #1B1B19; ">mod+0</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">tooltip · inverted</span>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Window</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="height: 170px; display: flex; flex-direction: column; background: #1B1B19; border: 1px solid #E0A458; border-radius: 0px; overflow: hidden; box-sizing: border-box">
+<div style="height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 11px">
+<span style="color: #DAD7CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">nvim</span>
+<span style="color: #96938B; white-space: nowrap">config.kdl  [+]</span>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden; padding: 8px 6px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.6; color: #DAD7CF">
+<div style="display: flex; flex-direction: column">
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">1</span>
+<span>
+<span style="color:#8A877F">// ~/.config/niri/config.kdl</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">2</span>
+<span>
+<span style="color:#E0A458; font-weight: 500">layout</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">3</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">gaps</span> <span style="color:#DAD7CF">12</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">4</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">center-focused-column</span> <span style="color:#C2BEB4">"always"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">5</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">preset-column-widths</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">6</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">proportion</span> <span style="color:#DAD7CF">0.33333</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; background: #2A2A27;">
+<span style="width: 22px; text-align: right; color: #DAD7CF; flex-shrink: 0">7</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">proportion</span> <span style="color:#DAD7CF">0.5</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">8</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">proportion</span> <span style="color:#DAD7CF">0.66667</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">9</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">10</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">default-column-width</span> { <span style="color:#E0A458; font-weight: 500">proportion</span> <span style="color:#DAD7CF">0.5</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">11</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">focus-ring</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">12</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">width</span> <span style="color:#DAD7CF">1</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">13</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">active-color</span> <span style="color:#C2BEB4">"#E0A458"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">14</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">15</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">border</span> { <span style="color:#E0A458; font-weight: 500">off</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">16</span>
+<span>}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">17</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">18</span>
+<span>
+<span style="color:#E0A458; font-weight: 500">binds</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">19</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C2BEB4">Mod+H</span> { <span style="color:#E0A458; font-weight: 500">focus-column-left</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">20</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C2BEB4">Mod+L</span> { <span style="color:#E0A458; font-weight: 500">focus-column-right</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">21</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C2BEB4">Mod+Z</span> { <span style="color:#E0A458; font-weight: 500">spawn</span> <span style="color:#C2BEB4">"vx"</span> <span style="color:#C2BEB4">"canvas-toggle"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">22</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C2BEB4">Mod+S</span> { <span style="color:#E0A458; font-weight: 500">spawn</span> <span style="color:#C2BEB4">"ags"</span> <span style="color:#C2BEB4">"-t"</span> <span style="color:#C2BEB4">"scratchpad"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">23</span>
+<span>}</span>
+</div>
+</div>
+</div>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">focused · 1px accent frame</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="height: 170px; display: flex; flex-direction: column; background: #1B1B19; border: 1px solid #2A2A27; border-radius: 0px; overflow: hidden; box-sizing: border-box">
+<div style="height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 11px">
+<span style="color: #DAD7CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">kitty</span>
+<span style="color: #96938B; white-space: nowrap">zsh · 92×24</span>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden; padding: 12px 14px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.6; color: #DAD7CF">
+<div style="white-space: nowrap">
+<span style="color: #E0A458">~/dots</span> <span style="color: #96938B">❯</span> niri msg outputs</div>
+<div style="white-space: nowrap">
+<span style="color:#96938B">Output "DP-1"</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color:#96938B">&nbsp;&nbsp;Current mode: 3840x2160 @ 59.997 Hz</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color:#96938B">&nbsp;&nbsp;Scale: 2 · Logical size: 1920x1080</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color: #E0A458">~/dots</span> <span style="color: #96938B">❯</span> git status -s</div>
+<div style="white-space: nowrap">
+<span style="color:#C2BEB4">&nbsp;M niri/config.kdl</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color:#C2BEB4">&nbsp;M ags/scratchpad.ts</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color:#C2BEB4">?? ags/dock/minimap.ts</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color: #E0A458">~/dots</span> <span style="color: #96938B">❯</span> <span style="display: inline-block; width: 7px; height: 14px; vertical-align: -2px; background: #DAD7CF">
+</span>
+</div>
+</div>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">unfocused · frame border</span>
+</div>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">List rows</h2>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; background: transparent; color: #96938B; font: 400 12.5px 'Inter'; text-align: left">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 17 10 11 4 5">
+</polyline>
+<line x1="12" y1="19" x2="20" y2="19">
+</line>
+</svg>
+<span style="flex: 1">kitty — ~/dots</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">2</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; background: #1B1B19; color: #DAD7CF; font: 400 12.5px 'Inter'; text-align: left">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="16 18 22 12 16 6">
+</polyline>
+<polyline points="8 6 2 12 8 18">
+</polyline>
+</svg>
+<span style="flex: 1">nvim — config.kdl</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">4</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 10px; border: 0; background: transparent; color: #96938B; font: 400 12.5px 'Inter'; text-align: left">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<circle cx="12" cy="12" r="9">
+</circle>
+<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18">
+</path>
+</svg>
+<span style="flex: 1">Firefox — wiki</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">5</span>
+</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: #1B1B19; border: 1px solid #2A2A27; border-radius: 0px; color: #DAD7CF">
+<span style="color: #96938B; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">niri msg action focus-column-right</span>
+<span style="color: #DAD7CF; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">2m</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 0px; color: #DAD7CF">
+<span style="color: #96938B; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+</path>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">~/dots/niri/config.kdl</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">14m</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 0px; color: #DAD7CF">
+<span style="color: #96938B; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">preset-column-widths { proportion 0.5 }</span>
+<span style="color: #DAD7CF; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">2h</span>
+</button>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Rail and dock</h2>
+</div>
+<div style="display: flex; gap: 6px">
+<div style="display: flex; flex-direction: column; gap: 6px; align-items: center">
+<button style="position: relative; width: 64px; height: 56px; border: 0; background: transparent; color: #96938B; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #96938B; ">01</span>
+<span style="display: flex; gap: 3px">
+<span style="width: 3px; height: 3px; background: #96938B">
+</span>
+<span style="width: 3px; height: 3px; background: #96938B">
+</span>
+<span style="width: 3px; height: 3px; background: #96938B">
+</span>
+</span>
+</button>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">default</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; align-items: center">
+<button style="position: relative; width: 64px; height: 56px; border: 0; background: #1B1B19; color: #DAD7CF; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #DAD7CF; ">02</span>
+<span style="display: flex; gap: 3px">
+<span style="width: 3px; height: 3px; background: #96938B">
+</span>
+<span style="width: 3px; height: 3px; background: #96938B">
+</span>
+<span style="width: 3px; height: 3px; background: #96938B">
+</span>
+</span>
+</button>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">hover</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; align-items: center">
+<button style="position: relative; width: 64px; height: 56px; border: 0; background: transparent; color: #DAD7CF; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px">
+<span style="position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; background: #E0A458">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; color: #DAD7CF; ">03</span>
+<span style="display: flex; gap: 3px">
+<span style="width: 3px; height: 3px; background: #E0A458">
+</span>
+<span style="width: 3px; height: 3px; background: #E0A458">
+</span>
+<span style="width: 3px; height: 3px; background: #E0A458">
+</span>
+</span>
+</button>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">active</span>
+</div>
+</div>
+<div style="display: flex; gap: 14px">
+<div style="display: flex; flex-direction: column; gap: 6px; align-items: center">
+<span style="position: relative; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; background: transparent; color: #96938B">
+<svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 17 10 11 4 5">
+</polyline>
+<line x1="12" y1="19" x2="20" y2="19">
+</line>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">idle</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; align-items: center">
+<span style="position: relative; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; background: transparent; color: #DAD7CF">
+<svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 17 10 11 4 5">
+</polyline>
+<line x1="12" y1="19" x2="20" y2="19">
+</line>
+</svg>
+<span style="position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); width: 4px; height: 2px; background: #96938B">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">running</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; align-items: center">
+<span style="position: relative; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; background: #1B1B19; color: #DAD7CF">
+<svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 17 10 11 4 5">
+</polyline>
+<line x1="12" y1="19" x2="20" y2="19">
+</line>
+</svg>
+<span style="position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); width: 14px; height: 2px; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">focused</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; align-items: center">
+<span style="position: relative; width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; background: #1B1B19; color: #DAD7CF">
+<svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 17 10 11 4 5">
+</polyline>
+<line x1="12" y1="19" x2="20" y2="19">
+</line>
+</svg>
+<span style="position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); width: 4px; height: 2px; background: #96938B">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">hover</span>
+</div>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; border-radius: 0px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; ">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Toast</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">lives above the status bar</span>
+</div>
+<div style="width: 360px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 18px 40px rgba(0,0,0,.35); position: relative; overflow: hidden">
+<div style="padding: 14px; display: flex; gap: 12px">
+<span style="width: 32px; height: 32px; flex-shrink: 0; border: 1px solid #2A2A27; display: flex; align-items: center; justify-content: center; color: #DAD7CF">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 4px; flex: 1">
+<div style="display: flex; justify-content: space-between">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">matrix · #rice</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">now</span>
+</div>
+<span style="font-size: 13px; font-weight: 600">pushed the minimap</span>
+<span style="font-size: 12.5px; color: #96938B; line-height: 1.45">off-screen windows now render as outlines</span>
+<div style="display: flex; gap: 6px; margin-top: 6px">
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Reply</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Open</button>
+</div>
+</div>
+</div>
+<div style="height: 2px; background: #2A2A27">
+<div style="height: 2px; width: 64%; background: #E0A458">
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1840, &quot;height&quot;: 1640}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

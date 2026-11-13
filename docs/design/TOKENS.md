@@ -1,0 +1,229 @@
+# TOKENS — design-system values (5 themes)
+
+Copied verbatim from the decoded design pages in `pages/`. Ash is the reference/default theme.
+Contrast ratios in parentheses are as printed on the mock (text vs `--surface`; `--on-accent` vs `--accent`; `--syn-comment` vs surface).
+Keybindings that appear in the mockups are illustrative only; see `INDEX.md`.
+
+Sources: `pages/sys-00-overview-and-principles.html`, `sys-01-color-5-themes.html`, `sys-02-typography.html`, `sys-03-shape-and-layout.html`, `sys-04-components-ash.html`, `sys-06-motion-live-animations.html`, `sys-07-icons.html`.
+
+## 1. Colour tokens (17 tokens x 5 themes)
+
+Source: `pages/sys-01-color-5-themes.html` ("Color tokens", 1840x1300). Semantic tokens are the same in every theme; only values change.
+
+| token | role | Ash | Ink | Midnight | Moss | Dusk |
+|---|---|---|---|---|---|---|
+| `--bg` | wallpaper, canvas, behind panels | #111110 | #0E0F11 | #0B0D12 | #0C0E0C | #0F0D13 |
+| `--surface` | rail, dock, status bar, scratchpad | #161615 | #15171A | #12151C | #121512 | #16131B |
+| `--surface-2` | windows, cards, raised rows | #1B1B19 | #1A1D21 | #171B24 | #171B17 | #1C1822 |
+| `--line` | dividers, inactive borders | #2A2A27 | #2A2E34 | #252B38 | #262C26 | #2C2734 |
+| `--frame` | panel and window frames | #2A2A27 | #4A4F57 | #252B38 | #2E352E | #2C2734 |
+| `--fg` | primary text and icons | #DAD7CF (12.6:1) | #E6E2D9 (13.9:1) | #E3E6EE (14.6:1) | #DCE2D8 (13.9:1) | #E7E2EE (14.4:1) |
+| `--fg-muted` | labels, metadata, secondary text | #96938B (5.9:1) | #9C998F (6.3:1) | #9098A9 (6.3:1) | #8F998C (6.2:1) | #A098AB (6.6:1) |
+| `--accent` | focus, active, live data | #E0A458 | #FF5B3A | #7088FF | #A6D1A4 | #B7A4FF |
+| `--on-accent` | text and icons on accent | #161615 (8.3:1) | #0E0F11 (6.2:1) | #0B0D12 (6.2:1) | #0C0E0C (11.3:1) | #120F18 (8.8:1) |
+| `--ok` | success, connected, charging | #9DBF86 | #8FC48C | #8CCB9E | #C2D98A | #92CDA6 |
+| `--warn` | warning, low space | #E6C25A | #E7C35E | #E7C46A | #E3C266 | #E9C878 |
+| `--err` | error, delete, critical | #E07A62 | #F2667A | #F07A7A | #E0806A | #F08A9A |
+| `--info` | help, network, sync | #8DB0D6 | #8DB4E2 | #7FC6E8 | #8EB8D2 | #8FB7F0 |
+| `--syn-keyword` | code keywords | #E0A458 | #FF6D4F | #8095FF | #A6D1A4 | #B7A4FF |
+| `--syn-string` | strings | #C2BEB4 | #C9C5BC | #B7BDCB | #C3CABF | #CBC4D6 |
+| `--syn-number` | numbers | #DAD7CF | #E6E2D9 | #E3E6EE | #DCE2D8 | #E7E2EE |
+| `--syn-comment` | comments, line numbers | #8A877F (5.0:1) | #8C8982 (5.1:1) | #7D8496 (4.9:1) | #7E887B (5.0:1) | #8A8296 (5.0:1) |
+
+Note: `--accent` of each theme is also what the desktop pages use for the focus ring (`niri focus-ring active-color`), e.g. Ash `"#E0A458"`, Ink `"#FF5B3A"`, Midnight `"#7088FF"` (sys-05, desk-05..09).
+
+## 2. Font pairs per theme
+
+Source: `sys-01-color-5-themes.html` (column headers), `sys-02-typography.html` ("Pairs by theme"), `sys-00-overview-and-principles.html`.
+
+| theme | sans (UI) | mono (data) |
+|---|---|---|
+| Ash | Inter | JetBrains Mono |
+| Ink | IBM Plex Sans | IBM Plex Mono |
+| Midnight | Inter Tight | Geist Mono |
+| Moss | Geist | Geist Mono |
+| Dusk | Manrope | JetBrains Mono |
+
+Typography page notes (sys-02):
+- Caps only for labels, and only in mono.
+- Numbers in status and tables use tabular-nums so they never jump.
+- At most two weights per screen: 400 and 600 (500 for buttons).
+- Cyrillic: every pair except Geist covers it; Moss and Midnight fall back to JetBrains Mono.
+
+Overview principle (sys-00): "Mono for data" - time, sizes, paths, hotkeys and counters are monospace; interface labels are sans.
+
+## 3. Type roles (seven roles, one scale for every theme; only the font pair changes)
+
+Source: `pages/sys-02-typography.html`, section "Scale" (shown with the Ash pair, Inter + JetBrains Mono).
+
+| role | spec (as printed) | sample text on mock |
+|---|---|---|
+| display | sans 28 / 34 . 600 . -0.015em | Scratchpad |
+| title | sans 15 / 20 . 600 | Workspace 02 . code |
+| body | sans 13 / 20 . 400 | Windows sit in columns on a strip that grows to the right. |
+| ui | sans 12.5 / 16 . 500 | Rename Move Canvas |
+| label | mono 10.5 / 14 . caps . +0.08em | SCROLL . COL 3/5 . 62% |
+| code | mono 12 / 19 . 400 | center-focused-column "always" |
+| numeric | mono 16 / 18 . 500 . tnum | 14:51 86% 9.4G |
+
+(format = family size / line-height . weight . letter-spacing; "." stands for the middle-dot separator on the page.)
+
+## 4. Spacing scale
+
+Source: `pages/sys-03-shape-and-layout.html` ("Spacing is a multiple of 2").
+
+| token | value |
+|---|---|
+| space-2 | 2px |
+| space-4 | 4px |
+| space-6 | 6px |
+| space-8 | 8px |
+| space-10 | 10px |
+| space-12 | 12px |
+| space-16 | 16px |
+| space-24 | 24px |
+| space-32 | 32px |
+
+## 5. Radii per theme (panel / window / control, px)
+
+Source: `pages/sys-03-shape-and-layout.html`, section "Radii". "Radius comes from the theme in three steps: panel, window, control."
+
+| theme | panel | window | control |
+|---|---|---|---|
+| Ash | 0 | 0 | 0 |
+| Ink | 0 | 0 | 0 |
+| Midnight | 8 | 6 | 4 |
+| Moss | 4 | 3 | 2 |
+| Dusk | 12 | 8 | 6 |
+
+Cross-check against desktop pages: desk-07 Midnight rail `border-radius: 8px`, windows `6px`; desk-08 Moss rail `4px`, windows `3px`; desk-09 Dusk rail/panels `12px`, windows `8px`.
+
+## 6. Theme structure table
+
+Source: `pages/sys-03-shape-and-layout.html`, section "Theme structure". The "Radius" column there is the panel radius; "Gap" is the gap between panels/windows.
+
+| theme | layout | rail (variant . width) | dock (variant . height) | scratchpad | radius | gap | default mode |
+|---|---|---|---|---|---|---|---|
+| Ash | attached | num . 64px | bar . 46px | stack | 0px | 0px | niri |
+| Ink | floating | thumb . 92px | split . 52px | tabs | 0px | 10px | canvas |
+| Midnight | floating | pill . 60px | pill . 54px | stack | 8px | 10px | niri |
+| Moss | floating | num . 64px | split . 52px | tabs | 4px | 8px | canvas |
+| Dusk | floating | thumb . 92px | pill . 54px | stack | 12px | 12px | niri |
+
+Screen grid (same page, Ash, 1920x1080, labelled "1:4"): rail 64 | scratch 340 | main (strip / canvas) | status 560 | dock 46.
+Measured in `desk-05` (Ash): rail `left 0, top 0, 64 x 1034`; main area `left 64, 1516 x 1034`; scratchpad `left 1580, 340 x 1034`; bottom bar `top 1034, 1920 x 46`.
+Measured in floating themes (rail box / bar): Ink `left 10 top 10, 92 x 998` (desk-06); Midnight `left 10 top 10, 60 x 996` (desk-07); Moss `left 8 top 8, 64 x 1004` (desk-08); Dusk `left 12 top 12, 92 x 990` (desk-09).
+
+Layers (same page):
+
+| layer | applies to |
+|---|---|
+| 0 . flat | panels, dock, status bar |
+| 1 . window | windows; focus = accent frame |
+| 2 . overlay | menus, submenus, toasts, OSD |
+
+## 7. Shadows and line rules
+
+Principle (sys-00): "Lines, not shadows. A 1px border separates layers. Only things floating above windows cast a shadow: menus, toasts, submenus."
+
+| where | value | source |
+|---|---|---|
+| layer 2 overlay sample | `box-shadow: 0 18px 40px rgba(0,0,0,.35)` | sys-03 (Layers), sys-04 (menu, toast) |
+| flyout in motion demo | `box-shadow: 0 12px 30px rgba(0,0,0,.4)` | sys-06 |
+| large modals / popups in details pages | `box-shadow: 0 24px 60px rgba(0,0,0,.45)` (most overlays) | det-00, 01, 02, 04, 05, 06, 08, 09, 10, 11, 12, 13 (grep `0 24px 60px`) |
+| one large modal (FM quick-look) | `box-shadow: 0 30px 80px rgba(0,0,0,.55)` | det-00-fm-main-screen-interactive (single use) |
+| screenshot region dim (hole cut-out) | `box-shadow: 0 0 0 4000px rgba(0,0,0,.58)` | det-08-screenshot-recording |
+| focus indicator (components) | 1px outline with 2px offset (`outline:1px solid <fg>; outline-offset:2px`) | sys-04, global style in every page |
+
+## 8. Icons
+
+Source: `pages/sys-07-icons.html`. 24 grid, 1.6 stroke, round caps and joins. Fills only on indicators (battery). Colour is `currentColor`.
+Sizes: 13px, 14px, 16px, 18px, 22px - "13-14 in dense rows and buttons, 16 in status and menus, 18 in the dock, 22 in empty states."
+Session buttons (det-13): 40 x 40 with 17px icon.
+
+## 9. Motion
+
+Source: `pages/sys-06-motion-live-animations.html` ("Motion . live animations", 1840x1500). Intro: "Space uses niri springs, appearance uses short tweens. Values come from the niri config, extended for the shell."
+
+### Durations
+
+| name | value | used for |
+|---|---|---|
+| instant | 80 ms | hover, press |
+| fast | 120-160 ms | submenus, flyouts, tooltips |
+| base | 180-240 ms | toasts, crossfades, mode switch |
+| slow | 300 ms | lock screen |
+
+### Curves
+
+| name | value | used for |
+|---|---|---|
+| standard | `cubic-bezier(.2, .8, .2, 1)` | hover, focus, flyouts |
+| enter . out-expo | `cubic-bezier(.16, 1, .3, 1)` | window open, launcher |
+| exit . out-quad | `cubic-bezier(.5, 1, .89, 1)` | close, dismiss |
+| linear | `cubic-bezier(0, 0, 1, 1)` | toast timer, progress |
+
+### Springs (damping . stiffness)
+
+| use | damping | stiffness |
+|---|---|---|
+| view . window move/resize | 1.0 | 800 |
+| workspace switch | 1.0 | 1000 |
+| canvas zoom | 1.0 | 600 |
+| canvas pan . fly-to | 1.0 | 500 |
+| scratchpad | 1.0 | 700 |
+| wrong password shake | 0.4 | 900 |
+
+### niri animations block (as printed, label "niri . config.kdl")
+
+```kdl
+animations {
+    window-open { duration-ms 150; curve "ease-out-expo"; }
+    window-close { duration-ms 150; curve "ease-out-quad"; }
+    horizontal-view-movement {
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }
+    workspace-switch {
+        spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001
+    }
+    window-movement { spring damping-ratio=1.0 stiffness=800 epsilon=0.0001; }
+    config-notification-open-close { spring damping-ratio=1.0 stiffness=1000 epsilon=0.001; }
+}
+```
+
+### Stated rules
+
+- No bounce: every UI spring has damping 1.0. The one exception is the error shake.
+- Anything spatial (strip, workspaces, canvas) is a spring. Anything that appears is a tween.
+- Exits are about a third faster than entrances.
+- List filtering is never animated: results are instant.
+- Reduce motion: movement -> 0 ms, only 80 ms fades remain. (Every page also ships `@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}`.)
+- Critical (battery 5%) pulses twice, then stays still - no endless blinking.
+
+### Per-animation labels on the live demos (sys-06)
+
+| demo | label as printed |
+|---|---|
+| Column strip | spring 1.0 / 800 |
+| Window open | 150 . out-expo . .95->1 |
+| Workspace switch | spring 1.0 / 1000 |
+| Rail submenu | 120 in . 100 out |
+| Scratchpad | spring 1.0 / 700 . stagger 60 |
+| Toast | 180 in . linear timer |
+| Canvas zoom | spring 1.0 / 600 . from cursor |
+| Volume OSD | 100 . hold 1200 . 200 |
+| Dock indicator | 160 . standard |
+| Launcher | 140 . out-expo . .98->1 |
+| Wrong password | spring 0.4 / 900 |
+| Scroll <-> Canvas | 280 . out-cubic |
+
+Also seen in desk-05 inline CSS (grep `transition:`): strip `transition: transform 260ms cubic-bezier(.2,.8,.2,1)`; focus ring `transition: left 240ms cubic-bezier(.2,.8,.2,1), width 240ms cubic-bezier(.2,.8,.2,1)`; canvas plane zoom `transition: transform 220ms`; one `transition: all 220ms`. Canvas zoom stops in the Ash script: `Z = [0.4, 0.5, 0.62, 0.75, 0.9, 1.0]`; canvas plane `2800 x 1700`, minimap scale `0.084286`, viewport `1516 x 1034` (desk-05 script).
+
+## 10. Overview principles (sys-00)
+
+1. One accent - colour only marks focus, active state and live data; everything else is four background steps and two text steps.
+2. Lines, not shadows.
+3. Mono for data.
+4. Motion is physics - the strip glides, windows grow from a point, no bounce, no flicker; springs with damping 1.0.
+
+Counts printed: 5 themes, 17 colour tokens, 4 durations. System summary: "A system for a niri desktop: workspaces on the left, status bar bottom-left, dock, scratchpad on the right and two window modes - the strip and the infinite canvas."

@@ -1,0 +1,164 @@
+<!-- reference extract: Linux rice — UI-details.html | page 7 | board "Lock screen" 1920x1080 | source uuid 3ee08c74-58c1-40fe-b302-606f87a92d6e -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lock screen</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@keyframes typed{0%,10%{width:0}60%,100%{width:112px}}
+@keyframes shake{0%,70%{transform:translateX(0)}73%{transform:translateX(-10px)}76%{transform:translateX(8px)}79%{transform:translateX(-6px)}82%{transform:translateX(4px)}85%,100%{transform:translateX(0)}}
+@keyframes errb{0%,70%{border-color:#2A2A27}71%,92%{border-color:#E07A62}100%{border-color:#2A2A27}}
+@keyframes errt{0%,70%{opacity:0}72%,92%{opacity:1}100%{opacity:0}}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1920px; min-height: 1080px; box-sizing: border-box; padding: 0px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="position: absolute; inset: 0; background: #111110">
+</div>
+<div aria-hidden="true" style="position: absolute; inset: 0; background-image: linear-gradient(#161615 1px, transparent 1px), linear-gradient(90deg, #161615 1px, transparent 1px); background-size: 120px 120px; opacity: .8">
+</div>
+<div style="position: absolute; left: 120px; top: 120px; display: flex; flex-direction: column; gap: 10px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 168px; font-weight: 500; line-height: .9; letter-spacing: -0.05em">14:51</span>
+<span style="font-size: 20px; color: #96938B">Friday, 13 November</span>
+</div>
+<div style="position: absolute; left: 120px; bottom: 140px; width: 440px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 14px">
+<span style="width: 44px; height: 44px; border: 1px solid #E0A458; display: flex; align-items: center; justify-content: center; font: 500 16px 'JetBrains Mono', monospace; color: #E0A458">u</span>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 16px; font-weight: 600">user</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">forge · niri</span>
+</div>
+</div>
+<div style="height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border: 1px solid #2A2A27; background: #161615; animation: shake 5s linear infinite, errb 5s linear infinite">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+<span style="display: block; height: 8px; overflow: hidden; animation: typed 5s steps(14) infinite; background-image: radial-gradient(#DAD7CF 3px, transparent 3.5px); background-size: 8px 8px">
+</span>
+<span style="width: 1px; height: 18px; background: #E0A458; animation: blink 1s steps(1) infinite">
+</span>
+<span style="flex: 1">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">↵</span>
+</div>
+<div style="display: flex; gap: 14px; align-items: center">
+<span style="height: 22px; padding: 0 8px; display: flex; align-items: center; border: 1px solid #E6C25A; color: #E6C25A; font: 500 10.5px 'JetBrains Mono', monospace">CAPS LOCK</span>
+<span style="height: 22px; padding: 0 8px; display: flex; align-items: center; border: 1px solid #E0A458; color: #E0A458; font: 500 10.5px 'JetBrains Mono', monospace">EN</span>
+<span style="font-size: 12.5px; color: #E07A62; animation: errt 5s linear infinite">Wrong password · attempt 2 of 5</span>
+</div>
+<span style="font-size: 12px; color: #96938B">or touch the fingerprint reader</span>
+</div>
+<div style="position: absolute; right: 120px; bottom: 140px; width: 380px; display: flex; flex-direction: column; gap: 12px">
+<div style="padding: 14px; background: #161615; border: 1px solid #2A2A27">
+<div style="display: flex; gap: 12px; align-items: center">
+<div style="width: 52px; height: 52px; flex-shrink: 0; border: 1px solid #2A2A27; border-radius: 0px; display: flex; align-items: center; justify-content: center; color: #96938B">
+<svg width="20" height="20" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M9 18V5l12-2v13">
+</path>
+<circle cx="6" cy="18" r="3">
+</circle>
+<circle cx="18" cy="16" r="3">
+</circle>
+</svg>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
+<span style="font-family: 'Inter', sans-serif; font-size: 13px; font-weight: 500; white-space: nowrap">field-recording-03.flac</span>
+<span style="font-size: 11px; color: #96938B">~/music/archive · 96 kHz</span>
+</div>
+</div>
+<div style="margin-top: 12px; height: 3px; background: #2A2A27; position: relative">
+<div style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</div>
+</div>
+<div style="margin-top: 6px; display: flex; justify-content: space-between; font-size: 11px; color: #96938B">
+<span>2:14</span>
+<span>6:40</span>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: #161615; border: 1px solid #2A2A27">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z">
+</path>
+</svg>
+<span style="flex: 1; font-size: 13px">3 notifications</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">hidden</span>
+</div>
+</div>
+<div style="position: absolute; left: 120px; right: 120px; bottom: 48px; display: flex; align-items: center; gap: 24px; padding-top: 20px; border-top: 1px solid #2A2A27">
+<span style="display: flex; align-items: center; gap: 6px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0">
+</path>
+<circle cx="12" cy="19" r="1">
+</circle>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">home</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="2" y="7" width="18" height="10" rx="2">
+</rect>
+<line x1="22" y1="11" x2="22" y2="13">
+</line>
+<rect x="4.5" y="9.5" width="10" height="5" fill="currentColor" stroke="none">
+</rect>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">86%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">62</span>
+</span>
+<span style="flex: 1">
+</span>
+<button aria-label="Suspend" style="height: 30px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid #2A2A27; background: transparent; color: #96938B; font: 400 12px 'Inter', sans-serif; cursor: pointer">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="9" y1="5" x2="9" y2="19">
+</line>
+<line x1="15" y1="5" x2="15" y2="19">
+</line>
+</svg>Suspend</button>
+<button aria-label="Reboot" style="height: 30px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid #2A2A27; background: transparent; color: #96938B; font: 400 12px 'Inter', sans-serif; cursor: pointer">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="22 12 18 12 15 21 9 3 6 12 2 12">
+</polyline>
+</svg>Reboot</button>
+<button aria-label="Shut down" style="height: 30px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid #2A2A27; background: transparent; color: #96938B; font: 400 12px 'Inter', sans-serif; cursor: pointer">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="5" y1="12" x2="19" y2="12">
+</line>
+</svg>Shut down</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1920, &quot;height&quot;: 1080}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

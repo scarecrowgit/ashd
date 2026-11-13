@@ -1,0 +1,1573 @@
+<!-- reference extract: Linux rice — UI-details.html | page 12 | board "Ethernet (interactive)" 1840x1360 | source uuid 9b5322f1-ca27-43c4-8bf2-cf42e9c596fe -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ethernet</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes spark{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
+@keyframes count{0%{width:100%}100%{width:0%}}
+@keyframes toastin{0%{opacity:0;transform:translateX(-16px)}100%{opacity:1;transform:translateX(0)}}
+@keyframes fadein{0%{opacity:0}100%{opacity:1}}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1840px; min-height: 1360px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #DAD7CF">Ethernet</h1>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B; max-width: 720px">How the wired connection shows up across the shell. Switch the state and toggle the VPN — the status bar, quick settings and the toast change together.</p>
+</div>
+<div style="display: flex; gap: 12px; align-items: center">
+<div role="tablist" aria-label="Ethernet state" style="display: flex; gap: 2px; padding: 3px; border: 1px solid #2A2A27; width: max-content">
+<button sc-camel-on-click="{{s0}}" style="height: 32px; padding: 0 16px; border: 0; cursor: pointer; font: 500 12.5px 'Inter', sans-serif; background: {{sb0}}; color: {{sf0}}">Connected</button>
+<button sc-camel-on-click="{{s1}}" style="height: 32px; padding: 0 16px; border: 0; cursor: pointer; font: 500 12.5px 'Inter', sans-serif; background: {{sb1}}; color: {{sf1}}">Connecting</button>
+<button sc-camel-on-click="{{s2}}" style="height: 32px; padding: 0 16px; border: 0; cursor: pointer; font: 500 12.5px 'Inter', sans-serif; background: {{sb2}}; color: {{sf2}}">No internet</button>
+<button sc-camel-on-click="{{s3}}" style="height: 32px; padding: 0 16px; border: 0; cursor: pointer; font: 500 12.5px 'Inter', sans-serif; background: {{sb3}}; color: {{sf3}}">Unplugged</button>
+</div>
+<button sc-camel-on-click="{{vpnT}}" style="height: 38px; padding: 0 14px; display: flex; align-items: center; gap: 8px; cursor: pointer; border: 1px solid {{vpnB}}; background: transparent; color: #DAD7CF; font: 500 12.5px 'Inter', sans-serif">
+<span style="color: {{vpnC}}; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+</span>VPN {{vpnOn}}</button>
+</div>
+<div style="display: flex; gap: 40px; align-items: flex-start">
+<div style="position: relative; width: 800px; height: 940px; background: #111110; border: 1px solid #2A2A27; overflow: hidden">
+<div aria-hidden="true" style="position: absolute; inset: 0; background-image: radial-gradient(#2A2A27 1px, transparent 1.2px); background-size: 24px 24px; opacity: .6">
+</div>
+<div style="position: absolute; left: 16px; right: 16px; bottom: 16px; top: 16px">
+<sc-if value="{{is_up_n}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: 0; bottom: 0; width: 620px">
+<div style="height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; background: #161615; border: 1px solid #2A2A27">
+<span style="display: flex; flex-direction: column; line-height: 1.1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 500">14:51</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">fri 13 nov</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">34%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">mem</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 29%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">9.4G</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<button aria-label="Network" style="height: 30px; padding: 0 8px; display: flex; align-items: center; border: 0; cursor: pointer; background: #1B1B19; box-shadow: inset 0 -2px 0 #E0A458">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #DAD7CF; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">1G</span>
+</span>
+</button>
+<span style="display: flex; align-items: center; gap: 5px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">62</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="height: 22px; padding: 0 7px; display: flex; align-items: center; border: 1px solid #E0A458; color: #E0A458; font: 500 10.5px 'JetBrains Mono', monospace">EN</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_up_v}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 0; width: 620px">
+<div style="height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; background: #161615; border: 1px solid #2A2A27">
+<span style="display: flex; flex-direction: column; line-height: 1.1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 500">14:51</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">fri 13 nov</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">34%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">mem</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 29%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">9.4G</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<button aria-label="Network" style="height: 30px; padding: 0 8px; display: flex; align-items: center; border: 0; cursor: pointer; background: #1B1B19; box-shadow: inset 0 -2px 0 #E0A458">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #DAD7CF; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">1G</span>
+<span style="display: flex; align-items: center; gap: 4px; color: #E0A458">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">wg0</span>
+</span>
+</span>
+</button>
+<span style="display: flex; align-items: center; gap: 5px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">62</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="height: 22px; padding: 0 7px; display: flex; align-items: center; border: 1px solid #E0A458; color: #E0A458; font: 500 10.5px 'JetBrains Mono', monospace">EN</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_up}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: 0; bottom: 56px; width: 420px; animation: fadein 120ms linear">
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); ">
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #E0A458; background: #E0A458; color: #161615">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Ethernet</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">enp5s0 · 1 Gb/s</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0">
+</path>
+<circle cx="12" cy="19" r="1">
+</circle>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Wi-Fi</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">off · ethernet in use</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #E0A458; background: #E0A458; color: #161615">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1">
+</path>
+<path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Bluetooth</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">2 devices</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="9" y1="5" x2="9" y2="19">
+</line>
+<line x1="15" y1="5" x2="15" y2="19">
+</line>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Do not disturb</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">off</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; border: 1px solid #2A2A27">
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">ethernet · enp5s0</span>
+<span style="flex: 1">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="width: 6px; height: 6px; border-radius: 6px; background: #9DBF86; flex-shrink: 0">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #9DBF86; ">connected · 4d 02h</span>
+</span>
+</div>
+<div style="padding: 10px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline; justify-content: space-between">
+<span style="display: flex; gap: 14px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">↓ 84.2 MB/s</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #96938B; ">↑ 3.1 MB/s</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">today 41.6 G</span>
+</div>
+<div style="position: relative; height: 48px; overflow: hidden; border-bottom: 1px solid #2A2A27">
+<svg aria-hidden="true" width="704" height="48" style="position: absolute; left: 0; top: 0; animation: spark 8s linear infinite">
+<polyline points="0.0,37.4 15.0,33.6 30.0,35.5 44.9,28.8 59.9,20.2 74.9,23.0 89.9,14.4 104.9,17.3 119.8,9.6 134.8,12.5 149.8,18.2 164.8,15.4 179.7,7.7 194.7,10.6 209.7,19.2 224.7,21.1 239.7,16.3 254.6,13.4 269.6,5.8 284.6,8.6 299.6,14.4 314.6,17.3 329.5,20.2 344.5,24.0 359.5,37.4 374.5,33.6 389.4,35.5 404.4,28.8 419.4,20.2 434.4,23.0 449.4,14.4 464.3,17.3 479.3,9.6 494.3,12.5 509.3,18.2 524.3,15.4 539.2,7.7 554.2,10.6 569.2,19.2 584.2,21.1 599.1,16.3 614.1,13.4 629.1,5.8 644.1,8.6 659.1,14.4 674.0,17.3 689.0,20.2 704.0,24.0" fill="none" stroke="#E0A458" stroke-width="1.5">
+</polyline>
+<polyline points="0.0,45.1 15.0,44.2 30.0,44.6 44.9,43.7 59.9,42.2 74.9,43.2 89.9,44.2 104.9,42.7 119.8,43.7 134.8,44.6 149.8,44.2 164.8,43.2 179.7,42.2 194.7,43.7 209.7,44.2 224.7,44.6 239.7,43.7 254.6,42.7 269.6,43.2 284.6,44.2 299.6,43.7 314.6,44.6 329.5,45.1 344.5,44.2 359.5,45.1 374.5,44.2 389.4,44.6 404.4,43.7 419.4,42.2 434.4,43.2 449.4,44.2 464.3,42.7 479.3,43.7 494.3,44.6 509.3,44.2 524.3,43.2 539.2,42.2 554.2,43.7 569.2,44.2 584.2,44.6 599.1,43.7 614.1,42.7 629.1,43.2 644.1,44.2 659.1,43.7 674.0,44.6 689.0,45.1 704.0,44.2" fill="none" stroke="#96938B" stroke-width="1.2">
+</polyline>
+</svg>
+</div>
+<div style="display: grid; grid-template-columns: 84px minmax(0, 1fr) 24px; gap: 0 10px; font-family: 'JetBrains Mono', monospace; font-size: 11.5px">
+<span style="color: #96938B; padding: 4px 0">IPv4</span>
+<span style="padding: 4px 0; color: #DAD7CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">192.168.1.24/24</span>
+<button aria-label="Copy IPv4" style="width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: #96938B; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="8" y="2" width="8" height="4" rx="1">
+</rect>
+<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2">
+</path>
+</svg>
+</button>
+<span style="color: #96938B; padding: 4px 0">gateway</span>
+<span style="padding: 4px 0; color: #DAD7CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">192.168.1.1 · 0.4 ms</span>
+<span>
+</span>
+<span style="color: #96938B; padding: 4px 0">DNS</span>
+<span style="padding: 4px 0; color: #DAD7CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">1.1.1.1 · 9.9.9.9</span>
+<span>
+</span>
+<span style="color: #96938B; padding: 4px 0">IPv6</span>
+<span style="padding: 4px 0; color: #DAD7CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">2a02:8070::4c1d:a1/64</span>
+<button aria-label="Copy IPv6" style="width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: #96938B; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="8" y="2" width="8" height="4" rx="1">
+</rect>
+<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2">
+</path>
+</svg>
+</button>
+<span style="color: #96938B; padding: 4px 0">MAC</span>
+<span style="padding: 4px 0; color: #DAD7CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">3c:7c:3f:5e:12:a1</span>
+<button aria-label="Copy MAC" style="width: 22px; height: 22px; padding: 0; border: 0; background: transparent; color: #96938B; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="8" y="2" width="8" height="4" rx="1">
+</rect>
+<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2">
+</path>
+</svg>
+</button>
+<span style="color: #96938B; padding: 4px 0">link</span>
+<span style="padding: 4px 0; color: #DAD7CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">1000 Mb/s · full duplex · MTU 1500</span>
+<span>
+</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">profile</span>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border: 1px solid #E0A458">
+<span style="width: 12px; height: 12px; border-radius: 6px; border: 1px solid #E0A458; display: flex; align-items: center; justify-content: center">
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #E0A458">
+</span>
+</span>
+<span style="flex: 1; font-size: 12.5px">Home</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">DHCP · auto-connect</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border: 1px solid transparent">
+<span style="width: 12px; height: 12px; border-radius: 6px; border: 1px solid #96938B; display: flex; align-items: center; justify-content: center">
+</span>
+<span style="flex: 1; font-size: 12.5px">Lab</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">static · 10.0.0.5/24</span>
+</div>
+<button style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px dashed #2A2A27; background: transparent; color: #96938B; font: 400 12px 'Inter', sans-serif; cursor: pointer">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="12" y1="5" x2="12" y2="19">
+</line>
+<line x1="5" y1="12" x2="19" y2="12">
+</line>
+</svg>New profile…</button>
+</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Settings…</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Disconnect</button>
+</div>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #2A2A27">
+<span style="color: {{vpnC}}; display: flex">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 2px; flex: 1">
+<span style="font: 400 12.5px 'Inter', sans-serif">VPN · wg0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">{{vpnSub}}</span>
+</div>
+<button sc-camel-on-click="{{vpnT}}" aria-label="Toggle VPN wg0" style="width: 34px; height: 18px; padding: 0; cursor: pointer; position: relative; border: 1px solid {{vpnB}}; background: {{vpnBg}}">
+<span style="position: absolute; top: 2px; left: {{vpnX}}px; width: 12px; height: 12px; background: {{vpnK}}; transition: left 120ms cubic-bezier(.2,.8,.2,1)">
+</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<div style="position: absolute; left: 440px; bottom: 56px">
+<div style="width: 340px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); animation: toastin 240ms cubic-bezier(.33,1,.68,1)">
+<div style="padding: 12px 14px; display: flex; gap: 12px">
+<span style="width: 30px; height: 30px; flex-shrink: 0; border: 1px solid #2A2A27; display: flex; align-items: center; justify-content: center; color: #DAD7CF">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 4px; flex: 1">
+<div style="display: flex; justify-content: space-between">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">network</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">now</span>
+</div>
+<span style="font-size: 13px; font-weight: 600">Ethernet connected</span>
+<span style="font-size: 12px; color: #96938B; line-height: 1.45">1 Gb/s · 192.168.1.24 · Home</span>
+</div>
+</div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_connecting_n}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 0; width: 620px">
+<div style="height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; background: #161615; border: 1px solid #2A2A27">
+<span style="display: flex; flex-direction: column; line-height: 1.1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 500">14:51</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">fri 13 nov</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">34%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">mem</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 29%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">9.4G</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<button aria-label="Network" style="height: 30px; padding: 0 8px; display: flex; align-items: center; border: 0; cursor: pointer; background: #1B1B19; box-shadow: inset 0 -2px 0 #E0A458">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #E0A458; display: flex; animation: pulse 1.2s ease-in-out infinite">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">…</span>
+</span>
+</button>
+<span style="display: flex; align-items: center; gap: 5px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">62</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="height: 22px; padding: 0 7px; display: flex; align-items: center; border: 1px solid #E0A458; color: #E0A458; font: 500 10.5px 'JetBrains Mono', monospace">EN</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_connecting_v}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 0; width: 620px">
+<div style="height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; background: #161615; border: 1px solid #2A2A27">
+<span style="display: flex; flex-direction: column; line-height: 1.1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 500">14:51</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">fri 13 nov</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">34%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">mem</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 29%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">9.4G</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<button aria-label="Network" style="height: 30px; padding: 0 8px; display: flex; align-items: center; border: 0; cursor: pointer; background: #1B1B19; box-shadow: inset 0 -2px 0 #E0A458">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #E0A458; display: flex; animation: pulse 1.2s ease-in-out infinite">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">…</span>
+<span style="display: flex; align-items: center; gap: 4px; color: #E0A458">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">wg0</span>
+</span>
+</span>
+</button>
+<span style="display: flex; align-items: center; gap: 5px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">62</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="height: 22px; padding: 0 7px; display: flex; align-items: center; border: 1px solid #E0A458; color: #E0A458; font: 500 10.5px 'JetBrains Mono', monospace">EN</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_connecting}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 56px; width: 420px; animation: fadein 120ms linear">
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); ">
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #E0A458; background: #E0A458; color: #161615">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Ethernet</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">
+<span style="width: 10px; height: 10px; flex-shrink: 0; border: 1.5px solid #2A2A27; border-top-color: #161615; border-radius: 10px; animation: spin .8s linear infinite">
+</span>connecting…</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0">
+</path>
+<circle cx="12" cy="19" r="1">
+</circle>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Wi-Fi</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">off</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #E0A458; background: #E0A458; color: #161615">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1">
+</path>
+<path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Bluetooth</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">2 devices</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="9" y1="5" x2="9" y2="19">
+</line>
+<line x1="15" y1="5" x2="15" y2="19">
+</line>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Do not disturb</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">off</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; border: 1px solid #2A2A27">
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">ethernet · enp5s0</span>
+<span style="flex: 1">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="width: 12px; height: 12px; flex-shrink: 0; border: 1.5px solid #2A2A27; border-top-color: #E0A458; border-radius: 12px; animation: spin .8s linear infinite">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">connecting</span>
+</span>
+</div>
+<div style="padding: 10px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 10px; height: 30px">
+<span style="color: #9DBF86; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 12 10 18 20 6">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1; font: 400 12.5px 'Inter', sans-serif; color: #DAD7CF">Cable detected</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">enp5s0</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px">
+<span style="color: #9DBF86; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 12 10 18 20 6">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1; font: 400 12.5px 'Inter', sans-serif; color: #DAD7CF">Link negotiated</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">1000 Mb/s · full</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px">
+<span style="width: 12px; height: 12px; flex-shrink: 0; border: 1.5px solid #2A2A27; border-top-color: #E0A458; border-radius: 12px; animation: spin .8s linear infinite">
+</span>
+<span style="flex: 1; font: 400 12.5px 'Inter', sans-serif; color: #DAD7CF">Getting an address</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">DHCP · 2 s</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px">
+<span style="width: 12px; height: 12px; border: 1px solid #2A2A27; border-radius: 6px">
+</span>
+<span style="flex: 1; font: 400 12.5px 'Inter', sans-serif; color: #96938B">Checking internet</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">—</span>
+</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Cancel</button>
+</div>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #2A2A27">
+<span style="color: {{vpnC}}; display: flex">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 2px; flex: 1">
+<span style="font: 400 12.5px 'Inter', sans-serif">VPN · wg0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">{{vpnSub}}</span>
+</div>
+<button sc-camel-on-click="{{vpnT}}" aria-label="Toggle VPN wg0" style="width: 34px; height: 18px; padding: 0; cursor: pointer; position: relative; border: 1px solid {{vpnB}}; background: {{vpnBg}}">
+<span style="position: absolute; top: 2px; left: {{vpnX}}px; width: 12px; height: 12px; background: {{vpnK}}; transition: left 120ms cubic-bezier(.2,.8,.2,1)">
+</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<div style="position: absolute; left: 440px; bottom: 56px">
+<div style="width: 340px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); animation: toastin 240ms cubic-bezier(.33,1,.68,1)">
+<div style="padding: 12px 14px; display: flex; gap: 12px">
+<span style="width: 30px; height: 30px; flex-shrink: 0; border: 1px solid #2A2A27; display: flex; align-items: center; justify-content: center; color: #DAD7CF">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 4px; flex: 1">
+<div style="display: flex; justify-content: space-between">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">network</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">now</span>
+</div>
+<span style="font-size: 13px; font-weight: 600">Connecting to Ethernet</span>
+<span style="font-size: 12px; color: #96938B; line-height: 1.45">link 1 Gb/s · waiting for DHCP</span>
+</div>
+</div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_limited_n}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 0; width: 620px">
+<div style="height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; background: #161615; border: 1px solid #2A2A27">
+<span style="display: flex; flex-direction: column; line-height: 1.1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 500">14:51</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">fri 13 nov</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">34%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">mem</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 29%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">9.4G</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<button aria-label="Network" style="height: 30px; padding: 0 8px; display: flex; align-items: center; border: 0; cursor: pointer; background: #1B1B19; box-shadow: inset 0 -2px 0 #E0A458">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="position: relative; color: #DAD7CF; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+<span style="position: absolute; right: -3px; top: -2px; width: 6px; height: 6px; border-radius: 3px; background: #E6C25A">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #E6C25A; ">no net</span>
+</span>
+</button>
+<span style="display: flex; align-items: center; gap: 5px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">62</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="height: 22px; padding: 0 7px; display: flex; align-items: center; border: 1px solid #E0A458; color: #E0A458; font: 500 10.5px 'JetBrains Mono', monospace">EN</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_limited_v}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 0; width: 620px">
+<div style="height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; background: #161615; border: 1px solid #2A2A27">
+<span style="display: flex; flex-direction: column; line-height: 1.1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 500">14:51</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">fri 13 nov</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">34%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">mem</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 29%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">9.4G</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<button aria-label="Network" style="height: 30px; padding: 0 8px; display: flex; align-items: center; border: 0; cursor: pointer; background: #1B1B19; box-shadow: inset 0 -2px 0 #E0A458">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="position: relative; color: #DAD7CF; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+<span style="position: absolute; right: -3px; top: -2px; width: 6px; height: 6px; border-radius: 3px; background: #E6C25A">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #E6C25A; ">no net</span>
+<span style="display: flex; align-items: center; gap: 4px; color: #E0A458">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">wg0</span>
+</span>
+</span>
+</button>
+<span style="display: flex; align-items: center; gap: 5px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">62</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="height: 22px; padding: 0 7px; display: flex; align-items: center; border: 1px solid #E0A458; color: #E0A458; font: 500 10.5px 'JetBrains Mono', monospace">EN</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_limited}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 56px; width: 420px; animation: fadein 120ms linear">
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); ">
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #E0A458; background: #E0A458; color: #161615">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Ethernet</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">
+<span style="width: 6px; height: 6px; border-radius: 6px; background: #161615; flex-shrink: 0">
+</span>no internet</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0">
+</path>
+<circle cx="12" cy="19" r="1">
+</circle>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Wi-Fi</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">off · 3 networks</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #E0A458; background: #E0A458; color: #161615">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1">
+</path>
+<path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Bluetooth</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">2 devices</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="9" y1="5" x2="9" y2="19">
+</line>
+<line x1="15" y1="5" x2="15" y2="19">
+</line>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Do not disturb</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">off</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; border: 1px solid #2A2A27">
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">ethernet · enp5s0</span>
+<span style="flex: 1">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="width: 6px; height: 6px; border-radius: 6px; background: #E6C25A; flex-shrink: 0">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #E6C25A; ">limited</span>
+</span>
+</div>
+<div style="padding: 10px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 10px; height: 30px">
+<span style="color: #9DBF86; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 12 10 18 20 6">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1; font: 400 12.5px 'Inter', sans-serif; color: #DAD7CF">Link up</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">1000 Mb/s</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px">
+<span style="color: #E6C25A; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="22 12 18 12 15 21 9 3 6 12 2 12">
+</polyline>
+</svg>
+</span>
+<span style="flex: 1; font: 400 12.5px 'Inter', sans-serif; color: #E6C25A">No DHCP answer — self-assigned</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">169.254.12.7</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 30px">
+<span style="color: #E07A62; display: flex">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="6" y1="6" x2="18" y2="18">
+</line>
+<line x1="18" y1="6" x2="6" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1; font: 400 12.5px 'Inter', sans-serif; color: #E07A62">Gateway unreachable</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">192.168.1.1</span>
+</div>
+<span style="font-size: 12px; line-height: 1.5; color: #96938B">The cable is fine, but nothing on the network handed out an address. Check the router, or switch to a static profile.</span>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M20 11a8 8 0 1 0-2.3 5.7">
+</path>
+<polyline points="20 4 20 11 13 11">
+</polyline>
+</svg>Retry DHCP</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Use Lab (static)</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 17 10 11 4 5">
+</polyline>
+<line x1="12" y1="19" x2="20" y2="19">
+</line>
+</svg>Diagnose</button>
+</div>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #2A2A27">
+<span style="color: {{vpnC}}; display: flex">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 2px; flex: 1">
+<span style="font: 400 12.5px 'Inter', sans-serif">VPN · wg0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">{{vpnSub}}</span>
+</div>
+<button sc-camel-on-click="{{vpnT}}" aria-label="Toggle VPN wg0" style="width: 34px; height: 18px; padding: 0; cursor: pointer; position: relative; border: 1px solid {{vpnB}}; background: {{vpnBg}}">
+<span style="position: absolute; top: 2px; left: {{vpnX}}px; width: 12px; height: 12px; background: {{vpnK}}; transition: left 120ms cubic-bezier(.2,.8,.2,1)">
+</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<div style="position: absolute; left: 440px; bottom: 56px">
+<div style="width: 340px; background: #161615; border: 1px solid #E6C25A; box-shadow: 0 24px 60px rgba(0,0,0,.45); animation: toastin 240ms cubic-bezier(.33,1,.68,1)">
+<div style="padding: 12px 14px; display: flex; gap: 12px">
+<span style="width: 30px; height: 30px; flex-shrink: 0; border: 1px solid #2A2A27; display: flex; align-items: center; justify-content: center; color: #E6C25A">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 4px; flex: 1">
+<div style="display: flex; justify-content: space-between">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">network</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">now</span>
+</div>
+<span style="font-size: 13px; font-weight: 600">Connected, no internet</span>
+<span style="font-size: 12px; color: #96938B; line-height: 1.45">No DHCP answer on enp5s0 — using 169.254.12.7</span>
+<div style="display: flex; gap: 6px; margin-top: 6px">
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Retry</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Details</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_down_n}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 0; width: 620px">
+<div style="height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; background: #161615; border: 1px solid #2A2A27">
+<span style="display: flex; flex-direction: column; line-height: 1.1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 500">14:51</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">fri 13 nov</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">34%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">mem</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 29%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">9.4G</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<button aria-label="Network" style="height: 30px; padding: 0 8px; display: flex; align-items: center; border: 0; cursor: pointer; background: #1B1B19; box-shadow: inset 0 -2px 0 #E0A458">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+<line x1="3" y1="3" x2="21" y2="21">
+</line>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">off</span>
+</span>
+</button>
+<span style="display: flex; align-items: center; gap: 5px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">62</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="height: 22px; padding: 0 7px; display: flex; align-items: center; border: 1px solid #E0A458; color: #E0A458; font: 500 10.5px 'JetBrains Mono', monospace">EN</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_down_v}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 0; width: 620px">
+<div style="height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; background: #161615; border: 1px solid #2A2A27">
+<span style="display: flex; flex-direction: column; line-height: 1.1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 500">14:51</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">fri 13 nov</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">34%</span>
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">mem</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative; display: block">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 29%; background: #E0A458">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">9.4G</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<button aria-label="Network" style="height: 30px; padding: 0 8px; display: flex; align-items: center; border: 0; cursor: pointer; background: #1B1B19; box-shadow: inset 0 -2px 0 #E0A458">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+<line x1="3" y1="3" x2="21" y2="21">
+</line>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">off</span>
+<span style="display: flex; align-items: center; gap: 4px; color: #E0A458">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">wg0</span>
+</span>
+</span>
+</button>
+<span style="display: flex; align-items: center; gap: 5px; color: #DAD7CF">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5">
+</polygon>
+<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">62</span>
+</span>
+<span style="width: 1px; height: 22px; background: #2A2A27; flex-shrink: 0">
+</span>
+<span style="height: 22px; padding: 0 7px; display: flex; align-items: center; border: 1px solid #E0A458; color: #E0A458; font: 500 10.5px 'JetBrains Mono', monospace">EN</span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{is_down}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; left: 0; bottom: 56px; width: 420px; animation: fadein 120ms linear">
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); ">
+<div style="padding: 14px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+<line x1="3" y1="3" x2="21" y2="21">
+</line>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Ethernet</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">cable unplugged</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0">
+</path>
+<circle cx="12" cy="19" r="1">
+</circle>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Wi-Fi</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">off · 3 networks</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #E0A458; background: #E0A458; color: #161615">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1">
+</path>
+<path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Bluetooth</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">2 devices</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 12px; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="9" y1="5" x2="9" y2="19">
+</line>
+<line x1="15" y1="5" x2="15" y2="19">
+</line>
+</svg>
+<span style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0">
+<span style="font: 500 12.5px 'Inter', sans-serif">Do not disturb</span>
+<span style="display: flex; align-items: center; gap: 6px; font: 400 10.5px 'JetBrains Mono', monospace; opacity: .85; white-space: nowrap">off</span>
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; border: 1px solid #2A2A27">
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">ethernet · enp5s0</span>
+<span style="flex: 1">
+</span>
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="width: 6px; height: 6px; border-radius: 6px; background: #96938B; flex-shrink: 0">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">unplugged · 2 min</span>
+</span>
+</div>
+<div style="padding: 10px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 8px; text-align: center">
+<span style="color: #96938B; display: flex">
+<svg width="26" height="26" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+<line x1="3" y1="3" x2="21" y2="21">
+</line>
+</svg>
+</span>
+<span style="font: 600 14px 'Inter', sans-serif">No cable in enp5s0</span>
+<span style="font-size: 12px; color: #96938B; max-width: 280px; line-height: 1.5">Plug a cable in and fm connects with the Home profile automatically.</span>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0">
+</path>
+<circle cx="12" cy="19" r="1">
+</circle>
+</svg>Use Wi-Fi instead</button>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #2A2A27">
+<span style="color: {{vpnC}}; display: flex">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 2px; flex: 1">
+<span style="font: 400 12.5px 'Inter', sans-serif">VPN · wg0</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">{{vpnSub}}</span>
+</div>
+<button sc-camel-on-click="{{vpnT}}" aria-label="Toggle VPN wg0" style="width: 34px; height: 18px; padding: 0; cursor: pointer; position: relative; border: 1px solid {{vpnB}}; background: {{vpnBg}}">
+<span style="position: absolute; top: 2px; left: {{vpnX}}px; width: 12px; height: 12px; background: {{vpnK}}; transition: left 120ms cubic-bezier(.2,.8,.2,1)">
+</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<div style="position: absolute; left: 440px; bottom: 56px">
+<div style="width: 340px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); animation: toastin 240ms cubic-bezier(.33,1,.68,1)">
+<div style="padding: 12px 14px; display: flex; gap: 12px">
+<span style="width: 30px; height: 30px; flex-shrink: 0; border: 1px solid #2A2A27; display: flex; align-items: center; justify-content: center; color: #DAD7CF">
+<svg width="15" height="15" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+<line x1="3" y1="3" x2="21" y2="21">
+</line>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 4px; flex: 1">
+<div style="display: flex; justify-content: space-between">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">network</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">now</span>
+</div>
+<span style="font-size: 13px; font-weight: 600">Ethernet cable unplugged</span>
+<span style="font-size: 12px; color: #96938B; line-height: 1.45">enp5s0 · was up 4d 02h</span>
+<div style="display: flex; gap: 6px; margin-top: 6px">
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Use Wi-Fi</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</sc-if>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 24px; flex: 1">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Static profile</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">safe apply</span>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); width: 460px;">
+<div style="padding: 18px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: baseline; justify-content: space-between">
+<span style="font-size: 15px; font-weight: 600">Edit profile · Lab</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">enp5s0</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">IPv4 method</span>
+<div style="display: flex; gap: 2px; padding: 2px; border: 1px solid #2A2A27; width: max-content">
+<span style="height: 26px; padding: 0 14px; display: flex; align-items: center; font: 500 12px 'Inter', sans-serif; color: #96938B;">DHCP</span>
+<span style="height: 26px; padding: 0 14px; display: flex; align-items: center; font: 500 12px 'Inter', sans-serif; background: #E0A458; color: #161615;">Manual</span>
+<span style="height: 26px; padding: 0 14px; display: flex; align-items: center; font: 500 12px 'Inter', sans-serif; color: #96938B;">Disabled</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+<label style="display: flex; flex-direction: column; gap: 6px; grid-column: span 3">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">address</span>
+<span style="height: 32px; display: flex; align-items: center; padding: 0 10px; border: 1px solid #E0A458; background: #111110">
+<input value="10.0.0.5" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: #DAD7CF; font: 400 12px 'JetBrains Mono', monospace">
+</span>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px; grid-column: span 1">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">prefix</span>
+<span style="height: 32px; display: flex; align-items: center; padding: 0 10px; border: 1px solid #2A2A27; background: #111110">
+<input value="/24" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: #DAD7CF; font: 400 12px 'JetBrains Mono', monospace">
+</span>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px; grid-column: span 2">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">gateway</span>
+<span style="height: 32px; display: flex; align-items: center; padding: 0 10px; border: 1px solid #2A2A27; background: #111110">
+<input value="10.0.0.1" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: #DAD7CF; font: 400 12px 'JetBrains Mono', monospace">
+</span>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px; grid-column: span 2">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">MTU</span>
+<span style="height: 32px; display: flex; align-items: center; padding: 0 10px; border: 1px solid #2A2A27; background: #111110">
+<input value="1500" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: #DAD7CF; font: 400 12px 'JetBrains Mono', monospace">
+</span>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px; grid-column: span 4">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">DNS</span>
+<span style="height: 32px; display: flex; align-items: center; padding: 0 10px; border: 1px solid #2A2A27; background: #111110">
+<input value="10.0.0.1, 1.1.1.1" style="flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: #DAD7CF; font: 400 12px 'JetBrains Mono', monospace">
+</span>
+</label>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">IPv6</span>
+<span style="font-size: 12.5px; color: #96938B">Automatic (SLAAC) · privacy extensions on</span>
+</div>
+<label style="display: flex; align-items: center; gap: 10px; font-size: 12.5px">
+<span style="width: 14px; height: 14px; border: 1px solid #E0A458; background: #E0A458; display: flex; align-items: center; justify-content: center; color: #161615">
+<svg width="10" height="10" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="4 12 10 18 20 6">
+</polyline>
+</svg>
+</span>Connect automatically when the cable is plugged in</label>
+<div style="display: flex; gap: 8px; justify-content: flex-end; padding-top: 12px; border-top: 1px solid #2A2A27">
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Cancel</button>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Apply</button>
+</div>
+</div>
+</div>
+<div style="width: 460px; background: #161615; border: 1px solid #E0A458; box-shadow: 0 24px 60px rgba(0,0,0,.45);">
+<div style="padding: 14px; display: flex; align-items: center; gap: 12px">
+<span style="color: #E0A458; display: flex">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 3px; flex: 1">
+<span style="font-size: 13px; font-weight: 600">Keep these network settings?</span>
+<span style="font-size: 12px; color: #96938B">Reverting to Home in <span style="font-family: 'JetBrains Mono', monospace; color: #E0A458">12 s</span> if you lose access.</span>
+</div>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Revert</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Keep</button>
+</div>
+<div style="height: 2px; background: #2A2A27">
+<div style="height: 2px; background: #E0A458; animation: count 15s linear infinite">
+</div>
+</div>
+</div>
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Rules</h2>
+</div>
+<ul style="margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: #96938B">
+<li style="margin-bottom: 6px">Ethernet replaces Wi-Fi in the status bar whenever a link is up. Wi-Fi only shows if it is the active connection.</li>
+<li style="margin-bottom: 6px">Click the network block → quick settings opens with the Ethernet section expanded.</li>
+<li style="margin-bottom: 6px">Unplug or replug fires a toast; a link that flaps within 5 s shows one toast, not two.</li>
+<li style="margin-bottom: 6px">Applying a manual profile always shows "Keep these settings?" and reverts after 15 s without an answer.</li>
+<li style="margin-bottom: 6px">Throughput is sampled every 500 ms; the sparkline scrolls, it never rescales mid-view.</li>
+<li style="margin-bottom: 6px">Diagnose opens kitty with nmcli device show and a ping to the gateway.</li>
+</ul>
+</div>
+</div>
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Status bar indicator</h2>
+</div>
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; background: #161615; border: 1px solid #2A2A27">
+<div style="height: 30px; display: flex; align-items: center; padding: 0 8px; background: #1B1B19; width: max-content">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #DAD7CF; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">1G</span>
+</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">connected</span>
+<span style="font-size: 11.5px; color: #96938B">glyph fg · link speed</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; background: #161615; border: 1px solid #2A2A27">
+<div style="height: 30px; display: flex; align-items: center; padding: 0 8px; background: #1B1B19; width: max-content">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #E0A458; display: flex; animation: pulse 1.2s ease-in-out infinite">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">…</span>
+</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">connecting</span>
+<span style="font-size: 11.5px; color: #96938B">accent · 1.2 s pulse</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; background: #161615; border: 1px solid #2A2A27">
+<div style="height: 30px; display: flex; align-items: center; padding: 0 8px; background: #1B1B19; width: max-content">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="position: relative; color: #DAD7CF; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+<span style="position: absolute; right: -3px; top: -2px; width: 6px; height: 6px; border-radius: 3px; background: #E6C25A">
+</span>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #E6C25A; ">no net</span>
+</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">no internet</span>
+<span style="font-size: 11.5px; color: #96938B">warn dot · label</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; background: #161615; border: 1px solid #2A2A27">
+<div style="height: 30px; display: flex; align-items: center; padding: 0 8px; background: #1B1B19; width: max-content">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #96938B; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+<line x1="3" y1="3" x2="21" y2="21">
+</line>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">off</span>
+</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">unplugged</span>
+<span style="font-size: 11.5px; color: #96938B">slashed · fg-muted</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 14px; background: #161615; border: 1px solid #2A2A27">
+<div style="height: 30px; display: flex; align-items: center; padding: 0 8px; background: #1B1B19; width: max-content">
+<span style="display: flex; align-items: center; gap: 6px">
+<span style="color: #DAD7CF; display: flex">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="9" y="3" width="6" height="5">
+</rect>
+<rect x="3" y="16" width="6" height="5">
+</rect>
+<rect x="15" y="16" width="6" height="5">
+</rect>
+<path d="M12 8v4M6 16v-4h12v4">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">1G</span>
+<span style="display: flex; align-items: center; gap: 4px; color: #E0A458">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z">
+</path>
+</svg>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #E0A458; ">wg0</span>
+</span>
+</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #DAD7CF; ">vpn on</span>
+<span style="font-size: 11.5px; color: #96938B">shield + tunnel name</span>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1840, &quot;height&quot;: 1360}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {"st": 0, "vpn": false}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    const K = ['up', 'connecting', 'limited', 'down'];
+    const st = s.st ?? 0, vpn = !!s.vpn;
+    const acc = '#E0A458', accFg = '#161615', mute = '#96938B', line = '#2A2A27', fg = '#DAD7CF';
+    K.forEach((k, i) => {
+      v['s' + i] = () => this.setState({ st: i });
+      v['sb' + i] = st === i ? acc : 'transparent';
+      v['sf' + i] = st === i ? accFg : mute;
+      v['is_' + k] = st === i;
+      v['is_' + k + '_v'] = st === i && vpn;
+      v['is_' + k + '_n'] = st === i && !vpn;
+    });
+    const live = st === 0 || st === 2;
+    v.vpnT = () => this.setState({ vpn: !this.state.vpn });
+    v.vpnOn = vpn ? 'on' : 'off';
+    v.vpnB = vpn ? acc : line; v.vpnBg = vpn ? acc : 'transparent'; v.vpnK = vpn ? accFg : mute; v.vpnX = vpn ? 18 : 2;
+    v.vpnC = vpn ? acc : mute;
+    v.vpnSub = vpn ? (live ? 'connected · 10.8.0.2 · 18 ms' : 'waiting for network') : 'off · mullvad-de';
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

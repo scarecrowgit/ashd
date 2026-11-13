@@ -1,0 +1,119 @@
+<!-- reference extract: Linux rice — UI-details.html | page 8 | board "Screenshot / recording" 1920x1080 | source uuid 2684d695-8939-4e84-ab89-8bb057fd0ab4 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Screenshot overlay</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+@keyframes rec{0%{opacity:1}50%{opacity:.2}}
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1920px; min-height: 1080px; box-sizing: border-box; padding: 0px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<dc-import name="Ash" mode="niri" hint-size="1920px,1080px">
+</dc-import>
+<div style="position: absolute; inset: 0">
+<div style="position: absolute; left: 520px; top: 200px; width: 760px; height: 480px; box-shadow: 0 0 0 4000px rgba(0,0,0,.58); outline: 1px solid #E0A458">
+<span style="position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; background: #E0A458">
+</span>
+<span style="position: absolute; right: -4px; top: -4px; width: 8px; height: 8px; background: #E0A458">
+</span>
+<span style="position: absolute; left: -4px; bottom: -4px; width: 8px; height: 8px; background: #E0A458">
+</span>
+<span style="position: absolute; right: -4px; bottom: -4px; width: 8px; height: 8px; background: #E0A458">
+</span>
+<span style="position: absolute; left: 0; top: -30px; height: 22px; padding: 0 8px; display: flex; align-items: center; background: #E0A458; color: #161615; font: 500 11px 'JetBrains Mono', monospace">760 × 480 · 520, 200</span>
+</div>
+<div style="position: absolute; left: 50%; bottom: 80px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 10px; background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45);">
+<div style="display: flex; gap: 2px; padding: 2px; border: 1px solid #2A2A27">
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 6px; font: 500 12px 'Inter', sans-serif; background: #E0A458; color: #161615;">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5">
+</path>
+</svg>Region</span>
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 6px; font: 500 12px 'Inter', sans-serif; color: #96938B;">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18">
+</rect>
+<rect x="6.5" y="6.5" width="6" height="5">
+</rect>
+<rect x="13" y="12" width="5" height="6">
+</rect>
+</svg>Window</span>
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 6px; font: 500 12px 'Inter', sans-serif; color: #96938B;">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="7" height="7">
+</rect>
+<rect x="14" y="3" width="7" height="7">
+</rect>
+<rect x="3" y="14" width="7" height="7">
+</rect>
+<rect x="14" y="14" width="7" height="7">
+</rect>
+</svg>Output</span>
+</div>
+<div style="display: flex; gap: 2px; padding: 2px; border: 1px solid #2A2A27">
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 6px; font: 500 12px 'Inter', sans-serif; background: #E0A458; color: #161615;">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18" rx="2">
+</rect>
+<circle cx="9" cy="9" r="2">
+</circle>
+<path d="M21 15l-5-5L5 21">
+</path>
+</svg>Shot</span>
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; gap: 6px; font: 500 12px 'Inter', sans-serif; color: #96938B;">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polygon points="7 4 19 12 7 20 7 4">
+</polygon>
+</svg>Record</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">delay 0s</span>
+<span style="width: 1px; height: 24px; background: #2A2A27">
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">↵</span>
+<span style="font-size: 11.5px; color: #96938B">copy</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">ctrl</span>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">s</span>
+<span style="font-size: 11.5px; color: #96938B">save</span>
+</span>
+<span style="display: inline-flex; align-items: center; gap: 6px">
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">esc</span>
+<span style="font-size: 11.5px; color: #96938B">
+</span>
+</span>
+</div>
+<div style="position: absolute; right: 360px; top: 20px; display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 12px; background: #161615; border: 1px solid #E07A62">
+<span style="width: 8px; height: 8px; border-radius: 4px; background: #E07A62; animation: rec 1.2s steps(1) infinite">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: #DAD7CF; ">REC 00:14</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">mod+shift+r stop</span>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1920, &quot;height&quot;: 1080}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

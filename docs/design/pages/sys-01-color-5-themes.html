@@ -1,0 +1,784 @@
+<!-- reference extract: Linux rice — UI-design-sys.html | page 1 | board "Color · 5 themes" 1840x1300 | source uuid bc01899a-ac0a-4973-a7de-8a192a8c67d1 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Color tokens</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1840px; min-height: 1300px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #DAD7CF">Color</h1>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B; max-width: 720px">Semantic tokens are the same in every theme — only values change. Text contrast is measured against surface (≥4.5:1); on-accent against accent.</p>
+</div>
+<div style="display: flex; flex-direction: column">
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); gap: 0; border-bottom: 1px solid #2A2A27">
+<div style="padding: 12px 0">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">token</span>
+</div>
+<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; border-top: 2px solid #E0A458;">
+<span style="font-size: 15px; font-weight: 600">Ash</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Inter · JetBrains Mono</span>
+</div>
+<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; border-top: 2px solid transparent;">
+<span style="font-size: 15px; font-weight: 600">Ink</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">IBM Plex Sans · IBM Plex Mono</span>
+</div>
+<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; border-top: 2px solid transparent;">
+<span style="font-size: 15px; font-weight: 600">Midnight</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Inter Tight · Geist Mono</span>
+</div>
+<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; border-top: 2px solid transparent;">
+<span style="font-size: 15px; font-weight: 600">Moss</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Geist · Geist Mono</span>
+</div>
+<div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 4px; border-top: 2px solid transparent;">
+<span style="font-size: 15px; font-weight: 600">Dusk</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">Manrope · JetBrains Mono</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--bg</span>
+<span style="font-size: 11.5px; color: #96938B">wallpaper, canvas, behind panels</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #111110; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#111110</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #0E0F11; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#0E0F11</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #0B0D12; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#0B0D12</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #0C0E0C; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#0C0E0C</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #0F0D13; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#0F0D13</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--surface</span>
+<span style="font-size: 11.5px; color: #96938B">rail, dock, status bar, scratchpad</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #161615; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#161615</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #15171A; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#15171A</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #12151C; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#12151C</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #121512; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#121512</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #16131B; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#16131B</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--surface-2</span>
+<span style="font-size: 11.5px; color: #96938B">windows, cards, raised rows</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #1B1B19; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#1B1B19</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #1A1D21; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#1A1D21</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #171B24; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#171B24</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #171B17; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#171B17</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #1C1822; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#1C1822</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--line</span>
+<span style="font-size: 11.5px; color: #96938B">dividers, inactive borders</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #2A2A27; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#2A2A27</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #2A2E34; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#2A2E34</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #252B38; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#252B38</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #262C26; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#262C26</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #2C2734; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#2C2734</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--frame</span>
+<span style="font-size: 11.5px; color: #96938B">panel and window frames</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #2A2A27; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#2A2A27</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #4A4F57; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#4A4F57</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #252B38; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#252B38</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #2E352E; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#2E352E</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #2C2734; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#2C2734</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--fg</span>
+<span style="font-size: 11.5px; color: #96938B">primary text and icons</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #DAD7CF; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#DAD7CF</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">12.6:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E6E2D9; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E6E2D9</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">13.9:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E3E6EE; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E3E6EE</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">14.6:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #DCE2D8; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#DCE2D8</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">13.9:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E7E2EE; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E7E2EE</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">14.4:1</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--fg-muted</span>
+<span style="font-size: 11.5px; color: #96938B">labels, metadata, secondary text</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #96938B; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#96938B</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">5.9:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #9C998F; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#9C998F</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">6.3:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #9098A9; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#9098A9</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">6.3:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8F998C; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8F998C</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">6.2:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #A098AB; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#A098AB</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">6.6:1</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--accent</span>
+<span style="font-size: 11.5px; color: #96938B">focus, active, live data</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E0A458; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E0A458</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #FF5B3A; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#FF5B3A</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #7088FF; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#7088FF</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #A6D1A4; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#A6D1A4</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #B7A4FF; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#B7A4FF</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--on-accent</span>
+<span style="font-size: 11.5px; color: #96938B">text and icons on accent</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #161615; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#161615</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">8.3:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #0E0F11; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#0E0F11</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">6.2:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #0B0D12; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#0B0D12</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">6.2:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #0C0E0C; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#0C0E0C</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">11.3:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #120F18; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#120F18</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">8.8:1</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--ok</span>
+<span style="font-size: 11.5px; color: #96938B">success, connected, charging</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #9DBF86; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#9DBF86</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8FC48C; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8FC48C</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8CCB9E; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8CCB9E</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #C2D98A; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#C2D98A</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #92CDA6; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#92CDA6</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--warn</span>
+<span style="font-size: 11.5px; color: #96938B">warning, low space</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E6C25A; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E6C25A</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E7C35E; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E7C35E</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E7C46A; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E7C46A</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E3C266; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E3C266</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E9C878; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E9C878</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--err</span>
+<span style="font-size: 11.5px; color: #96938B">error, delete, critical</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E07A62; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E07A62</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #F2667A; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#F2667A</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #F07A7A; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#F07A7A</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E0806A; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E0806A</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #F08A9A; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#F08A9A</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--info</span>
+<span style="font-size: 11.5px; color: #96938B">help, network, sync</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8DB0D6; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8DB0D6</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8DB4E2; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8DB4E2</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #7FC6E8; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#7FC6E8</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8EB8D2; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8EB8D2</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8FB7F0; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8FB7F0</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--syn-keyword</span>
+<span style="font-size: 11.5px; color: #96938B">code keywords</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E0A458; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E0A458</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #FF6D4F; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#FF6D4F</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8095FF; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8095FF</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #A6D1A4; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#A6D1A4</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #B7A4FF; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#B7A4FF</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--syn-string</span>
+<span style="font-size: 11.5px; color: #96938B">strings</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #C2BEB4; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#C2BEB4</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #C9C5BC; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#C9C5BC</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #B7BDCB; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#B7BDCB</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #C3CABF; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#C3CABF</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #CBC4D6; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#CBC4D6</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--syn-number</span>
+<span style="font-size: 11.5px; color: #96938B">numbers</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #DAD7CF; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#DAD7CF</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E6E2D9; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E6E2D9</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E3E6EE; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E3E6EE</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #DCE2D8; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#DCE2D8</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #E7E2EE; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#E7E2EE</span>
+</span>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: 260px repeat(5, minmax(0, 1fr)); border-bottom: 1px solid #2A2A27">
+<div style="padding: 10px 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #DAD7CF; ">--syn-comment</span>
+<span style="font-size: 11.5px; color: #96938B">comments, line numbers</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; background: #161615;">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8A877F; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8A877F</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">5.0:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8C8982; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8C8982</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">5.1:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #7D8496; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#7D8496</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">4.9:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #7E887B; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#7E887B</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">5.0:1</span>
+</span>
+</div>
+<div style="padding: 10px 16px; display: flex; align-items: center; gap: 12px; ">
+<span style="width: 44px; height: 30px; flex-shrink: 0; background: #8A8296; border: 1px solid #2A2A27; display: block">
+</span>
+<span style="display: flex; flex-direction: column; gap: 2px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #DAD7CF; ">#8A8296</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">5.0:1</span>
+</span>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1840, &quot;height&quot;: 1300}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

@@ -1,0 +1,1037 @@
+<!-- reference extract: Linux rice — UI-design-sys.html | page 5 | board "Themes side by side" 1840x860 | source uuid ff815d63-fc17-4cee-812c-5b7209a56be1 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Themes</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1840px; min-height: 860px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #DAD7CF">Themes side by side</h1>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B; max-width: 720px">The same set everywhere: focused window, mode toggle, buttons, clipboard rows and status bar. Only tokens change.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; align-items: start">
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 18px; background: #111110; border: 1px solid #2A2A27; border-radius: 0px; color: #DAD7CF; font-family: 'Inter', sans-serif">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Ash</span>
+<span style="display: flex; gap: 6px">
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #9DBF86">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #E6C25A">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #E07A62">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #8DB0D6">
+</span>
+</span>
+</div>
+<div style="height: 210px; display: flex; flex-direction: column; background: #1B1B19; border: 1px solid #E0A458; border-radius: 0px; overflow: hidden; box-sizing: border-box">
+<div style="height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid #2A2A27; font-family: 'JetBrains Mono', monospace; font-size: 11px">
+<span style="color: #DAD7CF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">nvim</span>
+<span style="color: #96938B; white-space: nowrap">config.kdl</span>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden; padding: 8px 6px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.6; color: #DAD7CF">
+<div style="display: flex; flex-direction: column">
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">1</span>
+<span>
+<span style="color:#8A877F">// ~/.config/niri/config.kdl</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">2</span>
+<span>
+<span style="color:#E0A458; font-weight: 500">layout</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">3</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">gaps</span> <span style="color:#DAD7CF">12</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">4</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">center-focused-column</span> <span style="color:#C2BEB4">"always"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">5</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">preset-column-widths</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">6</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">proportion</span> <span style="color:#DAD7CF">0.33333</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; background: #2A2A27;">
+<span style="width: 22px; text-align: right; color: #DAD7CF; flex-shrink: 0">7</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">proportion</span> <span style="color:#DAD7CF">0.5</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">8</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">proportion</span> <span style="color:#DAD7CF">0.66667</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">9</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">10</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">default-column-width</span> { <span style="color:#E0A458; font-weight: 500">proportion</span> <span style="color:#DAD7CF">0.5</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">11</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">focus-ring</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">12</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">width</span> <span style="color:#DAD7CF">1</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">13</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">active-color</span> <span style="color:#C2BEB4">"#E0A458"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">14</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">15</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#E0A458; font-weight: 500">border</span> { <span style="color:#E0A458; font-weight: 500">off</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">16</span>
+<span>}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">17</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">18</span>
+<span>
+<span style="color:#E0A458; font-weight: 500">binds</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">19</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C2BEB4">Mod+H</span> { <span style="color:#E0A458; font-weight: 500">focus-column-left</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">20</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C2BEB4">Mod+L</span> { <span style="color:#E0A458; font-weight: 500">focus-column-right</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">21</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C2BEB4">Mod+Z</span> { <span style="color:#E0A458; font-weight: 500">spawn</span> <span style="color:#C2BEB4">"vx"</span> <span style="color:#C2BEB4">"canvas-toggle"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">22</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C2BEB4">Mod+S</span> { <span style="color:#E0A458; font-weight: 500">spawn</span> <span style="color:#C2BEB4">"ags"</span> <span style="color:#C2BEB4">"-t"</span> <span style="color:#C2BEB4">"scratchpad"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A877F; flex-shrink: 0">23</span>
+<span>}</span>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; gap: 2px; padding: 2px; border: 1px solid #2A2A27; border-radius: 0px; width: max-content">
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; background: #E0A458; color: #161615; border-radius: 0px; font: 500 12px 'Inter', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="4" width="5" height="16">
+</rect>
+<rect x="10" y="4" width="5" height="16">
+</rect>
+<rect x="17" y="4" width="4" height="16">
+</rect>
+</svg>Scroll</span>
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; color: #96938B; font: 500 12px 'Inter', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18">
+</rect>
+<rect x="6.5" y="6.5" width="6" height="5">
+</rect>
+<rect x="13" y="12" width="5" height="6">
+</rect>
+</svg>Canvas</span>
+</div>
+<div style="display: flex; gap: 8px">
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; background: #E0A458; color: #161615; border-radius: 0px; font: 500 12.5px 'Inter', sans-serif">Paste</span>
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #2A2A27; border-radius: 0px; font: 500 12.5px 'Inter', sans-serif">Rename</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 8px; background: #161615; border: 1px solid #2A2A27; border-radius: 0px">
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: #1B1B19; border: 1px solid #2A2A27; border-radius: 0px; color: #DAD7CF">
+<span style="color: #96938B; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">niri msg action focus-column-right</span>
+<span style="color: #DAD7CF; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">2m</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 0px; color: #DAD7CF">
+<span style="color: #96938B; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1">
+</path>
+<path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">github.com/YaLTeR/niri/wiki</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">38m</span>
+</button>
+</div>
+<div style="height: 46px; background: #161615; border: 1px solid #2A2A27; border-radius: 0px; overflow: hidden; display: flex; align-items: center; padding: 0 12px; gap: 12px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; font-weight: 500">14:51</span>
+<span style="width: 1px; height: 20px; background: #2A2A27">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2A27; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #E0A458">
+</span>
+</span>
+<span style="flex: 1">
+</span>
+<span style="height: 22px; padding: 0 7px; border: 1px solid #E0A458; color: #E0A458; border-radius: 0px; display: flex; align-items: center; font: 500 10.5px 'JetBrains Mono'">EN</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 18px; background: #0E0F11; border: 1px solid #4A4F57; border-radius: 0px; color: #E6E2D9; font-family: 'IBM Plex Sans', sans-serif">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Ink</span>
+<span style="display: flex; gap: 6px">
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #8FC48C">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #E7C35E">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #F2667A">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #8DB4E2">
+</span>
+</span>
+</div>
+<div style="height: 210px; display: flex; flex-direction: column; background: #1A1D21; border: 1px solid #FF5B3A; border-radius: 0px; overflow: hidden; box-sizing: border-box">
+<div style="height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid #2A2E34; font-family: 'IBM Plex Mono', monospace; font-size: 11px">
+<span style="color: #E6E2D9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">nvim</span>
+<span style="color: #9C998F; white-space: nowrap">config.kdl</span>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden; padding: 8px 6px; font-family: 'IBM Plex Mono', monospace; font-size: 12px; line-height: 1.6; color: #E6E2D9">
+<div style="display: flex; flex-direction: column">
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">1</span>
+<span>
+<span style="color:#8C8982">// ~/.config/niri/config.kdl</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">2</span>
+<span>
+<span style="color:#FF6D4F; font-weight: 500">layout</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">3</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">gaps</span> <span style="color:#E6E2D9">12</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">4</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">center-focused-column</span> <span style="color:#C9C5BC">"always"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">5</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">preset-column-widths</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">6</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">proportion</span> <span style="color:#E6E2D9">0.33333</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; background: #2A2E34;">
+<span style="width: 22px; text-align: right; color: #E6E2D9; flex-shrink: 0">7</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">proportion</span> <span style="color:#E6E2D9">0.5</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">8</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">proportion</span> <span style="color:#E6E2D9">0.66667</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">9</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">10</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">default-column-width</span> { <span style="color:#FF6D4F; font-weight: 500">proportion</span> <span style="color:#E6E2D9">0.5</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">11</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">focus-ring</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">12</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">width</span> <span style="color:#E6E2D9">1</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">13</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">active-color</span> <span style="color:#C9C5BC">"#FF5B3A"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">14</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">15</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#FF6D4F; font-weight: 500">border</span> { <span style="color:#FF6D4F; font-weight: 500">off</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">16</span>
+<span>}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">17</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">18</span>
+<span>
+<span style="color:#FF6D4F; font-weight: 500">binds</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">19</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C9C5BC">Mod+H</span> { <span style="color:#FF6D4F; font-weight: 500">focus-column-left</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">20</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C9C5BC">Mod+L</span> { <span style="color:#FF6D4F; font-weight: 500">focus-column-right</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">21</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C9C5BC">Mod+Z</span> { <span style="color:#FF6D4F; font-weight: 500">spawn</span> <span style="color:#C9C5BC">"vx"</span> <span style="color:#C9C5BC">"canvas-toggle"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">22</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C9C5BC">Mod+S</span> { <span style="color:#FF6D4F; font-weight: 500">spawn</span> <span style="color:#C9C5BC">"ags"</span> <span style="color:#C9C5BC">"-t"</span> <span style="color:#C9C5BC">"scratchpad"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8C8982; flex-shrink: 0">23</span>
+<span>}</span>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; gap: 2px; padding: 2px; border: 1px solid #2A2E34; border-radius: 0px; width: max-content">
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; background: #FF5B3A; color: #0E0F11; border-radius: 0px; font: 500 12px 'IBM Plex Sans', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="4" width="5" height="16">
+</rect>
+<rect x="10" y="4" width="5" height="16">
+</rect>
+<rect x="17" y="4" width="4" height="16">
+</rect>
+</svg>Scroll</span>
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; color: #9C998F; font: 500 12px 'IBM Plex Sans', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18">
+</rect>
+<rect x="6.5" y="6.5" width="6" height="5">
+</rect>
+<rect x="13" y="12" width="5" height="6">
+</rect>
+</svg>Canvas</span>
+</div>
+<div style="display: flex; gap: 8px">
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; background: #FF5B3A; color: #0E0F11; border-radius: 0px; font: 500 12.5px 'IBM Plex Sans', sans-serif">Paste</span>
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #2A2E34; border-radius: 0px; font: 500 12.5px 'IBM Plex Sans', sans-serif">Rename</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 8px; background: #15171A; border: 1px solid #4A4F57; border-radius: 0px">
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: #1A1D21; border: 1px solid #2A2E34; border-radius: 0px; color: #E6E2D9">
+<span style="color: #9C998F; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">niri msg action focus-column-right</span>
+<span style="color: #E6E2D9; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #9C998F; ">2m</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 0px; color: #E6E2D9">
+<span style="color: #9C998F; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1">
+</path>
+<path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">github.com/YaLTeR/niri/wiki</span>
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #9C998F; ">38m</span>
+</button>
+</div>
+<div style="height: 46px; background: #15171A; border: 1px solid #4A4F57; border-radius: 0px; overflow: hidden; display: flex; align-items: center; padding: 0 12px; gap: 12px">
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 15px; font-weight: 500">14:51</span>
+<span style="width: 1px; height: 20px; background: #2A2E34">
+</span>
+<span style="font-family: 'IBM Plex Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #9C998F; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2A2E34; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #FF5B3A">
+</span>
+</span>
+<span style="flex: 1">
+</span>
+<span style="height: 22px; padding: 0 7px; border: 1px solid #FF5B3A; color: #FF5B3A; border-radius: 0px; display: flex; align-items: center; font: 500 10.5px 'IBM Plex Mono'">EN</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 18px; background: #0B0D12; border: 1px solid #252B38; border-radius: 8px; color: #E3E6EE; font-family: 'Inter Tight', sans-serif">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Midnight</span>
+<span style="display: flex; gap: 6px">
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #8CCB9E">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #E7C46A">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #F07A7A">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #7FC6E8">
+</span>
+</span>
+</div>
+<div style="height: 210px; display: flex; flex-direction: column; background: #171B24; border: 1px solid #7088FF; border-radius: 6px; overflow: hidden; box-sizing: border-box">
+<div style="height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid #252B38; font-family: 'Geist Mono', monospace; font-size: 11px">
+<span style="color: #E3E6EE; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">nvim</span>
+<span style="color: #9098A9; white-space: nowrap">config.kdl</span>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden; padding: 8px 6px; font-family: 'Geist Mono', monospace; font-size: 12px; line-height: 1.6; color: #E3E6EE">
+<div style="display: flex; flex-direction: column">
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">1</span>
+<span>
+<span style="color:#7D8496">// ~/.config/niri/config.kdl</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">2</span>
+<span>
+<span style="color:#8095FF; font-weight: 500">layout</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">3</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">gaps</span> <span style="color:#E3E6EE">12</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">4</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">center-focused-column</span> <span style="color:#B7BDCB">"always"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">5</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">preset-column-widths</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">6</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">proportion</span> <span style="color:#E3E6EE">0.33333</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; background: #252B38;">
+<span style="width: 22px; text-align: right; color: #E3E6EE; flex-shrink: 0">7</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">proportion</span> <span style="color:#E3E6EE">0.5</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">8</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">proportion</span> <span style="color:#E3E6EE">0.66667</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">9</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">10</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">default-column-width</span> { <span style="color:#8095FF; font-weight: 500">proportion</span> <span style="color:#E3E6EE">0.5</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">11</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">focus-ring</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">12</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">width</span> <span style="color:#E3E6EE">1</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">13</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">active-color</span> <span style="color:#B7BDCB">"#7088FF"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">14</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">15</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#8095FF; font-weight: 500">border</span> { <span style="color:#8095FF; font-weight: 500">off</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">16</span>
+<span>}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">17</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">18</span>
+<span>
+<span style="color:#8095FF; font-weight: 500">binds</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">19</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7BDCB">Mod+H</span> { <span style="color:#8095FF; font-weight: 500">focus-column-left</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">20</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7BDCB">Mod+L</span> { <span style="color:#8095FF; font-weight: 500">focus-column-right</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">21</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7BDCB">Mod+Z</span> { <span style="color:#8095FF; font-weight: 500">spawn</span> <span style="color:#B7BDCB">"vx"</span> <span style="color:#B7BDCB">"canvas-toggle"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">22</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7BDCB">Mod+S</span> { <span style="color:#8095FF; font-weight: 500">spawn</span> <span style="color:#B7BDCB">"ags"</span> <span style="color:#B7BDCB">"-t"</span> <span style="color:#B7BDCB">"scratchpad"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7D8496; flex-shrink: 0">23</span>
+<span>}</span>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; gap: 2px; padding: 2px; border: 1px solid #252B38; border-radius: 4px; width: max-content">
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; background: #7088FF; color: #0B0D12; border-radius: 3px; font: 500 12px 'Inter Tight', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="4" width="5" height="16">
+</rect>
+<rect x="10" y="4" width="5" height="16">
+</rect>
+<rect x="17" y="4" width="4" height="16">
+</rect>
+</svg>Scroll</span>
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; color: #9098A9; font: 500 12px 'Inter Tight', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18">
+</rect>
+<rect x="6.5" y="6.5" width="6" height="5">
+</rect>
+<rect x="13" y="12" width="5" height="6">
+</rect>
+</svg>Canvas</span>
+</div>
+<div style="display: flex; gap: 8px">
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; background: #7088FF; color: #0B0D12; border-radius: 4px; font: 500 12.5px 'Inter Tight', sans-serif">Paste</span>
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #252B38; border-radius: 4px; font: 500 12.5px 'Inter Tight', sans-serif">Rename</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 8px; background: #12151C; border: 1px solid #252B38; border-radius: 8px">
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: #171B24; border: 1px solid #252B38; border-radius: 4px; color: #E3E6EE">
+<span style="color: #9098A9; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'Geist Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">niri msg action focus-column-right</span>
+<span style="color: #E3E6EE; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; letter-spacing: 0.01em; color: #9098A9; ">2m</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 4px; color: #E3E6EE">
+<span style="color: #9098A9; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1">
+</path>
+<path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'Geist Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">github.com/YaLTeR/niri/wiki</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; letter-spacing: 0.01em; color: #9098A9; ">38m</span>
+</button>
+</div>
+<div style="height: 46px; background: #12151C; border: 1px solid #252B38; border-radius: 8px; overflow: hidden; display: flex; align-items: center; padding: 0 12px; gap: 12px">
+<span style="font-family: 'Geist Mono', monospace; font-size: 15px; font-weight: 500">14:51</span>
+<span style="width: 1px; height: 20px; background: #252B38">
+</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; letter-spacing: 0.01em; color: #9098A9; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #252B38; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #7088FF">
+</span>
+</span>
+<span style="flex: 1">
+</span>
+<span style="height: 22px; padding: 0 7px; border: 1px solid #7088FF; color: #7088FF; border-radius: 3px; display: flex; align-items: center; font: 500 10.5px 'Geist Mono'">EN</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 18px; background: #0C0E0C; border: 1px solid #2E352E; border-radius: 4px; color: #DCE2D8; font-family: 'Geist', sans-serif">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Moss</span>
+<span style="display: flex; gap: 6px">
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #C2D98A">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #E3C266">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #E0806A">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #8EB8D2">
+</span>
+</span>
+</div>
+<div style="height: 210px; display: flex; flex-direction: column; background: #171B17; border: 1px solid #A6D1A4; border-radius: 3px; overflow: hidden; box-sizing: border-box">
+<div style="height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid #262C26; font-family: 'Geist Mono', monospace; font-size: 11px">
+<span style="color: #DCE2D8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">nvim</span>
+<span style="color: #8F998C; white-space: nowrap">config.kdl</span>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden; padding: 8px 6px; font-family: 'Geist Mono', monospace; font-size: 12px; line-height: 1.6; color: #DCE2D8">
+<div style="display: flex; flex-direction: column">
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">1</span>
+<span>
+<span style="color:#7E887B">// ~/.config/niri/config.kdl</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">2</span>
+<span>
+<span style="color:#A6D1A4; font-weight: 500">layout</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">3</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">gaps</span> <span style="color:#DCE2D8">12</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">4</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">center-focused-column</span> <span style="color:#C3CABF">"always"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">5</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">preset-column-widths</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">6</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">proportion</span> <span style="color:#DCE2D8">0.33333</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; background: #262C26;">
+<span style="width: 22px; text-align: right; color: #DCE2D8; flex-shrink: 0">7</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">proportion</span> <span style="color:#DCE2D8">0.5</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">8</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">proportion</span> <span style="color:#DCE2D8">0.66667</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">9</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">10</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">default-column-width</span> { <span style="color:#A6D1A4; font-weight: 500">proportion</span> <span style="color:#DCE2D8">0.5</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">11</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">focus-ring</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">12</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">width</span> <span style="color:#DCE2D8">1</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">13</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">active-color</span> <span style="color:#C3CABF">"#A6D1A4"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">14</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">15</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#A6D1A4; font-weight: 500">border</span> { <span style="color:#A6D1A4; font-weight: 500">off</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">16</span>
+<span>}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">17</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">18</span>
+<span>
+<span style="color:#A6D1A4; font-weight: 500">binds</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">19</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C3CABF">Mod+H</span> { <span style="color:#A6D1A4; font-weight: 500">focus-column-left</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">20</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C3CABF">Mod+L</span> { <span style="color:#A6D1A4; font-weight: 500">focus-column-right</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">21</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C3CABF">Mod+Z</span> { <span style="color:#A6D1A4; font-weight: 500">spawn</span> <span style="color:#C3CABF">"vx"</span> <span style="color:#C3CABF">"canvas-toggle"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">22</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#C3CABF">Mod+S</span> { <span style="color:#A6D1A4; font-weight: 500">spawn</span> <span style="color:#C3CABF">"ags"</span> <span style="color:#C3CABF">"-t"</span> <span style="color:#C3CABF">"scratchpad"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #7E887B; flex-shrink: 0">23</span>
+<span>}</span>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; gap: 2px; padding: 2px; border: 1px solid #262C26; border-radius: 2px; width: max-content">
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; background: #A6D1A4; color: #0C0E0C; border-radius: 2px; font: 500 12px 'Geist', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="4" width="5" height="16">
+</rect>
+<rect x="10" y="4" width="5" height="16">
+</rect>
+<rect x="17" y="4" width="4" height="16">
+</rect>
+</svg>Scroll</span>
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; color: #8F998C; font: 500 12px 'Geist', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18">
+</rect>
+<rect x="6.5" y="6.5" width="6" height="5">
+</rect>
+<rect x="13" y="12" width="5" height="6">
+</rect>
+</svg>Canvas</span>
+</div>
+<div style="display: flex; gap: 8px">
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; background: #A6D1A4; color: #0C0E0C; border-radius: 2px; font: 500 12.5px 'Geist', sans-serif">Paste</span>
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #262C26; border-radius: 2px; font: 500 12.5px 'Geist', sans-serif">Rename</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 8px; background: #121512; border: 1px solid #2E352E; border-radius: 4px">
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: #171B17; border: 1px solid #262C26; border-radius: 2px; color: #DCE2D8">
+<span style="color: #8F998C; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'Geist Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">niri msg action focus-column-right</span>
+<span style="color: #DCE2D8; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #8F998C; ">2m</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 2px; color: #DCE2D8">
+<span style="color: #8F998C; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1">
+</path>
+<path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'Geist Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">github.com/YaLTeR/niri/wiki</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #8F998C; ">38m</span>
+</button>
+</div>
+<div style="height: 46px; background: #121512; border: 1px solid #2E352E; border-radius: 4px; overflow: hidden; display: flex; align-items: center; padding: 0 12px; gap: 12px">
+<span style="font-family: 'Geist Mono', monospace; font-size: 15px; font-weight: 500">14:51</span>
+<span style="width: 1px; height: 20px; background: #262C26">
+</span>
+<span style="font-family: 'Geist Mono', monospace; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: #8F998C; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #262C26; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #A6D1A4">
+</span>
+</span>
+<span style="flex: 1">
+</span>
+<span style="height: 22px; padding: 0 7px; border: 1px solid #A6D1A4; color: #A6D1A4; border-radius: 1px; display: flex; align-items: center; font: 500 10.5px 'Geist Mono'">EN</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 14px; padding: 18px; background: #0F0D13; border: 1px solid #2C2734; border-radius: 12px; color: #E7E2EE; font-family: 'Manrope', sans-serif">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-size: 22px; font-weight: 600; letter-spacing: -0.01em">Dusk</span>
+<span style="display: flex; gap: 6px">
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #92CDA6">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #E9C878">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #F08A9A">
+</span>
+<span style="width: 10px; height: 10px; border-radius: 5px; background: #8FB7F0">
+</span>
+</span>
+</div>
+<div style="height: 210px; display: flex; flex-direction: column; background: #1C1822; border: 1px solid #B7A4FF; border-radius: 8px; overflow: hidden; box-sizing: border-box">
+<div style="height: 28px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid #2C2734; font-family: 'JetBrains Mono', monospace; font-size: 11px">
+<span style="color: #E7E2EE; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">nvim</span>
+<span style="color: #A098AB; white-space: nowrap">config.kdl</span>
+</div>
+<div style="flex: 1; min-height: 0; overflow: hidden; padding: 8px 6px; font-family: 'JetBrains Mono', monospace; font-size: 12px; line-height: 1.6; color: #E7E2EE">
+<div style="display: flex; flex-direction: column">
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">1</span>
+<span>
+<span style="color:#8A8296">// ~/.config/niri/config.kdl</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">2</span>
+<span>
+<span style="color:#B7A4FF; font-weight: 500">layout</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">3</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">gaps</span> <span style="color:#E7E2EE">12</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">4</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">center-focused-column</span> <span style="color:#CBC4D6">"always"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">5</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">preset-column-widths</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">6</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">proportion</span> <span style="color:#E7E2EE">0.33333</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; background: #2C2734;">
+<span style="width: 22px; text-align: right; color: #E7E2EE; flex-shrink: 0">7</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">proportion</span> <span style="color:#E7E2EE">0.5</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">8</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">proportion</span> <span style="color:#E7E2EE">0.66667</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">9</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">10</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">default-column-width</span> { <span style="color:#B7A4FF; font-weight: 500">proportion</span> <span style="color:#E7E2EE">0.5</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">11</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">focus-ring</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">12</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">width</span> <span style="color:#E7E2EE">1</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">13</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">active-color</span> <span style="color:#CBC4D6">"#B7A4FF"</span>
+</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">14</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">15</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#B7A4FF; font-weight: 500">border</span> { <span style="color:#B7A4FF; font-weight: 500">off</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">16</span>
+<span>}</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">17</span>
+<span>&nbsp;</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">18</span>
+<span>
+<span style="color:#B7A4FF; font-weight: 500">binds</span> {</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">19</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#CBC4D6">Mod+H</span> { <span style="color:#B7A4FF; font-weight: 500">focus-column-left</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">20</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#CBC4D6">Mod+L</span> { <span style="color:#B7A4FF; font-weight: 500">focus-column-right</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">21</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#CBC4D6">Mod+Z</span> { <span style="color:#B7A4FF; font-weight: 500">spawn</span> <span style="color:#CBC4D6">"vx"</span> <span style="color:#CBC4D6">"canvas-toggle"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">22</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#CBC4D6">Mod+S</span> { <span style="color:#B7A4FF; font-weight: 500">spawn</span> <span style="color:#CBC4D6">"ags"</span> <span style="color:#CBC4D6">"-t"</span> <span style="color:#CBC4D6">"scratchpad"</span>; }</span>
+</div>
+<div style="display: flex; gap: 14px; white-space: nowrap; ">
+<span style="width: 22px; text-align: right; color: #8A8296; flex-shrink: 0">23</span>
+<span>}</span>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; gap: 2px; padding: 2px; border: 1px solid #2C2734; border-radius: 6px; width: max-content">
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; background: #B7A4FF; color: #120F18; border-radius: 5px; font: 500 12px 'Manrope', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="4" width="5" height="16">
+</rect>
+<rect x="10" y="4" width="5" height="16">
+</rect>
+<rect x="17" y="4" width="4" height="16">
+</rect>
+</svg>Scroll</span>
+<span style="height: 26px; padding: 0 10px; display: flex; align-items: center; gap: 6px; color: #A098AB; font: 500 12px 'Manrope', sans-serif">
+<svg width="13" height="13" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="3" y="3" width="18" height="18">
+</rect>
+<rect x="6.5" y="6.5" width="6" height="5">
+</rect>
+<rect x="13" y="12" width="5" height="6">
+</rect>
+</svg>Canvas</span>
+</div>
+<div style="display: flex; gap: 8px">
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; background: #B7A4FF; color: #120F18; border-radius: 6px; font: 500 12.5px 'Manrope', sans-serif">Paste</span>
+<span style="height: 30px; padding: 0 12px; display: flex; align-items: center; border: 1px solid #2C2734; border-radius: 6px; font: 500 12.5px 'Manrope', sans-serif">Rename</span>
+</div>
+<div style="display: flex; flex-direction: column; gap: 2px; padding: 8px; background: #16131B; border: 1px solid #2C2734; border-radius: 12px">
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: #1C1822; border: 1px solid #2C2734; border-radius: 6px; color: #E7E2EE">
+<span style="color: #A098AB; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="4" y1="6" x2="20" y2="6">
+</line>
+<line x1="4" y1="12" x2="20" y2="12">
+</line>
+<line x1="4" y1="18" x2="14" y2="18">
+</line>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">niri msg action focus-column-right</span>
+<span style="color: #E7E2EE; display: flex">
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.01em; color: #A098AB; ">2m</span>
+</button>
+<button style="display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 10px; box-sizing: border-box; cursor: pointer; text-align: left; background: transparent; border: 1px solid transparent; border-radius: 6px; color: #E7E2EE">
+<span style="color: #A098AB; display: flex; flex-shrink: 0">
+<svg width="14" height="14" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1">
+</path>
+<path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1">
+</path>
+</svg>
+</span>
+<span style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">github.com/YaLTeR/niri/wiki</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.01em; color: #A098AB; ">38m</span>
+</button>
+</div>
+<div style="height: 46px; background: #16131B; border: 1px solid #2C2734; border-radius: 12px; overflow: hidden; display: flex; align-items: center; padding: 0 12px; gap: 12px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; font-weight: 500">14:51</span>
+<span style="width: 1px; height: 20px; background: #2C2734">
+</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.01em; color: #A098AB; ">cpu</span>
+<span style="width: 34px; height: 4px; background: #2C2734; position: relative">
+<span style="position: absolute; left: 0; top: 0; bottom: 0; width: 34%; background: #B7A4FF">
+</span>
+</span>
+<span style="flex: 1">
+</span>
+<span style="height: 22px; padding: 0 7px; border: 1px solid #B7A4FF; color: #B7A4FF; border-radius: 4px; display: flex; align-items: center; font: 500 10.5px 'JetBrains Mono'">EN</span>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1840, &quot;height&quot;: 860}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

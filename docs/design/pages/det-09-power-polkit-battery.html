@@ -1,0 +1,164 @@
+<!-- reference extract: Linux rice — UI-details.html | page 9 | board "Power, polkit, battery" 1400x820 | source uuid 58cdc9da-5585-4b34-88cc-c84691ca92c5 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Power and auth</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+@keyframes count{0%{width:100%}100%{width:0%}}
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1400px; min-height: 820px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #DAD7CF">Power, polkit, battery</h1>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B; max-width: 720px">Modals dim the background to 60%, focus lands in the right field, and every choice has a letter key.</p>
+</div>
+<div style="display: flex; gap: 32px; align-items: flex-start">
+<div style="position: relative; width: 760px; height: 400px; background: rgba(0,0,0,.6); border: 1px solid #2A2A27; display: flex; align-items: center; justify-content: center">
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); ">
+<div style="padding: 20px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; gap: 10px">
+<button style="width: 120px; height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; cursor: pointer; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+<span style="font: 500 13px 'Inter', sans-serif">Lock</span>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">l</span>
+</button>
+<button style="width: 120px; height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; cursor: pointer; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="9" y1="5" x2="9" y2="19">
+</line>
+<line x1="15" y1="5" x2="15" y2="19">
+</line>
+</svg>
+<span style="font: 500 13px 'Inter', sans-serif">Suspend</span>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">s</span>
+</button>
+<button style="width: 120px; height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; cursor: pointer; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="15 18 9 12 15 6">
+</polyline>
+</svg>
+<span style="font: 500 13px 'Inter', sans-serif">Log out</span>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">e</span>
+</button>
+<button style="width: 120px; height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; cursor: pointer; border: 1px solid #2A2A27; background: transparent; color: #DAD7CF">
+<svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="22 12 18 12 15 21 9 3 6 12 2 12">
+</polyline>
+</svg>
+<span style="font: 500 13px 'Inter', sans-serif">Reboot</span>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">r</span>
+</button>
+<button style="width: 120px; height: 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; cursor: pointer; border: 1px solid #E0A458; background: #1B1B19; color: #DAD7CF">
+<svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<line x1="5" y1="12" x2="19" y2="12">
+</line>
+</svg>
+<span style="font: 500 13px 'Inter', sans-serif">Shut down</span>
+<span style="height: 20px; min-width: 20px; padding: 0 6px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #2A2A27; border-bottom-width: 2px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #DAD7CF">p</span>
+</button>
+</div>
+<div style="display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid #E0A458">
+<span style="font-size: 13px; flex: 1">Shutting down in <span style="font-family: 'JetBrains Mono', monospace; color: #E0A458">10 s</span> · 4 windows will close</span>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Cancel</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Shut down now</button>
+</div>
+<div style="height: 2px; background: #2A2A27; margin-top: -18px">
+<div style="height: 2px; background: #E0A458; animation: count 10s linear infinite">
+</div>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 24px">
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); width: 440px;">
+<div style="padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; gap: 12px; align-items: flex-start">
+<span style="width: 36px; height: 36px; flex-shrink: 0; border: 1px solid #E0A458; color: #E0A458; display: flex; align-items: center; justify-content: center">
+<svg width="16" height="16" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<path d="M12 17v5M5 17h14l-2-4V4H7v9z">
+</path>
+</svg>
+</span>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 15px; font-weight: 600">Administrator password required</span>
+<span style="font-size: 12.5px; color: #96938B; line-height: 1.5">“pacman” wants to install 3 packages.</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #96938B; ">org.archlinux.pacman.install</span>
+</div>
+</div>
+<label style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">user</span>
+<span style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #2A2A27; font-size: 12.5px">user (wheel)<span style="flex: 1">
+</span>
+<svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<polyline points="9 18 15 12 9 6">
+</polyline>
+</svg>
+</span>
+</label>
+<label style="display: flex; flex-direction: column; gap: 6px">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">password</span>
+<span style="height: 34px; display: flex; align-items: center; padding: 0 10px; border: 1px solid #E07A62; background: #111110">
+<input type="password" value="12345678" style="flex: 1; border: 0; outline: none; background: transparent; color: #DAD7CF; font-family: 'JetBrains Mono', monospace">
+</span>
+<span style="font-size: 11.5px; color: #E07A62">Wrong password. Try again.</span>
+</label>
+<div style="display: flex; justify-content: space-between; align-items: center">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">details ›</span>
+<span style="display: flex; gap: 8px">
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Cancel</button>
+<button style="height: 32px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: #E0A458; color: #161615; border: 1px solid #E0A458; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 12.5px; font-weight: 500; white-space: nowrap; ">Authenticate</button>
+</span>
+</div>
+</div>
+</div>
+<div style="background: #161615; border: 1px solid #2A2A27; box-shadow: 0 24px 60px rgba(0,0,0,.45); width: 360px; border-color: #E07A62;">
+<div style="padding: 20px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start">
+<span style="color: #E07A62; display: flex">
+<svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<rect x="2" y="7" width="18" height="10" rx="2">
+</rect>
+<line x1="22" y1="11" x2="22" y2="13">
+</line>
+<rect x="4.5" y="9.5" width="10" height="5" fill="currentColor" stroke="none">
+</rect>
+</svg>
+</span>
+<span style="font-size: 15px; font-weight: 600">Battery 3% — sleeping in 60 s</span>
+<span style="font-size: 12.5px; color: #96938B">Your work will be saved. Plug in a charger to cancel.</span>
+<div style="display: flex; gap: 8px">
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid #2A2A27; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Sleep now</button>
+<button style="height: 26px; padding: 0 12px;  display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: transparent; color: #DAD7CF; border: 1px solid transparent; border-radius: 0px; cursor: pointer; font-family: 'Inter', sans-serif; font-size: 11.5px; font-weight: 500; white-space: nowrap; ">Hibernate</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1400, &quot;height&quot;: 820}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    return v;
+  }
+}
+</script>
+
+</body>
+</html>

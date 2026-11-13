@@ -89,5 +89,8 @@ p.mkShell {
   shellHook = ''
     export CARGO_TARGET_DIR=/mnt/storage/projects/rice/.cargo-target
     export CARGO_BUILD_JOBS=8
+    # Incremental artefacts grew past 10 GB on the shared target dir; the
+    # crates are small, so full per-crate rebuilds are cheap enough.
+    export CARGO_INCREMENTAL=0
   '';
 }

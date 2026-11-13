@@ -15,3 +15,9 @@ rice-ui.workspace = true
 rice-shell-core.workspace = true
 rice-ipc.workspace = true
 rice-tokens.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

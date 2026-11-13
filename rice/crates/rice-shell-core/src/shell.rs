@@ -33,6 +33,7 @@ pub struct Services {
     pub apps: Service<rice_svc_apps::AppsState, rice_svc_apps::Handle>,
     pub notifications: Service<rice_svc_notifications::NotificationsState, rice_svc_notifications::Handle>,
     pub logind: Service<rice_svc_logind::LogindState, rice_svc_logind::Handle>,
+    pub mpris: Service<rice_svc_mpris::MprisState, rice_svc_mpris::Handle>,
 }
 
 /// The open modal: which panel, on which display, anchored where.
@@ -139,7 +140,24 @@ impl ShellHandle {
     /// deferred to the end of the current effect cycle, so it is safe to call from inside
     /// your own panel's update (listeners, `on_request`, subscriptions).
     pub fn open_modal(&self, panel: PanelId, anchor: Option<ModalAnchor>, cx: &mut App) {
-        self.deferred(cx, move |shell, cx| crate::overlay::open_modal(shell, panel, anchor, cx));
+        self.deferred(cx, move |shell, cx| crate::overlay::open_modal(shell, panel, None, anchor, cx));
+    }
+
+    /// Like [`Self::open_modal`], but on `display` (falls back to the focused display if
+    /// it is gone): for modals that belong to a per-display panel, e.g. the rail's rename
+    /// field opening next to the rail that was clicked. `anchor` is in that display's
+    /// output-local px.
+    pub fn open_modal_on(&self, panel: PanelId, display: DisplayId, anchor: Option<ModalAnchor>, cx: &mut App) {
+        self.deferred(cx, move |shell, cx| crate::overlay::open_modal(shell, panel, Some(display), anchor, cx));
+    }
+
+    /// Whether the active window on `display` is fullscreen (see
+    /// [`crate::frame::is_fullscreen`]); false while the output name is unknown.
+    pub fn is_fullscreen(&self, display: DisplayId, cx: &App) -> bool {
+        let Some(shell) = self.0.upgrade() else { return false };
+        let s = shell.read(cx);
+        let Some(output) = s.displays.get(&display).and_then(|d| d.info.output.as_deref()) else { return false };
+        crate::frame::is_fullscreen(s.services.niri.state.read(cx), output)
     }
 
     pub fn close_modal(&self, cx: &mut App) {

@@ -13,24 +13,24 @@ use rice_tokens::{Rgba, tokens};
 
 use crate::{Button, LockUi, Phase, StatusIcon, layout as L};
 
-struct Ctx<'a> {
-    text: &'a mut Text,
-    scale: f64,
-    sans: String,
-    mono: String,
+pub(crate) struct Ctx<'a> {
+    pub(crate) text: &'a mut Text,
+    pub(crate) scale: f64,
+    pub(crate) sans: String,
+    pub(crate) mono: String,
 }
 
 impl Ctx<'_> {
-    fn sans(&self, size: f32, color: Rgba) -> TextStyle {
+    pub(crate) fn sans(&self, size: f32, color: Rgba) -> TextStyle {
         TextStyle::new(self.sans.clone(), size, color)
     }
-    fn mono(&self, size: f32, color: Rgba) -> TextStyle {
+    pub(crate) fn mono(&self, size: f32, color: Rgba) -> TextStyle {
         TextStyle::new(self.mono.clone(), size, color)
     }
-    fn label(&self, color: Rgba) -> TextStyle {
+    pub(crate) fn label(&self, color: Rgba) -> TextStyle {
         self.mono(L::LABEL_SIZE, color).tracking_em(L::LABEL_TRACKING_EM)
     }
-    fn layout(&mut self, s: &str, style: &TextStyle) -> TextLayout {
+    pub(crate) fn layout(&mut self, s: &str, style: &TextStyle) -> TextLayout {
         self.text.layout(s, style, self.scale)
     }
 }
@@ -51,18 +51,7 @@ pub(crate) fn draw(ui: &mut LockUi, scene: &mut vello::Scene, text: &mut Text, s
     };
 
     // ── background: bg + 120 px grid of 1 px surface lines ────────────────────
-    p.fill_rect(0.0, 0.0, dw, dh, c.bg);
-    let grid = c.surface.with_alpha(L::GRID_OPACITY);
-    let mut x = 0.0;
-    while x < dw {
-        p.vline(x, 0.0, dh, 1.0, grid);
-        x += L::GRID;
-    }
-    let mut y = 0.0;
-    while y < dh {
-        p.hline(0.0, y, dw, 1.0, grid);
-        y += L::GRID;
-    }
+    background(&mut p, dw, dh, &c);
 
     let alpha = ui.content_alpha(now);
     let mut hits = Vec::new();
@@ -75,7 +64,23 @@ pub(crate) fn draw(ui: &mut LockUi, scene: &mut vello::Scene, text: &mut Text, s
     ui.set_hits(size, hits);
 }
 
-fn clock(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, fg: Rgba, muted: Rgba) {
+/// bg + 120 px grid of 1 px `surface` lines (shared with the greeter).
+pub(crate) fn background(p: &mut Painter<'_>, dw: f64, dh: f64, c: &rice_tokens::Colors) {
+    p.fill_rect(0.0, 0.0, dw, dh, c.bg);
+    let grid = c.surface.with_alpha(L::GRID_OPACITY);
+    let mut x = 0.0;
+    while x < dw {
+        p.vline(x, 0.0, dh, 1.0, grid);
+        x += L::GRID;
+    }
+    let mut y = 0.0;
+    while y < dh {
+        p.hline(0.0, y, dw, 1.0, grid);
+        y += L::GRID;
+    }
+}
+
+pub(crate) fn clock(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, fg: Rgba, muted: Rgba) {
     let now = ui.wall_clock();
     let time = now.format("%H:%M").to_string();
     let date = now.format("%A, %-d %B").to_string();
@@ -187,7 +192,7 @@ fn auth(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64
     // in this milestone: right L::SIDE_RIGHT, bottom L::SIDE_BOTTOM, width L::SIDE_W.
 }
 
-fn footer(
+pub(crate) fn footer(
     ui: &LockUi,
     p: &mut Painter<'_>,
     cx: &mut Ctx<'_>,

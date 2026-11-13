@@ -107,9 +107,29 @@ pub fn apply_to(name: ThemeName, dir: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// [`apply_to`] with an explicit `etc` directory (`starship-base.toml` is optional).
 pub fn apply_to_in(name: ThemeName, dir: &Path, etc: &Path) -> io::Result<Vec<PathBuf>> {
+    apply_selected_to_in(name, dir, etc, &Target::ALL)
+}
+
+/// [`apply`] restricted to `targets`: persist `name` as the current theme (always) and
+/// render only the given [`Target`]s into [`generated_dir`]; the files of every other
+/// target keep their previous content. The theme switcher's "apply to" checkboxes use this.
+pub fn apply_selected(name: ThemeName, targets: &[Target]) -> io::Result<Vec<PathBuf>> {
+    set_current_theme(name)?;
+    apply_selected_to_in(name, &generated_dir(), &etc_dir(), targets)
+}
+
+/// Render exactly `targets` into `dir` (others untouched); `etc` as in [`apply_to_in`].
+/// Duplicates in `targets` are written once. Returns the written paths in `targets` order.
+pub fn apply_selected_to_in(name: ThemeName, dir: &Path, etc: &Path, targets: &[Target]) -> io::Result<Vec<PathBuf>> {
     let tokens = TokenSet::builtin().get(name);
     let base = fs::read_to_string(etc.join("starship-base.toml")).ok();
-    Target::ALL
+    let mut unique: Vec<Target> = Vec::with_capacity(targets.len());
+    for t in targets {
+        if !unique.contains(t) {
+            unique.push(*t);
+        }
+    }
+    unique
         .into_iter()
         .map(|target| {
             let path = dir.join(target.file_name());
@@ -150,6 +170,29 @@ mod tests {
         let niri = fs::read_to_string(dir.path().join("niri.kdl")).unwrap();
         assert!(niri.contains("#A6D1A4"));
         assert!(read_theme(&dir.path().join("missing")).is_none());
+    }
+
+    #[test]
+    fn apply_selected_leaves_other_targets_untouched() {
+        let (out, etc) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        apply_to_in(ThemeName::Ash, out.path(), etc.path()).unwrap();
+        let before = |t: Target| fs::read_to_string(out.path().join(t.file_name())).unwrap();
+        let (kitty_ash, nvim_ash) = (before(Target::Kitty), before(Target::Nvim));
+        // Moss for the niri file and (listed twice) the GTK file only.
+        let written =
+            apply_selected_to_in(ThemeName::Moss, out.path(), etc.path(), &[Target::Niri, Target::Gtk, Target::Niri]).unwrap();
+        assert_eq!(written, vec![out.path().join("niri.kdl"), out.path().join("gtk.css")]);
+        assert!(before(Target::Niri).contains("#A6D1A4"), "niri follows Moss");
+        assert!(before(Target::Gtk).to_lowercase().contains("a6d1a4"), "gtk follows Moss");
+        assert_eq!(before(Target::Kitty), kitty_ash, "kitty keeps Ash");
+        assert_eq!(before(Target::Nvim), nvim_ash, "nvim keeps Ash");
+        // Nothing selected: nothing written.
+        assert!(apply_selected_to_in(ThemeName::Dusk, out.path(), etc.path(), &[]).unwrap().is_empty());
+        assert_eq!(before(Target::Kitty), kitty_ash);
+        // A missing directory is created for the first write.
+        let fresh = out.path().join("nested").join("generated");
+        apply_selected_to_in(ThemeName::Ink, &fresh, etc.path(), &[Target::Kitty]).unwrap();
+        assert!(fresh.join("kitty.conf").exists() && !fresh.join("nvim.lua").exists());
     }
 
     #[test]

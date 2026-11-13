@@ -15,11 +15,13 @@ pub const RAIL_W: f32 = 64.0;
 pub const RAIL_HEADER_H: f32 = 52.0;
 /// First workspace button top offset inside the rail.
 pub const RAIL_BUTTONS_TOP: f32 = 64.0;
-/// Workspace button (square) and gap between buttons.
-pub const RAIL_BUTTON: f32 = 52.0;
+/// Workspace button height of the `num` rail (desk-05 l.22: `width: 64px; height: 56px`;
+/// the width is the rail width) and the gap between buttons. The `thumb` (74) and `pill`
+/// (48) rails have their own heights (rice-panel-rail `geom`).
+pub const RAIL_BUTTON: f32 = 56.0;
 pub const RAIL_BUTTON_GAP: f32 = 6.0;
-/// Rail hover flyout: x offset (= rail width) and row height ("Rename / Move / Canvas").
-pub const RAIL_FLYOUT_W: f32 = 180.0;
+/// Rail hover flyout card width (desk-05 l.79: `width: 268px`), every theme.
+pub const RAIL_FLYOUT_W: f32 = 268.0;
 
 /// Bottom bar height (Ash `bar` dock). Anchored left|right|bottom, exclusive zone = height.
 pub const BAR_H: f32 = 46.0;

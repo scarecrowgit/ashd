@@ -21,7 +21,7 @@ use std::{
 };
 
 use rice_ipc::{
-    CanvasOp, LauncherMode, OsdRequest, PanelOp, Request, Response, ScratchOp, ShellStatus, SurfaceStatus, ThemeRequest,
+    CanvasOp, LauncherMode, MediaControl, OsdRequest, PanelOp, Request, Response, ScratchOp, ShellStatus, SurfaceStatus, ThemeRequest,
     VolumeChange,
 };
 use rice_tokens::ThemeName;
@@ -173,8 +173,18 @@ fn every_shell_command_sends_its_request() {
         (vec!["clipboard", "--open"], Request::Clipboard { op: PanelOp::Open }),
         (vec!["notifications"], Request::Notifications { op: PanelOp::Toggle }),
         (vec!["quick-settings"], Request::QuickSettings { op: PanelOp::Toggle }),
+        (vec!["calendar", "--open"], Request::Calendar { op: PanelOp::Open }),
         (vec!["session", "--close"], Request::Session { op: PanelOp::Close }),
         (vec!["cheatsheet"], Request::Cheatsheet { op: PanelOp::Toggle }),
+        (vec!["media"], Request::Media { op: PanelOp::Toggle }),
+        (vec!["media", "--open"], Request::Media { op: PanelOp::Open }),
+        (vec!["media", "play-pause"], Request::MediaControl(MediaControl::PlayPause)),
+        (vec!["media", "next"], Request::MediaControl(MediaControl::Next)),
+        (vec!["media", "previous"], Request::MediaControl(MediaControl::Previous)),
+        (vec!["media", "stop"], Request::MediaControl(MediaControl::Stop)),
+        (vec!["theme", "pick"], Request::ThemeSwitcher { op: PanelOp::Toggle }),
+        (vec!["theme", "pick", "--open"], Request::ThemeSwitcher { op: PanelOp::Open }),
+        (vec!["theme", "pick", "--close"], Request::ThemeSwitcher { op: PanelOp::Close }),
         (vec!["osd", "volume", "+5"], Request::Osd(OsdRequest::Volume(VolumeChange::Step(5)))),
         (vec!["osd", "volume", "-5"], Request::Osd(OsdRequest::Volume(VolumeChange::Step(-5)))),
         (vec!["osd", "volume", "mute"], Request::Osd(OsdRequest::Volume(VolumeChange::Mute))),

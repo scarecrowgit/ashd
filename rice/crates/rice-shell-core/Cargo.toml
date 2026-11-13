@@ -20,6 +20,7 @@ rice-svc-apps.workspace = true
 rice-svc-notifications.workspace = true
 rice-svc-audio.workspace = true
 rice-svc-logind.workspace = true
+rice-svc-mpris.workspace = true
 rice-svc-sysinfo.workspace = true
 anyhow.workspace = true
 async-channel.workspace = true

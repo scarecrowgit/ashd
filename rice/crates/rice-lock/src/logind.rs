@@ -99,7 +99,11 @@ async fn run(rx: mpsc::Receiver<Command>, dry_run: bool, on_can_suspend: impl Fn
 
 async fn can(c: &Connection, method: &str) -> bool {
     match c.call_method(Some(DEST), MANAGER_PATH, Some(MANAGER), method, &()).await {
-        Ok(reply) => reply.body().deserialize::<String>().is_ok_and(|s| s == "yes" || s == "challenge"),
+        Ok(reply) => {
+            let answer = reply.body().deserialize::<String>().unwrap_or_default();
+            tracing::debug!("logind {method}: {answer}");
+            answer == "yes" || answer == "challenge"
+        }
         Err(e) => {
             tracing::debug!("logind {method}: {e}");
             false

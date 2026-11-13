@@ -53,6 +53,8 @@ pub struct Theme {
     pub bar_h: Pixels,
     pub scratchpad: ScratchpadVariant,
     pub default_mode: WindowMode,
+    /// Label role in caps (Ash, Ink, Moss) or as written (Midnight, Dusk).
+    pub label_caps: bool,
 }
 
 impl Global for Theme {}
@@ -113,7 +115,13 @@ impl Theme {
             bar_h: px(t.shape.dock_height),
             scratchpad: t.shape.scratchpad,
             default_mode: t.shape.default_mode,
+            label_caps: t.shape.label_caps,
         }
+    }
+
+    /// `text` as the label role writes it in this theme: caps, or as given.
+    pub fn label_text(&self, text: &str) -> SharedString {
+        if self.label_caps { text.to_uppercase().into() } else { SharedString::from(text.to_string()) }
     }
 
     /// Built-in tokens, fonts as named in tokens.json.

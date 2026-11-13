@@ -3,21 +3,36 @@
 //!
 //! Per display: `bar` (created first: niri arranges exclusive zones in creation order, so
 //! the full-width bar claims the bottom edge and the rail/scratchpad stop above it),
-//! `rail`, `scratchpad` (while `Shell::scratch_visible`), and on demand `overlay-passive`
-//! / `overlay-modal` (see `overlay.rs`).
+//! `rail`, `scratchpad` (while `Shell::scratch_visible`; in floating themes plus the
+//! invisible `scratchpad-zone`), and on demand `overlay-passive` / `overlay-modal` (see
+//! `overlay.rs`).
+//!
+//! Exclusive zones as niri (smithay) applies them: the reserved strip is
+//! `exclusive_zone + margin` on the anchored edge, and surfaces created later are laid
+//! out inside what is left. Floating geometry (desk-06 Ink, gap 10, 1920×1080):
+//! - bar: zone `bar_h + gap`, margin gap on left/right/bottom → reserves `bar_h + 2·gap`
+//!   (72): the main area ends `gap` above the bar (1008), the bar sits at 1018..1070.
+//! - rail: margin gap top/left, **0 bottom** (the bar's zone already ends `gap` above the
+//!   bar) → 10..1008 = 998; zone `rail_w + gap` + margin gap → main area from x = 112.
+//! - scratchpad (floating): full height like the mockups (1570, 10, 340 × 1060): zone -1
+//!   (ignores the bar's zone) with margin gap on top/right/bottom; the space it takes
+//!   from windows is reserved by `scratchpad-zone`, a 1 px transparent surface with zone
+//!   `SCRATCH_W + 2·gap` and an empty input region (main area right edge 1560). The bar
+//!   draws its row only up to the main area's right edge while the scratchpad is shown.
+//! - attached (Ash): no margins; the scratchpad (zone 340) stops above the bar (1034).
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use gpui::{
     AnyView, App, AppContext as _, Bounds, Context, DisplayId, Entity, IntoElement, ParentElement as _,
     Pixels, Render, Size, Styled as _, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowKind, WindowOptions, div, layer_shell::*, point, prelude::*, px, size,
+    WindowHandle, WindowKind, WindowOptions, canvas, div, layer_shell::*, point, prelude::*, px, size,
 };
-use rice_tokens::{LayoutVariant, metrics};
+use rice_tokens::{DockVariant, LayoutVariant, metrics};
 use rice_ui::{Theme, theme};
 
 use crate::{
-    Placement, Shell, Slot,
+    Placement, Shell, Slot, frame,
     overlay::{self, HitState},
     panel::{PanelContext, PanelInstance},
 };
@@ -29,6 +44,9 @@ pub enum SurfaceKind {
     Scratchpad,
     OverlayPassive,
     OverlayModal,
+    /// Floating themes only: invisible 1 px surface whose exclusive zone keeps windows
+    /// out from under the full-height scratchpad (which itself uses zone -1).
+    ScratchpadZone,
 }
 
 impl SurfaceKind {
@@ -42,6 +60,7 @@ impl SurfaceKind {
             Self::Scratchpad => "scratchpad",
             Self::OverlayPassive => "overlay-passive",
             Self::OverlayModal => "overlay-modal",
+            Self::ScratchpadZone => "scratchpad-zone",
         }
     }
 
@@ -53,7 +72,36 @@ impl SurfaceKind {
             Self::Scratchpad => "rice-scratchpad",
             Self::OverlayPassive => "rice-overlay-passive",
             Self::OverlayModal => "rice-overlay-modal",
+            Self::ScratchpadZone => "rice-scratchpad-zone",
         }
+    }
+
+    /// Every kind, in the order surfaces are closed (overlays first, bar last).
+    pub(crate) const CLOSE_ORDER: [SurfaceKind; 6] = [
+        Self::OverlayModal,
+        Self::OverlayPassive,
+        Self::ScratchpadZone,
+        Self::Scratchpad,
+        Self::Rail,
+        Self::Bar,
+    ];
+}
+
+/// Frame surfaces in creation order (= niri's exclusive-zone order) for `theme`.
+pub(crate) fn frame_kinds(scratch: bool, theme: &Theme) -> Vec<SurfaceKind> {
+    let mut kinds = vec![SurfaceKind::Bar, SurfaceKind::Rail];
+    if scratch {
+        kinds.extend(scratch_kinds(theme));
+    }
+    kinds
+}
+
+/// The scratchpad surface(s): the panel and, for floating themes, its zone keeper.
+pub(crate) fn scratch_kinds(theme: &Theme) -> Vec<SurfaceKind> {
+    if theme.layout == LayoutVariant::Floating {
+        vec![SurfaceKind::Scratchpad, SurfaceKind::ScratchpadZone]
+    } else {
+        vec![SurfaceKind::Scratchpad]
     }
 }
 
@@ -123,6 +171,8 @@ pub fn layer_options(kind: SurfaceKind, display: &DisplayInfo, theme: &Theme) ->
     let gap = if floating { theme.gap } else { px(0.) };
     let full = Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT;
     let zero = px(0.);
+    let scratch_w = px(metrics::SCRATCH_W);
+    // Margins are (top, right, bottom, left). See the module docs for the zone arithmetic.
     let (layer, anchor, sz, zone, margin, keyboard) = match kind {
         SurfaceKind::Bar => (
             Layer::Top,
@@ -137,16 +187,32 @@ pub fn layer_options(kind: SurfaceKind, display: &DisplayInfo, theme: &Theme) ->
             Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT,
             size(theme.rail_w, zero),
             Some(theme.rail_w + gap),
-            (gap, zero, gap, gap),
+            (gap, zero, zero, gap),
             KeyboardInteractivity::None,
+        ),
+        SurfaceKind::Scratchpad if floating => (
+            Layer::Top,
+            Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT,
+            size(scratch_w, zero),
+            Some(px(-1.)),
+            (gap, gap, gap, zero),
+            KeyboardInteractivity::OnDemand,
         ),
         SurfaceKind::Scratchpad => (
             Layer::Top,
             Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT,
-            size(px(metrics::SCRATCH_W), zero),
-            Some(px(metrics::SCRATCH_W) + gap),
-            (gap, gap, gap, zero),
+            size(scratch_w, zero),
+            Some(scratch_w),
+            (zero, zero, zero, zero),
             KeyboardInteractivity::OnDemand,
+        ),
+        SurfaceKind::ScratchpadZone => (
+            Layer::Top,
+            Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT,
+            size(px(1.), zero),
+            Some(scratch_w + gap * 2.),
+            (zero, zero, zero, zero),
+            KeyboardInteractivity::None,
         ),
         SurfaceKind::OverlayPassive => {
             (Layer::Overlay, full, size(zero, zero), Some(px(-1.)), (zero, zero, zero, zero), KeyboardInteractivity::None)
@@ -194,9 +260,14 @@ pub(crate) struct DisplaySurfaces {
 }
 
 impl DisplaySurfaces {
+    /// Sizes of the visible surfaces (`rice status`; the zone keeper is not listed).
     pub fn surface_sizes(&self, cx: &App) -> Vec<(SurfaceKind, Size<Pixels>)> {
-        let mut out: Vec<_> =
-            self.windows.iter().filter_map(|(k, h)| h.read(cx).ok().map(|root| (*k, root.size))).collect();
+        let mut out: Vec<_> = self
+            .windows
+            .iter()
+            .filter(|(k, _)| **k != SurfaceKind::ScratchpadZone)
+            .filter_map(|(k, h)| h.read(cx).ok().map(|root| (*k, root.size)))
+            .collect();
         out.sort_by_key(|(k, _)| k.name());
         out
     }
@@ -220,11 +291,94 @@ pub struct SurfaceRoot {
     pub(crate) hit: Rc<RefCell<HitState>>,
     /// Viewport size at the last render (reported by `rice status`).
     pub size: Size<Pixels>,
+    /// Bar only: the active window of this display is fullscreen → the bottom row is not
+    /// drawn ("dock: hide on fullscreen"; niri also draws the top layer below fullscreen
+    /// windows, so this mostly saves the dock's re-renders).
+    pub(crate) fullscreen: bool,
 }
 
 impl SurfaceRoot {
     fn slot(&self, slot: Slot) -> Vec<AnyView> {
         self.slots.iter().find(|(s, _)| *s == slot).map(|(_, v)| v.clone()).unwrap_or_default()
+    }
+
+    fn scratch_visible(&self, cx: &App) -> bool {
+        self.shell.upgrade().is_some_and(|s| s.read(cx).scratch_visible)
+    }
+
+    /// The bottom row for the theme's `DockVariant` (see [`crate::frame`]).
+    fn render_bar(&self, t: &Theme, cx: &App) -> gpui::AnyElement {
+        if self.fullscreen {
+            return div().size_full().into_any_element();
+        }
+        let floating = t.layout == LayoutVariant::Floating;
+        let start = || self.slot(Slot::BarStart);
+        let center = || self.slot(Slot::BarCenter).into_iter().map(|v| div().flex_none().h_full().child(v));
+        let end = || self.slot(Slot::BarEnd).into_iter().map(|v| div().flex_none().h_full().child(v));
+        let base = div().size_full().text_color(t.fg).font_family(t.font_sans.clone());
+        match t.dock {
+            // Ash: one bar, status block with a right border, dock centred on DOCK_CENTER_X.
+            DockVariant::Bar => base
+                .bg(t.surface)
+                .border_color(t.frame)
+                .when(floating, |d| d.border_1().rounded(t.radius_panel))
+                .when(!floating, |d| d.border_t_1())
+                .flex()
+                .flex_row()
+                .child(
+                    div()
+                        .flex_none()
+                        .h_full()
+                        .w(px(metrics::STATUS_W))
+                        .border_r_1()
+                        .border_color(t.line)
+                        .flex()
+                        .flex_row()
+                        .children(start()),
+                )
+                .child(div().flex_1().min_w_0().h_full().relative().flex().flex_row().children(self.slot(Slot::BarCenter)))
+                .child(div().flex_none().h_full().flex().flex_row().children(self.slot(Slot::BarEnd)))
+                .into_any_element(),
+            // Split / Pill: transparent surface; status pill, gap, then the row that ends
+            // at the main area's right edge.
+            DockVariant::Split | DockVariant::Pill => {
+                let status = frame::frame_box(t).flex_none().h_full().w(px(metrics::STATUS_W)).flex().flex_row().children(start());
+                let row = if t.dock == DockVariant::Split {
+                    // The dock view spreads its two pills; the end view is the third pill.
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .flex()
+                        .flex_row()
+                        .gap(t.gap)
+                        .children(self.slot(Slot::BarCenter).into_iter().map(|v| div().flex_1().min_w_0().h_full().child(v)))
+                        .children(end())
+                } else {
+                    let sep = div().flex_none().w(px(1.)).h(px(frame::PILL_SEP_H)).bg(t.line);
+                    div().flex_1().min_w_0().h_full().flex().justify_center().child(
+                        frame::frame_box(t)
+                            .rounded(frame::dock_pill_radius(t))
+                            .flex_none()
+                            .h_full()
+                            .px(px(frame::DOCK_PILL_PAD_X))
+                            .flex()
+                            .items_center()
+                            .gap(px(frame::PILL_GAP))
+                            .children(center())
+                            .child(sep)
+                            .children(end()),
+                    )
+                };
+                base.flex()
+                    .flex_row()
+                    .gap(t.gap)
+                    .pr(frame::bar_row_right_pad(t, self.scratch_visible(cx)))
+                    .child(status)
+                    .child(row)
+                    .into_any_element()
+            }
+        }
     }
 }
 
@@ -249,26 +403,29 @@ impl Render for SurfaceRoot {
                 .flex_col()
                 .children(self.slot(Slot::Scratchpad))
                 .into_any_element(),
-            SurfaceKind::Bar => frame(div())
-                .when(!floating, |d| d.border_t_1())
-                .flex()
-                .flex_row()
-                .child(
-                    div()
-                        .flex_none()
-                        .h_full()
-                        .w(px(metrics::STATUS_W))
-                        .border_r_1()
-                        .border_color(t.line)
-                        .flex()
-                        .flex_row()
-                        .children(self.slot(Slot::BarStart)),
-                )
-                .child(div().flex_1().min_w_0().h_full().relative().flex().flex_row().children(self.slot(Slot::BarCenter)))
-                .child(div().flex_none().h_full().flex().flex_row().children(self.slot(Slot::BarEnd)))
-                .into_any_element(),
+            SurfaceKind::Bar => self.render_bar(&t, cx),
             SurfaceKind::OverlayPassive => overlay::render_passive(self, window, cx).into_any_element(),
             SurfaceKind::OverlayModal => overlay::render_modal(self, window, cx).into_any_element(),
+            SurfaceKind::ScratchpadZone => {
+                // Nothing to draw, nothing to click: an empty input region, set once.
+                let hit = self.hit.clone();
+                div()
+                    .size_full()
+                    .child(
+                        canvas(
+                            move |_, window, _| {
+                                let mut hit = hit.borrow_mut();
+                                if hit.applied.is_none() {
+                                    window.set_input_region(Some(&[]));
+                                    hit.applied = Some(Vec::new());
+                                }
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .size_0(),
+                    )
+                    .into_any_element()
+            }
         }
     }
 }
@@ -303,12 +460,33 @@ pub(crate) fn open_surface(
         (opts, slots)
     };
     let weak = shell.downgrade();
+    let niri = shell.read(cx).services.niri.state.clone();
     let handle = cx.open_window(opts, move |_, cx| {
         cx.new(|cx| {
             if let Some(shell) = weak.upgrade() {
                 cx.observe(&shell, |_, _, cx| cx.notify()).detach();
             }
-            SurfaceRoot { kind, display, shell: weak, slots, hit: Default::default(), size: Size::default() }
+            if kind == SurfaceKind::Bar {
+                // Re-render only when this display's fullscreen state flips.
+                cx.observe(&niri, |root: &mut SurfaceRoot, niri, cx| {
+                    let output = root.shell.upgrade().and_then(|s| s.read(cx).displays.get(&root.display)?.info.output.clone());
+                    let full = output.is_some_and(|o| frame::is_fullscreen(niri.read(cx), &o));
+                    if full != root.fullscreen {
+                        root.fullscreen = full;
+                        cx.notify();
+                    }
+                })
+                .detach();
+            }
+            SurfaceRoot {
+                kind,
+                display,
+                shell: weak,
+                slots,
+                hit: Default::default(),
+                size: Size::default(),
+                fullscreen: false,
+            }
         })
     })?;
     let id = display;
@@ -360,7 +538,7 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
         if shell.read(cx).modal.as_ref().is_some_and(|m| m.display == id) {
             overlay::close_modal(shell, cx);
         }
-        for kind in [SurfaceKind::OverlayModal, SurfaceKind::OverlayPassive, SurfaceKind::Scratchpad, SurfaceKind::Rail, SurfaceKind::Bar] {
+        for kind in SurfaceKind::CLOSE_ORDER {
             close_surface(shell, id, kind, cx);
         }
         // Dropping the DisplaySurfaces releases that display's frame/passive panels.
@@ -406,11 +584,7 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
             s.displays.insert(id, DisplaySurfaces { info, panels, windows: HashMap::new() });
         });
         changed = true;
-        let mut kinds = vec![SurfaceKind::Bar, SurfaceKind::Rail];
-        if scratch {
-            kinds.push(SurfaceKind::Scratchpad);
-        }
-        for kind in kinds {
+        for kind in frame_kinds(scratch, theme(cx)) {
             if let Err(e) = open_surface(shell, id, kind, cx) {
                 tracing::error!("cannot open {} on {id:?}: {e:#}", kind.name());
             }
@@ -439,14 +613,10 @@ pub(crate) fn sync_shape(shell: &Entity<Shell>, cx: &mut App) {
     let Some(old) = old else { return };
     tracing::info!("frame shape changed {old:?} -> {key:?}: recreating frame surfaces");
     for id in ids {
-        for kind in [SurfaceKind::Scratchpad, SurfaceKind::Rail, SurfaceKind::Bar] {
+        for kind in [SurfaceKind::ScratchpadZone, SurfaceKind::Scratchpad, SurfaceKind::Rail, SurfaceKind::Bar] {
             close_surface(shell, id, kind, cx);
         }
-        let mut kinds = vec![SurfaceKind::Bar, SurfaceKind::Rail];
-        if scratch {
-            kinds.push(SurfaceKind::Scratchpad);
-        }
-        for kind in kinds {
+        for kind in frame_kinds(scratch, theme(cx)) {
             if let Err(e) = open_surface(shell, id, kind, cx) {
                 tracing::error!("cannot reopen {} on {id:?}: {e:#}", kind.name());
             }
@@ -465,11 +635,17 @@ pub(crate) fn set_scratch_visible(shell: &Entity<Shell>, visible: bool, cx: &mut
     });
     for id in ids {
         if visible {
-            if let Err(e) = open_surface(shell, id, SurfaceKind::Scratchpad, cx) {
-                tracing::error!("cannot open scratchpad: {e:#}");
+            // Appended after the bar and rail: the floating scratchpad (zone -1) stacks
+            // above the bar's transparent right end, its zone keeper only narrows windows.
+            for kind in scratch_kinds(theme(cx)) {
+                if let Err(e) = open_surface(shell, id, kind, cx) {
+                    tracing::error!("cannot open {}: {e:#}", kind.name());
+                }
             }
         } else {
-            close_surface(shell, id, SurfaceKind::Scratchpad, cx);
+            for kind in [SurfaceKind::ScratchpadZone, SurfaceKind::Scratchpad] {
+                close_surface(shell, id, kind, cx);
+            }
         }
     }
     shell.update(cx, |_, cx| cx.notify());

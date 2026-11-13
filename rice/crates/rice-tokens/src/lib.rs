@@ -222,6 +222,9 @@ pub struct Shape {
     pub dock_height: f32,
     pub scratchpad: ScratchpadVariant,
     pub default_mode: WindowMode,
+    /// Label role (mono 10.5) in caps — Ash, Ink, Moss — or lower case as written with
+    /// +0.01em tracking — Midnight, Dusk (desk-07/09: no `text-transform`).
+    pub label_caps: bool,
 }
 
 /// Everything that differs between themes.

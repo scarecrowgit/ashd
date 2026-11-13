@@ -4903,11 +4903,14 @@ name = "rice-panel-calendar"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "dirs 6.0.0",
  "gpui",
  "rice-ipc",
  "rice-shell-core",
  "rice-tokens",
  "rice-ui",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -4931,6 +4934,10 @@ dependencies = [
  "rice-shell-core",
  "rice-tokens",
  "rice-ui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -5006,12 +5013,17 @@ dependencies = [
 name = "rice-panel-notification-center"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "gpui",
  "rice-ipc",
  "rice-shell-core",
  "rice-svc-notifications",
  "rice-tokens",
  "rice-ui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -5123,9 +5135,14 @@ version = "0.1.0"
 dependencies = [
  "gpui",
  "rice-ipc",
+ "rice-niri",
  "rice-shell-core",
  "rice-tokens",
  "rice-ui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -5194,6 +5211,7 @@ dependencies = [
  "rice-svc-apps",
  "rice-svc-audio",
  "rice-svc-logind",
+ "rice-svc-mpris",
  "rice-svc-notifications",
  "rice-svc-sysinfo",
  "rice-tokens",
@@ -5244,6 +5262,21 @@ version = "0.1.0"
 [[package]]
 name = "rice-svc-clipboard"
 version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "chrono",
+ "dirs 6.0.0",
+ "image",
+ "nix",
+ "redb",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+]
 
 [[package]]
 name = "rice-svc-idle"
@@ -5263,6 +5296,15 @@ dependencies = [
 [[package]]
 name = "rice-svc-mpris"
 version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "futures-lite",
+ "image",
+ "smol",
+ "tracing",
+ "zbus 5.19.0",
+ "zvariant",
+]
 
 [[package]]
 name = "rice-svc-network"

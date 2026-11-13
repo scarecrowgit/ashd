@@ -40,7 +40,7 @@ impl Global for HitRegions {}
 
 #[derive(Default)]
 pub(crate) struct HitState {
-    applied: Option<Vec<Bounds<Pixels>>>,
+    pub(crate) applied: Option<Vec<Bounds<Pixels>>>,
 }
 
 /// Drop the hit rects recorded for a window that is going away.
@@ -174,14 +174,23 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, _window: &mut Window, cx: &mu
         .children(view.map(|v| div().absolute().top_0().left_0().size_full().child(v)))
 }
 
-pub(crate) fn open_modal(shell: &Entity<Shell>, panel: PanelId, anchor: Option<ModalAnchor>, cx: &mut App) {
+/// Open `panel` on `on` (a known display), else on the focused display.
+pub(crate) fn open_modal(
+    shell: &Entity<Shell>,
+    panel: PanelId,
+    on: Option<gpui::DisplayId>,
+    anchor: Option<ModalAnchor>,
+    cx: &mut App,
+) {
     let (instance, display, prev) = {
         let s = shell.read(cx);
         let Some(instance) = s.modal_panels.iter().find(|p| p.id == panel).cloned() else {
             tracing::warn!("open_modal: `{panel}` is not a registered modal panel");
             return;
         };
-        let Some(display) = s.focused_display(cx) else { return };
+        let Some(display) = on.filter(|d| s.displays.contains_key(d)).or_else(|| s.focused_display(cx)) else {
+            return;
+        };
         (instance, display, s.modal.clone())
     };
     // A bar button dispatching through `ShellHandle::request` supplies the anchor.

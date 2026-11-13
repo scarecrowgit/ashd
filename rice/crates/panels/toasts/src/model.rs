@@ -148,6 +148,22 @@ impl Queue {
         self.settle(now);
     }
 
+    pub fn is_hovered(&self, id: u32) -> bool {
+        self.toasts.iter().any(|t| t.n.id == id && t.hovered)
+    }
+
+    /// The pointer left the surface: nothing is hovered any more. Returns whether it changed.
+    pub fn clear_hover(&mut self, now: Instant) -> bool {
+        let any = self.toasts.iter().any(|t| t.hovered);
+        if any {
+            for t in &mut self.toasts {
+                t.hovered = false;
+            }
+            self.settle(now);
+        }
+        any
+    }
+
     /// Fade a card out now (the user closed it / acted on it).
     pub fn begin_exit(&mut self, id: u32, now: Instant) {
         if let Some(t) = self.toasts.iter_mut().find(|t| t.n.id == id && !t.exiting()) {
@@ -298,6 +314,22 @@ mod tests {
         q.set_hover(1, false, t1);
         assert_eq!(q.next_deadline(t1), Some(t1 + Duration::from_secs(4)));
         assert_eq!(q.tick(t1 + Duration::from_secs(4)), [1]);
+    }
+
+    #[test]
+    fn pointer_leaving_the_surface_resumes_every_timer() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        q.sync(&state(vec![notif(1, 1, Urgency::Normal), notif(2, 2, Urgency::Normal)], false), t0);
+        q.set_hover(2, true, t0 + Duration::from_secs(1));
+        assert!(q.is_hovered(2) && !q.is_hovered(1));
+        let t1 = t0 + Duration::from_secs(3);
+        assert!(q.clear_hover(t1));
+        assert!(!q.clear_hover(t1));
+        let two = q.toasts.iter().find(|t| t.n.id == 2).unwrap();
+        assert_eq!((two.running_since, two.remaining), (Some(t1), Some(Duration::from_secs(5))));
+        // the other card has 3 s left, the resumed one 5 s
+        assert_eq!(q.next_deadline(t1), Some(t1 + Duration::from_secs(3)));
     }
 
     #[test]

@@ -31,8 +31,9 @@ pub fn alpha(color: Hsla, alpha: f32) -> Hsla {
     Hsla { a: alpha, ..color }
 }
 
-/// Label role: mono 10.5, UPPERCASE, `fg-muted`. (GPUI has no letter-spacing; the
-/// +0.08em tracking is dropped.)
+/// Label role: mono 10.5, UPPERCASE (lower case as written where the theme's
+/// `label_caps` is off: Midnight, Dusk), `fg-muted`. (GPUI has no letter-spacing; the
+/// +0.08em / +0.01em tracking is dropped.)
 pub fn label(text: impl Into<SharedString>, cx: &App) -> Div {
     let t = theme(cx);
     let text: SharedString = text.into();
@@ -42,7 +43,7 @@ pub fn label(text: impl Into<SharedString>, cx: &App) -> Div {
         .line_height(px(metrics::type_scale::LABEL.1))
         .text_color(t.fg_muted)
         .flex_none()
-        .child(SharedString::from(text.to_uppercase()))
+        .child(t.label_text(&text))
 }
 
 /// Mono text at the code size (12).

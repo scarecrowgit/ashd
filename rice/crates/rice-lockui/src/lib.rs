@@ -29,7 +29,13 @@ use rice_tokens::{
 use zeroize::{Zeroize, Zeroizing};
 
 mod draw;
+mod greeter;
+mod greeter_draw;
 pub mod layout;
+
+pub use greeter::{
+    Focus, GreeterAction, GreeterInput, GreeterUi, GreetdEvent, MAX_ANSWER_CHARS, MAX_NAME_CHARS, PromptKind,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Phase {

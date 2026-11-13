@@ -271,8 +271,9 @@ impl OsdPanel {
                 div().absolute().left(relative(x)).top(px(-3.)).bottom(px(-3.)).w(px(1.)).bg(t.fg)
             }));
         let value_color = if bar.boost { t.warn } else { t.fg };
-        base.text_color(if bar.muted { t.fg_muted } else { t.fg })
-            .child(icon(Icon::Volume, 17.))
+        let tint = if bar.muted { t.fg_muted } else { t.fg };
+        base.text_color(tint)
+            .child(icon(Icon::Volume, 17.).text_color(tint))
             .child(track)
             .child(
                 div()

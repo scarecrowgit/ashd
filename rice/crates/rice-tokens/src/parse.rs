@@ -66,6 +66,13 @@ struct RawShape {
     dock: RawDock,
     scratchpad: crate::ScratchpadVariant,
     default_mode: crate::WindowMode,
+    /// Label role in caps (Ash, Ink, Moss) or as written (Midnight, Dusk); default caps.
+    #[serde(default = "label_caps_default")]
+    label_caps: bool,
+}
+
+fn label_caps_default() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -237,6 +244,7 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
                 dock_height: px(&t.shape.dock.height)?,
                 scratchpad: t.shape.scratchpad,
                 default_mode: t.shape.default_mode,
+                label_caps: t.shape.label_caps,
             },
         })
     };

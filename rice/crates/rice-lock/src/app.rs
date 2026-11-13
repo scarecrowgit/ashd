@@ -519,8 +519,19 @@ impl KeyboardHandler for App {
     }
 
     fn update_keymap(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, keymap: Keymap<'_>) {
-        self.layouts = keyboard::layout_names(&keymap.as_string());
-        tracing::info!("keyboard layouts: {:?}", self.layouts);
+        let text = keymap.as_string();
+        if tracing::enabled!(tracing::Level::DEBUG) {
+            for l in text.lines().filter(|l| l.contains("xkb_symbols") || l.trim_start().starts_with("name[")) {
+                tracing::debug!("keymap: {}", l.trim());
+            }
+        }
+        let layouts = keyboard::layout_names(&text);
+        // Virtual keyboards (wtype, remote input) upload anonymous keymaps for a moment;
+        // keep showing the last named layouts then.
+        if !layouts.is_empty() {
+            tracing::info!("keyboard layouts: {layouts:?}");
+            self.layouts = layouts;
+        }
         self.update_layout_badge();
         self.mark_all_dirty();
     }

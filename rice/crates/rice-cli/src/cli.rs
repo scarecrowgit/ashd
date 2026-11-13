@@ -7,7 +7,7 @@ use clap::{
     Args, Parser, Subcommand, ValueEnum,
     builder::{PossibleValuesParser, TypedValueParser as _},
 };
-use rice_ipc::{CanvasOp, LauncherMode, OsdRequest, PanelOp, Request, ScratchOp, VolumeChange};
+use rice_ipc::{CanvasOp, LauncherMode, MediaControl, OsdRequest, PanelOp, Request, ScratchOp, VolumeChange};
 use rice_tokens::ThemeName;
 
 #[derive(Parser, Debug)]
@@ -86,10 +86,20 @@ pub enum Cmd {
     Notifications(PanelArgs),
     /// Toggle quick settings.
     QuickSettings(PanelArgs),
+    /// Toggle the calendar popup.
+    Calendar(PanelArgs),
     /// Toggle the session / power menu.
     Session(PanelArgs),
     /// Toggle the keybinding cheatsheet.
     Cheatsheet(PanelArgs),
+    /// Toggle the media popup, or send a media key to the active player.
+    #[command(args_conflicts_with_subcommands = true)]
+    Media {
+        #[command(subcommand)]
+        key: Option<MediaCmd>,
+        #[command(flatten)]
+        panel: PanelArgs,
+    },
     /// Change a value and show the OSD.
     Osd {
         #[command(subcommand)]
@@ -134,6 +144,19 @@ pub enum Cmd {
     QuitShell,
     /// Print shell completions.
     Completions { shell: clap_complete::Shell },
+}
+
+/// Media keys (bind XF86AudioPlay / Next / Prev / Stop to these).
+#[derive(Subcommand, Clone, Copy, Debug)]
+pub enum MediaCmd {
+    /// Play or pause the active player.
+    PlayPause,
+    /// Next track.
+    Next,
+    /// Previous track.
+    Previous,
+    /// Stop playback.
+    Stop,
 }
 
 #[derive(Subcommand, Debug)]
@@ -197,6 +220,8 @@ pub enum ThemeCmd {
         #[arg(long)]
         no_reload: bool,
     },
+    /// Toggle the theme switcher (five theme cards, live preview, "apply to").
+    Pick(PanelArgs),
     /// (Re)write the theme files of the persisted theme and reload consumers.
     Apply {
         /// Do not list the written files.
@@ -260,8 +285,17 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
         Cmd::Clipboard(p) => Request::Clipboard { op: p.op() },
         Cmd::Notifications(p) => Request::Notifications { op: p.op() },
         Cmd::QuickSettings(p) => Request::QuickSettings { op: p.op() },
+        Cmd::Calendar(p) => Request::Calendar { op: p.op() },
         Cmd::Session(p) => Request::Session { op: p.op() },
         Cmd::Cheatsheet(p) => Request::Cheatsheet { op: p.op() },
+        Cmd::Media { key: None, panel } => Request::Media { op: panel.op() },
+        Cmd::Media { key: Some(key), .. } => Request::MediaControl(match key {
+            MediaCmd::PlayPause => MediaControl::PlayPause,
+            MediaCmd::Next => MediaControl::Next,
+            MediaCmd::Previous => MediaControl::Previous,
+            MediaCmd::Stop => MediaControl::Stop,
+        }),
+        Cmd::Theme { cmd: ThemeCmd::Pick(p) } => Request::ThemeSwitcher { op: p.op() },
         Cmd::Osd { what } => Request::Osd(match what {
             OsdCmd::Volume { change } if change.trim().eq_ignore_ascii_case("mute") => {
                 OsdRequest::Volume(VolumeChange::Mute)
@@ -350,8 +384,25 @@ mod tests {
         assert_eq!(req(&["clipboard"]), Request::Clipboard { op: PanelOp::Toggle });
         assert_eq!(req(&["notifications", "--close"]), Request::Notifications { op: PanelOp::Close });
         assert_eq!(req(&["quick-settings", "--open"]), Request::QuickSettings { op: PanelOp::Open });
+        assert_eq!(req(&["calendar"]), Request::Calendar { op: PanelOp::Toggle });
+        assert_eq!(req(&["calendar", "--close"]), Request::Calendar { op: PanelOp::Close });
         assert_eq!(req(&["session"]), Request::Session { op: PanelOp::Toggle });
         assert_eq!(req(&["cheatsheet", "--open"]), Request::Cheatsheet { op: PanelOp::Open });
+        assert_eq!(req(&["media"]), Request::Media { op: PanelOp::Toggle });
+        assert_eq!(req(&["media", "--open"]), Request::Media { op: PanelOp::Open });
+        assert_eq!(req(&["media", "--close"]), Request::Media { op: PanelOp::Close });
+        for (arg, key) in [
+            ("play-pause", MediaControl::PlayPause),
+            ("next", MediaControl::Next),
+            ("previous", MediaControl::Previous),
+            ("stop", MediaControl::Stop),
+        ] {
+            assert_eq!(req(&["media", arg]), Request::MediaControl(key));
+        }
+        assert!(parse(&["media", "next", "--open"]).is_err(), "a media key takes no panel flags");
+        assert_eq!(req(&["theme", "pick"]), Request::ThemeSwitcher { op: PanelOp::Toggle });
+        assert_eq!(req(&["theme", "pick", "--open"]), Request::ThemeSwitcher { op: PanelOp::Open });
+        assert_eq!(req(&["theme", "pick", "--close"]), Request::ThemeSwitcher { op: PanelOp::Close });
         for (arg, op) in [("hide", ScratchOp::Hide), ("show", ScratchOp::Show), ("toggle", ScratchOp::Toggle)] {
             assert_eq!(req(&["scratch", arg]), Request::Scratch(op));
         }

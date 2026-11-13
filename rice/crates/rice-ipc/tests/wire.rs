@@ -3,7 +3,7 @@
 
 use pretty_assertions::assert_eq;
 use rice_ipc::{
-    CanvasOp, LauncherMode, OsdRequest, PanelOp, Request, Response, ScratchOp, ShellStatus, SurfaceStatus,
+    CanvasOp, LauncherMode, MediaControl, OsdRequest, PanelOp, Request, Response, ScratchOp, ShellStatus, SurfaceStatus,
     ThemeRequest, VolumeChange,
 };
 use rice_tokens::ThemeName;
@@ -40,8 +40,11 @@ fn all_requests() -> Vec<(Request, String)> {
             (Request::Clipboard { op }, "clipboard"),
             (Request::Notifications { op }, "notifications"),
             (Request::QuickSettings { op }, "quick-settings"),
+            (Request::Calendar { op }, "calendar"),
             (Request::Session { op }, "session"),
             (Request::Cheatsheet { op }, "cheatsheet"),
+            (Request::Media { op }, "media"),
+            (Request::ThemeSwitcher { op }, "theme-switcher"),
         ] {
             v.push((make, format!(r#"{{"{key}":{{"op":"{name}"}}}}"#)));
         }
@@ -60,6 +63,14 @@ fn all_requests() -> Vec<(Request, String)> {
     }
     v.push((Request::Theme(ThemeRequest::Get), r#"{"theme":"get"}"#.into()));
     v.push((Request::Theme(ThemeRequest::Cycle), r#"{"theme":"cycle"}"#.into()));
+    for (c, name) in [
+        (MediaControl::PlayPause, "play-pause"),
+        (MediaControl::Next, "next"),
+        (MediaControl::Previous, "previous"),
+        (MediaControl::Stop, "stop"),
+    ] {
+        v.push((Request::MediaControl(c), format!(r#"{{"media-control":"{name}"}}"#)));
+    }
     for name in ThemeName::ALL {
         v.push((Request::Theme(ThemeRequest::Set(name)), format!(r#"{{"theme":{{"set":"{name}"}}}}"#)));
     }
@@ -108,6 +119,7 @@ fn request_defaults_and_leniency() {
         );
     }
     assert_eq!(serde_json::from_str::<Request>(r#"{"clipboard":{}}"#).unwrap(), Request::Clipboard { op: PanelOp::Toggle });
+    assert_eq!(serde_json::from_str::<Request>(r#"{"media":{}}"#).unwrap(), Request::Media { op: PanelOp::Toggle });
     // Whitespace is irrelevant.
     assert_eq!(serde_json::from_str::<Request>("  { \"scratch\" : \"hide\" }  ").unwrap(), Request::Scratch(ScratchOp::Hide));
 }

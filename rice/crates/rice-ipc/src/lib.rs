@@ -182,6 +182,16 @@ pub enum ThemeRequest {
     Cycle,
 }
 
+/// What the media keys do to the active MPRIS player.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum MediaControl {
+    PlayPause,
+    Next,
+    Previous,
+    Stop,
+}
+
 /// Everything the CLI can ask the shell. Panel requests are routed to the panel that
 /// claims them (ARCHITECTURE.md "Requests"); unclaimed ones get [`Response::Error`].
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -215,6 +225,11 @@ pub enum Request {
         #[serde(default)]
         op: PanelOp,
     },
+    /// Calendar popup (anchored to the clock).
+    Calendar {
+        #[serde(default)]
+        op: PanelOp,
+    },
     /// Session / power menu.
     Session {
         #[serde(default)]
@@ -224,12 +239,25 @@ pub enum Request {
         #[serde(default)]
         op: PanelOp,
     },
+    /// Theme switcher (five theme cards, live preview, "apply to" consumers). `rice theme pick`.
+    ThemeSwitcher {
+        #[serde(default)]
+        op: PanelOp,
+    },
     Osd(OsdRequest),
     Scratch(ScratchOp),
     Canvas(CanvasOp),
     Theme(ThemeRequest),
     /// Lock the session now (the shell spawns `rice-lock`).
     Lock,
+    /// Media popup (`rice media [--open|--close]`).
+    Media {
+        #[serde(default)]
+        op: PanelOp,
+    },
+    /// Media keys: control the active player; answered even while the popup is closed
+    /// (`rice media play-pause|next|previous|stop`).
+    MediaControl(MediaControl),
 }
 
 impl Request {
@@ -244,13 +272,17 @@ impl Request {
             Self::Clipboard { .. } => "clipboard",
             Self::Notifications { .. } => "notifications",
             Self::QuickSettings { .. } => "quick-settings",
+            Self::Calendar { .. } => "calendar",
             Self::Session { .. } => "session",
             Self::Cheatsheet { .. } => "cheatsheet",
+            Self::ThemeSwitcher { .. } => "theme-switcher",
             Self::Osd(_) => "osd",
             Self::Scratch(_) => "scratch",
             Self::Canvas(_) => "canvas",
             Self::Theme(_) => "theme",
             Self::Lock => "lock",
+            Self::Media { .. } => "media",
+            Self::MediaControl(_) => "media-control",
         }
     }
 }
@@ -336,6 +368,7 @@ mod tests {
                 r#"{"launcher":{"op":"toggle","mode":"calc"}}"#,
             ),
             (Request::QuickSettings { op: PanelOp::Open }, r#"{"quick-settings":{"op":"open"}}"#),
+            (Request::ThemeSwitcher { op: PanelOp::Toggle }, r#"{"theme-switcher":{"op":"toggle"}}"#),
             (Request::Theme(ThemeRequest::Set(ThemeName::Moss)), r#"{"theme":{"set":"moss"}}"#),
             (Request::Scratch(ScratchOp::Toggle), r#"{"scratch":"toggle"}"#),
             (Request::Canvas(CanvasOp::ZoomIn), r#"{"canvas":"zoom-in"}"#),

@@ -20,7 +20,7 @@ use std::{
 };
 
 use gpui::{
-    Animation, AnimationExt as _, BoxShadow, ClickEvent, Context, Div, FontWeight, InteractiveElement as _,
+    Animation, AnimationExt as _, BoxShadow, ClickEvent, Context, MouseExitEvent, MouseMoveEvent, Div, FontWeight, InteractiveElement as _,
     IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, div, img, point, prelude::*, px,
 };
@@ -84,9 +84,22 @@ impl ToastsPanel {
         self.after_change(was_live, cx);
     }
 
+    /// Hover is tracked from mouse-move events and the surface's pointer-leave, not from
+    /// GPUI's `on_hover`: the passive overlay keeps its last pointer position after the
+    /// pointer left (no motion outside the input region), so a re-hit-test would keep
+    /// reporting the card as hovered.
     fn set_hover(&mut self, id: u32, hovered: bool, cx: &mut Context<Self>) {
+        if self.state.queue.is_hovered(id) == hovered {
+            return;
+        }
         self.state.queue.set_hover(id, hovered, Instant::now());
         self.after_change(true, cx);
+    }
+
+    fn clear_hover(&mut self, cx: &mut Context<Self>) {
+        if self.state.queue.clear_hover(Instant::now()) {
+            self.after_change(true, cx);
+        }
     }
 
     /// The card was clicked: its default action, or just close it.
@@ -199,12 +212,12 @@ fn pulse_ramp(t: f32) -> f32 {
 }
 
 impl ToastsPanel {
-    fn card(&self, toast: &Toast, now: Instant, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn card(&self, toast: &Toast, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = theme(cx).clone();
         let id = toast.n.id;
         let n = &toast.n;
         let critical = n.urgency == Urgency::Critical;
-        let group: SharedString = format!("toast-{id}").into();
+        let hovered = toast.hovered;
         let has_default = n.has_default_action();
 
         // 32x32 icon box
@@ -253,7 +266,7 @@ impl ToastsPanel {
                     .child(
                         div()
                             .child(SharedString::from(age.to_uppercase()))
-                            .group_hover(group.clone(), |s| s.opacity(0.)),
+                            .opacity(if hovered { 0. } else { 1. }),
                     )
                     .child(
                         div()
@@ -267,8 +280,7 @@ impl ToastsPanel {
                             .items_center()
                             .justify_center()
                             .rounded(t.radius_control)
-                            .opacity(0.)
-                            .group_hover(group.clone(), |s| s.opacity(1.))
+                            .opacity(if hovered { 1. } else { 0. })
                             .cursor_pointer()
                             .hover({
                                 let s2 = t.surface_2;
@@ -351,7 +363,9 @@ impl ToastsPanel {
         let timer_bar = toast.bar_fraction().map(|from| {
             let track = div().w_full().h(px(metrics::PROGRESS_THIN)).bg(t.line);
             let fill = div().h_full().bg(t.accent);
-            match toast.remaining_at(now) {
+            // The animation runs for the time left when the timer (re)started, not for the
+            // time left now: its start is fixed by the generation in its id.
+            match toast.remaining {
                 Some(left) if toast.running_since.is_some() => track.child(
                     fill.with_animation(
                         SharedString::from(format!("toast-bar-{id}-{}", toast.generation)),
@@ -367,7 +381,6 @@ impl ToastsPanel {
         let err = t.err;
         let card = div()
             .id(SharedString::from(format!("toast-card-{id}")))
-            .group(group)
             .w(px(metrics::TOAST_W))
             .bg(t.surface)
             .border_1()
@@ -376,7 +389,7 @@ impl ToastsPanel {
             .shadow(ring_base.clone())
             .overflow_hidden()
             .when(has_default, |d| d.cursor_pointer())
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.set_hover(id, *hovered, cx)))
+            .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.set_hover(id, true, cx)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(id, has_default, cx)))
             .child(div().p(px(14.)).flex().gap(px(12.)).child(icon_box).child(text))
             .children(timer_bar);
@@ -409,7 +422,6 @@ impl ToastsPanel {
 impl Render for ToastsPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
-        let now = Instant::now();
         // Floating themes keep a margin around the bar.
         let margin = match t.layout {
             rice_tokens::LayoutVariant::Floating => f32::from(t.gap),
@@ -421,7 +433,7 @@ impl Render for ToastsPanel {
             .iter()
             .map(|toast| {
                 let id = toast.n.id;
-                let card = self.card(toast, now, cx);
+                let card = self.card(toast, cx);
                 let frame = div().relative().child(hit_area(card));
                 if toast.exiting() {
                     frame
@@ -443,7 +455,22 @@ impl Render for ToastsPanel {
             })
             .collect();
 
+        let this = cx.entity();
         div().size_full().relative().child(
+            gpui::canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    let this = this.clone();
+                    window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                        if phase == gpui::DispatchPhase::Bubble {
+                            this.update(cx, |this, cx| this.clear_hover(cx));
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_0(),
+        ).child(
             div()
                 .absolute()
                 .left(px(EDGE + margin))

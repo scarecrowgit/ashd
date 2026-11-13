@@ -36,43 +36,49 @@ pub fn translate(event: &KeyEvent, mods: &Modifiers) -> Option<LockInput> {
 
 /// Layouts (xkb groups) of a keymap, in group order, as short badge names ("EN", "RU").
 pub fn layout_names(keymap: &str) -> Vec<String> {
-    // 1. the symbols include string, e.g. `xkb_symbols "pc+us+ru:2+inet(evdev)" {`
-    let mut by_group: Vec<(u32, String)> = Vec::new();
+    // Long names, one per group: `name[Group1]="English (US)";` (libxkbcommon ≥ 1.8
+    // writes `name[1]=…`).
+    let mut long = Vec::new();
+    if let Some(i) = keymap.find("xkb_symbols") {
+        for line in keymap[i..].lines() {
+            let l = line.trim();
+            if l.starts_with("name[")
+                && let Some(q0) = l.find('"')
+                && let Some(q1) = l[q0 + 1..].find('"')
+            {
+                long.push(l[q0 + 1..q0 + 1 + q1].to_string());
+            }
+        }
+    }
+    // Layout codes from the symbols name: `"pc+us+ru:2+inet(evdev)"`, or with newer
+    // libxkbcommon `"pc_us_ru_2_inet(evdev)"`.
+    let mut codes = Vec::new();
     if let Some(i) = keymap.find("xkb_symbols") {
         let rest = &keymap[i..];
         if let Some(q0) = rest.find('"')
             && let Some(q1) = rest[q0 + 1..].find('"')
         {
             let include = &rest[q0 + 1..q0 + 1 + q1];
-            for part in include.split('+') {
-                let (name, group) = match part.split_once(':') {
-                    Some((n, g)) => (n, g.parse().unwrap_or(1)),
-                    None => (part, 1),
-                };
-                let base = name.split('(').next().unwrap_or(name);
-                if is_layout_code(base) && !by_group.iter().any(|(g, _)| *g == group) {
-                    by_group.push((group, short_name(base)));
+            let mut depth = 0;
+            let mut token = String::new();
+            let mut tokens = Vec::new();
+            for ch in include.chars() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => depth -= 1,
+                    '+' | '_' | ':' if depth == 0 => tokens.push(std::mem::take(&mut token)),
+                    _ if depth == 0 => token.push(ch),
+                    _ => {}
                 }
             }
+            tokens.push(token);
+            codes = tokens.into_iter().filter(|t| is_layout_code(t)).collect();
         }
     }
-    by_group.sort_by_key(|(g, _)| *g);
-    if !by_group.is_empty() {
-        return by_group.into_iter().map(|(_, n)| n).collect();
+    if !codes.is_empty() && (long.is_empty() || codes.len() == long.len()) {
+        return codes.iter().map(|c| short_name(c)).collect();
     }
-    // 2. fallback: `name[Group1]="English (US)";` → first two letters
-    let mut names = Vec::new();
-    for line in keymap.lines() {
-        let l = line.trim();
-        if (l.starts_with("name[Group") || l.starts_with("name[group"))
-            && let Some(q0) = l.find('"')
-            && let Some(q1) = l[q0 + 1..].find('"')
-        {
-            let long = &l[q0 + 1..q0 + 1 + q1];
-            names.push(long_to_short(long));
-        }
-    }
-    names
+    long.iter().map(|l| long_to_short(l)).collect()
 }
 
 const NOT_LAYOUTS: &[&str] = &[
@@ -142,6 +148,9 @@ mod tests {
         assert_eq!(layout_names(km), vec!["EN", "RU"]);
         let km = "xkb_symbols \"pc+de(nodeadkeys)+inet(evdev)\" {";
         assert_eq!(layout_names(km), vec!["DE"]);
+        // libxkbcommon ≥ 1.8 (what niri sends)
+        let km = "xkb_symbols \"pc_us_ru_2_inet(evdev)\" {\n\tname[1]=\"English (US)\";\n\tname[2]=\"Russian\";\n";
+        assert_eq!(layout_names(km), vec!["EN", "RU"]);
     }
 
     #[test]

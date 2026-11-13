@@ -145,6 +145,8 @@ fn theme_command(cmd: ThemeCmd, json: bool) -> anyhow::Result<u8> {
             println!("{}", theme::current());
             Ok(EXIT_OK)
         }
+        // Mapped to `Request::ThemeSwitcher` by `cli::to_request`.
+        ThemeCmd::Pick(_) => unreachable!("mapped to a request by cli::to_request"),
         ThemeCmd::Set { name, no_reload } => theme_set(name, !no_reload, json),
         ThemeCmd::Cycle { no_reload } => theme_set(theme::current().next(), !no_reload, json),
         ThemeCmd::Apply { quiet, no_reload } => {

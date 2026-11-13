@@ -64,8 +64,8 @@ in
           gtk4.extraConfig.gtk-application-prefer-dark-theme = true;
           # `rice theme apply` writes this file (the activation hook runs before any
           # GTK app starts); until then GTK just warns about the missing import.
-          gtk3.extraCss = ''@import url("file://${config.home.homeDirectory}/.config/rice/generated/gtk.css");'';
-          gtk4.extraCss = ''@import url("file://${config.home.homeDirectory}/.config/rice/generated/gtk.css");'';
+          gtk3.extraCss = ''@import url("file://${config.home.homeDirectory}/.local/state/rice/generated/gtk.css");'';
+          gtk4.extraCss = ''@import url("file://${config.home.homeDirectory}/.local/state/rice/generated/gtk.css");'';
         };
 
         # xdg-desktop-portal-gtk's Settings backend reports color-scheme from this

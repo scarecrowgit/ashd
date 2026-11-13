@@ -15,7 +15,8 @@ modules/apps/         kitty, yazi, files (fm), flclashx, claude-desktop, browser
                       neovim/, zen-twilight/
 modules/desktop/      the rice desktop; default.nix declares the rice.* options
   niri.nix            /etc/niri/config.kdl, assembled from niri/*.nix (Nix data -> KDL)
-  shell.nix           rice-shell user service, /etc/rice/*, theme-apply activation hook
+  shell.nix           rice-shell user service, /etc/rice/{theme,shell.json,keybinds.json},
+                      theme-apply activation hook
   session.nix portals.nix audio.nix env.nix theme.nix lock.nix
 packages/             adspower, octo-browser, dolphin-anty, flclashx, learnharness,
                       multica, fm (GPUI file manager), rice (Cargo workspace in ./rice)
@@ -36,12 +37,23 @@ docs/KEYBINDS.md      keybind table (source: modules/desktop/niri/binds.nix)
 sudo nixos-rebuild switch --flake .#Ivant-main     # or the `rebuild` zsh alias
 nix build .#niri                                   # the compositor fork
 nix build .#fm                                     # file manager
-nix build .#rice                                   # shell workspace (needs rice/Cargo.lock)
+nix build .#rice                                   # rice, rice-shell, rice-lock (crane)
+nix build .#checks.x86_64-linux.vm                 # VM test: greetd login, niri, rice-shell, `rice ping` (needs KVM)
 nix develop                                        # dev shell from rice/shell.nix, if present
 ```
 
-`rice.shell.enable` (in `hosts/Ivant-main/desktop.nix`) stays `false` until `.#rice`
-builds; with it off the keybinds that need the shell are omitted or use fallbacks.
+`rice.shell.enable` (set in `hosts/Ivant-main/desktop.nix`) turns on `rice-shell.service`,
+`/etc/rice/shell.json` (dock: terminal, browser, file manager from `rice.apps`, then
+`rice.dock.pinned`), the shell keybinds and the `rice theme apply --quiet` home-manager
+activation step. With it off, binds that need the shell are omitted or use fallbacks.
+
+## Theme files
+
+`rice theme set|apply` writes `~/.local/state/rice/generated/` (`kitty.conf`,
+`starship-palette.toml`, `nvim.lua`, `gtk.css`, `niri.kdl`; contract in
+`rice/ARCHITECTURE.md` section 8). kitty, niri, GTK and neovim include them when
+present and fall back to the static Ash values written by Nix. `/etc/rice/theme` is the
+configured default theme (`rice.theme`).
 
 The compositor config lives in `/etc/niri/config.kdl`; `niri.service` gets
 `NIRI_CONFIG` pointing at it, so a leftover `~/.config/niri` is ignored.

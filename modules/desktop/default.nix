@@ -114,21 +114,34 @@ in
       description = "Install fm and register it as folder handler and FileManager1 service. Turn off if packages/fm does not build.";
     };
 
+    dock = {
+      pinned = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        example = [ "obsidian.desktop" "thunderbird.desktop" ];
+        description = ''
+          Desktop file ids pinned to the dock after the terminal, browser and file manager
+          (those three always come first, derived from `rice.apps`). Written to
+          /etc/rice/shell.json.
+        '';
+      };
+    };
+
     apps = {
       terminal = mkOption {
         type = types.str;
         default = "kitty";
-        description = "Terminal command (Super+Return).";
+        description = "Terminal command (Super+Return); `<command>.desktop` is its dock entry.";
       };
       browser = mkOption {
         type = types.str;
         default = "zen-twilight";
-        description = "Browser command (Super+B).";
+        description = "Browser command (Super+B); `<command>.desktop` is its dock entry.";
       };
       fileManager = mkOption {
         type = types.str;
         default = "fm";
-        description = "File manager command (Super+E).";
+        description = "File manager command (Super+E); `<command>.desktop` is its dock entry.";
       };
     };
   };

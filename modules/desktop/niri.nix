@@ -23,7 +23,7 @@ let
 
       // `rice theme apply` writes this; until it exists the Ash values above apply.
       // `~` expands since niri 26.04. optional=true only silences a missing file.
-      include optional=true "~/.config/rice/generated/niri-theme.kdl"
+      include optional=true "~/.local/state/rice/generated/niri.kdl"
     ''
   ];
 in

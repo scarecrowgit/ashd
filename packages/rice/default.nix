@@ -11,13 +11,15 @@
   clang,
   mold,
   patchelf,
+  installShellFiles,
+  libGL,
   wayland,
   libxkbcommon,
   fontconfig,
   freetype,
   vulkan-loader,
   libpulseaudio,
-  pam,
+  linux-pam,
   dbus,
   openssl,
   zstd,
@@ -45,6 +47,7 @@ let
     libxkbcommon
     vulkan-loader
     fontconfig
+    libGL # wgpu's GL fallback (libEGL)
   ];
 
   commonArgs = {
@@ -58,6 +61,7 @@ let
       clang
       mold
       patchelf
+      installShellFiles
     ];
     buildInputs = [
       wayland
@@ -66,7 +70,7 @@ let
       freetype
       vulkan-loader
       libpulseaudio
-      pam
+      linux-pam
       dbus
       openssl
       zstd
@@ -79,13 +83,21 @@ let
 in
 craneLib.buildPackage (commonArgs // {
   inherit cargoArtifacts;
+
+  # Tests (gpui, wayland, PAM) need a display or a session; they run in the dev shell.
   doCheck = false;
 
+  # `rice` itself dlopens nothing; the shell and the lock screen do.
   postFixup = ''
-    for bin in $out/bin/*; do
-      [ -f "$bin" ] && [ -x "$bin" ] || continue
-      patchelf --add-rpath ${lib.makeLibraryPath dlopenLibs} "$bin" 2>/dev/null || true
-    done
+    patchelf --add-rpath ${lib.makeLibraryPath dlopenLibs} $out/bin/rice-shell $out/bin/rice-lock
+  '';
+
+  # Completions come from the binary itself (clap_complete).
+  postInstall = ''
+    installShellCompletion --cmd rice \
+      --bash <($out/bin/rice completions bash) \
+      --zsh <($out/bin/rice completions zsh) \
+      --fish <($out/bin/rice completions fish)
   '';
 
   meta = {

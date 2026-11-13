@@ -17,6 +17,7 @@ pub mod frame;
 mod ipc;
 mod overlay;
 mod panel;
+mod power;
 mod shell;
 mod signals;
 mod surfaces;
@@ -151,6 +152,9 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
             })
             .detach();
 
+            if options.services {
+                power::wire(&services, shell.downgrade(), cx);
+            }
             if let Some(server) = server {
                 ipc::serve(server, shell.downgrade(), cx);
             }
@@ -234,6 +238,10 @@ fn start_services(enabled: bool, cx: &mut App) -> Services {
             logind: idle(rice_svc_logind::Handle::disconnected(), cx),
             clipboard: idle(rice_svc_clipboard::Handle::disconnected(), cx),
             mpris: idle(rice_svc_mpris::Handle::disconnected(), cx),
+            idle: idle(rice_svc_idle::Handle::disconnected(), cx),
+            nightlight: idle(rice_svc_nightlight::Handle::disconnected(), cx),
+            brightness: idle(rice_svc_brightness::Handle::disconnected(), cx),
+            polkit: idle(rice_svc_polkit::Handle::disconnected(), cx),
         };
     }
     Services {
@@ -245,5 +253,9 @@ fn start_services(enabled: bool, cx: &mut App) -> Services {
         logind: start_service(rice_svc_logind::start, cx),
         clipboard: start_service(rice_svc_clipboard::start, cx),
         mpris: start_service(rice_svc_mpris::start, cx),
+        idle: start_service(rice_svc_idle::start, cx),
+        nightlight: start_service(rice_svc_nightlight::start, cx),
+        brightness: start_service(rice_svc_brightness::start, cx),
+        polkit: start_service(rice_svc_polkit::start, cx),
     }
 }

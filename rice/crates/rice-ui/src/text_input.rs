@@ -79,6 +79,75 @@ pub enum TextInputEvent {
 
 impl EventEmitter<TextInputEvent> for TextInput {}
 
+/// What a masked [`TextInput`] shows for each character of its secret.
+pub const MASK_CHAR: char = '•';
+const MASK_LEN: usize = MASK_CHAR.len_utf8();
+
+/// The secret of a masked [`TextInput`] (a password). Lives only in a
+/// [`zeroize::Zeroizing`] buffer: every edit builds a fresh exact-size buffer and the old
+/// one is wiped, so no stale copy stays on the heap. Deliberately neither `Debug` nor
+/// `Clone`; the only way out is [`MaskedText::take`].
+pub struct MaskedText {
+    secret: zeroize::Zeroizing<String>,
+    chars: usize,
+}
+
+impl Default for MaskedText {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MaskedText {
+    pub fn new() -> Self {
+        Self { secret: zeroize::Zeroizing::new(String::new()), chars: 0 }
+    }
+
+    /// Number of characters (= bullets shown).
+    pub fn len_chars(&self) -> usize {
+        self.chars
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.chars == 0
+    }
+
+    /// The text shown instead of the secret: one [`MASK_CHAR`] per character.
+    pub fn display(&self) -> String {
+        MASK_CHAR.to_string().repeat(self.chars)
+    }
+
+    /// Replace the characters `chars` (char indices, clamped) with `insert`.
+    pub fn splice(&mut self, chars: Range<usize>, insert: &str) {
+        let byte = |ci: usize| self.secret.char_indices().nth(ci).map(|(i, _)| i).unwrap_or(self.secret.len());
+        let end = chars.end.min(self.chars);
+        let start = chars.start.min(end);
+        let (a, b) = (byte(start), byte(end));
+        let mut next = zeroize::Zeroizing::new(String::with_capacity(self.secret.len() - (b - a) + insert.len()));
+        next.push_str(&self.secret[..a]);
+        next.push_str(insert);
+        next.push_str(&self.secret[b..]);
+        self.chars = self.chars - (end - start) + insert.chars().count();
+        self.secret = next; // the old buffer is wiped on drop
+    }
+
+    /// Move the secret out, leaving this empty.
+    pub fn take(&mut self) -> zeroize::Zeroizing<String> {
+        self.chars = 0;
+        std::mem::replace(&mut self.secret, zeroize::Zeroizing::new(String::new()))
+    }
+
+    /// Wipe the secret.
+    pub fn clear(&mut self) {
+        drop(self.take());
+    }
+}
+
+/// Display byte range of a masked field → char range of its secret.
+fn masked_chars(range: &Range<usize>) -> Range<usize> {
+    range.start / MASK_LEN..range.end / MASK_LEN
+}
+
 pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
@@ -92,6 +161,8 @@ pub struct TextInput {
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    /// `Some` in masked (password) mode: the real text; `content` then holds only bullets.
+    masked: Option<MaskedText>,
 }
 
 impl TextInput {
@@ -107,16 +178,87 @@ impl TextInput {
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
+            masked: None,
         }
     }
 
+    /// The text. In masked mode this is the bullets that are shown, never the secret
+    /// (use [`Self::take_secret`]).
     pub fn text(&self) -> &str {
         &self.content
     }
 
-    /// Replace the text and put the cursor at the end. Does not emit `Changed`.
+    /// Masked (password) mode: typed text goes into a wiped-on-drop [`MaskedText`], the
+    /// field renders one [`MASK_CHAR`] per character, and [`Self::text`], the input method
+    /// / accessibility (`text_for_range`) and copy / cut only ever see the bullets. No
+    /// IME pre-edit. Switching the mode clears the field.
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+        self.masked = masked.then(MaskedText::new);
+        self.content = "".into();
+        self.protected_suffix = 0;
+        self.selected_range = 0..0;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        cx.notify();
+    }
+
+    pub fn is_masked(&self) -> bool {
+        self.masked.is_some()
+    }
+
+    /// Move the text out and clear the field. Masked: the secret itself (never copied);
+    /// unmasked: a copy (the field's own string cannot be wiped).
+    pub fn take_secret(&mut self, cx: &mut Context<Self>) -> zeroize::Zeroizing<String> {
+        let out = match &mut self.masked {
+            Some(m) => m.take(),
+            None => zeroize::Zeroizing::new(self.content.to_string()),
+        };
+        self.clear(cx);
+        out
+    }
+
+    /// Empty the field (wiping a masked secret). Does not emit `Changed`.
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        if let Some(m) = &mut self.masked {
+            m.clear();
+        }
+        self.content = "".into();
+        self.protected_suffix = 0;
+        self.selected_range = 0..0;
+        self.selection_reversed = false;
+        self.marked_range = None;
+        cx.notify();
+    }
+
+    /// Replace `range` (bytes of `content`) with `new_text`; returns the byte length the
+    /// insertion has in `content`.
+    fn splice_content(&mut self, range: Range<usize>, new_text: &str) -> usize {
+        match &mut self.masked {
+            Some(m) => {
+                m.splice(masked_chars(&range), new_text);
+                self.content = m.display().into();
+                new_text.chars().count() * MASK_LEN
+            }
+            None => {
+                self.content = (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
+                new_text.len()
+            }
+        }
+    }
+
+    /// Replace the text and put the cursor at the end. Does not emit `Changed`. In masked
+    /// mode the text becomes the secret — but the `SharedString` passed in cannot be
+    /// wiped, so only ever pass `""` there (or use [`Self::clear`]).
     pub fn set_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.content = text.into();
+        let text: SharedString = text.into();
+        self.content = match &mut self.masked {
+            Some(m) => {
+                m.clear();
+                m.splice(0..0, &text);
+                m.display().into()
+            }
+            None => text,
+        };
         self.protected_suffix = 0;
         let end = self.content.len();
         self.selected_range = end..end;
@@ -151,6 +293,9 @@ impl TextInput {
 
     /// Make the last `bytes` of the text read-only (e.g. `.md` during rename).
     pub fn set_protected_suffix(&mut self, bytes: usize, cx: &mut Context<Self>) {
+        if self.masked.is_some() {
+            return;
+        }
         self.protected_suffix = bytes.min(self.content.len());
         let max = self.editable_len();
         self.selected_range = self.selected_range.start.min(max)..self.selected_range.end.min(max);
@@ -273,19 +418,22 @@ impl TextInput {
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-            self.replace_text_in_range(None, &text.replace("\n", " "), window, cx);
+            let text = zeroize::Zeroizing::new(text);
+            let flat = zeroize::Zeroizing::new(text.replace("\n", " "));
+            self.replace_text_in_range(None, &flat, window, cx);
         }
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        // A masked field never gives its text away (the bullets are useless anyway).
+        if !self.selected_range.is_empty() && self.masked.is_none() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
         }
     }
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty() {
+        if !self.selected_range.is_empty() && self.masked.is_none() {
             cx.write_to_clipboard(ClipboardItem::new_string(
                 self.content[self.selected_range.clone()].to_string(),
             ));
@@ -447,10 +595,8 @@ impl EntityInputHandler for TextInput {
         let max = self.editable_len();
         let range = range.start.min(max)..range.end.min(max);
 
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
-        self.selected_range = range.start + new_text.len()..range.start + new_text.len();
+        let inserted = self.splice_content(range.clone(), new_text);
+        self.selected_range = range.start + inserted..range.start + inserted;
         self.marked_range.take();
         cx.emit(TextInputEvent::Changed);
         cx.notify();
@@ -464,6 +610,12 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.masked.is_some() {
+            // No pre-edit in a password field: only committed text (via
+            // `replace_text_in_range`) reaches the secret.
+            self.marked_range = None;
+            return;
+        }
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -472,9 +624,7 @@ impl EntityInputHandler for TextInput {
         let max = self.editable_len();
         let range = range.start.min(max)..range.end.min(max);
 
-        self.content =
-            (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
-                .into();
+        self.splice_content(range.clone(), new_text);
         if !new_text.is_empty() {
             self.marked_range = Some(range.start..range.start + new_text.len());
         } else {
@@ -736,5 +886,53 @@ impl Render for TextInput {
 impl Focusable for TextInput {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus_handle.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn take(m: &mut MaskedText) -> String {
+        m.take().to_string()
+    }
+
+    #[test]
+    fn masked_text_edits_by_character() {
+        let mut m = MaskedText::new();
+        m.splice(0..0, "hunter");
+        m.splice(6..6, "2");
+        assert_eq!((m.len_chars(), m.display()), (7, "•••••••".to_string()));
+        // multi-byte characters count once
+        m.splice(0..1, "Ĥ");
+        m.splice(1..3, "ü");
+        assert_eq!(m.len_chars(), 6);
+        // out-of-range ranges are clamped
+        m.splice(5..99, "!");
+        assert_eq!(take(&mut m), "Ĥüter!");
+        assert!(m.is_empty());
+        assert_eq!(m.display(), "");
+    }
+
+    #[test]
+    fn masked_ranges_map_bullets_to_chars() {
+        let shown = MASK_CHAR.to_string().repeat(4);
+        assert_eq!(shown.len(), 4 * MASK_LEN);
+        assert_eq!(masked_chars(&(0..shown.len())), 0..4);
+        assert_eq!(masked_chars(&(MASK_LEN..3 * MASK_LEN)), 1..3);
+        assert_eq!(masked_chars(&(2 * MASK_LEN..2 * MASK_LEN)), 2..2);
+    }
+
+    #[test]
+    fn take_leaves_nothing_and_clear_wipes() {
+        let mut m = MaskedText::new();
+        m.splice(0..0, "secret");
+        let out = m.take();
+        assert_eq!(out.as_str(), "secret");
+        assert_eq!(m.len_chars(), 0);
+        m.splice(0..0, "again");
+        m.clear();
+        assert!(m.is_empty());
+        assert_eq!(take(&mut m), "");
     }
 }

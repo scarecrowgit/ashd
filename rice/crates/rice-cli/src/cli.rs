@@ -7,7 +7,10 @@ use clap::{
     Args, Parser, Subcommand, ValueEnum,
     builder::{PossibleValuesParser, TypedValueParser as _},
 };
-use rice_ipc::{CanvasOp, LauncherMode, MediaControl, OsdRequest, PanelOp, Request, ScratchOp, VolumeChange};
+use rice_ipc::{
+    CanvasOp, CaptureMode, LauncherMode, MediaControl, OsdRequest, PanelOp, RecordOp, Request, ScratchOp,
+    ScreenshotRequest, VolumeChange,
+};
 use rice_tokens::ThemeName;
 
 #[derive(Parser, Debug)]
@@ -100,6 +103,18 @@ pub enum Cmd {
         #[command(flatten)]
         panel: PanelArgs,
     },
+    /// Open the screenshot / recording overlay (region, window or output).
+    Screenshot {
+        #[command(flatten)]
+        what: ScreenshotArgs,
+        #[command(flatten)]
+        panel: PanelArgs,
+    },
+    /// Control the running screen recording.
+    Record {
+        #[arg(value_enum)]
+        op: RecordArg,
+    },
     /// Change a value and show the OSD.
     Osd {
         #[command(subcommand)]
@@ -144,6 +159,45 @@ pub enum Cmd {
     QuitShell,
     /// Print shell completions.
     Completions { shell: clap_complete::Shell },
+}
+
+/// `rice screenshot` mode flags (at most one) and `--record`.
+#[derive(Args, Clone, Copy, Debug)]
+pub struct ScreenshotArgs {
+    /// Start in region mode (drag a rectangle).
+    #[arg(long, conflicts_with_all = ["window", "output"])]
+    pub region: bool,
+    /// Start in window mode (click the window).
+    #[arg(long, conflicts_with = "output")]
+    pub window: bool,
+    /// Start in output mode (the whole screen).
+    #[arg(long)]
+    pub output: bool,
+    /// Record a video instead of taking a picture.
+    #[arg(long)]
+    pub record: bool,
+}
+
+impl ScreenshotArgs {
+    fn mode(self) -> Option<CaptureMode> {
+        if self.region {
+            Some(CaptureMode::Region)
+        } else if self.window {
+            Some(CaptureMode::Window)
+        } else if self.output {
+            Some(CaptureMode::Output)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum RecordArg {
+    /// Stop the running recording.
+    Stop,
+    /// Stop the running recording, else open the overlay in "Record".
+    Toggle,
 }
 
 /// Media keys (bind XF86AudioPlay / Next / Prev / Stop to these).
@@ -296,6 +350,13 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
             MediaCmd::Stop => MediaControl::Stop,
         }),
         Cmd::Theme { cmd: ThemeCmd::Pick(p) } => Request::ThemeSwitcher { op: p.op() },
+        Cmd::Screenshot { what, panel } => {
+            Request::Screenshot(ScreenshotRequest { mode: what.mode(), record: what.record, op: panel.op() })
+        }
+        Cmd::Record { op } => Request::Record(match op {
+            RecordArg::Stop => RecordOp::Stop,
+            RecordArg::Toggle => RecordOp::Toggle,
+        }),
         Cmd::Osd { what } => Request::Osd(match what {
             OsdCmd::Volume { change } if change.trim().eq_ignore_ascii_case("mute") => {
                 OsdRequest::Volume(VolumeChange::Mute)
@@ -415,6 +476,29 @@ mod tests {
         ] {
             assert_eq!(req(&["canvas", arg]), Request::Canvas(op));
         }
+        assert_eq!(req(&["screenshot"]), Request::Screenshot(ScreenshotRequest::default()));
+        assert_eq!(
+            req(&["screenshot", "--region"]),
+            Request::Screenshot(ScreenshotRequest { mode: Some(CaptureMode::Region), ..Default::default() })
+        );
+        assert_eq!(
+            req(&["screenshot", "--window", "--open"]),
+            Request::Screenshot(ScreenshotRequest {
+                mode: Some(CaptureMode::Window),
+                record: false,
+                op: PanelOp::Open
+            })
+        );
+        assert_eq!(
+            req(&["screenshot", "--output", "--record"]),
+            Request::Screenshot(ScreenshotRequest { mode: Some(CaptureMode::Output), record: true, op: PanelOp::Toggle })
+        );
+        assert_eq!(
+            req(&["screenshot", "--record", "--close"]),
+            Request::Screenshot(ScreenshotRequest { mode: None, record: true, op: PanelOp::Close })
+        );
+        assert_eq!(req(&["record", "stop"]), Request::Record(RecordOp::Stop));
+        assert_eq!(req(&["record", "toggle"]), Request::Record(RecordOp::Toggle));
         assert_eq!(req(&["lock"]), Request::Lock);
         assert_eq!(req(&["status"]), Request::Status);
         assert_eq!(req(&["ping"]), Request::Ping);
@@ -449,6 +533,10 @@ mod tests {
             &["canvas", "spin"],
             &["launcher", "--mode", "nope"],
             &["launcher", "--open", "--close"],
+            &["screenshot", "--region", "--window"],
+            &["screenshot", "--window", "--output"],
+            &["record"],
+            &["record", "pause"],
             &["theme", "set"],
             &["theme", "set", "neon"],
             &["completions", "tcsh"],

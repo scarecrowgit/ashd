@@ -6,8 +6,9 @@
 //! Owner: notifications. Not interactive, so nothing here needs `hit_area`: the passive
 //! overlay is click-through.
 //!
-//! Brightness: there is no brightness service in M1, so `Osd(Brightness(..))` answers
-//! `Response::Error("brightness unavailable")` and shows nothing.
+//! Brightness: `Osd(Brightness(delta))` steps all displays through the brightness service and
+//! shows the first display's level (sliders icon, bar, value); with no controllable display
+//! it answers `Response::Error("brightness unavailable")` and shows nothing.
 
 mod model;
 
@@ -23,7 +24,7 @@ use rice_svc_audio::{Device, Target};
 use rice_tokens::{metrics, motion::timing};
 use rice_ui::{Icon, anim, icon, theme};
 
-use model::{Bar, Kind, layout_code, volume_bar};
+use model::{Bar, Kind, brightness_bar, layout_code, volume_bar};
 
 /// If the service has not reported the change this soon, show the OSD anyway (the step may
 /// have been a no-op at a limit, or the service may not be running).
@@ -68,6 +69,7 @@ impl OsdPanel {
         match kind {
             Kind::Volume => snapshot(audio.default_sink()),
             Kind::Mic => snapshot(audio.default_source()),
+            Kind::Brightness => self.ctx.services.brightness.state.read(cx).primary().map(|d| (d.value, false)),
             Kind::Layout { .. } => None,
         }
     }
@@ -156,6 +158,8 @@ impl Panel for OsdPanel {
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.audio.state, |this, _, cx| this.on_audio(cx)).detach();
+        // Same "did the value move" logic as audio: a brightness change reveals the OSD.
+        cx.observe(&ctx.services.brightness.state, |this, _, cx| this.on_audio(cx)).detach();
         cx.observe(&ctx.niri, |this, _, cx| this.on_niri(cx)).detach();
         let layout = ctx.niri.read(cx).current_layout().map(str::to_owned);
         Self { ctx, state: OsdState { layout, ..OsdState::default() } }
@@ -177,7 +181,13 @@ impl Panel for OsdPanel {
                 self.request_change(Kind::Mic, cx);
                 audio.toggle_mute(Target::DefaultSource);
             }
-            OsdRequest::Brightness(_) => return Some(Response::Error("brightness unavailable".into())),
+            OsdRequest::Brightness(d) => {
+                if !self.ctx.services.brightness.state.read(cx).available {
+                    return Some(Response::Error("brightness unavailable".into()));
+                }
+                self.request_change(Kind::Brightness, cx);
+                self.ctx.services.brightness.handle.step(rice_svc_brightness::Target::All, *d);
+            }
         }
         Some(Response::Ok)
     }
@@ -210,7 +220,12 @@ impl OsdPanel {
             Kind::Volume => {
                 let sink = audio.default_sink();
                 let bar = volume_bar(sink.map_or(0.0, |d| d.volume), sink.is_some_and(|d| d.muted), sink.is_some());
-                self.volume_card(base, bar, cx)
+                self.volume_card(base, bar, Icon::Volume, cx)
+            }
+            Kind::Brightness => {
+                let b = self.ctx.services.brightness.state.read(cx);
+                let bar = brightness_bar(b.primary().map_or(0.0, |d| d.value), b.primary().is_some());
+                self.volume_card(base, bar, Icon::Sliders, cx)
             }
             Kind::Mic => {
                 let muted = audio.default_source().is_some_and(|d| d.muted);
@@ -237,7 +252,7 @@ impl OsdPanel {
         }
     }
 
-    fn volume_card(&mut self, base: gpui::Div, bar: Bar, cx: &mut Context<Self>) -> gpui::Div {
+    fn volume_card(&mut self, base: gpui::Div, bar: Bar, ic: Icon, cx: &mut Context<Self>) -> gpui::Div {
         let t = theme(cx).clone();
         // Animate the fill when the value changes while the OSD is up (EASE_STANDARD).
         let (from, to, change) = match self.state.bar {
@@ -273,7 +288,7 @@ impl OsdPanel {
         let value_color = if bar.boost { t.warn } else { t.fg };
         let tint = if bar.muted { t.fg_muted } else { t.fg };
         base.text_color(tint)
-            .child(icon(Icon::Volume, 17.).text_color(tint))
+            .child(icon(ic, 17.).text_color(tint))
             .child(track)
             .child(
                 div()

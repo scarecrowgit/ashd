@@ -2518,6 +2518,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "humantime"
+version = "2.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15cdd26707701c53297e2fa6afb323d55fbc1d0810c3aec078ae3ef0424c3c15"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4906,9 +4912,11 @@ dependencies = [
  "gpui",
  "rice-ipc",
  "rice-shell-core",
- "rice-svc-upower",
+ "rice-svc-logind",
+ "rice-svc-sysinfo",
  "rice-tokens",
  "rice-ui",
+ "tracing",
 ]
 
 [[package]]
@@ -5050,6 +5058,7 @@ dependencies = [
  "rice-ipc",
  "rice-shell-core",
  "rice-svc-audio",
+ "rice-svc-brightness",
  "rice-tokens",
  "rice-ui",
 ]
@@ -5075,7 +5084,9 @@ dependencies = [
  "rice-niri",
  "rice-shell-core",
  "rice-svc-audio",
+ "rice-svc-brightness",
  "rice-svc-logind",
+ "rice-svc-nightlight",
  "rice-tokens",
  "rice-ui",
  "rustix",
@@ -5111,12 +5122,25 @@ dependencies = [
 name = "rice-panel-screenshot"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
+ "chrono",
+ "dirs 6.0.0",
  "gpui",
+ "image",
+ "libc",
+ "pretty_assertions",
  "rice-ipc",
  "rice-niri",
  "rice-shell-core",
  "rice-tokens",
  "rice-ui",
+ "rustix",
+ "serde",
+ "serde_json",
+ "shlex 1.3.0",
+ "tempfile",
+ "tracing",
+ "which",
 ]
 
 [[package]]
@@ -5226,10 +5250,14 @@ dependencies = [
  "rice-niri",
  "rice-svc-apps",
  "rice-svc-audio",
+ "rice-svc-brightness",
  "rice-svc-clipboard",
+ "rice-svc-idle",
  "rice-svc-logind",
  "rice-svc-mpris",
+ "rice-svc-nightlight",
  "rice-svc-notifications",
+ "rice-svc-polkit",
  "rice-svc-sysinfo",
  "rice-tokens",
  "rice-ui",
@@ -5275,6 +5303,17 @@ version = "0.1.0"
 [[package]]
 name = "rice-svc-brightness"
 version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "libc",
+ "rice-tokens",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tracing",
+ "zbus 5.19.0",
+]
 
 [[package]]
 name = "rice-svc-clipboard"
@@ -5298,6 +5337,22 @@ dependencies = [
 [[package]]
 name = "rice-svc-idle"
 version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "humantime",
+ "nix",
+ "rice-niri",
+ "rice-svc-logind",
+ "rice-tokens",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols",
+ "zbus 5.19.0",
+]
 
 [[package]]
 name = "rice-svc-logind"
@@ -5330,6 +5385,20 @@ version = "0.1.0"
 [[package]]
 name = "rice-svc-nightlight"
 version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "chrono",
+ "nix",
+ "rice-tokens",
+ "rustix",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols-wlr",
+]
 
 [[package]]
 name = "rice-svc-notifications"
@@ -5349,6 +5418,18 @@ dependencies = [
 [[package]]
 name = "rice-svc-polkit"
 version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "clap",
+ "futures-lite",
+ "nix",
+ "smol",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "zbus 5.19.0",
+ "zeroize",
+]
 
 [[package]]
 name = "rice-svc-sysinfo"
@@ -5390,6 +5471,7 @@ dependencies = [
  "rice-tokens",
  "rust-embed",
  "unicode-segmentation",
+ "zeroize",
 ]
 
 [[package]]

@@ -15,6 +15,7 @@ in
     ./audio.nix
     ./env.nix
     ./theme.nix
+    ./power.nix
   ];
 
   options.rice = {

@@ -35,6 +35,10 @@ pub struct Services {
     pub logind: Service<rice_svc_logind::LogindState, rice_svc_logind::Handle>,
     pub clipboard: Service<rice_svc_clipboard::ClipboardState, rice_svc_clipboard::Handle>,
     pub mpris: Service<rice_svc_mpris::MprisState, rice_svc_mpris::Handle>,
+    pub idle: Service<rice_svc_idle::IdleState, rice_svc_idle::Handle>,
+    pub nightlight: Service<rice_svc_nightlight::NightlightState, rice_svc_nightlight::Handle>,
+    pub brightness: Service<rice_svc_brightness::BrightnessState, rice_svc_brightness::Handle>,
+    pub polkit: Service<rice_svc_polkit::PolkitState, rice_svc_polkit::Handle>,
 }
 
 /// The open modal: which panel, on which display, anchored where.

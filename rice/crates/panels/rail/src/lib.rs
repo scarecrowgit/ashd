@@ -276,7 +276,7 @@ impl Render for RailPanel {
             div()
                 .id(("rail-ws", id))
                 .relative()
-                .w(t.rail_w)
+                .w_full()
                 .h(px(button_h))
                 .flex()
                 .flex_col()
@@ -300,9 +300,6 @@ impl Render for RailPanel {
 
         let new_ws = div()
             .id("rail-new-workspace")
-            .absolute()
-            .bottom(px(geom::NEW_BUTTON_BOTTOM))
-            .left((t.rail_w - px(geom::NEW_BUTTON)) / 2.)
             .size(px(geom::NEW_BUTTON))
             .flex()
             .items_center()
@@ -348,13 +345,14 @@ impl Render for RailPanel {
                 div()
                     .absolute()
                     .left_0()
+                    .right_0()
                     .top(px(geom::BUTTONS_TOP))
                     .flex()
                     .flex_col()
                     .gap(px(geom::BUTTON_GAP))
                     .children(buttons),
             )
-            .child(new_ws)
+            .child(div().absolute().left_0().right_0().bottom(px(geom::NEW_BUTTON_BOTTOM)).flex().justify_center().child(new_ws))
     }
 }
 

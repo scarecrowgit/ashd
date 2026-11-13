@@ -1,6 +1,6 @@
 [package]
 name = "rice-panel-battery"
-description = "Low-battery dialog"
+description = "Critical-battery dialog"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,5 +14,7 @@ gpui.workspace = true
 rice-ui.workspace = true
 rice-shell-core.workspace = true
 rice-ipc.workspace = true
-rice-svc-upower.workspace = true
+rice-svc-sysinfo.workspace = true
+rice-svc-logind.workspace = true
 rice-tokens.workspace = true
+tracing.workspace = true

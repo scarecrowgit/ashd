@@ -3,8 +3,8 @@
 
 use pretty_assertions::assert_eq;
 use rice_ipc::{
-    CanvasOp, LauncherMode, MediaControl, OsdRequest, PanelOp, Request, Response, ScratchOp, ShellStatus, SurfaceStatus,
-    ThemeRequest, VolumeChange,
+    CanvasOp, CaptureMode, LauncherMode, MediaControl, OsdRequest, PanelOp, RecordOp, Request, Response, ScratchOp,
+    ScreenshotRequest, ShellStatus, SurfaceStatus, ThemeRequest, VolumeChange,
 };
 use rice_tokens::ThemeName;
 
@@ -71,6 +71,17 @@ fn all_requests() -> Vec<(Request, String)> {
     ] {
         v.push((Request::MediaControl(c), format!(r#"{{"media-control":"{name}"}}"#)));
     }
+    for (mode, name) in [(CaptureMode::Region, "region"), (CaptureMode::Window, "window"), (CaptureMode::Output, "output")] {
+        for (record, op, op_name) in [(false, PanelOp::Toggle, "toggle"), (true, PanelOp::Open, "open"), (false, PanelOp::Close, "close")] {
+            v.push((
+                Request::Screenshot(ScreenshotRequest { mode: Some(mode), record, op }),
+                format!(r#"{{"screenshot":{{"mode":"{name}","record":{record},"op":"{op_name}"}}}}"#),
+            ));
+        }
+    }
+    v.push((Request::Screenshot(ScreenshotRequest::default()), r#"{"screenshot":{"record":false,"op":"toggle"}}"#.into()));
+    v.push((Request::Record(RecordOp::Stop), r#"{"record":"stop"}"#.into()));
+    v.push((Request::Record(RecordOp::Toggle), r#"{"record":"toggle"}"#.into()));
     for name in ThemeName::ALL {
         v.push((Request::Theme(ThemeRequest::Set(name)), format!(r#"{{"theme":{{"set":"{name}"}}}}"#)));
     }

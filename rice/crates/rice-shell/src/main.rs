@@ -54,6 +54,7 @@ fn main() -> anyhow::Result<()> {
             .register::<rice_panel_strip_header::StripHeaderPanel>()
             .register::<rice_panel_canvas_hud::CanvasHudPanel>()
             .register::<rice_panel_minimap::MinimapPanel>()
+            .register::<rice_panel_screenshot::ScreenshotHudPanel>()
             // modal overlay (singletons)
             .register::<rice_panel_launcher::LauncherPanel>()
             .register::<rice_panel_quick_settings::QuickSettingsPanel>()

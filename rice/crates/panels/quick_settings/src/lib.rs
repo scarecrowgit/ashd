@@ -11,11 +11,15 @@
 //! This crate also hosts what the session panel shares with it: [`power`] (countdown +
 //! session buttons), [`identity`] (`user@host`, uptime strings) and [`themes`].
 
+mod display;
 pub mod identity;
 pub mod power;
 pub mod themes;
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use gpui::{
     AnimationExt as _, App, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
@@ -48,6 +52,12 @@ pub struct QuickSettingsPanelState {
     uptime_fallback: Option<Duration>,
     pending_sink: Option<(f32, Instant)>,
     pending_source: Option<(f32, Instant)>,
+    /// Night light section expanded (temperature slider, mode selector).
+    night_open: bool,
+    /// Temperature slider position the user just set (0..=1).
+    pending_temp: Option<(f32, Instant)>,
+    /// Brightness the user just set, by display id.
+    pending_brightness: HashMap<String, (f32, Instant)>,
     pub countdown: Entity<PowerCountdown>,
 }
 
@@ -65,6 +75,8 @@ impl Panel for QuickSettingsPanel {
         cx.observe(&ctx.services.notifications.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.logind.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.nightlight.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.brightness.state, |_, _, cx| cx.notify()).detach();
         let countdown = cx.new(|cx| PowerCountdown::new(ctx.clone(), false, cx));
         cx.observe(&countdown, |_, _, cx| cx.notify()).detach();
         let state = QuickSettingsPanelState {
@@ -76,6 +88,9 @@ impl Panel for QuickSettingsPanel {
             uptime_fallback: None,
             pending_sink: None,
             pending_source: None,
+            night_open: false,
+            pending_temp: None,
+            pending_brightness: HashMap::new(),
             countdown,
         };
         Self { ctx, state }
@@ -93,6 +108,8 @@ impl Panel for QuickSettingsPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.focus.focus(window, cx);
+        // Re-read the displays (rate-limited in the service) in case a monitor's own buttons were used.
+        self.ctx.services.brightness.handle.refresh();
         self.state.identity = Identity::current();
         // Uptime fallback + inhibitors are read off the main thread.
         let task = cx.background_executor().spawn(async { read_proc_uptime() });
@@ -111,6 +128,9 @@ impl Panel for QuickSettingsPanel {
         self.state.countdown.update(cx, |c, cx| c.reset(cx));
         self.state.pending_sink = None;
         self.state.pending_source = None;
+        self.state.pending_temp = None;
+        self.state.pending_brightness.clear();
+        self.state.night_open = false;
     }
 }
 
@@ -320,17 +340,26 @@ impl Render for QuickSettingsPanel {
         let left = left.min(output_w - metrics::QUICK_SETTINGS_W - margin).max(margin);
 
         // ── tiles ──
-        let tiles = div().grid().grid_cols(2).gap(px(6.)).child(
+        let mut tiles = div().grid().grid_cols(2).gap(px(6.)).child(
             tile("tile-dnd", Icon::Pause, "Do not disturb", if dnd { "on" } else { "off" }, dnd, cx).on_click({
                 let notifications = self.ctx.services.notifications.handle.clone();
                 move |_, _, _| notifications.set_dnd(!dnd)
             }),
         );
+        if let Some(night) = self.night_light_tile(cx) {
+            tiles = tiles.child(night);
+        }
         // (Network tile: the sysinfo service exposes no network summary yet — hidden.
-        //  Wi-Fi / Bluetooth / Night light arrive with their services.)
+        //  Wi-Fi / Bluetooth arrive with their services.)
 
         // ── audio ──
         let mut card = div().p(px(14.)).flex().flex_col().gap(px(12.)).child(tiles);
+        if let Some(section) = self.night_light_section(window, cx) {
+            card = card.child(section);
+        }
+        // Brightness rows go right after the output volume (det-06); without a sink they
+        // follow the audio block.
+        let mut brightness = Some(self.brightness_rows(window, cx));
         if audio.available {
             if let Some(sink) = audio.default_sink() {
                 let v = effective(sink.volume, self.state.pending_sink);
@@ -345,6 +374,9 @@ impl Render for QuickSettingsPanel {
                     cx,
                 );
                 card = card.child(row);
+                if let Some(rows) = brightness.take() {
+                    card = card.children(rows);
+                }
             }
             if let Some(src) = audio.default_source() {
                 let v = effective(src.volume, self.state.pending_source);
@@ -386,6 +418,10 @@ impl Render for QuickSettingsPanel {
                     .child(icon(Icon::VolumeMute, 15.).text_color(t.fg_muted))
                     .child(label("audio unavailable · no pulse server", cx)),
             );
+        }
+
+        if let Some(rows) = brightness.take() {
+            card = card.children(rows);
         }
 
         // ── theme row ──

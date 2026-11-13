@@ -329,7 +329,7 @@ impl ClipboardPanel {
                             .on_click(cx.listener(|this, _, _, cx| this.remove_selected(cx))),
                     ),
             )
-            .children(self.status_line(t, cx))
+            .children(self.status_line(id, t, cx))
     }
 
     /// Thumbnail fitted into 286×160 over a checkerboard.
@@ -427,10 +427,10 @@ impl ClipboardPanel {
     }
 
     /// The newest save result or service note of this opening.
-    fn status_line(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    fn status_line(&self, entry_id: u64, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         const NOTE_LIFETIME_MS: u64 = 5 * 60 * 1000;
         let st = self.state(cx);
-        let save = st.last_save.as_ref().filter(|s| s.seq > self.seen_seq);
+        let save = st.last_save.as_ref().filter(|s| s.seq > self.seen_seq && s.id == entry_id);
         let note = st.note.as_ref().filter(|n| now_ms().saturating_sub(n.at_ms) < NOTE_LIFETIME_MS);
         // (heading, text, is error): the newer of the save result and the service note
         let (heading, text, error) = match (save, note) {

@@ -16,3 +16,4 @@ rice-shell-core.workspace = true
 rice-ipc.workspace = true
 rice-tokens.workspace = true
 rice-svc-audio.workspace = true
+rice-svc-brightness.workspace = true

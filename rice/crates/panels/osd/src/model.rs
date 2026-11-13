@@ -9,6 +9,8 @@ pub enum Kind {
     Mic,
     /// Keyboard layout chip + name.
     Layout { name: String },
+    /// First display's brightness: sliders icon, bar, value (det-06 "brightness").
+    Brightness,
 }
 
 /// The 150 % ceiling of the audio service (`rice_svc_audio::MAX_VOLUME`).
@@ -44,6 +46,18 @@ pub fn volume_bar(volume: f32, muted: bool, has_device: bool) -> Bar {
             (_, true) => "mute".into(),
             _ => pct.to_string(),
         },
+    }
+}
+
+/// The brightness bar: `level` 0..=1 fills the track, the value is the whole percent.
+pub fn brightness_bar(level: f32, has_display: bool) -> Bar {
+    let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { 0.0 };
+    Bar {
+        fill: level,
+        tick: None,
+        muted: false,
+        boost: false,
+        text: if has_display { ((level * 100.0).round() as i32).to_string() } else { "--".into() },
     }
 }
 
@@ -117,6 +131,16 @@ mod tests {
         assert_eq!(volume_bar(0.0, false, false).text, "--");
         assert_eq!(volume_bar(f32::NAN, false, true).fill, 0.0);
         assert_eq!(volume_bar(-1.0, false, true).fill, 0.0);
+    }
+
+    #[test]
+    fn brightness_bar_is_a_plain_percentage() {
+        let b = brightness_bar(0.4, true);
+        assert_eq!((b.fill, b.tick, b.muted, b.boost, b.text.as_str()), (0.4, None, false, false, "40"));
+        assert_eq!(brightness_bar(1.7, true).text, "100");
+        assert_eq!(brightness_bar(-1.0, true).fill, 0.0);
+        assert_eq!(brightness_bar(f32::NAN, true).text, "0");
+        assert_eq!(brightness_bar(0.5, false).text, "--");
     }
 
     #[test]

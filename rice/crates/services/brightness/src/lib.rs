@@ -398,6 +398,14 @@ mod tests {
         }
     }
 
+    fn lvl(s: &BrightnessState, i: usize) -> f32 {
+        s.displays.get(i).map_or(f32::NAN, |d| d.value)
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
     fn recording(kind: BackendKind, ids: &[(&str, f32)], interval_ms: u64) -> (Box<dyn Backend>, Arc<Mutex<Log>>) {
         let log = Arc::new(Mutex::new(Log::default()));
         (
@@ -452,16 +460,16 @@ mod tests {
         assert!((s.displays[0].value - 0.40).abs() < 1e-6);
 
         h.step(Target::Display("fake:0".into()), 10);
-        wait_for(&rx, "step", |s| (s.displays[0].value - 0.50).abs() < 1e-6 && (s.displays[1].value - 0.70).abs() < 1e-6);
+        wait_for(&rx, "step", |s| near(lvl(s, 0), 0.50) && near(lvl(s, 1), 0.70));
         h.set(Target::All, 0.25);
-        wait_for(&rx, "set all", |s| s.displays.iter().all(|d| (d.value - 0.25).abs() < 1e-6));
+        wait_for(&rx, "set all", |s| !s.displays.is_empty() && s.displays.iter().all(|d| near(d.value, 0.25)));
         h.step(Target::All, -50);
-        let s = wait_for(&rx, "clamped", |s| s.displays.iter().all(|d| d.value == 0.0));
+        let s = wait_for(&rx, "clamped", |s| !s.displays.is_empty() && s.displays.iter().all(|d| d.value == 0.0));
         assert_eq!(s.primary().unwrap().id, "fake:0");
         h.set(Target::All, f32::NAN);
         h.set(Target::Display("nope".into()), 0.9);
         h.set(Target::All, 7.0);
-        wait_for(&rx, "clamped high", |s| s.displays.iter().all(|d| d.value == 1.0));
+        wait_for(&rx, "clamped high", |s| !s.displays.is_empty() && s.displays.iter().all(|d| d.value == 1.0));
     }
 
     #[test]
@@ -483,7 +491,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         // the UI sees every value at once
-        let s = wait_for(&rx, "ui value", |s| (s.displays[0].value - 0.69).abs() < 1e-6);
+        let s = wait_for(&rx, "ui value", |s| near(lvl(s, 0), 0.69));
         assert_eq!(s.displays[0].backend, BackendKind::Ddc);
         // the hardware gets the final value after the interval
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -507,7 +515,7 @@ mod tests {
         wait_for(&rx, "listed", |s| s.available);
         log.lock().unwrap().fail_sets = true;
         h.set(Target::All, 0.9);
-        wait_for(&rx, "reverted", |s| (s.displays[0].value - 0.3).abs() < 1e-6 && log.lock().unwrap().reads > 0);
+        wait_for(&rx, "reverted", |s| near(lvl(s, 0), 0.3) && log.lock().unwrap().reads > 0);
     }
 
     #[test]
@@ -518,6 +526,6 @@ mod tests {
         let s = wait_for(&rx, "both", |s| s.displays.len() == 2);
         assert_eq!(s.displays.iter().map(|d| d.backend).collect::<Vec<_>>(), [BackendKind::Backlight, BackendKind::Ddc]);
         h.step(Target::All, 10);
-        wait_for(&rx, "both stepped", |s| (s.displays[0].value - 0.6).abs() < 1e-6 && (s.displays[1].value - 0.9).abs() < 1e-6);
+        wait_for(&rx, "both stepped", |s| near(lvl(s, 0), 0.6) && near(lvl(s, 1), 0.9));
     }
 }

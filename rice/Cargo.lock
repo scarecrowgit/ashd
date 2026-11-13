@@ -4796,11 +4796,24 @@ name = "rice-greeter"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "calloop",
  "greetd_ipc",
  "rice-gfx",
  "rice-lockui",
  "rice-tokens",
+ "rustix",
+ "serde",
+ "serde_json",
+ "shlex 1.3.0",
  "smithay-client-toolkit",
+ "smol",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "zbus 5.19.0",
  "zeroize",
 ]
 
@@ -4944,7 +4957,10 @@ dependencies = [
 name = "rice-panel-clipboard"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "dirs 6.0.0",
  "gpui",
+ "nucleo-matcher",
  "rice-ipc",
  "rice-shell-core",
  "rice-svc-clipboard",
@@ -5210,6 +5226,7 @@ dependencies = [
  "rice-niri",
  "rice-svc-apps",
  "rice-svc-audio",
+ "rice-svc-clipboard",
  "rice-svc-logind",
  "rice-svc-mpris",
  "rice-svc-notifications",

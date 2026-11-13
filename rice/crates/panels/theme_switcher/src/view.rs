@@ -26,7 +26,8 @@ impl Render for ThemeSwitcherPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let out = self.ctx.shell.modal_display(cx).map(|d| d.size()).unwrap_or_else(|| size(px(1920.), px(1080.)));
-        let out_w: f32 = out.width.into();
+        let (out_w, out_h): (f32, f32) = (out.width.into(), out.height.into());
+        let max_h = (out_h - 2.0 * MARGIN).max(240.0);
         let width = PANEL_W.min((out_w - 2.0 * MARGIN).max(480.0));
 
         let (pv, fading) = self.preview_now();
@@ -51,6 +52,7 @@ impl Render for ThemeSwitcherPanel {
                     cx.listener(|this, _, window, cx| this.focus.focus(window, cx)),
                 )
                 .w(px(width))
+                .max_h(px(max_h))
                 .p(px(PAD))
                 .flex()
                 .flex_col()
@@ -60,12 +62,16 @@ impl Render for ThemeSwitcherPanel {
                 .child(self.header(&t, cx))
                 .child(
                     div()
+                        .id("theme-switcher-body")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
                         .flex()
                         .flex_col()
                         .gap(px(14.))
-                        .child(cards)
-                        .child(preview(&pv))
-                        .child(self.apply_row(&t, cx)),
+                        .child(cards.flex_none())
+                        .child(preview(&pv).flex_none())
+                        .child(self.apply_row(&t, cx).flex_none()),
                 ),
         )
     }
@@ -73,18 +79,15 @@ impl Render for ThemeSwitcherPanel {
 
 impl ThemeSwitcherPanel {
     fn header(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let shown = ThemeName::ALL[self.desired_preview()];
         let state = match &self.status {
-            Some(Status::Failed(e)) => div().text_color(t.err).child(label(format!("not saved: {e}"), cx).text_color(t.err)),
+            Some(Status::Failed(e)) => div().child(label(format!("not saved: {e}"), cx).text_color(t.err)),
+            // While another card is previewed the hint wins over the last result.
+            _ if shown != self.applied => div().child(label(format!("preview {} · ↵ apply", shown.title()), cx)),
             Some(Status::Applied { theme, files }) => {
                 div().child(label(format!("applied {} · {} files", theme.title(), files), cx))
             }
-            None => {
-                let shown = ThemeName::ALL[self.desired_preview()];
-                div().child(label(
-                    if shown == self.applied { "live preview".to_string() } else { format!("preview {} · ↵ apply", shown.title()) },
-                    cx,
-                ))
-            }
+            None => div().child(label("live preview", cx)),
         };
         div()
             .flex()
@@ -149,9 +152,8 @@ impl ThemeSwitcherPanel {
                     .child(
                         div()
                             .flex()
-                            .text_color(ct.accent)
                             .opacity(if selected { 1.0 } else { 0.0 })
-                            .child(icon(Icon::Check, 13.)),
+                            .child(icon(Icon::Check, 13.).text_color(ct.accent)),
                     ),
             )
             .child(

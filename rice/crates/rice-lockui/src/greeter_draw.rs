@@ -83,7 +83,7 @@ fn auth(g: &GreeterUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f
     let prefix = if ui.host.is_empty() { String::new() } else { format!("{} · ", ui.host.to_uppercase()) };
     let prefix_l = cx.layout(&prefix, &cx.label(c.fg_muted));
     let multi = g.multiple_sessions();
-    let sess_text = format!("{}{}", g.session_name().to_uppercase(), if multi { " ▾" } else { "" });
+    let sess_text = format!("{}{}", g.session_name().to_uppercase(), if multi { " ↕" } else { "" });
     let sess_l = cx.layout(&sess_text, &cx.label(if multi { c.fg } else { c.fg_muted }));
     let name_h = name_l.height();
     let col_h = name_h + L::NAME_COL_GAP + sess_l.height();

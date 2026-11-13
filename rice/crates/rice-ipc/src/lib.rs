@@ -258,6 +258,47 @@ pub enum Request {
     /// Media keys: control the active player; answered even while the popup is closed
     /// (`rice media play-pause|next|previous|stop`).
     MediaControl(MediaControl),
+    /// Screenshot / recording overlay (`rice screenshot [--region|--window|--output]
+    /// [--record]`).
+    Screenshot(ScreenshotRequest),
+    /// Stop (or toggle) the running screen recording (`rice record stop|toggle`).
+    Record(RecordOp),
+}
+
+/// What the screenshot overlay captures.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "kebab-case")]
+pub enum CaptureMode {
+    /// A rectangle the user drags.
+    Region,
+    /// The window under the pointer.
+    Window,
+    /// A whole output.
+    Output,
+}
+
+/// [`Request::Screenshot`]: open the capture overlay (or close / re-aim it).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScreenshotRequest {
+    /// Start in this mode; `None` keeps the last one used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<CaptureMode>,
+    /// Start in "Record" instead of "Shot". While a recording runs, a toggle with
+    /// `record` stops it.
+    #[serde(default)]
+    pub record: bool,
+    #[serde(default)]
+    pub op: PanelOp,
+}
+
+/// [`Request::Record`].
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecordOp {
+    /// Stop the recording (an error if none runs).
+    Stop,
+    /// Stop the recording if one runs, else open the overlay in "Record".
+    Toggle,
 }
 
 impl Request {
@@ -283,6 +324,8 @@ impl Request {
             Self::Lock => "lock",
             Self::Media { .. } => "media",
             Self::MediaControl(_) => "media-control",
+            Self::Screenshot(_) => "screenshot",
+            Self::Record(_) => "record",
         }
     }
 }
@@ -372,6 +415,20 @@ mod tests {
             (Request::Theme(ThemeRequest::Set(ThemeName::Moss)), r#"{"theme":{"set":"moss"}}"#),
             (Request::Scratch(ScratchOp::Toggle), r#"{"scratch":"toggle"}"#),
             (Request::Canvas(CanvasOp::ZoomIn), r#"{"canvas":"zoom-in"}"#),
+            (
+                Request::Screenshot(ScreenshotRequest {
+                    mode: Some(CaptureMode::Region),
+                    record: false,
+                    op: PanelOp::Toggle,
+                }),
+                r#"{"screenshot":{"mode":"region","record":false,"op":"toggle"}}"#,
+            ),
+            (
+                Request::Screenshot(ScreenshotRequest { mode: None, record: true, op: PanelOp::Open }),
+                r#"{"screenshot":{"record":true,"op":"open"}}"#,
+            ),
+            (Request::Record(RecordOp::Stop), r#"{"record":"stop"}"#),
+            (Request::Record(RecordOp::Toggle), r#"{"record":"toggle"}"#),
         ];
         for (req, json) in cases {
             assert_eq!(serde_json::to_string(&req).unwrap(), json);
@@ -381,6 +438,14 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Request>(r#"{"launcher":{}}"#).unwrap(),
             Request::Launcher { op: PanelOp::Toggle, mode: None }
+        );
+        assert_eq!(
+            serde_json::from_str::<Request>(r#"{"screenshot":{}}"#).unwrap(),
+            Request::Screenshot(ScreenshotRequest::default())
+        );
+        assert_eq!(
+            serde_json::from_str::<Request>(r#"{"screenshot":{"mode":"output"}}"#).unwrap(),
+            Request::Screenshot(ScreenshotRequest { mode: Some(CaptureMode::Output), ..Default::default() })
         );
         assert_eq!(serde_json::to_string(&Response::Ok).unwrap(), r#""ok""#);
         assert_eq!(serde_json::to_string(&Response::error("x")).unwrap(), r#"{"error":"x"}"#);

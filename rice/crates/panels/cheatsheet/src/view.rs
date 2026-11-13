@@ -17,8 +17,8 @@ use crate::{
 };
 
 /// Panel width. The mock's panel is 724 wide for its short labels; the project's real binds
-/// ("Move column to workspace down" + four chips) need three columns of ~340.
-pub const PANEL_W: f32 = 1120.0;
+/// ("Move column to workspace down" + four chips) need three columns of ~365.
+pub const PANEL_W: f32 = 1200.0;
 /// Space kept free around the panel on every side.
 const MARGIN: f32 = 32.0;
 const PAD: f32 = 20.0;
@@ -38,6 +38,10 @@ impl Render for CheatsheetPanel {
             1
         };
         let body = self.body(&t, columns, cx);
+        // Keep the height of the unfiltered content while filtering, so the centred panel
+        // does not jump with every keystroke (never more than fits on the output).
+        let head = 30.0 + 16.0 + 2.0 * PAD + 2.0;
+        let stable_h = self.unfiltered_height(columns).min(max_h - head).max(0.0);
 
         div().size_full().flex().items_center().justify_center().child(
             overlay_panel(cx)
@@ -65,7 +69,7 @@ impl Render for CheatsheetPanel {
                     div()
                         .id("cheatsheet-body")
                         .flex_1()
-                        .min_h_0()
+                        .min_h(px(stable_h))
                         .overflow_y_scroll()
                         .track_scroll(&self.scroll)
                         .child(body),
@@ -106,6 +110,17 @@ impl CheatsheetPanel {
             .child(div().flex_1())
             .child(field)
             .child(self.mode_control(t, cx))
+    }
+
+    /// Height of the tallest column with no filter applied (current mode).
+    fn unfiltered_height(&self, columns: usize) -> f32 {
+        let Load::Ready(sections) = &self.load else { return 0.0 };
+        let all = keys::visible(sections, self.mode, "");
+        let heights: Vec<f32> = all.iter().map(|(_, rows)| keys::section_height(rows.len())).collect();
+        keys::masonry(&heights, columns)
+            .iter()
+            .map(|col| col.iter().map(|&i| heights[i]).sum::<f32>() + 20.0 * col.len().saturating_sub(1) as f32)
+            .fold(0.0, f32::max)
     }
 
     /// Scroll / Canvas: 2 px padding and gap, 24 high segments, the active one in the accent.

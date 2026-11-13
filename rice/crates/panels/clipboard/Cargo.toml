@@ -1,6 +1,6 @@
 [package]
 name = "rice-panel-clipboard"
-description = "Clipboard picker"
+description = "Clipboard manager: history list, search, filters and a preview pane."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,3 +16,6 @@ rice-shell-core.workspace = true
 rice-ipc.workspace = true
 rice-svc-clipboard.workspace = true
 rice-tokens.workspace = true
+nucleo-matcher.workspace = true
+chrono.workspace = true
+dirs.workspace = true

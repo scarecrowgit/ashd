@@ -259,9 +259,13 @@ impl CalendarPanel {
                     .min_w_0()
                     .h(px(34.))
                     .flex()
+                    .flex_col()
                     .items_center()
                     .justify_center()
-                    .child(cell_text(model::iso_week(row_start).to_string(), 10., t.fg_muted, cx)),
+                    .gap(px(2.))
+                    .child(cell_text(model::iso_week(row_start).to_string(), 10., t.fg_muted, cx))
+                    // Same footprint as a day cell's event dot, so the baselines agree.
+                    .child(div().h(px(3.)).flex_none()),
             );
             for day in 0..7 {
                 let date = row_start + Duration::days(day);

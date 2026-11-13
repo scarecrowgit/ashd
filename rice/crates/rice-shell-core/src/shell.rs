@@ -33,6 +33,7 @@ pub struct Services {
     pub apps: Service<rice_svc_apps::AppsState, rice_svc_apps::Handle>,
     pub notifications: Service<rice_svc_notifications::NotificationsState, rice_svc_notifications::Handle>,
     pub logind: Service<rice_svc_logind::LogindState, rice_svc_logind::Handle>,
+    pub clipboard: Service<rice_svc_clipboard::ClipboardState, rice_svc_clipboard::Handle>,
     pub mpris: Service<rice_svc_mpris::MprisState, rice_svc_mpris::Handle>,
 }
 

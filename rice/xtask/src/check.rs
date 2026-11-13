@@ -1,9 +1,12 @@
 //! `cargo xtask shot-check`: start `rice-shell` in a nested session, screenshot the output
 //! and assert frame geometry and token colours with pixel probes.
 //!
-//! Geometry comes from the theme's `Shape` (TOKENS.md §6) and the surface table of
-//! ARCHITECTURE.md §11: attached themes have no margin; floating themes inset every
-//! surface by `gap`, and the rail/scratchpad lose `bar_h + 3*gap` of height.
+//! Geometry comes from the theme's `Shape` (TOKENS.md §6) and the desktop boards
+//! (desk-05..09): attached themes have no margin (rail and scratchpad stop above the
+//! full-width bar); floating themes inset every surface by `gap`, the rail loses
+//! `bar_h + 3*gap` of height (it ends `gap` above the bottom row), the scratchpad is full
+//! height (`h - 2*gap`, desk-06 `340 × 1060`), and the bottom row is a 560 status pill
+//! followed by the dock pill(s), not one bordered bar.
 
 use std::{process::ExitCode, time::Duration};
 
@@ -67,7 +70,13 @@ pub struct Layout {
     pub gap: i32,
     pub floating: bool,
     pub rail: Rect,
+    /// The bar surface (full width minus margins).
     pub bar: Rect,
+    /// The status block (attached: inside the bar, right border) / status pill (floating).
+    pub status: Rect,
+    /// Row of the bar used for horizontal border scans: below the rounded corners and
+    /// above the 22px separators.
+    pub probe_y: i32,
     pub scratch: Rect,
 }
 
@@ -77,16 +86,24 @@ pub fn layout_for(t: &Tokens, w: i32, h: i32) -> Layout {
     let rail_w = t.shape.rail_width.round() as i32;
     let bar_h = t.shape.dock_height.round() as i32;
     let scratch_w = metrics::SCRATCH_W.round() as i32;
-    // Bar: L|R|B, margin gap; rail & scratchpad: T|B, margin gap, minus the bar's zone.
+    let status_w = metrics::STATUS_W.round() as i32;
+    // Bar: L|R|B, margin gap, zone bar_h + gap; rail: T|B, margin gap on top only (the
+    // bar's zone ends gap above the bar); scratchpad: attached like the rail, floating
+    // full height (zone -1, margin gap).
     let side_h = h - bar_h - 3 * gap;
+    let scratch_h = if floating { h - 2 * gap } else { side_h };
+    let bar = Rect { x: gap, y: h - gap - bar_h, w: w - 2 * gap, h: bar_h };
+    let radius = t.radius.panel.round() as i32;
     Layout {
         w,
         h,
         gap,
         floating,
         rail: Rect { x: gap, y: gap, w: rail_w, h: side_h },
-        bar: Rect { x: gap, y: h - gap - bar_h, w: w - 2 * gap, h: bar_h },
-        scratch: Rect { x: w - gap - scratch_w, y: gap, w: scratch_w, h: side_h },
+        bar,
+        status: Rect { x: bar.x, y: bar.y, w: status_w, h: bar_h },
+        probe_y: bar.y + 3.max(radius + 2),
+        scratch: Rect { x: w - gap - scratch_w, y: gap, w: scratch_w, h: scratch_h },
     }
 }
 
@@ -251,30 +268,32 @@ pub fn check_image(img: &RgbaImage, lay: &Layout, t: &Tokens, scratch: bool) -> 
         run_len(img, rail.x, ys, 1, 0, bg),
     );
 
-    // bar
-    r.pixel("bar fill = surface", img, bxp, bar.y + 3, &[("surface", surface)]);
-    r.pixel("bar top border", img, bxp, bar.y, &borders);
-    r.pixel("above the bar = bg", img, bxp, bar.y - 1, &[("bg", bg)]);
-    r.eq(
-        format!("bar height measured on column {bxp}"),
-        bar.h,
-        run_len(img, bxp, bar.y + bar.h - 1, 0, -1, bg),
-    );
+    // bar: attached — the full-width bar, probed right of the dock; floating — the status
+    // pill, probed in its empty right part (left of the bell, clear of rounded corners).
+    let st = lay.status;
+    let bx = if lay.floating { st.x + st.w - 20 } else { bxp };
+    r.pixel("bar fill = surface", img, bx, bar.y + 3, &[("surface", surface)]);
+    r.pixel("bar top border", img, bx, bar.y, &borders);
+    r.pixel("above the bar = bg", img, bx, bar.y - 1, &[("bg", bg)]);
+    r.eq(format!("bar height measured on column {bx}"), bar.h, run_len(img, bx, bar.y + bar.h - 1, 0, -1, bg));
 
-    // status block (BarStart): 560 wide, 1px border on its right edge. Floating bars have
-    // a 1px frame of their own, so the block starts one pixel in.
-    let status_w = metrics::STATUS_W.round() as i32;
-    let inset = i32::from(lay.floating);
-    let status_edge = bar.x + inset + status_w - 1;
-    r.pixel("status fill beside border = surface", img, status_edge - 1, bar.y + 3, &[("surface", surface)]);
-    r.pixel("status right border", img, status_edge, bar.y + 3, &borders);
-    let first_border =
-        (bar.x + 1 + inset..bar.x + bar.w).find(|&x| px(img, x, bar.y + 3).is_some_and(|p| p == line || p == frame));
-    r.eq(
-        "status width measured (first border on the bar row)",
-        status_w,
-        first_border.map_or(-1, |x| x - bar.x - inset + 1),
-    );
+    // status block (BarStart): 560 wide, 1px border on its right edge (attached: the
+    // separator to the dock; floating: the pill's own frame).
+    let status_edge = st.x + st.w - 1;
+    let ey = if lay.floating { bar.y + bar.h / 2 } else { bar.y + 3 };
+    r.pixel("status fill beside border = surface", img, status_edge - 1, ey, &[("surface", surface)]);
+    r.pixel("status right border", img, status_edge, ey, &borders);
+    let first_border = (st.x + 1..bar.x + bar.w).find(|&x| px(img, x, lay.probe_y).is_some_and(|p| p == line || p == frame));
+    r.eq("status width measured (first border on the bar row)", st.w, first_border.map_or(-1, |x| x - st.x + 1));
+    if lay.floating {
+        // gap between the status pill and the dock row; the row ends at the main area's
+        // right edge, `gap` left of a shown scratchpad.
+        r.pixel("status/dock gap = bg", img, st.x + st.w + lay.gap / 2, bar.y + bar.h / 2, &[("bg", bg)]);
+        if scratch {
+            r.pixel("dock row/scratchpad gap = bg", img, sc.x - lay.gap / 2, bar.y + bar.h / 2, &[("bg", bg)]);
+            r.pixel("scratchpad beside the bottom row = surface", img, sc.x + sc.w / 2, bar.y + bar.h / 2, &[("surface", surface)]);
+        }
+    }
 
     // scratchpad
     if scratch {
@@ -506,12 +525,14 @@ mod tests {
             fill(img, Rect { x: r.x, y: r.y, w: 1, h: r.h }, line);
             fill(img, Rect { x: r.x + r.w - 1, y: r.y, w: 1, h: r.h }, line);
         };
-        for r in [lay.rail, lay.bar].into_iter().chain(scratch.then_some(lay.scratch)) {
+        // floating: the status pill stands alone (the dock pills are not probed)
+        let bottom = if lay.floating { lay.status } else { lay.bar };
+        for r in [lay.rail, bottom].into_iter().chain(scratch.then_some(lay.scratch)) {
             fill(&mut img, r, surface);
             border(&mut img, r);
         }
-        // status separator
-        fill(&mut img, Rect { x: lay.bar.x + i32::from(lay.floating) + 559, y: lay.bar.y, w: 1, h: lay.bar.h }, line);
+        // status separator (attached) / the pill's right border (floating)
+        fill(&mut img, Rect { x: lay.status.x + 559, y: lay.bar.y, w: 1, h: lay.bar.h }, line);
         // active workspace: a 3x40 accent bar
         fill(&mut img, Rect { x: lay.rail.x + 2, y: lay.rail.y + 70, w: 3, h: 40 }, accent);
         (img, lay)
@@ -529,6 +550,15 @@ mod tests {
         assert_eq!(g(ThemeName::Midnight).rail, Rect { x: 10, y: 10, w: 60, h: 996 });
         assert_eq!(g(ThemeName::Moss).rail, Rect { x: 8, y: 8, w: 64, h: 1004 });
         assert_eq!(g(ThemeName::Dusk).rail, Rect { x: 12, y: 12, w: 92, h: 990 });
+        // desk-06..09: full-height floating scratchpads and the status pills.
+        assert_eq!(g(ThemeName::Ink).scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
+        assert_eq!(g(ThemeName::Midnight).scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
+        assert_eq!(g(ThemeName::Moss).scratch, Rect { x: 1572, y: 8, w: 340, h: 1064 });
+        assert_eq!(g(ThemeName::Dusk).scratch, Rect { x: 1568, y: 12, w: 340, h: 1056 });
+        assert_eq!(g(ThemeName::Ink).status, Rect { x: 10, y: 1018, w: 560, h: 52 });
+        assert_eq!(g(ThemeName::Midnight).status, Rect { x: 10, y: 1016, w: 560, h: 54 });
+        assert_eq!(g(ThemeName::Moss).status, Rect { x: 8, y: 1020, w: 560, h: 52 });
+        assert_eq!(g(ThemeName::Dusk).status, Rect { x: 12, y: 1014, w: 560, h: 54 });
     }
 
     #[test]

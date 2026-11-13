@@ -6,8 +6,8 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
 };
 use rice_ipc::{CanvasOp, PanelOp, Request};
-use rice_shell_core::{Panel, PanelContext, PanelId, Placement, Slot};
-use rice_tokens::metrics;
+use rice_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, frame};
+use rice_tokens::{DockVariant, metrics};
 use rice_ui::{Icon, icon, theme};
 
 use crate::{BoundsStore, caps, geom, ids, is_open, open_look, sep};
@@ -85,7 +85,7 @@ impl Render for BarEndPanel {
                 .flex()
                 .items_center()
                 .gap(px(geom::SEG_ICON_GAP))
-                .rounded(t.radius_control)
+                .rounded(frame::nested_radius(&t))
                 .font_family(t.font_sans.clone())
                 .text_size(px(geom::SEG_TEXT))
                 .font_weight(FontWeight::MEDIUM)
@@ -131,15 +131,39 @@ impl Render for BarEndPanel {
             &t,
         );
 
-        div()
-            .h_full()
-            .pr(px(metrics::BAR_END_INSET - 4.))
-            .flex()
-            .items_center()
-            .gap(px(geom::END_GAP))
-            .child(label)
-            .child(modes)
-            .child(sep(&t))
-            .child(session)
+        match t.dock {
+            // Ash (desk-05 l.1745): "02 code scroll", modes │ session, 14 from the right.
+            DockVariant::Bar => div()
+                .h_full()
+                .pr(px(metrics::BAR_END_INSET - 4.))
+                .flex()
+                .items_center()
+                .gap(px(geom::END_GAP))
+                .child(label)
+                .child(modes)
+                .child(sep(&t))
+                .child(session),
+            // Ink / Moss (desk-06 l.1745): the third pill — modes │ session (the label is in
+            // the launcher pill drawn by the dock).
+            DockVariant::Split => frame::frame_box(&t)
+                .h_full()
+                .px(px(frame::SPLIT_PILL_PAD_X))
+                .flex()
+                .items_center()
+                .gap(px(frame::PILL_GAP))
+                .child(modes)
+                .child(sep(&t))
+                .child(session),
+            // Midnight / Dusk (desk-07 l.1690): the tail of the dock pill (shell-core draws
+            // the pill and the separator before this).
+            DockVariant::Pill => div()
+                .h_full()
+                .flex()
+                .items_center()
+                .gap(px(frame::PILL_GAP))
+                .child(modes)
+                .child(sep(&t))
+                .child(session),
+        }
     }
 }

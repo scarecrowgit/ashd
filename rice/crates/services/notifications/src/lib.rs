@@ -33,7 +33,7 @@ pub const DEFAULT_TIMEOUT_MS: u32 = 6000;
 /// surface that cannot take keyboard input, so a reply field there would be a lie. Turn it
 /// on once the notification centre (a modal, keyboard exclusive) hosts the reply field;
 /// the service side (hint parsing, `NotificationReplied`, [`Handle::reply`]) is complete.
-pub const ADVERTISE_INLINE_REPLY: bool = false;
+pub const ADVERTISE_INLINE_REPLY: bool = true;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Urgency {

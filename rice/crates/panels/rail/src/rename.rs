@@ -27,10 +27,15 @@ struct PendingRename(Option<RenameTarget>);
 
 impl Global for PendingRename {}
 
-/// Open the rename modal for `target`, the card placed at `anchor` (output-local).
+/// Open the rename modal for `target`, the card placed at `anchor` (output-local), on the
+/// display of the rail that was clicked (not necessarily the focused one).
 pub fn begin(target: RenameTarget, anchor: Option<ModalAnchor>, shell: &ShellHandle, cx: &mut App) {
+    let display = target.display;
     cx.set_global(PendingRename(Some(target)));
-    shell.open_modal(RailRenamePanel::ID, anchor, cx);
+    match display {
+        Some(d) => shell.open_modal_on(RailRenamePanel::ID, d, anchor, cx),
+        None => shell.open_modal(RailRenamePanel::ID, anchor, cx),
+    }
 }
 
 pub struct RailRenamePanel {
@@ -91,7 +96,8 @@ impl Render for RailRenamePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let anchor = self.ctx.shell.modal_anchor(Self::ID, cx);
-        let origin = anchor.map(|a| a.origin).unwrap_or(point(t.rail_w + px(geom::FLYOUT_OFFSET_X), px(geom::BUTTONS_TOP)));
+        let origin =
+            anchor.map(|a| a.origin).unwrap_or(point(t.rail_w + px(geom::flyout_offset_x(&t)), px(geom::BUTTONS_TOP)));
         let title = self.target.as_ref().map(|t| workspace_title(t.idx, None)).unwrap_or_default();
         div().size_full().relative().child(
             div()

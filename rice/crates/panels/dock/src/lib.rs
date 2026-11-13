@@ -22,9 +22,10 @@ use rice_niri::{NiriState, niri_ipc::Action};
 use rice_shell_core::{
     ModalAnchor, Panel, PanelContext, PanelId, Placement, Slot,
     apps::{app_for_app_id, app_glyph},
+    frame,
 };
 use rice_svc_apps::App as DesktopApp;
-use rice_tokens::metrics;
+use rice_tokens::{DockVariant, metrics};
 use rice_ui::{
     Icon,
     anim::{EASE_STANDARD, timing, tween},
@@ -42,7 +43,12 @@ pub mod geom {
     /// Launcher glyph 15 in a 36 box (`metrics::DOCK_BUTTON`).
     pub const LAUNCHER_ICON: f32 = 15.0;
     pub const SEP_H: f32 = 24.0;
-    /// App button and its indicator (bottom 2, 4×2 running / 14×2 focused).
+    /// Workspace label in the split dock's launcher pill (desk-06 l.1669): gap 10, index
+    /// mono 11 (name / mode: the label size).
+    pub const LABEL_GAP: f32 = 10.0;
+    pub const LABEL_INDEX_SIZE: f32 = 11.0;
+    /// App button of the Ash bar (split / pill docks: 38, `rice_shell_core::frame::dock_app_size`)
+    /// and its indicator (bottom 2, 4×2 running / 14×2 focused).
     pub const APP: f32 = 34.0;
     pub const IND_H: f32 = 2.0;
     pub const IND_BOTTOM: f32 = 2.0;
@@ -178,6 +184,18 @@ impl DockPanel {
         self.ctx.shell.niri_action(Action::FocusWindow { id: ids[to as usize] }, cx);
     }
 
+    /// (index, name) of the active workspace of this panel's output (focused one if the
+    /// output is unknown) — the split dock's launcher pill shows it.
+    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>)> {
+        let niri = self.ctx.niri.read(cx);
+        let output = self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).and_then(|d| d.output);
+        let ws = match output {
+            Some(o) => niri.active_workspace(&o),
+            None => niri.focused_workspace(),
+        }?;
+        Some((ws.idx, ws.name.clone()))
+    }
+
     fn launcher_anchor(&self, cx: &App) -> Option<ModalAnchor> {
         let b = self.launcher_bounds.get()?;
         let info = self.ctx.shell.display(self.ctx.display.as_ref()?.id, cx)?;
@@ -190,13 +208,17 @@ impl Panel for DockPanel {
     const PLACEMENT: Placement = Placement::Frame(Slot::BarCenter);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        // Re-render only when the dock's inputs change (not on every window move).
+        // Re-render only when the dock's inputs change (not on every window move): windows,
+        // their apps and focus, and (split dock: the launcher pill's label) the active
+        // workspace of this output.
+        type Key = (Vec<(u64, Option<String>, bool)>, Option<(u8, Option<String>)>);
         cx.observe(&ctx.niri, {
-            let mut last: Option<Vec<(u64, Option<String>, bool)>> = None;
-            move |_, niri, cx| {
-                let mut key: Vec<_> =
+            let mut last: Option<Key> = None;
+            move |this: &mut Self, niri, cx| {
+                let mut wins: Vec<_> =
                     niri.read(cx).windows.values().map(|w| (w.id, w.app_id.clone(), w.is_focused)).collect();
-                key.sort_unstable();
+                wins.sort_unstable();
+                let key = (wins, this.workspace(cx));
                 if last.as_ref() != Some(&key) {
                     last = Some(key);
                     cx.notify();
@@ -256,6 +278,7 @@ impl Render for DockPanel {
                 this.ctx.shell.request(Request::Launcher { op: PanelOp::Toggle, mode: None }, anchor, cx);
             }));
 
+        let app_size = frame::dock_app_size(&t);
         let buttons = items.into_iter().enumerate().map(|(ix, item)| {
             let running = !item.windows.is_empty();
             let generation = self.state.indicator.get(&item.key).map(|e| e.1).unwrap_or(0);
@@ -294,7 +317,7 @@ impl Render for DockPanel {
                 .id(("dock-app", ix as u64))
                 .relative()
                 .flex_none()
-                .size(px(geom::APP))
+                .size(px(app_size))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -335,30 +358,84 @@ impl Render for DockPanel {
         });
 
         let has_apps = !pins.is_empty() || self.ctx.niri.read(cx).windows.values().any(|w| w.app_id.is_some());
-        // The centre slot starts after the status block: centre the row on
-        // DOCK_CENTER_X of the output by giving it a box symmetric around that point.
-        let half = px(metrics::DOCK_CENTER_X - metrics::STATUS_W);
-        div().size_full().relative().child(
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left_0()
-                .w(half * 2.)
+        let apps = div().flex().flex_none().items_center().gap(px(geom::APP_GAP)).children(buttons);
+        let sep = || div().flex_none().w(px(1.)).h(px(geom::SEP_H)).bg(t.line);
+        match t.dock {
+            DockVariant::Bar => {
+                // The centre slot starts after the status block: centre the row on
+                // DOCK_CENTER_X of the output by giving it a box symmetric around that point.
+                let half = px(metrics::DOCK_CENTER_X - metrics::STATUS_W);
+                div().size_full().relative().child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left_0()
+                        .w(half * 2.)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap(px(geom::GAP))
+                                .child(launcher)
+                                .when(has_apps, |d| d.child(sep()))
+                                .child(apps),
+                        ),
+                )
+            }
+            // Ink / Moss (desk-06 l.1664): launcher pill (launcher + "02 code scroll") and
+            // the apps pill, spread like CSS `space-between` together with the mode pill
+            // that follows this view (the last spacer's −gap margin makes both spaces equal).
+            DockVariant::Split => {
+                let ws = self.workspace(cx);
+                let (fg, muted) = (t.fg, t.fg_muted);
+                let text = |s: String, size: f32, color: Hsla| {
+                    div()
+                        .flex_none()
+                        .font_family(t.font_mono.clone())
+                        .text_size(px(size))
+                        .line_height(px((size * 1.3).round()))
+                        .text_color(color)
+                        .child(t.label_text(&s))
+                };
+                let label = div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(geom::LABEL_GAP))
+                    .children(ws.as_ref().map(|(idx, _)| text(format!("{idx:02}"), geom::LABEL_INDEX_SIZE, fg)))
+                    .children(
+                        ws.and_then(|(_, n)| n)
+                            .filter(|n| !n.is_empty())
+                            .map(|n| text(n, metrics::type_scale::LABEL.0, muted)),
+                    )
+                    .child(text("scroll".into(), metrics::type_scale::LABEL.0, muted));
+                let pill = || {
+                    frame::frame_box(&t).flex_none().h_full().px(px(frame::SPLIT_PILL_PAD_X)).flex().items_center().gap(px(frame::PILL_GAP))
+                };
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .child(pill().child(launcher).child(label))
+                    .child(div().flex_1())
+                    .when(has_apps, |d| d.child(pill().child(apps)))
+                    .child(div().flex_1().mr(-t.gap))
+            }
+            // Midnight / Dusk (desk-07 l.1631): launcher │ apps inside the dock pill that
+            // shell-core draws around this view and the mode switch.
+            DockVariant::Pill => div()
+                .h_full()
                 .flex()
                 .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(geom::GAP))
-                        .child(launcher)
-                        .when(has_apps, |d| d.child(div().flex_none().w(px(1.)).h(px(geom::SEP_H)).bg(t.line)))
-                        .child(div().flex().flex_none().items_center().gap(px(geom::APP_GAP)).children(buttons)),
-                ),
-        )
+                .gap(px(frame::PILL_GAP))
+                .child(launcher)
+                .when(has_apps, |d| d.child(sep()).child(apps)),
+        }
     }
 }
 

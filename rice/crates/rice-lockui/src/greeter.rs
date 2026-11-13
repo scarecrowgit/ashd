@@ -703,7 +703,7 @@ mod tests {
         let GreeterAction::Answer(pw) = ui.input_at(GreeterInput::Submit, t0) else { panic!() };
         assert_eq!(pw.as_str(), "hunter2");
         assert_eq!(ui.answer_len(), 0, "password handed over");
-        assert_eq!(ui.shown_len(), 0);
+        assert_eq!(ui.shown_len(), 7, "the dots stay while greetd checks");
         assert_eq!(ui.lock.phase, Phase::Checking);
     }
 

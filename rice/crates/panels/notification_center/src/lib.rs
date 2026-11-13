@@ -27,7 +27,7 @@ use std::time::Duration;
 
 use chrono::Local;
 use gpui::{
-    AnimationExt as _, ClickEvent, Context, Div, ElementId, FocusHandle, FontWeight, InteractiveElement as _,
+    AnimationExt as _, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, Focusable as _, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     Task, Window, div, prelude::*, px,
 };
@@ -35,7 +35,10 @@ use rice_ipc::{PanelOp, Request, Response};
 use rice_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
 use rice_svc_notifications::{Notification, Urgency};
 use rice_tokens::{LayoutVariant, metrics, motion};
-use rice_ui::{ButtonKind, Icon, anim, button_small, icon, icon_button_sized, label, progress, theme, toggle};
+use rice_ui::{
+    ButtonKind, FieldState, Icon, TextInput, TextInputEvent, anim, button_small, field, icon, icon_button_sized, label,
+    progress, theme, toggle,
+};
 
 use crate::{
     groups::{Group, age_label, group_by_app, group_icon},
@@ -61,6 +64,9 @@ pub struct NotificationCenterPanelState {
     timer: Option<Task<()>>,
     /// Repaints the ages while the centre is open.
     ticker: Option<Task<()>>,
+    /// The one inline-reply field, shown under the notification `reply_for`.
+    reply: Entity<TextInput>,
+    reply_for: Option<u32>,
 }
 
 pub struct NotificationCenterPanel {
@@ -147,6 +153,44 @@ impl NotificationCenterPanel {
         cx.notify();
     }
 
+    /// Show the reply field under notification `id` and focus it.
+    fn begin_reply(&mut self, id: u32, placeholder: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.reply_for = Some(id);
+        self.state.reply.update(cx, |input, cx| {
+            input.set_text("", cx);
+            input.set_placeholder(placeholder.to_string(), cx);
+        });
+        self.state.reply.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    fn end_reply(&mut self, cx: &mut Context<Self>) {
+        self.state.reply_for = None;
+        self.state.reply.update(cx, |input, cx| input.set_text("", cx));
+        cx.notify();
+    }
+
+    /// Send the typed text as the inline reply (the notification is then dismissed).
+    fn send_reply(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.state.reply_for else { return };
+        let text = self.state.reply.read(cx).text().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let handle = &self.ctx.services.notifications.handle;
+        handle.reply(id, &text);
+        handle.dismiss(id);
+        self.end_reply(cx);
+    }
+
+    fn on_reply_event(&mut self, ev: &TextInputEvent, cx: &mut Context<Self>) {
+        match ev {
+            TextInputEvent::Submit => self.send_reply(cx),
+            TextInputEvent::Cancel => self.end_reply(cx),
+            _ => {}
+        }
+    }
+
     fn dismiss(&mut self, id: u32, cx: &mut Context<Self>) {
         self.ctx.services.notifications.handle.dismiss(id);
         cx.notify();
@@ -166,6 +210,8 @@ impl Panel for NotificationCenterPanel {
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.notifications.state, |_, _, cx| cx.notify()).detach();
+        let reply = cx.new(|cx| TextInput::new("Reply…", cx));
+        cx.subscribe(&reply, |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_reply_event(ev, cx)).detach();
         let state = NotificationCenterPanelState {
             focus: cx.focus_handle(),
             schedule: Schedule::default(),
@@ -173,6 +219,8 @@ impl Panel for NotificationCenterPanel {
             applied: None,
             timer: None,
             ticker: None,
+            reply,
+            reply_for: None,
         };
         // The schedule is read off the main thread; the timer starts once it is known.
         let path = schedule::path();
@@ -219,6 +267,7 @@ impl Panel for NotificationCenterPanel {
     fn on_close(&mut self, cx: &mut Context<Self>) {
         self.state.ticker = None;
         self.state.schedule_open = false;
+        self.state.reply_for = None;
         cx.notify();
     }
 }
@@ -475,7 +524,22 @@ impl NotificationCenterPanel {
         if let Some(p) = n.progress {
             el = el.child(div().mt(px(2.)).child(progress(f32::from(p) / 100.0, metrics::PROGRESS_MID, cx)));
         }
-        let buttons: Vec<_> = n
+        let mut buttons: Vec<Stateful<Div>> = Vec::new();
+        if let Some(placeholder) = n.reply_placeholder.clone() {
+            buttons.push(
+                button_small(
+                    ElementId::from(SharedString::from(format!("nc-{id}-reply"))),
+                    "Reply",
+                    ButtonKind::Secondary,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.begin_reply(id, &placeholder, window, cx);
+                })),
+            );
+        }
+        let action_buttons: Vec<_> = n
             .button_actions()
             .enumerate()
             .map(|(ix, a)| {
@@ -483,7 +547,7 @@ impl NotificationCenterPanel {
                 button_small(
                     ElementId::from(SharedString::from(format!("nc-{id}-action-{ix}"))),
                     a.label.clone(),
-                    if ix == 0 { ButtonKind::Secondary } else { ButtonKind::Ghost },
+                    if ix == 0 && n.reply_placeholder.is_none() { ButtonKind::Secondary } else { ButtonKind::Ghost },
                     cx,
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -492,8 +556,35 @@ impl NotificationCenterPanel {
                 }))
             })
             .collect();
+        buttons.extend(action_buttons);
         if !buttons.is_empty() {
             el = el.child(div().flex().gap(px(6.)).mt(px(6.)).children(buttons));
+        }
+        if self.state.reply_for == Some(id) {
+            // Clicks inside the field must not reach the item (that would dismiss it).
+            el = el.child(
+                div()
+                    .id(ElementId::from(("nc-reply", id)))
+                    .mt(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .cursor_default()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(field(FieldState::Focus, cx).flex_1().min_w_0().child(div().flex_1().child(self.state.reply.clone())))
+                    .child(
+                        button_small(
+                            ElementId::from(SharedString::from(format!("nc-{id}-send"))),
+                            "Send",
+                            ButtonKind::Primary,
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.send_reply(cx);
+                        })),
+                    ),
+            );
         }
         let n = n.clone();
         el.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(&n, cx)))
@@ -559,7 +650,7 @@ impl Render for NotificationCenterPanel {
         let width = metrics::NOTIFICATION_CENTER_W;
         let right_edge = anchor
             .map(|a| f32::from(a.origin.x) + f32::from(a.size.width))
-            .unwrap_or(margin + metrics::STATUS_W - 14.0);
+            .unwrap_or(margin + metrics::STATUS_W - 90.0);
         let left = (right_edge - width).min(output_w - width - margin).max(margin);
         let max_h = (output_h - bottom - TOP_GAP - margin).max(200.0);
 

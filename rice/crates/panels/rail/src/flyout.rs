@@ -8,7 +8,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, point, prelude::*, px, size,
 };
 use rice_niri::niri_ipc::{Action, WorkspaceReferenceArg};
-use rice_shell_core::{Panel, PanelContext, PanelId, Placement, apps::app_for_app_id, apps::app_glyph, hit_area};
+use rice_shell_core::{Panel, PanelContext, PanelId, Placement, apps::app_for_app_id, apps::app_glyph, frame, hit_area};
 use rice_tokens::metrics;
 use rice_ui::{
     Icon,
@@ -36,14 +36,17 @@ impl RailFlyoutPanel {
         let t = theme(cx);
         let info = self.ctx.shell.display(self.ctx.display.as_ref()?.id, cx)?;
         let rail = info.rail_to_output(
-            Bounds { origin: point(px(0.), px(geom::button_top(index))), size: size(t.rail_w, px(geom::BUTTON_H)) },
+            Bounds {
+                origin: point(px(0.), px(geom::button_top(t.rail, index))),
+                size: size(t.rail_w, px(geom::button_h(t.rail))),
+            },
             t,
         );
         let h = px(geom::flyout_height(rows));
-        let x = rail.origin.x + t.rail_w + px(geom::FLYOUT_OFFSET_X);
+        let x = rail.origin.x + t.rail_w + px(geom::flyout_offset_x(t));
         let mut y = rail.origin.y + px(geom::FLYOUT_OFFSET_Y);
         // Keep the card above the bar.
-        let max_y = info.size().height - t.bar_h - px(metrics::POPUP_GAP) - h;
+        let max_y = info.size().height - frame::inset(t) * 2. - t.bar_h - px(metrics::POPUP_GAP) - h;
         if y > max_y {
             y = max_y.max(px(0.));
         }
@@ -112,7 +115,7 @@ impl Render for RailFlyoutPanel {
             .text_color(muted)
             .child({
                 let n = strip.columns.len();
-                format!("scroll · {n} {}", if n == 1 { "col" } else { "cols" }).to_uppercase()
+                t.label_text(&format!("scroll · {n} {}", if n == 1 { "col" } else { "cols" }))
             });
         let header = div()
             .flex()
@@ -162,7 +165,7 @@ impl Render for RailFlyoutPanel {
                     .font_family(t.font_mono.clone())
                     .text_size(px(geom::FLYOUT_META_SIZE))
                     .text_color(muted)
-                    .child("EMPTY")
+                    .child(t.label_text("empty"))
                     .into_any_element(),
             ]
         } else {
@@ -267,8 +270,9 @@ impl Render for RailFlyoutPanel {
 
         // The hit area includes the 16px bridge to the rail, so the pointer can travel
         // from the button to the card without leaving both.
-        let x = card.origin.x - px(geom::FLYOUT_OFFSET_X);
-        let hit = hit_area(div().pl(px(geom::FLYOUT_OFFSET_X)).child(card_el))
+        let bridge = px(geom::flyout_offset_x(&t));
+        let x = card.origin.x - bridge;
+        let hit = hit_area(div().pl(bridge).child(card_el))
             .id("rail-flyout")
             .on_hover(cx.listener(|this, inside: &bool, _, cx| {
                 let inside = *inside;

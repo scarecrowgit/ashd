@@ -78,7 +78,8 @@ pub(crate) fn open_look<E: gpui::Styled + gpui::ParentElement>(el: E, open: bool
     )
 }
 
-/// Mono caps text (labels, values) at `size`.
+/// Mono label text (labels, values) at `size`: caps, or as written in themes without
+/// label caps (Midnight, Dusk).
 pub(crate) fn caps(text: impl Into<SharedString>, size: f32, color: Hsla, t: &Theme) -> Div {
     let text: SharedString = text.into();
     div()
@@ -87,7 +88,7 @@ pub(crate) fn caps(text: impl Into<SharedString>, size: f32, color: Hsla, t: &Th
         .text_size(px(size))
         .line_height(px((size * 1.3).round()))
         .text_color(color)
-        .child(SharedString::from(text.to_uppercase()))
+        .child(t.label_text(&text))
 }
 
 /// 1×22 vertical separator.

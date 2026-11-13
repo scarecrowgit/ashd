@@ -18,19 +18,19 @@ mod hover;
 mod rename;
 
 use gpui::{
-    Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollDelta,
-    ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
+    AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
 };
 pub use flyout::RailFlyoutPanel;
 use hover::RailHover;
 pub use rename::RailRenamePanel;
 use rice_niri::{
-    NiriState,
+    NiriState, Strip,
     niri_ipc::{Action, WorkspaceReferenceArg},
 };
-use rice_shell_core::{Panel, PanelContext, PanelId, Placement, Slot};
-use rice_tokens::metrics;
-use rice_ui::{Icon, icon, theme};
+use rice_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, frame};
+use rice_tokens::{RailVariant, metrics};
+use rice_ui::{Icon, Theme, icon, theme};
 
 /// One row of the rail, derived from niri state.
 #[derive(Clone, Debug, PartialEq)]
@@ -149,60 +149,145 @@ impl Panel for RailPanel {
     }
 }
 
+impl RailPanel {
+    /// Content of a `num` button (desk-05): active bar, number, window-count dots.
+    fn num_content(ws: &RailWorkspace, t: &Theme) -> Vec<AnyElement> {
+        let dot = if ws.active { t.accent } else { t.fg_muted };
+        let mut out = Vec::new();
+        if ws.active {
+            out.push(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top(px(geom::ACTIVE_BAR_INSET))
+                    .bottom(px(geom::ACTIVE_BAR_INSET))
+                    .w(px(geom::ACTIVE_BAR_W))
+                    .bg(t.accent)
+                    .into_any_element(),
+            );
+        }
+        out.push(
+            div()
+                .font_family(t.font_mono.clone())
+                .text_size(px(geom::NUMBER_SIZE))
+                .line_height(px(geom::NUMBER_SIZE * 1.2))
+                .font_weight(if ws.active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                .child(format!("{:02}", ws.idx))
+                .into_any_element(),
+        );
+        out.push(
+            div()
+                .flex()
+                .h(px(geom::DOT))
+                .gap(px(geom::DOT_GAP))
+                .children((0..ws.windows.min(geom::MAX_DOTS)).map(|_| div().size(px(geom::DOT)).bg(dot)))
+                .into_any_element(),
+        );
+        out
+    }
+
+    /// Content of a `thumb` button (desk-06/09): 72×40 column preview + "02 code".
+    fn thumb_content(ws: &RailWorkspace, strip: &Strip, t: &Theme) -> Vec<AnyElement> {
+        let outer = frame::nested_radius(t);
+        let inner = px((f32::from(t.radius_control) / 3.0).floor());
+        let total: f64 = strip.columns.iter().map(|c| c.width.max(1.0)).sum();
+        let cols = strip.columns.iter().map(|c| {
+            let focused = ws.active && c.focused;
+            let mut col = div()
+                .h_full()
+                .min_w(px(2.))
+                .flex_basis(px(0.))
+                .bg(t.surface_2)
+                .border_1()
+                .border_color(if focused { t.accent } else { t.line })
+                .rounded(inner);
+            col.style().flex_grow = Some((c.width.max(1.0) / total * 100.0) as f32);
+            col
+        });
+        let thumb = div()
+            .w(px(geom::THUMB_W))
+            .h(px(geom::THUMB_H))
+            .flex_none()
+            .flex()
+            .gap(px(geom::THUMB_COL_GAP))
+            .p(px(geom::THUMB_PAD))
+            .bg(t.bg)
+            .border_1()
+            .border_color(if ws.active { t.accent } else { t.line })
+            .rounded(outer)
+            .children(cols);
+        let name = ws.name.as_deref().filter(|n| !n.is_empty());
+        let text = match name {
+            Some(n) => format!("{:02} {n}", ws.idx),
+            None => format!("{:02}", ws.idx),
+        };
+        let label = div()
+            .max_w(t.rail_w - px(8.))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .font_family(t.font_mono.clone())
+            .text_size(px(metrics::type_scale::LABEL.0))
+            .line_height(px(metrics::type_scale::LABEL.1))
+            .text_color(if ws.active { t.fg } else { t.fg_muted })
+            .child(text);
+        vec![thumb.into_any_element(), label.into_any_element()]
+    }
+
+    /// Content of a `pill` button (desk-07): 10px dot (active: 10×28 accent) + number.
+    fn pill_content(ws: &RailWorkspace, t: &Theme) -> Vec<AnyElement> {
+        let marker = div()
+            .flex_none()
+            .w(px(geom::PILL_DOT))
+            .h(px(if ws.active { geom::PILL_ACTIVE_H } else { geom::PILL_DOT }))
+            .rounded_full()
+            .bg(if ws.active { t.accent } else { t.fg_muted });
+        let number = div()
+            .font_family(t.font_mono.clone())
+            .text_size(px(geom::PILL_LABEL_SIZE))
+            .line_height(px(geom::PILL_LABEL_SIZE * 1.2))
+            .text_color(if ws.active { t.fg } else { t.fg_muted })
+            .child(format!("{:02}", ws.idx));
+        vec![marker.into_any_element(), number.into_any_element()]
+    }
+}
+
 impl Render for RailPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let output = self.output(cx);
         let niri = self.ctx.niri.read(cx);
         let workspaces = output.as_deref().map(|o| rail_workspaces(niri, o)).unwrap_or_default();
+        let strips: Vec<Strip> =
+            if t.rail == RailVariant::Thumb { workspaces.iter().map(|w| niri.strip(w.id)).collect() } else { Vec::new() };
         let trailing = output.as_deref().and_then(|o| trailing_empty(niri, o));
         let hovered = self.hover.read(cx).shown.map(|(id, _)| id);
         let (s2, muted) = (t.surface_2, t.fg_muted);
+        let button_h = geom::button_h(t.rail);
 
         let buttons = workspaces.into_iter().enumerate().map(|(index, ws)| {
             let id = ws.id;
             let lit = ws.active || hovered == Some(id);
-            let dot = if ws.active { t.accent } else { t.fg_muted };
+            let (gap, content) = match t.rail {
+                RailVariant::Num => (geom::BUTTON_INNER_GAP, Self::num_content(&ws, &t)),
+                RailVariant::Thumb => (geom::THUMB_LABEL_GAP, Self::thumb_content(&ws, &strips[index], &t)),
+                RailVariant::Pill => (geom::PILL_LABEL_GAP, Self::pill_content(&ws, &t)),
+            };
             div()
                 .id(("rail-ws", id))
                 .relative()
                 .w(t.rail_w)
-                .h(px(geom::BUTTON_H))
+                .h(px(button_h))
                 .flex()
                 .flex_col()
                 .items_center()
                 .justify_center()
-                .gap(px(geom::BUTTON_INNER_GAP))
+                .gap(px(gap))
                 .cursor_pointer()
                 .text_color(if lit { t.fg } else { t.fg_muted })
                 .when(hovered == Some(id) && !ws.active, |d| d.bg(s2))
                 .hover(move |s| s.bg(s2))
-                .when(ws.active, |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .top(px(geom::ACTIVE_BAR_INSET))
-                            .bottom(px(geom::ACTIVE_BAR_INSET))
-                            .w(px(geom::ACTIVE_BAR_W))
-                            .bg(t.accent),
-                    )
-                })
-                .child(
-                    div()
-                        .font_family(t.font_mono.clone())
-                        .text_size(px(geom::NUMBER_SIZE))
-                        .line_height(px(geom::NUMBER_SIZE * 1.2))
-                        .font_weight(if ws.active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
-                        .child(format!("{:02}", ws.idx)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .h(px(geom::DOT))
-                        .gap(px(geom::DOT_GAP))
-                        .children((0..ws.windows.min(geom::MAX_DOTS)).map(|_| div().size(px(geom::DOT)).bg(dot))),
-                )
+                .children(content)
                 .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
                     let inside = *inside;
                     this.hover.update(cx, |h, cx| if inside { h.enter_button(id, index, cx) } else { h.leave_rail(cx) });
@@ -247,7 +332,7 @@ impl Render for RailPanel {
                 div()
                     .h(px(metrics::RAIL_HEADER_H))
                     .flex_none()
-                    .w_full()
+                    .mx(px(geom::header_inset(&t)))
                     .flex()
                     .items_center()
                     .justify_center()

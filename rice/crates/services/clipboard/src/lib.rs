@@ -61,6 +61,8 @@ pub struct SaveResult {
 pub struct Note {
     pub seq: u64,
     pub text: String,
+    /// Unix milliseconds when it was posted.
+    pub at_ms: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -304,7 +306,7 @@ impl Svc {
 
     fn note(&mut self, text: impl Into<String>) {
         self.seq += 1;
-        self.state.note = Some(Note { seq: self.seq, text: text.into() });
+        self.state.note = Some(Note { seq: self.seq, text: text.into(), at_ms: now_ms() });
     }
 
     /// The connection broke: keep the history, stop watching.

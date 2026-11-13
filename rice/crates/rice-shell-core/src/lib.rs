@@ -232,6 +232,7 @@ fn start_services(enabled: bool, cx: &mut App) -> Services {
             apps: idle(rice_svc_apps::Handle::disconnected(), cx),
             notifications: idle(rice_svc_notifications::Handle::disconnected(), cx),
             logind: idle(rice_svc_logind::Handle::disconnected(), cx),
+            clipboard: idle(rice_svc_clipboard::Handle::disconnected(), cx),
             mpris: idle(rice_svc_mpris::Handle::disconnected(), cx),
         };
     }
@@ -242,6 +243,7 @@ fn start_services(enabled: bool, cx: &mut App) -> Services {
         apps: start_service(rice_svc_apps::start, cx),
         notifications: start_service(rice_svc_notifications::start, cx),
         logind: start_service(rice_svc_logind::start, cx),
+        clipboard: start_service(rice_svc_clipboard::start, cx),
         mpris: start_service(rice_svc_mpris::start, cx),
     }
 }

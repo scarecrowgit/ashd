@@ -10,7 +10,11 @@ let
   # commands behind Super+Return / Super+B / Super+E.
   shellJson = builtins.toJSON {
     dock = lib.unique (map (cmd: "${cmd}.desktop") [ cfg.apps.terminal cfg.apps.browser cfg.apps.fileManager ] ++ cfg.dock.pinned);
-    apps = { inherit (cfg.apps) terminal browser; fileManager = cfg.apps.fileManager; };
+    apps = {
+      inherit (cfg.apps) terminal browser;
+      # `rice fm` passes the current theme to fm (see modules/apps/files.nix).
+      fileManager = if cfg.apps.fileManager == "fm" then "rice fm" else cfg.apps.fileManager;
+    };
   };
 in
 {

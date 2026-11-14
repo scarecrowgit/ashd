@@ -23,6 +23,26 @@ struct Args {
     /// Start with the scratchpad hidden (the default; kept for scripts).
     #[arg(long, hide = true)]
     no_scratchpad: bool,
+    /// Debug builds only: allow running outside the nested test session.
+    #[arg(long, hide = true)]
+    live: bool,
+}
+
+/// A debug build is a development build. Started by mistake from a shell that
+/// still carries the real session's `WAYLAND_DISPLAY`, it would put a second
+/// rail and bar on the user's desktop and talk to the real logind — that has
+/// happened. So debug builds only run inside the test harness (`RICE_NESTED=1`)
+/// unless `--live` says the real session is intended. Release builds, which
+/// are what the NixOS package ships, have no such gate.
+fn refuse_live_debug_run(live: bool) -> anyhow::Result<()> {
+    if cfg!(debug_assertions) && !live && std::env::var_os("RICE_NESTED").is_none() {
+        anyhow::bail!(
+            "debug build of rice-shell refuses to start outside the nested test session \
+             (RICE_NESTED is not set); use `cargo xtask nested run -- rice-shell`, or pass \
+             --live to run it on the current session on purpose"
+        );
+    }
+    Ok(())
 }
 
 fn main() -> anyhow::Result<()> {
@@ -33,6 +53,7 @@ fn main() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let args = Args::parse();
+    refuse_live_debug_run(args.live)?;
     let options = ShellOptions {
         theme: args.theme,
         socket: args.socket,

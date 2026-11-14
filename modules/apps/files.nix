@@ -23,5 +23,25 @@ in
       # System-wide default; a user-level mimeapps.list still wins.
       xdg.mime.defaultApplications."inode/directory" = "fm.desktop";
     })
+
+    # fm takes its theme from `--theme`; it has no generated theme file. With the
+    # shell enabled, a higher-priority fm.desktop launches it through `rice fm`,
+    # which passes the theme currently set in the shell (the dock, the launcher
+    # and "open folder" all go through this entry).
+    (lib.mkIf (cfg.enable && cfg.fm.enable && cfg.shell.enable) {
+      environment.systemPackages = [
+        (lib.hiPrio (pkgs.makeDesktopItem {
+          name = "fm";
+          desktopName = "fm";
+          genericName = "File Manager";
+          exec = "rice fm -- %U";
+          icon = "fm";
+          categories = [ "System" "FileTools" "FileManager" ];
+          mimeTypes = [ "inode/directory" ];
+          startupWMClass = "fm";
+          startupNotify = true;
+        }))
+      ];
+    })
   ];
 }

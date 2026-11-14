@@ -44,7 +44,9 @@ let
       (b "Apps" "Mod+Space" "Launcher" (ifShell (rice [ "launcher" ]) null))
       (b "Apps" "Mod+Ctrl+Space" "Emoji picker" (ifShell (rice [ "launcher" "--mode" "emoji" ]) null))
       (b "Apps" "Mod+Return" "Terminal" (spawn [ apps.terminal ]))
-      (b "Apps" "Mod+E" "File manager" (spawn [ apps.fileManager ]))
+      # `rice fm` starts fm in the current theme (fm has no generated theme file).
+      (b "Apps" "Mod+E" "File manager"
+        (if shellOn && apps.fileManager == "fm" then rice [ "fm" ] else spawn [ apps.fileManager ]))
       (b "Apps" "Mod+B" "Browser" (spawn [ apps.browser ]))
 
       # ---- windows ----

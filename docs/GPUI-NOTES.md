@@ -211,6 +211,68 @@ input.focus_handle(cx).focus(window, cx);
   the leave it dispatches one synthetic mouse move far outside the window. Panels use plain
   GPUI hover APIs.
 
+## 5b. Motion (what is known about animation and re-rendering at this rev)
+
+Verified in the nested session (`cargo xtask motion`, `ASHD_FRAME_LOG=1`); sources under
+`crates/gpui/src/{elements/animation.rs,window.rs}`.
+
+- **A draw re-renders every view that is not `.cached()`.** `SurfaceRoot::render` runs once per
+  frame drawn, so counting it (`ashd_shell_core::framelog`) counts frames per surface. A window
+  is drawn only when something notified a view, called `window.refresh()` /
+  `request_animation_frame()`, or an event changed state; a settled shell logs `0` for every
+  surface. Anything that keeps asking for frames shows up there at once.
+- **`request_animation_frame()` only inside render / prepaint / paint** (G2) and it is the only
+  way to keep a frame loop going without a notify; each animating element asks again for the next
+  frame and stops asking when it is done. Time-based values (`Instant::now()` in the element) make
+  the motion identical at 60 and 180 Hz.
+- **`with_animation(id, Animation, f)`**: state (start time) lives in element state keyed by the
+  element's *global id* (the ancestors' ids + its own); a new id restarts it, the same id never
+  does. Element state "exists as long as this element is being rendered in consecutive frames"
+  (GPUI's own doc on `use_keyed_state`): a popup that is closed and rendered again starts over.
+  After a oneshot ends it keeps returning `1.0` and stops asking for frames. **`App::reduce_motion()` (GPUI's own flag, never set by the shell) makes every
+  `with_animation` jump to its end state** — the shell's reduced motion is `ashd_ui::anim`.
+- **Custom `Element`s may keep state with `window.with_element_state(global_id, …)` in
+  `request_layout`, `prepaint` and `paint`** and must return `Some(ElementId)` from `id()`; the id
+  only has to be unique among the siblings under the nearest ancestor that has an id. That is how
+  `ashd_ui::fx` does everything without a field in a panel: `HoverWash` (hitbox + eased alpha),
+  `Flip` (offsets the child's prepaint with `window.with_element_offset`), `Follow`, `Reveal`.
+- **Two elements with the same id under the same id'd ancestor share one state — and nothing
+  warns.** `meter(cpu)` and `meter(mem)` in the bar had no element id between them; the first
+  version of the eased meter (`Follow` with a constant id) therefore retargeted *one* tween between
+  the two values on every frame and the bar drew 60 fps for ever. It showed up at once in
+  `ASHD_FRAME_LOG` (`bar=62`, everything else 0). `fx::fill_bar` paints its own quad and keeps its
+  tween per *position* (rounded origin) inside the shared state, so id-less callers work; every
+  other `fx` element documents that it needs an id'd parent (or an explicit unique id).
+- **`.hover(|s| …)` is instant** and `Interactivity::on_hover` accepts **one** listener per element
+  (a second one trips a `debug_assert`), so an eased hover cannot ride on either. `HoverWash` paints
+  a quad (`window.paint_quad`) with the eased alpha from its own `insert_hitbox` +
+  `is_hovered`, registers a `MouseMoveEvent` listener that `window.refresh()`es when the
+  hover flips (the `Div` does the same for `.hover()` styles) and must be the *first child*: children
+  paint in order, so a wash added after the label would tint the text. It needs the control to have
+  an element id (the state path).
+- **Layout offsets for glides**: `window.element_offset()` is the scroll offset of the ancestors;
+  `layout origin = bounds.origin - element_offset()` is stable while scrolling, so a FLIP does not
+  mistake scrolling for a move. `with_element_offset` is prepaint-only and moves everything the
+  child inserts (hitboxes, bounds) — the child is clickable where it is drawn.
+- **A clipped, measured block** (`Reveal`): the wrapper's own layout node gets
+  `overflow: Clip` + `size.height = natural * p`; the natural height is read in `prepaint` from the
+  child's `layout_bounds` (the child keeps its size inside the clipped parent) and stored for the
+  next frame; `with_content_mask` clips both prepaint (hit-testing) and paint.
+- **A layer surface can be kept alive while its content animates out** (modals, scratchpad):
+  `window.set_input_region(Some(&[]))` makes it click-through, `set_exclusive_zone` can be changed
+  at any time (windows re-flow immediately), keyboard interactivity cannot — a leaving OnDemand /
+  Exclusive surface keeps the keyboard until it is removed, so the exits are short (≤ 100 ms for
+  modals; the scratchpad is removed when its spring is within 0.5 % of the edge).
+- **`Instant` vs `scheduler::Instant`**: shell code uses `std::time::Instant` for its own clocks;
+  GPUI's `with_animation` uses the executor clock. Both are the monotonic clock in the real shell.
+- **A frame count is the evidence, not a guess**: with `ASHD_FRAME_LOG=1` a settled desktop logs
+  `rail=0 scratchpad=0 overlay-*=0` and the bar only draws when live data arrives (the 1 Hz system
+  sample: 2 draws, plus the 160 ms ease of the cpu / mem meters when a value moved). Anything that
+  holds a frame loop is ~60 per second, every second.
+- Slow-motion for tests: `ASHD_MOTION_SCALE=N` multiplies every `anim::duration_ms` and slows
+  `SpringValue`; animations that build `gpui::Animation::new(..)` by hand ignore it (toast timer,
+  critical pulse, scratchpad stagger).
+
 ## 6. ashd-shell end-to-end (M0 definition of done)
 
 `ashd-shell` (all 22 panels registered, services on) in the nested session:

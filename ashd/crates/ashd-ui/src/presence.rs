@@ -193,6 +193,13 @@ impl<K: Clone + PartialEq, T: Clone> PresenceList<K, T> {
         Self { entries: Vec::new(), enter, exit, primed: false }
     }
 
+    /// Animate what the very first [`Self::sync`] finds too (a list that only exists because
+    /// its first item just arrived: the HUD's passive surface).
+    pub fn animate_first(mut self) -> Self {
+        self.primed = true;
+        self
+    }
+
     /// Reconcile with the data's current items (in order). The first call only fills the
     /// list (what was already there does not animate in); afterwards new keys enter,
     /// missing keys leave (keeping their place: right after the entry that preceded them)
@@ -407,6 +414,16 @@ mod tests {
         // after its exit it is gone, the others settled
         assert_eq!(keys(&mut l, ms(t0, 10 + 200)), vec![(1, true), (3, true), (4, true)]);
         assert!(!l.is_animating(ms(t0, 10 + 200)));
+    }
+
+    #[test]
+    fn list_can_animate_what_it_finds_first() {
+        let _g = guard();
+        let t0 = Instant::now();
+        let mut l: PresenceList<u32, &str> = PresenceList::new(IN, OUT).animate_first();
+        l.sync(t0, [(1, "a")]);
+        assert!(l.is_animating(t0));
+        assert_eq!(l.entries(t0)[0].presence.value(t0), 0.0);
     }
 
     #[test]

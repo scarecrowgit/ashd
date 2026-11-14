@@ -103,7 +103,7 @@ table; exit 1 on any FAIL, dead shell or panic.
 Does every surface really move? A nested session with a private bus; the shell runs with
 `ASHD_MOTION_SCALE` (every shell tween and spring takes N× as long) and `ASHD_FRAME_LOG=1`.
 Per scenario (launcher, quick-settings, calendar, session, notifications, clipboard,
-cheatsheet, theme-pick, scratchpad; `--only hover` moves the pointer over a dock button, a
+cheatsheet, theme-pick, scratchpad; `--only switch` (a modal leaves while another opens), `--only dock` (a `kitty --class` window comes and goes), `--only rail` (the active marker slides between workspaces), `--only hover` moves the pointer over a dock button, a
 rail workspace and a quick-settings tile through `wlrctl`; `--only toasts` posts and closes
 notifications through `notify-send` / `gdbus`):
 

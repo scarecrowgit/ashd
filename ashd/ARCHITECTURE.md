@@ -139,7 +139,7 @@ pub struct TextInput; pub enum TextInputEvent { Changed, Submit, Cancel, Tab, Up
 pub enum Icon { … }  pub fn icon(Icon, size) -> Svg;  pub fn app_icon(..);  pub fn spinner(..);
 pub mod anim { tween, ease_*, SpringValue, duration_ms /* ASHD_REDUCE_MOTION, ASHD_MOTION_SCALE */ }
 pub mod presence { Tween, Presence, PresenceList, Timing }   // time-based state machines, plain data
-pub mod fx { hover_wash, hover_ring, flip, follow, reveal, state_layer, select_plate, fade_slide, mix }
+pub mod fx { hover_wash, hover_ring, flip, follow, fill_bar, reveal, state_layer, select_plate, fade_slide, mix }
 ```
 
 ### Motion (shared; TOKENS.md §9, `ashd-tokens::motion`)
@@ -154,7 +154,7 @@ asks for frames only while something moves (a settled desktop draws **nothing**;
 | a keyed list gains / loses rows | [`presence::PresenceList`]: removed rows stay (leaving) with their last value and place; the first `sync` does not animate what was already there |
 | layout moved an element (a row above went) | `fx::flip(key, el)`: glides from the old position on the view spring (800) instead of jumping; scrolling an ancestor does not count |
 | hover / pressed fill (80 ms standard) | `fx::hover_wash(color, press, radius)` as the *first child* of an element that has an id (instead of `.hover(|s| s.bg(..))`); `hover_ring` for a border that lights up |
-| a value that changes (meter / progress / slider / toggle / indicator / a selected row) | `fx::follow(id, target, timing, \|v\| el)` (first frame = target, later changes ease; `.fade()` for opacity/colour values, `.immediate(drag)`), `fx::state_layer`, `fx::select_plate` |
+| a value that changes (`fill_bar` = meter / progress fill, needs no id; slider / toggle / indicator / a selected row) | `fx::follow(id, target, timing, \|v\| el)` (first frame = target, later changes ease; `.fade()` for opacity/colour values, `.immediate(drag)`), `fx::state_layer`, `fx::select_plate` |
 | a block that expands / collapses | `fx::reveal(id, p, \|p\| el)` with `p` from the caller's `Presence` (the caller keeps building it until the presence is gone) |
 
 Reduce motion: `"reduceMotion": true` in `shell.json` (applied at start and on SIGHUP),

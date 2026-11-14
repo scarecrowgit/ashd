@@ -1,7 +1,7 @@
-//! OSD (det-06): volume / mic / keyboard layout, bottom-centre above the dock,
+//! OSD (det-06): volume / mic / brightness, bottom-centre above the dock,
 //! `motion::timing::OSD_{IN,HOLD,OUT}` (100 / 1200 / 200 ms). Claims `Request::Osd`:
 //! performs the change through the audio service handle and then shows the service's new
-//! state; the layout chip is triggered by niri's keyboard-layout state, not by a request.
+//! state. (There is no keyboard-layout popup: the bar's layout chip is the indicator.)
 //!
 //! Owner: notifications. Not interactive, so nothing here needs `hit_area`: the passive
 //! overlay is click-through.
@@ -15,7 +15,7 @@ mod model;
 use std::time::Duration;
 
 use gpui::{
-    AnimationExt as _, Context, FontWeight, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task,
+    AnimationExt as _, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task,
     Window, div, px, relative,
 };
 use ashd_ipc::{OsdRequest, Request, Response, VolumeChange};
@@ -24,7 +24,7 @@ use ashd_svc_audio::{Device, Target};
 use ashd_tokens::{metrics, motion::timing};
 use ashd_ui::{Icon, anim, icon, theme};
 
-use model::{Bar, Kind, brightness_bar, layout_code, volume_bar};
+use model::{Bar, Kind, brightness_bar, volume_bar};
 
 /// If the service has not reported the change this soon, show the OSD anyway (the step may
 /// have been a no-op at a limit, or the service may not be running).
@@ -50,8 +50,6 @@ pub struct OsdState {
     bar: Option<(f32, f32, u32)>,
     hide: Option<Task<()>>,
     pending: Option<Pending>,
-    /// Last keyboard layout name niri reported (the first one is not a change).
-    layout: Option<String>,
 }
 
 pub struct OsdPanel {
@@ -70,7 +68,6 @@ impl OsdPanel {
             Kind::Volume => snapshot(audio.default_sink()),
             Kind::Mic => snapshot(audio.default_source()),
             Kind::Brightness => self.ctx.services.brightness.state.read(cx).primary().map(|d| (d.value, false)),
-            Kind::Layout { .. } => None,
         }
     }
 
@@ -103,15 +100,6 @@ impl OsdPanel {
         }
         if self.state.showing.is_some() {
             cx.notify();
-        }
-    }
-
-    fn on_niri(&mut self, cx: &mut Context<Self>) {
-        let now = self.ctx.niri.read(cx).current_layout().map(str::to_owned);
-        let changed = matches!((&self.state.layout, &now), (Some(a), Some(b)) if a != b);
-        self.state.layout = now.clone();
-        if let (true, Some(name)) = (changed, now) {
-            self.reveal(Kind::Layout { name }, cx);
         }
     }
 
@@ -160,9 +148,7 @@ impl Panel for OsdPanel {
         cx.observe(&ctx.services.audio.state, |this, _, cx| this.on_audio(cx)).detach();
         // Same "did the value move" logic as audio: a brightness change reveals the OSD.
         cx.observe(&ctx.services.brightness.state, |this, _, cx| this.on_audio(cx)).detach();
-        cx.observe(&ctx.niri, |this, _, cx| this.on_niri(cx)).detach();
-        let layout = ctx.niri.read(cx).current_layout().map(str::to_owned);
-        Self { ctx, state: OsdState { layout, ..OsdState::default() } }
+        Self { ctx, state: OsdState::default() }
     }
 
     fn on_request(&mut self, request: &Request, cx: &mut Context<Self>) -> Option<Response> {
@@ -233,22 +219,6 @@ impl OsdPanel {
                 base.child(icon(Icon::Activity, 17.).text_color(if muted { t.fg } else { t.fg_muted }))
                     .child(div().flex_1().text_size(px(13.)).child(text))
             }
-            Kind::Layout { name } => base
-                .border_color(t.accent)
-                .child(
-                    div()
-                        .h(px(22.))
-                        .px(px(7.))
-                        .flex()
-                        .items_center()
-                        .bg(t.accent)
-                        .text_color(t.on_accent)
-                        .font_family(t.font_mono.clone())
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(SharedString::from(layout_code(name))),
-                )
-                .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).child(SharedString::from(name.clone()))),
         }
     }
 

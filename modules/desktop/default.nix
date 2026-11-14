@@ -36,6 +36,16 @@ in
 
     shell = {
       enable = mkEnableOption "the ashd shell (ashd-shell service, ashd CLI binds, lock screen)";
+
+      reduceMotion = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          The shell's one motion switch (`reduceMotion` in /etc/ashd/shell.json): movement
+          happens at once and only short fades remain. The compositor's own animations are
+          not affected.
+        '';
+      };
     };
 
     package = mkOption {

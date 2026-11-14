@@ -31,6 +31,13 @@ and 5 and goes to 5, and Super+Ctrl+5 moves the column there. An empty workspace
 long as a higher-numbered one has windows or is focused, so the numbers never shift; only
 the empty workspaces after the last used one are removed.
 
+Fullscreen (the fork's `fullscreen-workspaces` and `edge-reveal`, `modules/desktop/niri/layout.nix`):
+a fullscreen window lives on its own workspace right after the one it came from; it has no
+number (Super+1..9 skip it) and Super+Ctrl+Up/Down reach it. New windows opened from it open
+on that origin workspace. Over a fullscreen window, rest the pointer against the left edge
+(rail) or the bottom edge (bar and dock) to slide them in; they slide out when the pointer
+leaves them. Not while a game holds the pointer, a button is held or a menu grab is open.
+
 Pointer (built in, not in the table): Super+left-drag moves a window, Super+right-drag
 resizes it, Super+middle-drag pans a canvas, Super+left-drag on the empty plane pans it,
 a title-strip drag moves the window, a double click on a strip maximizes the column (strip)
@@ -57,7 +64,7 @@ and a pinch zooms it.
 | Super+Down | `focus-window-down` | |
 | Super+Shift+Up | `move-window-up` | |
 | Super+Shift+Down | `move-window-down` | |
-| Super+Ctrl+F | `fullscreen-window` | |
+| Super+Ctrl+F | `fullscreen-window` | the window gets a workspace of its own after the current one (no number); again: back to its place |
 | Super+Escape | `toggle-overview` | |
 | Super+Tab | `next-window scope="all"` (recent windows) | tap: previous window; hold Super and tap Tab: walk the list |
 | Super+Shift+Tab | `previous-window scope="all"` (recent windows) | |

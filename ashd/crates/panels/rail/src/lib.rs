@@ -391,7 +391,11 @@ impl Render for RailPanel {
         let marker = match (marker_y, self.state.marker.as_mut()) {
             (Some(y), Some(m)) => {
                 m.set_target(y);
-                Some(m.value_now())
+                let (at, moving) = m.drawn_now();
+                if moving {
+                    window.request_animation_frame();
+                }
+                Some(at)
             }
             (Some(y), None) => {
                 self.state.marker = Some(SpringValue::new(y, SPRING_WORKSPACE));
@@ -399,9 +403,6 @@ impl Render for RailPanel {
             }
             (None, _) => None,
         };
-        if self.state.marker.as_ref().is_some_and(|m| !m.is_settled_now()) {
-            window.request_animation_frame();
-        }
         let buttons = workspaces.into_iter().enumerate().map(|(index, ws)| {
             let id = ws.id;
             let lit = ws.active || hovered == Some(id);

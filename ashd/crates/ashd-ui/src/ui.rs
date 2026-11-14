@@ -13,15 +13,13 @@ use gpui::{
 
 use crate::{
     anim::motion,
-    fx::{follow, hover_wash, mix},
+    fx::{fill_bar, follow, hover_wash, mix},
     icons::{Icon, icon},
     metrics,
     presence::Timing,
     theme::theme,
 };
 
-/// 160 ms standard: a bar / meter / progress value following its data.
-const VALUE: Timing = Timing::new(motion::timing::VALUE, motion::EASE_STANDARD);
 /// 120 ms standard: a switch flipping.
 const FLIP: Timing = Timing::new(motion::DUR_FAST, motion::EASE_STANDARD);
 /// 80 ms: a slider thumb catching up with a value that jumped (a click on the track).
@@ -229,7 +227,7 @@ pub fn meter_colored(value: f32, width: f32, fill: Hsla, cx: &App) -> Div {
         .flex_none()
         .bg(t.line)
         .rounded(t.radius_control)
-        .child(follow("meter-fill", v, VALUE, move |v| div().h_full().w(relative(v)).bg(fill).rounded(radius)))
+        .child(fill_bar(v, fill, radius))
 }
 
 /// Thin progress bar: `height` 2 / 3 / 4 ([`metrics::PROGRESS_THIN`] …), `line` track,
@@ -242,7 +240,7 @@ pub fn progress(value: f32, height: f32, cx: &App) -> Div {
         .h(px(height))
         .flex_none()
         .bg(t.line)
-        .child(follow("progress-fill", value.clamp(0.0, 1.0), VALUE, move |v| div().h_full().w(relative(v)).bg(accent)))
+        .child(fill_bar(value, accent, px(0.)))
 }
 
 #[derive(Default)]

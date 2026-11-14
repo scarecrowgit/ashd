@@ -281,8 +281,9 @@ impl<E: IntoElement + 'static> Element for Flip<E> {
                 }
             }
             s.last = Some(origin);
-            let off = point(px(s.x.value_at(now)), px(s.y.value_at(now)));
             let moving = !s.x.is_settled_at(now) || !s.y.is_settled_at(now);
+            // Settled = exactly in place (no leftover fraction of a pixel).
+            let off = if moving { point(px(s.x.value_at(now)), px(s.y.value_at(now))) } else { point(px(0.), px(0.)) };
             ((off, moving), s)
         });
         let (off, moving) = off;
@@ -501,6 +502,110 @@ pub fn select_plate(id: impl Into<ElementId>, selected: bool, fill: Hsla, bar: O
         },
     )
     .fade()
+}
+
+// ── fill bar (meters, progress) ───────────────────────────────────────────────
+
+/// The fill of a meter / progress bar: it fills `value` (0..=1) of the width of the box it
+/// is placed in (`size_full`) and eases there (160 ms standard) when the value changes. The
+/// bar paints its own quad, so it needs no id of its own: each instance keeps its state under
+/// its position (two meters side by side, with no element id between them and the nearest
+/// ancestor that has one, cannot share a state), and a bar that appears or moves shows its
+/// value at once.
+pub fn fill_bar(value: f32, color: Hsla, radius: Pixels) -> FillBar {
+    FillBar { value: value.clamp(0.0, 1.0), color, radius, style: StyleRefinement::default() }.size_full()
+}
+
+pub struct FillBar {
+    value: f32,
+    color: Hsla,
+    radius: Pixels,
+    style: StyleRefinement,
+}
+
+impl Styled for FillBar {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+type FillStates = std::collections::HashMap<(i32, i32), Tween>;
+
+const FILL: Timing = Timing::new(motion::timing::VALUE, motion::EASE_STANDARD);
+
+impl Element for FillBar {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(ElementId::Name("ashd-fill-bar".into()))
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        use gpui::Refineable as _;
+        let mut style = Style::default();
+        style.refine(&self.style);
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) {
+        let now = Instant::now();
+        let key = (f32::from(bounds.origin.x).round() as i32, f32::from(bounds.origin.y).round() as i32);
+        let (v, animating) = match id {
+            Some(id) => window.with_element_state(id, |state: Option<FillStates>, _| {
+                let mut map = state.unwrap_or_default();
+                if map.len() > 16 {
+                    map.clear();
+                }
+                let t = map.entry(key).or_insert_with(|| Tween::new(self.value, now));
+                if crate::anim::reduced_motion() {
+                    t.snap(self.value, now);
+                } else {
+                    t.go(self.value, FILL, 1.0, now);
+                }
+                ((t.value(now), t.is_animating(now)), map)
+            }),
+            None => (self.value, false),
+        };
+        if animating {
+            window.request_animation_frame();
+        }
+        if v > 0.0 {
+            let w = bounds.size.width * v;
+            let filled = Bounds { origin: bounds.origin, size: gpui::size(w, bounds.size.height) };
+            window.paint_quad(fill(filled, self.color).corner_radii(Corners::all(self.radius)));
+        }
+    }
 }
 
 // ── reveal (height) ───────────────────────────────────────────────────────────

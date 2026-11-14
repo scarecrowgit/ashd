@@ -105,9 +105,15 @@ impl Harness {
     }
 
     pub fn start_shell(&mut self, extra: &[&str]) -> Result<()> {
+        self.start_shell_env(extra, &[])
+    }
+
+    /// [`Self::start_shell`] with extra environment variables for the shell.
+    pub fn start_shell_env(&mut self, extra: &[&str], env: &[(&str, &str)]) -> Result<()> {
         let log = File::create(&self.shell_log)?;
         let mut cmd = self.session.command(&self.bins.shell);
         cmd.args(extra)
+            .envs(env.iter().copied())
             .env("RUST_BACKTRACE", "1")
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)

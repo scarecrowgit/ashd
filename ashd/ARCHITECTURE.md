@@ -137,8 +137,31 @@ pub struct Theme { name, bg … syn_comment: Hsla, font_sans, font_mono, radius_
 // field empty_state window_frame hline vline alpha empty
 pub struct TextInput; pub enum TextInputEvent { Changed, Submit, Cancel, Tab, Up, Down, Blur }
 pub enum Icon { … }  pub fn icon(Icon, size) -> Svg;  pub fn app_icon(..);  pub fn spinner(..);
-pub mod anim { tween, ease_*, SpringValue, duration_ms /* ASHD_REDUCE_MOTION */ }
+pub mod anim { tween, ease_*, SpringValue, duration_ms /* ASHD_REDUCE_MOTION, ASHD_MOTION_SCALE */ }
+pub mod presence { Tween, Presence, PresenceList, Timing }   // time-based state machines, plain data
+pub mod fx { hover_wash, hover_ring, flip, follow, reveal, state_layer, select_plate, fade_slide, mix }
 ```
+
+### Motion (shared; TOKENS.md §9, `ashd-tokens::motion`)
+
+Everything that appears, changes or leaves moves on the clock — never on the frame count — and
+asks for frames only while something moves (a settled desktop draws **nothing**; verify with
+`ASHD_FRAME_LOG=1`, below). One reduce-motion switch for all of it.
+
+| need | use |
+|---|---|
+| a thing appears / leaves (popup, row, badge) | [`presence::Presence`]: 0..1 with enter / exit [`Timing`]; closing keeps the thing alive until `is_gone`; reversing mid-flight continues from the current value. `movement()` is the end state at once under reduced motion, `value()` keeps the 80 ms fade. |
+| a keyed list gains / loses rows | [`presence::PresenceList`]: removed rows stay (leaving) with their last value and place; the first `sync` does not animate what was already there |
+| layout moved an element (a row above went) | `fx::flip(key, el)`: glides from the old position on the view spring (800) instead of jumping; scrolling an ancestor does not count |
+| hover / pressed fill (80 ms standard) | `fx::hover_wash(color, press, radius)` as the *first child* of an element that has an id (instead of `.hover(|s| s.bg(..))`); `hover_ring` for a border that lights up |
+| a value that changes (meter / progress / slider / toggle / indicator / a selected row) | `fx::follow(id, target, timing, \|v\| el)` (first frame = target, later changes ease; `.fade()` for opacity/colour values, `.immediate(drag)`), `fx::state_layer`, `fx::select_plate` |
+| a block that expands / collapses | `fx::reveal(id, p, \|p\| el)` with `p` from the caller's `Presence` (the caller keeps building it until the presence is gone) |
+
+Reduce motion: `"reduceMotion": true` in `shell.json` (applied at start and on SIGHUP),
+or `ASHD_REDUCE_MOTION=1` (wins), or `anim::set_reduced_motion`. Movement jumps to its end
+state, fades are shortened to 80 ms; `SpringValue` snaps. `ASHD_MOTION_SCALE=N` (1..100, test
+aid) makes every shell tween and spring N× slower: `cargo xtask motion` uses it to photograph
+the frames in between.
 
 ## 7. ashd-ipc — CLI ↔ shell protocol
 
@@ -364,6 +387,23 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
 
 ### Overlay host behaviour
 
+- **Motion of modals** (`overlay.rs`; panels get it without code). A modal surface fades in with
+  its scrim (dialogs / launcher class: 140 ms out-expo in, 100 ms out-quad out; popups growing out
+  of the bar: 120 / 100 ms and a 4 px rise) and **stays alive while it leaves**: dismissing it
+  (Escape, outside click, `--close`, another modal) removes it from `Shell::modal` at once
+  (`ShellHandle::modal()` is `None`, toggles and bar highlights see it closed) but the surface
+  keeps drawing the panel from the state it had, click-through, with the keyboard focus on the
+  surface root, until the exit is over; then `Panel::on_close` runs and the surface is removed
+  (waiting for held keys, G7). While it leaves, `modal_anchor` / `modal_display` still answer for
+  that panel, so a popup does not jump. Opening the same panel again while it leaves **reverses the
+  exit on the same surface** (only `on_open` runs again; no restart, no stuck half-transparent
+  surface). A different modal may open while the old one leaves. `Panel::MOTION`:
+  `Auto` (above), `Fade` (never travels), `Instant` (the screenshot overlay: `on_close` and the
+  removal are immediate, no fade). Panels must not add their own fade of the whole card.
+- **Scratchpad**: the surface is created on show and the panel springs in from the right edge
+  (1.0 / 700); on hide it keeps the surface until the spring is done, with no exclusive zone (windows
+  re-flow at once) and no input; showing again reverses the spring.
+
 - **Passive** (toasts, OSD, rail flyout, strip header, canvas HUD, minimap, screenshot HUD,
   tray tooltip): each passive panel draws over the whole output; pointer input only inside
   `hit_area(..)`s (union applied every frame with `set_input_region`), click-through
@@ -425,6 +465,10 @@ niri on `Request::Lock` and on the power bridge's lock events.
   calendar, media, theme pick, screenshot, record toggle, scratch hide/show on a client
   window; asserts no panic in the shell log), `ci [--fast] [--niri-config F]` (check, clippy
   -D warnings, test, build, shot-check all themes, smoke; summary table).
+- `motion [--scale 10] [--only NAME] [--reduce-motion]`: slow-motion burst screenshots of every
+  modal and the scratchpad opening and closing (frames must exist between the end states, the
+  settled pictures must be identical, open-close-open must settle open, close-open-close closed)
+  and three idle seconds that must draw no frame (`ASHD_FRAME_LOG`).
 - CI recipe (build the fork first: `nix build .#niri`): `NIRI=$PWD/../result/bin/niri cargo xtask ci
   --niri-config crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl`.
 
@@ -438,4 +482,7 @@ niri on `Request::Lock` and on the power bridge's lock events.
 | `ASHD_BT_MOCK=<scenario>` | canned Bluetooth state |
 | `ASHD_FAKE_BRIGHTNESS=n`, `ASHD_FAKE_NIGHTLIGHT=1` | fake displays / gamma (with `ASHD_NESTED=1`) |
 | `ASHD_POLKIT_AGENT=ashd`, `ASHD_POLKIT_BUS`, `ASHD_POLKIT_HELPER` | polkit agent on / mock bus + helper (`polkit_mock` example) |
-| `ASHD_FM_BIN`, `ASHD_LOCK_BIN`, `ASHD_TERMINAL`, `ASHD_KEYBINDS`, `ASHD_ICON_THEME`, `ASHD_SEARCH_URL`, `ASHD_CLIPBOARD_PRIMARY`, `ASHD_REDUCE_MOTION` | binaries / config overrides |
+| `ASHD_FM_BIN`, `ASHD_LOCK_BIN`, `ASHD_TERMINAL`, `ASHD_KEYBINDS`, `ASHD_ICON_THEME`, `ASHD_SEARCH_URL`, `ASHD_CLIPBOARD_PRIMARY` | binaries / config overrides |
+| `ASHD_REDUCE_MOTION=1` | reduce motion (also `"reduceMotion": true` in `shell.json`; the variable wins) |
+| `ASHD_MOTION_SCALE=N` | test aid: every tween / spring N× slower (`cargo xtask motion`) |
+| `ASHD_FRAME_LOG=1` | log frames drawn per second per surface kind (`frames/s bar=0 rail=0 …`); a settled desktop reads zeros |

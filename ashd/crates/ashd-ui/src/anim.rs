@@ -212,6 +212,14 @@ impl SpringValue {
         self.value_at(Instant::now())
     }
 
+    /// The value to draw now, and whether it is still moving: once the spring is within its
+    /// tolerance the value is the target *exactly* (the last frame must be pixel-exact, a
+    /// 0.3 px leftover shows as a 1 px offset), and the caller stops asking for frames.
+    pub fn drawn_now(&self) -> (f32, bool) {
+        let now = Instant::now();
+        if self.is_settled_at(now) { (self.to, false) } else { (self.value_at(now), true) }
+    }
+
     pub fn value_at(&self, now: Instant) -> f32 {
         self.state_at(now).0
     }

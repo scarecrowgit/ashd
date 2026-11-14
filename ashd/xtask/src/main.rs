@@ -5,11 +5,13 @@
 //! - `shot`: screenshot of a nested session
 //! - `shot-check`: ashd-shell frame geometry and token colours, by pixel probes
 //! - `smoke`: every IPC request, shell liveness, a screenshot per step
+//! - `motion`: slow-motion bursts: frames exist between the end states, reversal settles, idle draws nothing
 //! - `ci`: check, clippy, test, shot-check, smoke
 
 mod check;
 mod ci;
 mod harness;
+mod motion;
 mod nested;
 mod shot;
 mod smoke;
@@ -39,6 +41,8 @@ enum Task {
     ShotCheck(check::CheckArgs),
     /// Drive every IPC request against ashd-shell in a nested session.
     Smoke(smoke::SmokeArgs),
+    /// Slow-motion burst screenshots of every surface's open / close, reversal and idle frames.
+    Motion(motion::MotionArgs),
     /// check + clippy + test + shot-check + smoke.
     Ci(ci::CiArgs),
 }
@@ -49,6 +53,7 @@ fn main() -> ExitCode {
         Task::Shot(a) => shot::dispatch(a),
         Task::ShotCheck(a) => check::dispatch(a),
         Task::Smoke(a) => smoke::dispatch(a),
+        Task::Motion(a) => motion::dispatch(a),
         Task::Ci(a) => ci::dispatch(a),
     };
     match result {

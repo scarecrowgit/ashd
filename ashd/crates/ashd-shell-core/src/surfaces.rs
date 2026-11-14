@@ -424,8 +424,8 @@ impl Render for SurfaceRoot {
             SurfaceKind::Scratchpad => {
                 // Slides in from (and back out to) the right screen edge: the surface is
                 // exactly the panel's size, so what is beyond its edge is clipped.
-                let at = self.slide.value_now();
-                if !self.slide.is_settled_now() {
+                let (at, moving) = self.slide.drawn_now();
+                if moving {
                     window.request_animation_frame();
                 }
                 let travel = f32::from(window.viewport_size().width);

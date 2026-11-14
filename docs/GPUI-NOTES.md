@@ -333,3 +333,23 @@ render node; no lavapipe needed). `shot-check` and `smoke` drive the same sessio
 - **wlrctl in the nested session**: `wlrctl keyboard type "text\n"` types into the focused layer
   surface (a newline is Enter); there is no way to send arrow keys, so selection moves are
   tested with pointer motion (the launcher selects the hovered row).
+
+## Fullscreen next to the compositor (fork `fullscreen-workspaces` + `edge-reveal`)
+
+- **Which layer decides who may react.** The bar and rail are Top-layer surfaces: over a fullscreen
+  window niri covers them and, with `edge-reveal`, slides them in again on an edge dwell. If the shell
+  blanks them on its own (it used to: a "fullscreen" flag from IPC), the revealed panel is empty. They
+  render the same at all times now. The strip header, canvas chip, minimap, OSD and toasts share the
+  *Overlay*-layer passive surface, which niri draws over fullscreen windows: the first three step aside
+  (`frame::is_fullscreen`, a `ModeFade` so nothing pops), the OSD and toasts stay.
+- **`idx` is not a position any more.** Hidden and fullscreen workspaces have `idx` 0: sorting by
+  `idx` puts them first, numbering by position moves the other desks' numbers. Use
+  `NiriState::workspaces_on` (on-screen order), `visible_number` (desks only) and `desk_number`.
+- **A button list is not uniform any more.** The rail's geometry (active marker, flyout anchor) comes
+  from `geom::entry_boxes`, one `(top, height)` per entry; the hover entity carries the entry's top, not
+  its index.
+- **wlrctl relative moves**: going to a position through the output's corner rests the pointer at the
+  left edge for a moment, which is a reveal trigger. The harness keeps the pointer position and moves
+  relatively.
+- The compositor keeps a revealed panel while the pointer is over *any* revealed panel (the rail stays
+  while the pointer is on the revealed bar).

@@ -91,6 +91,16 @@ pub const NOW_PLAYING_TITLE_MAX: f32 = 120.0;
 /// The VPN name in the network control is cut at this width (a long name used to eat the
 /// whole status pill).
 pub const VPN_LABEL_MAX: f32 = 64.0;
+/// A VPN label narrower than this many characters is left out (the shield alone says it):
+/// a lone ellipsis next to the shield is worse than nothing.
+pub const VPN_LABEL_MIN_CHARS: usize = 3;
+
+/// The width the VPN label may take with `room` px left in the status block (what the tray
+/// leaves): `None` when fewer than [`VPN_LABEL_MIN_CHARS`] characters of the label font fit.
+pub fn vpn_label_width(room: f32) -> Option<f32> {
+    let min = slot_w(VPN_LABEL_MIN_CHARS, CAPTION_SIZE);
+    (room >= min).then(|| room.min(VPN_LABEL_MAX))
+}
 
 // ── fixed slots for the numeric readouts ─────────────────────────────────────────────────
 
@@ -238,6 +248,15 @@ mod tests {
         // filling the room exactly lands on the maximum
         let full = Parts { tray: Some(room), ..desktop };
         assert!((row_width(full, TRAY_ROW_GAP) - BLOCK_MAX_W).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_vpn_label_with_no_room_for_three_characters_is_left_out() {
+        assert_eq!(vpn_label_width(0.0), None);
+        assert_eq!(vpn_label_width(10.0), None, "a lone ellipsis");
+        assert_eq!(vpn_label_width(17.9), None);
+        assert_eq!(vpn_label_width(18.0), Some(18.0));
+        assert_eq!(vpn_label_width(200.0), Some(VPN_LABEL_MAX));
     }
 
     #[test]

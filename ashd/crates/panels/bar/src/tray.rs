@@ -30,9 +30,15 @@ use gpui::{
 use ashd_shell_core::{ModalAnchor, Panel, PanelContext, PanelId, Placement, ShellHandle, frame};
 use ashd_svc_tray::{Orientation, Status, TrayItem, TrayState};
 use ashd_tokens::{LayoutVariant, metrics};
-use ashd_ui::{Icon, Theme, app_icon, icon, theme, tooltip};
+use ashd_ui::{
+    Icon, Theme,
+    anim::{EASE_OUT_EXPO, EASE_OUT_QUAD, motion::timing},
+    app_icon, icon,
+    presence::{PresenceList, Timing},
+    theme, tooltip,
+};
 
-use crate::{BarPanel, geom, ids, open_look};
+use crate::{BarPanel, geom, hover_layer, ids, open_layer};
 
 // ── what fits ─────────────────────────────────────────────────────────────────
 
@@ -84,6 +90,19 @@ pub enum MediaFit {
 pub struct RowPlan {
     pub tray: Plan,
     pub media: MediaFit,
+}
+
+/// Width of the whole tray area for a row of `avail` px (the now-playing title at its widest:
+/// a safe over-estimate).
+pub fn area_width(statuses: &[Status], avail: f32, media: bool) -> f32 {
+    let row = plan_row(statuses, avail, media);
+    let tray = tray_used(&row.tray);
+    let np = match row.media {
+        MediaFit::None => 0.0,
+        MediaFit::Glyph => geom::NOW_PLAYING_GLYPH_W,
+        MediaFit::Title(w) => geom::NOW_PLAYING_GLYPH_W + geom::NOW_PLAYING_TITLE_GAP + w,
+    };
+    np + tray + if np > 0.0 && tray > 0.0 { geom::TRAY_GAP } else { 0.0 }
 }
 
 /// Width the tray's drawn icons (+ chevron) take for `plan`.
@@ -348,6 +367,12 @@ pub struct TrayBar {
     icons: ItemBounds,
     /// Ids behind the chevron in the plan last rendered.
     hidden: Rc<RefCell<Vec<String>>>,
+    /// The icons as drawn: a new one grows in, a gone one shrinks away.
+    presence: PresenceList<String, TrayItem>,
+    /// The now-playing control as drawn (its last look is kept while it fades out).
+    np: PresenceList<u8, (String, bool, MediaFit)>,
+    /// Something is entering or leaving: the bar asks for frames.
+    pub(crate) animating: bool,
 }
 
 impl TrayBar {
@@ -356,7 +381,15 @@ impl TrayBar {
         cx.observe(&ctx.services.tray.state, |_, _, cx| cx.notify()).detach();
         // the open menu / flyout drives the icons' "open" look
         cx.observe(&ui, |_, _, cx| cx.notify()).detach();
-        Self { ui, icons: ItemBounds::default(), hidden: Rc::new(RefCell::new(Vec::new())) }
+        let (enter, exit) = (Timing::new(timing::ITEM_IN, EASE_OUT_EXPO), Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD));
+        Self {
+            ui,
+            icons: ItemBounds::default(),
+            hidden: Rc::new(RefCell::new(Vec::new())),
+            presence: PresenceList::new(enter, exit),
+            np: PresenceList::new(enter, exit),
+            animating: false,
+        }
     }
 }
 
@@ -391,9 +424,9 @@ impl BarPanel {
     }
 
     fn tray_button(&self, item: &TrayItem, open: bool, t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (s2, warn) = (t.surface_2, t.warn);
+        let warn = t.warn;
         let id = item.id.clone();
-        let el = div()
+        div()
             .id(ElementId::from(SharedString::from(format!("tray-{}", item.id))))
             .relative()
             .flex_none()
@@ -403,7 +436,8 @@ impl BarPanel {
             .justify_center()
             .rounded(t.radius_control)
             .cursor_pointer()
-            .when(!open, |d| d.hover(move |s| s.bg(s2)))
+            .child(open_layer(open, t))
+            .when(!open, |d| d.child(hover_layer(t)))
             .child(app_icon(item.display_icon().map(|p| p.as_path()), geom::TRAY_ICON, cx))
             .when(item.status == Status::NeedsAttention, |d| {
                 d.child(
@@ -444,13 +478,22 @@ impl BarPanel {
                 let anchor = this.icon_anchor(&id, cx);
                 let display = this.tray_display();
                 this.tray.ui.update(cx, |ui, cx| ui.hover(&id, anchor, display, *hovered, cx));
-            }));
-        open_look(el, open, t)
+            }))
+    }
+
+    /// Room the tray area would take at `avail` (see [`area_width`]).
+    pub(crate) fn tray_area_width(&self, avail: f32, cx: &App) -> f32 {
+        let statuses: Vec<Status> = self.ctx.services.tray.state.read(cx).items.iter().map(|i| i.status).collect();
+        area_width(&statuses, avail, self.has_now_playing(cx))
     }
 
     /// Is there anything for the tray area to show (tray items or an active player)?
     pub(crate) fn tray_present(&self, cx: &gpui::App) -> bool {
-        !self.ctx.services.tray.state.read(cx).items.is_empty() || self.has_now_playing(cx)
+        // (what is still fading out keeps the area, so it does not vanish under its exit)
+        !self.ctx.services.tray.state.read(cx).items.is_empty()
+            || self.has_now_playing(cx)
+            || !self.tray.presence.is_empty()
+            || !self.tray.np.is_empty()
     }
 
     /// The tray area, or `None` while there is nothing to show. `avail` is the room the
@@ -459,7 +502,7 @@ impl BarPanel {
         let items = self.ctx.services.tray.state.read(cx).items.clone();
         // The now-playing control shares this area (and its width budget).
         let media = self.has_now_playing(cx);
-        if items.is_empty() && !media {
+        if items.is_empty() && !media && self.tray.presence.is_empty() && self.tray.np.is_empty() {
             self.bounds.forget("media", cx);
             return None;
         }
@@ -469,19 +512,60 @@ impl BarPanel {
         let flyout_open = self.ctx.shell.modal(cx).is_some_and(|m| m.panel == ids::TRAY_OVERFLOW);
         let statuses: Vec<Status> = items.iter().map(|i| i.status).collect();
         let row = plan_row(&statuses, avail, media);
-        let now_playing = self.now_playing(row.media, t, cx);
         let plan = row.tray;
         *self.tray.hidden.borrow_mut() = plan.hidden.iter().map(|&i| items[i].id.clone()).collect();
 
-        let buttons: Vec<Stateful<Div>> =
-            plan.shown.iter().map(|&i| self.tray_button(&items[i], open_menu.as_deref() == Some(items[i].id.as_str()), t, cx)).collect();
+        // What is drawn is kept for the length of its exit: an icon that went (or moved behind
+        // the chevron) shrinks away, a new one grows in, the player control fades.
+        let now = Instant::now();
+        self.tray.presence.sync(now, plan.shown.iter().map(|&i| (items[i].id.clone(), items[i].clone())));
+        let np_label = crate::nowplaying::now_playing_label(self.ctx.services.mpris.state.read(cx)).filter(|_| row.media != MediaFit::None);
+        self.tray.np.sync(now, np_label.map(|(title, playing)| (0u8, (title, playing, row.media))));
+        // (once everything has gone one more frame lets the bar drop the empty area)
+        self.tray.animating =
+            self.tray.presence.is_animating(now) || self.tray.np.is_animating(now) || (items.is_empty() && !media);
+        if !media {
+            self.bounds.forget("media", cx);
+        }
+        let np_entries: Vec<_> = self.tray.np.entries(now).to_vec();
+        let now_playing: Vec<AnyElement> = np_entries
+            .into_iter()
+            .filter_map(|e| {
+                let v = e.presence.value(now);
+                let el = if e.is_present() {
+                    self.now_playing(row.media, t, cx).map(|el| el.into_any_element())
+                } else {
+                    let (title, playing, fit) = e.value;
+                    Some(BarPanel::now_playing_ghost(title, playing, fit, t).into_any_element())
+                };
+                el.map(|el| div().flex_none().opacity(v).child(el).into_any_element())
+            })
+            .collect();
+        let entries: Vec<_> = self.tray.presence.entries(now).to_vec();
+        let slots: Vec<AnyElement> = entries
+            .into_iter()
+            .map(|e| {
+                let (fade, grow) = (e.presence.value(now), e.presence.movement(now));
+                let open = open_menu.as_deref() == Some(e.key.as_str());
+                let button = self.tray_button(&e.value, open, t, cx);
+                div()
+                    .flex_none()
+                    .h(px(geom::TRAY_BOX))
+                    .w(px(geom::TRAY_BOX * grow))
+                    .ml(px(geom::TRAY_GAP * grow))
+                    .overflow_hidden()
+                    .opacity(fade)
+                    .child(button)
+                    .into_any_element()
+            })
+            .collect();
+        let buttons = (!slots.is_empty()).then(|| div().flex().flex_none().items_center().ml(px(-geom::TRAY_GAP)).children(slots));
 
         let chevron = (!plan.hidden.is_empty()).then(|| {
-            let s2 = t.surface_2;
             let needs_attention = plan.hidden.iter().any(|&i| items[i].status == Status::NeedsAttention);
             let warn = t.warn;
             let hidden = self.tray.hidden.clone();
-            let el = div()
+            div()
                 .id("tray-chevron")
                 .relative()
                 .flex_none()
@@ -492,7 +576,8 @@ impl BarPanel {
                 .justify_center()
                 .rounded(t.radius_control)
                 .cursor_pointer()
-                .when(!flyout_open, |d| d.hover(move |s| s.bg(s2)))
+                .child(open_layer(flyout_open, t))
+                .when(!flyout_open, |d| d.child(hover_layer(t)))
                 .child(icon(Icon::ChevronUp, geom::TRAY_CHEVRON_ICON).text_color(t.fg_muted))
                 .when(needs_attention, |d| {
                     d.child(div().absolute().top(px(geom::TRAY_DOT_INSET)).right(px(0.)).size(px(geom::TRAY_DOT)).rounded(px(geom::TRAY_DOT / 2.)).bg(warn))
@@ -507,8 +592,7 @@ impl BarPanel {
                         ui.chevron = anchor;
                     });
                     this.ctx.shell.toggle_modal(ids::TRAY_OVERFLOW, anchor, cx);
-                }));
-            open_look(el, flyout_open, t)
+                }))
         });
 
         let area = div()

@@ -14,7 +14,7 @@ use ashd_svc_sysinfo::{BatteryStatus, LinkKind, NetState};
 use ashd_svc_network::barview::{Glyph, Tone, bar_net};
 use ashd_ui::{Icon, icon, theme};
 
-use crate::{BoundsStore, caps, fixture, geom, ids, is_open, open_look, sep, slot};
+use crate::{BoundsStore, caps, fixture, geom, hover_layer, ids, is_open, open_layer, sep, slot};
 
 /// Two-letter chip text for a niri/xkb layout name: `English (US)` → `EN`.
 pub fn layout_code(name: &str) -> String {
@@ -144,7 +144,7 @@ impl Panel for BarPanel {
 }
 
 impl Render for BarPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let now = chrono::Local::now();
         let mut sys = self.ctx.services.sysinfo.state.read(cx).clone();
@@ -161,12 +161,11 @@ impl Render for BarPanel {
         let niri = self.ctx.niri.read(cx);
         let layout = niri.current_layout().map(layout_code);
         let layouts = niri.keyboard_layouts.as_ref().map(|k| k.names.len()).unwrap_or(0);
-        let (fg, muted, s2) = (t.fg, t.fg_muted, t.surface_2);
+        let (fg, muted) = (t.fg, t.fg_muted);
 
         // ── clock ──
         let clock_open = is_open(ids::CALENDAR, &self.ctx, cx);
-        let clock = open_look(
-            div()
+        let clock = div()
                 .id("bar-clock")
                 .relative()
                 .flex_none()
@@ -176,15 +175,21 @@ impl Render for BarPanel {
                 .flex_col()
                 .justify_center()
                 .cursor_pointer()
-                .child(
-                    div()
-                        .font_family(t.font_mono.clone())
-                        .text_size(px(geom::CLOCK_SIZE))
-                        .line_height(px(geom::CLOCK_SIZE * geom::CLOCK_LINE))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(fg)
-                        .child(now.format("%H:%M").to_string()),
-                )
+                .child(open_layer(clock_open, &t))
+                .child({
+                    // the minute changes: the digits dip and come back (120 ms)
+                    let (mono, text) = (t.font_mono.clone(), now.format("%H:%M").to_string());
+                    ashd_ui::swap("clock-text", text.clone(), move |p| {
+                        div()
+                            .font_family(mono)
+                            .text_size(px(geom::CLOCK_SIZE))
+                            .line_height(px(geom::CLOCK_SIZE * geom::CLOCK_LINE))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fg)
+                            .opacity(p)
+                            .child(text)
+                    })
+                })
                 .child(
                     caps(now.format("%a %-d %b").to_string(), geom::DATE_SIZE, muted, &t)
                         .line_height(px(geom::DATE_SIZE * geom::CLOCK_LINE + 1.)),
@@ -193,10 +198,7 @@ impl Render for BarPanel {
                 .on_click(cx.listener(|this, _, _, cx| {
                     let anchor = this.bounds.anchor("clock", &this.ctx, cx);
                     this.ctx.shell.request(Request::Calendar { op: PanelOp::Toggle }, anchor, cx);
-                })),
-            clock_open,
-            &t,
-        );
+                }));
 
         // ── cpu / mem ──
         let meter_group = |caption: &str, value: f32, text: String, chars: usize| {
@@ -267,6 +269,9 @@ impl Render for BarPanel {
         let net_chars = net_text.as_ref().map(|s| s.chars().count());
         let has_battery = sys.battery.is_some();
         let tray_present = self.tray_present(cx);
+        if !tray_present {
+            self.tray.animating = false;
+        }
         let base = geom::Parts {
             battery: has_battery,
             net_text: net_chars,
@@ -278,7 +283,15 @@ impl Render for BarPanel {
         let parts = geom::Parts { vpn_label: has_vpn.then_some(0.0), ..base };
         let row_gap = geom::row_gap(parts, geom::BLOCK_MAX_W);
         // ── tray (nothing at all while empty) ──
-        let tray = if tray_present { self.tray_section(&t, geom::tray_avail(parts, row_gap), cx) } else { None };
+        let tray_room = geom::tray_avail(parts, row_gap);
+        // The VPN label takes what the tray leaves; with less than ~3 characters of room the
+        // shield stands alone instead of next to a lone ellipsis.
+        let label_room = (tray_room - if tray_present { self.tray_area_width(tray_room, cx) } else { 0.0 }).max(0.0);
+        let vpn_label_w = geom::vpn_label_width(label_room);
+        let tray = if tray_present { self.tray_section(&t, tray_room, cx) } else { None };
+        if self.tray.animating {
+            window.request_animation_frame();
+        }
         let net_el = div()
             .flex()
             .flex_shrink(1.0)
@@ -299,7 +312,10 @@ impl Render for BarPanel {
                     )
                 }),
             )
-            .children(net_text.map(|s| caps(s, geom::VALUE_SIZE, net_text_color, &t)))
+            .children(net_text.map(|s| {
+                let (size, color, tt) = (geom::VALUE_SIZE, net_text_color, t.clone());
+                ashd_ui::swap("net-text", s.clone(), move |p| caps(s, size, color, &tt).opacity(p))
+            }))
             .children(vpn.map(|name| {
                 div()
                     .flex()
@@ -309,15 +325,15 @@ impl Render for BarPanel {
                     .child(icon(Icon::Shield, geom::VPN_ICON).text_color(t.accent).flex_none())
                     // A long VPN name is cut, and gives way first when the row is tight:
                     // it takes what is left after everything else, down to the shield.
-                    .child(
+                    .children(vpn_label_w.map(|w| {
                         caps(name, geom::CAPTION_SIZE, t.accent, &t)
                             .flex_shrink(1.0)
                             .min_w_0()
-                            .max_w(px(geom::VPN_LABEL_MAX))
+                            .max_w(px(w))
                             .overflow_hidden()
                             .whitespace_nowrap()
-                            .text_ellipsis(),
-                    )
+                            .text_ellipsis()
+                    }))
             }));
         let vol_el = sink.map(|(pct, is_muted)| {
             let (ic, color) = if is_muted || pct == 0 {
@@ -338,8 +354,7 @@ impl Render for BarPanel {
                 .child(slot(volume_label(pct, is_muted), geom::VOLUME_CHARS, geom::VALUE_SIZE, color, &t))
         });
         let qs_open = is_open(ids::QUICK_SETTINGS, &self.ctx, cx);
-        let netvol = open_look(
-            div()
+        let netvol = div()
                 .id("bar-netvol")
                 .relative()
                 // the one control that gives when the row is full (VPN label, then the
@@ -353,17 +368,15 @@ impl Render for BarPanel {
                 .items_center()
                 .gap(px(geom::GAP))
                 .cursor_pointer()
-                .when(!qs_open, |d| d.hover(move |s| s.bg(s2)))
+                .child(open_layer(qs_open, &t))
+                .when(!qs_open, |d| d.child(hover_layer(&t)))
                 .child(net_el)
                 .children(vol_el)
                 .child(self.bounds.track("netvol"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     let anchor = this.bounds.anchor("netvol", &this.ctx, cx);
                     this.ctx.shell.request(Request::QuickSettings { op: PanelOp::Toggle }, anchor, cx);
-                })),
-            qs_open,
-            &t,
-        );
+                }));
 
         // ── battery (only if there is one) ──
         let battery = sys.battery.as_ref().map(|b| {
@@ -395,7 +408,7 @@ impl Render for BarPanel {
                 .text_size(px(geom::VALUE_SIZE))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(accent)
-                .when(layouts > 1, |d| d.cursor_pointer().hover(move |s| s.bg(s2)))
+                .when(layouts > 1, |d| d.cursor_pointer().child(hover_layer(&t)))
                 .child(code)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.ctx.shell.niri_action(Action::SwitchLayout { layout: LayoutSwitchTarget::Next }, cx);
@@ -404,8 +417,7 @@ impl Render for BarPanel {
 
         // ── bell ──
         let bell_open = is_open(ids::NOTIFICATION_CENTER, &self.ctx, cx);
-        let bell = open_look(
-            div()
+        let bell = div()
                 .id("bar-bell")
                 .relative()
                 .flex_none()
@@ -415,27 +427,33 @@ impl Render for BarPanel {
                 .justify_center()
                 .rounded(t.radius_control)
                 .cursor_pointer()
-                .when(!bell_open, |d| d.hover(move |s| s.bg(s2)))
+                .child(open_layer(bell_open, &t))
+                .when(!bell_open, |d| d.child(hover_layer(&t)))
                 .child(icon(Icon::Bell, geom::BELL_ICON).text_color(fg))
-                .when(unread, |d| {
-                    d.child(
-                        div()
-                            .absolute()
-                            .top(px(geom::BELL_DOT_INSET))
-                            .right(px(geom::BELL_DOT_INSET))
-                            .size(px(geom::BELL_DOT))
-                            .rounded(px(geom::BELL_DOT / 2.))
-                            .bg(t.accent),
-                    )
-                })
+                // the unread dot grows in and shrinks away (120 ms)
+                .child(ashd_ui::follow(
+                    "bell-dot",
+                    if unread { 1.0 } else { 0.0 },
+                    ashd_ui::presence::Timing::new(ashd_ui::anim::motion::timing::SWAP, ashd_ui::anim::EASE_STANDARD),
+                    {
+                        let accent = t.accent;
+                        move |p| {
+                            let d = geom::BELL_DOT * p;
+                            div()
+                                .absolute()
+                                .top(px(geom::BELL_DOT_INSET + (geom::BELL_DOT - d) / 2.))
+                                .right(px(geom::BELL_DOT_INSET + (geom::BELL_DOT - d) / 2.))
+                                .size(px(d))
+                                .rounded(px(d / 2.))
+                                .bg(accent)
+                        }
+                    },
+                ))
                 .child(self.bounds.track("bell"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     let anchor = this.bounds.anchor("bell", &this.ctx, cx);
                     this.ctx.shell.request(Request::Notifications { op: PanelOp::Toggle }, anchor, cx);
-                })),
-            bell_open,
-            &t,
-        );
+                }));
 
         let has_chip = chip.is_some();
         div()

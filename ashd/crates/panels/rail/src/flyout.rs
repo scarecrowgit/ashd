@@ -13,7 +13,7 @@ use ashd_tokens::metrics;
 use ashd_ui::{
     Icon,
     anim::{EASE_OUT_QUAD, EASE_STANDARD, timing, tween},
-    icon, theme,
+    hover_wash, icon, theme,
 };
 
 use crate::{geom, hover::RailHover, rename, workspace_title};
@@ -199,7 +199,9 @@ impl Render for RailFlyoutPanel {
                         .text_size(px(metrics::type_scale::UI.0))
                         .cursor_pointer()
                         .when(r.active, |d| d.bg(s2).text_color(fg))
-                        .when(!r.active, |d| d.text_color(muted).hover(move |s| s.bg(s2).text_color(fg)))
+                        .when(!r.active, |d| {
+                            d.text_color(muted).hover(move |s| s.text_color(fg)).child(hover_wash(s2, None, t.radius_control))
+                        })
                         .child(icon(r.glyph, geom::ROW_ICON).text_color(if r.active { fg } else { muted }))
                         .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(r.title))
                         .child(
@@ -232,7 +234,7 @@ impl Render for RailFlyoutPanel {
                 .font_family(t.font_sans.clone())
                 .text_size(px(geom::ACTION_TEXT))
                 .text_color(if enabled { fg } else { muted })
-                .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(s2)))
+                .when(enabled, |d| d.cursor_pointer().child(hover_wash(s2, None, t.radius_control)))
                 .child(text)
         };
         let ws_ref = WorkspaceReferenceArg::Id(ws_id);

@@ -55,6 +55,10 @@ pub struct MotionArgs {
     /// Run the shell with reduced motion (`ASHD_REDUCE_MOTION=1`): the scratchpad must then appear and leave at once, popups keep the 80 ms fade.
     #[arg(long)]
     pub reduce_motion: bool,
+    /// Like `--reduce-motion`, but through `"reduceMotion": true` in the session's `shell.json`
+    /// (the environment variable is not set).
+    #[arg(long)]
+    pub reduce_motion_config: bool,
     #[arg(long, value_enum, default_value = "grim")]
     pub via: Via,
     #[arg(long)]
@@ -281,6 +285,59 @@ fn pointer_to(run: &Run<'_>, x: i32, y: i32) -> Result<()> {
             bail!("wlrctl pointer move: exit {:?}: {}", c.code, c.stderr.trim());
         }
     }
+    Ok(())
+}
+
+/// A switch flips: the do-not-disturb toggle of the notification centre (knob, track and
+/// border glide for 120 ms).
+fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
+    println!("== toggle ==");
+    let wlrctl = util::resolve_tool("WLRCTL", "wlrctl", "wlrctl")?;
+    let click = |run: &Run<'_>| -> Result<()> {
+        pointer_to(run, 406, 826)?;
+        let mut cmd = run.h.session.command(&wlrctl);
+        cmd.args(["pointer", "click", "left"]);
+        let c = util::run_captured(cmd, Duration::from_secs(10))?;
+        if c.code != Some(0) {
+            bail!("wlrctl pointer click: {:?} {}", c.code, c.stderr.trim());
+        }
+        Ok(())
+    };
+    pointer_to(run, 1000, 300)?;
+    let _ = run.h.ashd(&["notifications", "--open"])?;
+    let crop = |f: &RgbaImage| image::imageops::crop_imm(f, 380, 808, 64, 36).to_image();
+    let before = crop(&run.settled(&run.path("toggle", "off", 0), settle)?);
+    click(run)?;
+    let mut frames = Vec::new();
+    for n in 0..run.frames {
+        let p = run.path("toggle", "to-on", n);
+        shot::capture(&run.h.session, &p, run.h.via)?;
+        frames.push(crop(&shot::load(&p)?));
+    }
+    pointer_to(run, 1000, 300)?; // the cursor image is part of the screenshot
+    let on = crop(&run.settled(&run.path("toggle", "on", 0), settle)?);
+    let mid = between_crop(&frames, &before, &on);
+    table.add(
+        "toggle: do-not-disturb glides on",
+        count_diff(&before, &on, 2) > 150 && mid >= 2,
+        format!("{} px differ between off and on; {mid} in-between frames", count_diff(&before, &on, 2)),
+    );
+    click(run)?;
+    let mut frames = Vec::new();
+    for n in 0..run.frames {
+        let p = run.path("toggle", "to-off", n);
+        shot::capture(&run.h.session, &p, run.h.via)?;
+        frames.push(crop(&shot::load(&p)?));
+    }
+    pointer_to(run, 1000, 300)?;
+    let off = crop(&run.settled(&run.path("toggle", "off-again", 0), settle)?);
+    let mid = between_crop(&frames, &on, &off);
+    table.add(
+        "toggle: and glides back off",
+        count_diff(&before, &off, 2) < 20 && mid >= 2,
+        format!("{} px differ from the start; {mid} in-between frames", count_diff(&before, &off, 2)),
+    );
+    let _ = run.h.ashd(&["dismiss"])?;
     Ok(())
 }
 
@@ -553,6 +610,11 @@ fn run(args: &MotionArgs) -> Result<bool> {
             None => bail!("--env expects KEY=VALUE, got `{kv}`"),
         }
     }
+    if args.reduce_motion_config {
+        let dir = hs.session.root.join("home/.config/ashd");
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join("shell.json"), r#"{ "reduceMotion": true }"#)?;
+    }
     hs.start_shell_env(&[], &env)?;
     hs.wait_ping(Duration::from_secs(90)).context("waiting for ashd ping")?;
     println!("motion: ashd-shell up in {} (scale {}, {} frames per burst)", hs.session.root.display(), args.scale, args.frames);
@@ -560,6 +622,7 @@ fn run(args: &MotionArgs) -> Result<bool> {
 
     let mut table = Table::default();
     let mut run = Run { h: &mut hs, notes: notes.clone(), frames: args.frames };
+    let reduced = args.reduce_motion || args.reduce_motion_config;
     let settle = Duration::from_millis((2500.0 + 160.0 * f64::from(args.scale)) as u64);
     for sc in SCENARIOS.iter().filter(|s| args.only.is_empty() || args.only.iter().any(|o| o == s.name)) {
         println!("== {} ==", sc.name);
@@ -571,7 +634,7 @@ fn run(args: &MotionArgs) -> Result<bool> {
         let mid = between(&open, &before, &after);
         let changed = diff(&before, &after);
         table.add(format!("{} opens", sc.name), changed > BETWEEN, format!("before/after differ by {:.2} %", changed * 100.0));
-        if args.reduce_motion {
+        if reduced {
             // The scratchpad only moves (no fade): it must appear at once. Popups keep their 80 ms
             // fade (× the slow-motion scale here), which `mid` counts.
             // (its rows keep their 80 ms fade; the panel itself must not travel: the surface
@@ -596,7 +659,7 @@ fn run(args: &MotionArgs) -> Result<bool> {
         let close = run.burst(sc.close, sc.name, "close")?;
         let back = run.settled(&run.path(sc.name, "back", 0), settle)?;
         let mid = between(&close, &after, &back);
-        if args.reduce_motion {
+        if reduced {
             let ok = sc.name != "scratchpad" || mid <= 1;
             table.add(format!("{} close (reduced motion)", sc.name), ok, format!("{mid} in-between frames (a scratchpad without motion leaves at once)"));
         } else {
@@ -640,6 +703,9 @@ fn run(args: &MotionArgs) -> Result<bool> {
         }
     }
 
+    if args.only.is_empty() || args.only.iter().any(|o| o == "toggle") {
+        toggle(&mut run, &mut table, settle)?;
+    }
     if args.only.is_empty() || args.only.iter().any(|o| o == "switch") {
         switch(&mut run, &mut table, settle)?;
     }

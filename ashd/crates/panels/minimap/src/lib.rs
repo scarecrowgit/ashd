@@ -45,9 +45,9 @@ use ashd_niri::{
     canvas::{offset_centering, visible_plane_rect},
     niri_ipc::{Action, CanvasRegion, CanvasViewState},
 };
-use ashd_panel_canvas_hud::common::{self, Hover};
+use ashd_panel_canvas_hud::common::{self, Hover, ModeFade, SWAP_TRAVEL};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
-use ashd_ui::{Icon, alpha, theme};
+use ashd_ui::{Icon, alpha, hover_wash, swap, theme};
 use visibility::{Timings, Visibility};
 
 /// Card offset from the main area's bottom-right corner and width (desk-05).
@@ -244,6 +244,9 @@ pub struct MinimapPanel {
     scratch_seen: bool,
     /// The one pending wake-up for the end of the hold: when, and the timer.
     wake: Option<(Instant, Task<()>)>,
+    /// The card comes and goes with the mode (Scroll <-> Canvas, 280 ms out-cubic); the last
+    /// model and view are kept while it leaves.
+    fade: ModeFade<(MiniModel, Option<CanvasViewState>)>,
 }
 
 fn hover_of(this: &mut MinimapPanel) -> &mut Hover {
@@ -270,6 +273,12 @@ impl MinimapPanel {
         self.views.read(cx).canvas(ws).cloned().or_else(|| self.ctx.niri.read(cx).canvas_view(ws).cloned())
     }
 
+    /// Tell the mode fade what is shown now.
+    fn sync_fade(&mut self) {
+        let cur = self.model.clone().map(|m| (m, self.view.clone()));
+        self.fade.sync(cur.as_ref());
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let next = self.compute(cx);
         let flips = next.is_some() != self.model.is_some();
@@ -287,6 +296,7 @@ impl MinimapPanel {
             if self.model.is_some() {
                 self.vis.poke(Instant::now());
             }
+            self.sync_fade();
             cx.notify();
         }
         if flips {
@@ -301,6 +311,7 @@ impl MinimapPanel {
             if self.model.is_some() {
                 self.vis.poke(Instant::now());
             }
+            self.sync_fade();
             cx.notify();
         }
     }
@@ -471,6 +482,7 @@ impl Panel for MinimapPanel {
             card_hovered: false,
             scratch_seen: false,
             wake: None,
+            fade: ModeFade::new(None),
         };
         this.scratch_seen = this.ctx.shell.entity().is_some_and(|s| s.read(cx).scratch_visible);
         this.model = this.compute(cx);
@@ -478,11 +490,12 @@ impl Panel for MinimapPanel {
         if this.model.is_some() {
             this.vis.poke(Instant::now());
         }
+        this.fade = ModeFade::new(this.model.clone().map(|m| (m, this.view.clone())));
         this
     }
 
     fn is_live(&self, _cx: &App) -> bool {
-        self.model.is_some()
+        self.fade.is_live()
     }
 }
 
@@ -512,7 +525,15 @@ fn card_exit_reset(cx: &mut Context<MinimapPanel>) -> impl IntoElement {
 impl Render for MinimapPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div().size_full().relative();
-        let Some(m) = self.model.clone() else {
+        let shown = self.fade.view();
+        if self.fade.animating() {
+            window.request_animation_frame();
+        }
+        if self.fade.take_gone() {
+            // the exit is over: the overlay host may drop the surface
+            self.ctx.shell.refresh_overlays(cx);
+        }
+        let Some(common::Shown { content: (m, shown_view), fade, travel, leaving }) = shown else {
             self.wake = None;
             return root;
         };
@@ -530,8 +551,8 @@ impl Render for MinimapPanel {
         if !frame.drawn() {
             return root;
         }
-        let interactive = frame.interactive();
-        let view = self.view.clone();
+        let interactive = frame.interactive() && !leaving;
+        let view = shown_view;
         let collapsed = *self.collapsed.read(cx);
         let zoom_pct = view.as_ref().map(|v| format!("{}%", (v.zoom * 100.0).round() as i64)).unwrap_or_else(|| "—".into());
         let right = d.area.origin.x + d.area.size.width - px(CARD_RIGHT);
@@ -540,14 +561,15 @@ impl Render for MinimapPanel {
             div()
                 .absolute()
                 .left(right - px(CARD_W))
-                .top(px(0.))
+                .top(px(SWAP_TRAVEL * (1.0 - travel)))
                 .w(px(CARD_W))
                 .h(bottom)
                 .flex()
                 .flex_col()
                 .justify_end()
-                .opacity(frame.opacity)
-                .child(el)
+                .opacity(frame.opacity * fade)
+                // chip <-> card: the card dips and comes back when it is (un)collapsed
+                .child(swap("minimap-body", collapsed, move |p| div().opacity(p).child(el)))
         };
 
         if collapsed {
@@ -560,7 +582,7 @@ impl Render for MinimapPanel {
                     .px(px(10.))
                     .py(px(6.))
                     .cursor_pointer()
-                    .when(self.hover.is("expand"), |d| d.bg(t.surface_2))
+                    .child(hover_wash(t.surface_2, None, t.radius_control))
                     .child(common::label("minimap", t.fg, &t))
                     .child(common::label(&zoom_pct, t.fg_muted, &t)),
                 "expand",
@@ -735,7 +757,7 @@ impl Render for MinimapPanel {
                 .justify_center()
                 .rounded(ashd_shell_core::frame::nested_radius(&t))
                 .cursor_pointer()
-                .when(self.hover.is("pct"), |d| d.bg(t.surface_2))
+                .child(hover_wash(t.surface_2, None, ashd_shell_core::frame::nested_radius(&t)))
                 .font_family(t.font_mono.clone())
                 .text_size(px(PCT_SIZE))
                 .text_color(t.fg)

@@ -36,6 +36,9 @@ pub const BAR_END_INSET: f32 = 14.0;
 
 /// Gap between strip columns (desk-05 `gap 12`); also niri's `layout { gaps }`.
 pub const STRIP_GAP: f32 = 12.0;
+/// Height the shell's strip header reserves at the top of niri's working area (`struts { top }`),
+/// every theme; floating themes add the theme gap on top.
+pub const STRIP_HEADER_STRUT: f32 = 30.0;
 
 /// Right scratchpad panel. Anchored top|bottom|right, exclusive zone = width while shown.
 pub const SCRATCH_W: f32 = 340.0;
@@ -46,22 +49,26 @@ pub const SCRATCH_W: f32 = 340.0;
 pub const POPUP_GAP: f32 = 8.0;
 pub const QUICK_SETTINGS_W: f32 = 400.0;
 pub const NOTIFICATION_CENTER_W: f32 = 400.0;
-pub const CALENDAR_W: f32 = 320.0;
-pub const MEDIA_W: f32 = 360.0;
+/// Calendar and media popups (det-11 l.26 / l.217: `width: 340px`).
+pub const CALENDAR_W: f32 = 340.0;
+pub const MEDIA_W: f32 = 340.0;
 /// Launcher (centred).
 pub const LAUNCHER_W: f32 = 620.0;
 /// Launcher top offset from the top of the usable area.
 pub const LAUNCHER_TOP: f32 = 180.0;
 /// Toasts stack above the status bar, left-aligned with it.
 pub const TOAST_W: f32 = 380.0;
+/// Compact toast of shell notices (det-12 network toasts: 340, padding 12 14).
+pub const TOAST_COMPACT_W: f32 = 340.0;
 pub const TOAST_GAP: f32 = 8.0;
 /// OSD: bottom-centre above the dock.
 pub const OSD_W: f32 = 260.0;
 pub const OSD_H: f32 = 48.0;
 pub const OSD_BOTTOM: f32 = BAR_H + 24.0;
-/// Clipboard picker (det-10).
-pub const CLIPBOARD_W: f32 = 980.0;
-pub const CLIPBOARD_H: f32 = 620.0;
+/// Clipboard picker panel (det-10 l.21: `width: 860px`; the 980×620 is the board around
+/// it). Height = header 50 + list/preview body 380 + footer 36.
+pub const CLIPBOARD_W: f32 = 860.0;
+pub const CLIPBOARD_H: f32 = 466.0;
 /// Session buttons (det-13): 40×40 with a 17px icon.
 pub const SESSION_BUTTON: f32 = 40.0;
 pub const SESSION_ICON: f32 = 17.0;

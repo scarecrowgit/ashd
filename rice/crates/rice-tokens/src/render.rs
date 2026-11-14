@@ -418,13 +418,32 @@ pub fn niri_gaps(t: &Tokens) -> f32 {
     }
 }
 
-/// Top strut of the working area: floating themes inset the frame panels by `gap`
-/// on every anchored edge, but there is no top panel to reserve that space with a
-/// layer-shell exclusive zone, so niri gets it as `struts { top }`. Attached (Ash): 0.
+/// Top strut of the working area. The shell draws its strip header over the top of the
+/// main area in every theme ([`metrics::STRIP_HEADER_STRUT`]); floating themes inset the
+/// frame panels by `gap` on every anchored edge and start the main area one gap below the
+/// screen edge, but there is no top panel to reserve that space with a layer-shell
+/// exclusive zone, so the gap is added to the strut. Attached (Ash): the header only.
 pub fn niri_top_strut(t: &Tokens) -> f32 {
-    match t.shape.layout {
+    let gap = match t.shape.layout {
         LayoutVariant::Attached => 0.0,
         LayoutVariant::Floating => t.shape.gap,
+    };
+    gap + metrics::STRIP_HEADER_STRUT
+}
+
+/// `work-area { }` block of the layout (RICE-FORK.md "Work area outline and clip"): floating
+/// themes draw the main area as a separate rounded box, so it gets a 1 px `line` outline and
+/// a clip at the panel radius. Attached (Ash): empty. The fork parses every config from
+/// scratch and the section is off by default, so omitting the block turns it off again after
+/// a switch from a floating theme.
+pub fn niri_work_area(t: &Tokens) -> String {
+    match t.shape.layout {
+        LayoutVariant::Attached => String::new(),
+        LayoutVariant::Floating => format!(
+            "    work-area {{\n        outline-width 1\n        outline-color \"{}\"\n        corner-radius {}\n        clip true\n    }}\n",
+            t.colors.line.hex(),
+            t.radius.panel
+        ),
     }
 }
 
@@ -456,11 +475,13 @@ pub fn niri_default_mode(t: &Tokens) -> &'static str {
 /// `layout` / `window-rule` / `animations` sections MERGE field by field with what came
 /// before (niri-config `Layout::merge_with`); only fields that are written here change.
 /// Pitfalls honoured below: `border`/`focus-ring` carry `on` explicitly (an earlier `off`
-/// is sticky unless `on` is given), `struts` replaces the whole struts block when
-/// present (so Ash writes none), and `window-rule`s accumulate, the later one winning.
+/// is sticky unless `on` is given), `struts` merges per side but the same side written
+/// twice takes the later value (so the fragment owns the top strut for every theme and the
+/// static `rice.layout.topStrut` only applies before the first fragment exists), and
+/// `window-rule`s accumulate, the later one winning.
 ///
-/// Contents: gaps, workspace background, default workspace mode, floating-theme top
-/// strut, 1 px `frame` window border plus 1 px accent focus ring 4 px outside it (on
+/// Contents: gaps, workspace background, default workspace mode, top strut (strip header,
+/// plus the theme gap when floating), work-area outline and clip (floating themes), 1 px `frame` window border plus 1 px accent focus ring 4 px outside it (on
 /// canvases the window border takes the ring colour, `canvas-style "border"`), title-strip
 /// colours and the theme's mono font, canvas grid / plane background / region colours and
 /// font, insert hint, overview backdrop and the window corner radius.
@@ -468,18 +489,15 @@ pub fn niri_kdl(t: &Tokens) -> String {
     let c = &t.colors;
     let (grid, grid_spacing, grid_width, grid_color) = niri_canvas_grid(t);
     let top = niri_top_strut(t);
-    let struts = if top > 0.0 {
-        format!("    struts {{\n        top {top}\n    }}\n")
-    } else {
-        String::new()
-    };
+    let struts = format!("    struts {{\n        top {top}\n    }}\n");
+    let work_area = niri_work_area(t);
     let mut s = header("//", t);
     s.push_str(&format!(
         r#"layout {{
     gaps {gaps}
     default-workspace-mode "{mode}"
     background-color "{bg}"
-{struts}    focus-ring {{
+{struts}{work_area}    focus-ring {{
         on
         width 1
         gap 4
@@ -804,15 +822,16 @@ mod tests {
         assert!(ash.contains("active-color \"#E0A458\""));
         assert!(ash.contains("backdrop-color \"#111110\""));
         assert!(ash.contains("default-workspace-mode \"strip\""));
-        // Attached layout: no strut, so the static `rice.layout.topStrut` stays in force.
-        assert!(!ash.contains("struts"));
+        // Attached layout: the strip header only; the fragment owns the top strut.
+        assert!(ash.contains("struts {\n        top 30\n    }"));
+        assert_eq!(niri_top_strut(tokens(ThemeName::Ash)), metrics::STRIP_HEADER_STRUT);
         let dusk = niri_kdl(tokens(ThemeName::Dusk));
         assert!(dusk.contains("gaps 12") && dusk.contains("geometry-corner-radius 8"));
-        assert!(dusk.contains("top 12"));
+        assert!(dusk.contains("top 42"));
         let moss = niri_kdl(tokens(ThemeName::Moss));
         assert!(moss.contains("gaps 8") && moss.contains("geometry-corner-radius 3"));
         let midnight = niri_kdl(tokens(ThemeName::Midnight));
-        assert!(midnight.contains("gaps 10") && midnight.contains("top 10"));
+        assert!(midnight.contains("gaps 10") && midnight.contains("top 40"));
         for name in ThemeName::ALL {
             let out = niri_kdl(tokens(name));
             assert_eq!(out.matches('{').count(), out.matches('}').count());
@@ -821,13 +840,14 @@ mod tests {
 
     #[test]
     fn niri_decorations_per_theme() {
-        // (theme, grid, spacing, grid colour, mono font, default mode, strut)
+        // (theme, grid, spacing, grid colour, mono font, default mode, top strut)
+        // strut = 30 (strip header) + theme gap when floating
         let rows = [
-            (ThemeName::Ash, "lines", "80", "#161615", "JetBrains Mono", "strip", None),
-            (ThemeName::Ink, "dots", "40", "#2A2E34", "IBM Plex Mono", "canvas", Some("10")),
-            (ThemeName::Midnight, "lines", "80", "#12151C", "Geist Mono", "strip", Some("10")),
-            (ThemeName::Moss, "dots", "40", "#262C26", "Geist Mono", "canvas", Some("8")),
-            (ThemeName::Dusk, "lines", "80", "#16131B", "JetBrains Mono", "strip", Some("12")),
+            (ThemeName::Ash, "lines", "80", "#161615", "JetBrains Mono", "strip", "30"),
+            (ThemeName::Ink, "dots", "40", "#2A2E34", "IBM Plex Mono", "canvas", "40"),
+            (ThemeName::Midnight, "lines", "80", "#12151C", "Geist Mono", "strip", "40"),
+            (ThemeName::Moss, "dots", "40", "#262C26", "Geist Mono", "canvas", "38"),
+            (ThemeName::Dusk, "lines", "80", "#16131B", "JetBrains Mono", "strip", "42"),
         ];
         for (name, grid, spacing, grid_color, mono, mode, strut) in rows {
             let t = tokens(name);
@@ -841,7 +861,7 @@ mod tests {
                 format!("font \"{mono} 11\""),
                 format!("region-font \"{mono} 16\""),
                 format!("default-workspace-mode \"{mode}\""),
-                format!("canvas-style \"border\""),
+                "canvas-style \"border\"".to_string(),
                 // title strip colours: surface-2 background, fg / fg-muted text, line rule
                 format!("background-color \"{}\"", c.surface_2.hex()),
                 format!("text-color \"{}\"", c.fg.hex()),
@@ -857,14 +877,39 @@ mod tests {
             ] {
                 assert!(out.contains(&needle), "{name}: missing `{needle}` in\n{out}");
             }
-            assert_eq!(out.contains("struts"), strut.is_some(), "{name}");
-            if let Some(top) = strut {
-                assert!(out.contains(&format!("struts {{\n        top {top}\n    }}")), "{name}");
-            }
+            assert_eq!(out.matches("struts").count(), 1, "{name}");
+            assert!(out.contains(&format!("struts {{\n        top {strut}\n    }}")), "{name}");
             // the border is explicitly `on`: an earlier `off` in the static config is sticky
             assert!(out.contains("border {\n        on\n"), "{name}");
             assert!(out.contains("focus-ring {\n        on\n"), "{name}");
         }
+    }
+
+    #[test]
+    fn niri_work_area_per_theme() {
+        for name in ThemeName::ALL {
+            let t = tokens(name);
+            let out = niri_kdl(t);
+            assert_eq!(out.matches("work-area").count() == 1, t.shape.layout == LayoutVariant::Floating, "{name}");
+            if t.shape.layout == LayoutVariant::Floating {
+                // inside the single `layout` block, line colour and panel radius, clipped
+                let block = format!(
+                    "    work-area {{\n        outline-width 1\n        outline-color \"{}\"\n        corner-radius {}\n        clip true\n    }}\n",
+                    t.colors.line.hex(),
+                    t.radius.panel
+                );
+                assert!(out.contains(&block), "{name}: missing work-area in\n{out}");
+                assert!(out.find("layout {").unwrap() < out.find("work-area").unwrap(), "{name}");
+                assert!(out.find("work-area").unwrap() < out.find("overview {").unwrap(), "{name}");
+            } else {
+                assert!(!out.contains("outline") && !out.contains("clip true"), "{name}");
+            }
+        }
+        // spot values (docs/design TOKENS: panel radius 12 / 8 / 4, line colours)
+        let ink = niri_kdl(tokens(ThemeName::Ink));
+        assert!(ink.contains(&format!("outline-color \"{}\"", tokens(ThemeName::Ink).colors.line.hex())));
+        assert!(niri_kdl(tokens(ThemeName::Dusk)).contains("corner-radius 12\n        clip true"));
+        assert_eq!(niri_work_area(tokens(ThemeName::Ash)), "");
     }
 
     /// `RICE_DUMP_DIR=/some/dir cargo test -p rice-tokens dump_generated -- --ignored`

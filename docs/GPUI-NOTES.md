@@ -1,6 +1,6 @@
 # GPUI notes — pinned dependency, spike results, gotchas
 
-Status: M0 (scaffold). Owner of this file: the integrator. Everything below was verified
+Status: integration pass (all panels and services built). Owner: the integrator. Everything below was verified
 on this machine (AMD RX 6650 XT, RADV/Vulkan) in the headless nested session described in
 §7, never on the live desktop.
 
@@ -58,7 +58,8 @@ Not replicated (not in gpui's tree): `cpal`, `tree-sitter-language`, `windows-ca
 ## 2. Spike gate — `rice/crates/rice-shell/examples/spike.rs`
 
 Driven over stdin (`modal-open`, `passive-open`, `popup`, `scratch-resize W H`,
-`scratch-zone N`, `fps`, …) from a script that clicks with `wlrctl` and types with `wtype`
+`scratch-zone N`, `fps`, …), clicking with `wlrctl` and typing with `wtype` (at M0 from a
+throwaway driver; today `cargo xtask nested run -- …`)
 (niri implements virtual-pointer/virtual-keyboard). Screenshots: `rice/target-notes/spike-*.png`,
 log: `rice/target-notes/spike-output.txt`.
 
@@ -193,6 +194,22 @@ input.focus_handle(cx).focus(window, cx);
 - **G6 — nested session**: Unix socket paths ≤ 108 bytes (use `/tmp/rice-nested.*`, not the
   scratchpad); turn off niri's hot corner or the test pointer parked at (0,0) opens the
   overview; `WAYLAND_DEBUG=1` on the client shows the exact protocol error.
+- **G7 — key repeat survives a destroyed surface.** gpui_linux's `wl_keyboard` handler
+  returns early while no window has keyboard focus, and `drop_window` clears the focused
+  window without stopping the repeat timer. A modal destroyed between a key press and its
+  release (Escape closes it) therefore loses the release, and the next surface that gets
+  the keyboard receives the key every ~40 ms. Fixed once in shell-core's overlay host
+  (`overlay.rs`, "key repeat across modal surfaces"): a modal closed while keys pressed in
+  it are down **lingers** (empty, click-through, focused) until they are released or
+  `LINGER_MAX` (1 s); a modal opened while keys are down **swallows** their repeats (a
+  keystroke interceptor, which runs before key bindings) until release or another key.
+  `KeyDownEvent::is_held` exists but reaches listeners only *after* key bindings ran.
+- **G8 — sticky hover.** After `wl_pointer.leave` GPUI keeps the last pointer position and
+  hit-tests hover against it: `.hover()` styles stick, `on_hover(false)` never fires (fast
+  exits through a surface edge, or out of a passive overlay's input region). Fixed for every
+  surface by `rice_shell_core::pointer_exit_reset` (installed in each `SurfaceRoot`): on
+  the leave it dispatches one synthetic mouse move far outside the window. Panels use plain
+  GPUI hover APIs.
 
 ## 6. rice-shell end-to-end (M0 definition of done)
 
@@ -206,19 +223,23 @@ after 1.2 s; `rice clipboard` → exit 1 "no panel handles `clipboard` yet"; `ri
 toggle` removes/re-adds the scratchpad; `{"theme":{"set":"dusk"}}` crossfades all surfaces;
 `rice quit-shell` exits. Screenshots: `rice/target-notes/shell-*.png`.
 
-## 7. Headless nested session (how all of the above was run)
+## 7. Headless nested session (how all of the above is run)
+
+The Rust harness `cargo xtask nested …` (`rice/xtask/README.md`):
 
 ```sh
 nix-shell rice/shell.nix                     # dev shell: GPUI libs, fonts, target dir
-root=$(rice/xtask/scripts/nested-session.sh start 1920x1080)
+cd rice && root=$(NIRI=<fork build> cargo xtask nested start --with-bus)
 source "$root/env"                           # private XDG_RUNTIME_DIR, WAYLAND_DISPLAY, NIRI_SOCKET, D-Bus
-$CARGO_TARGET_DIR/debug/rice-shell --no-services &
-rice ping; rice status; grim "$root/shot.png"
-rice/xtask/scripts/nested-session.sh stop "$root"
+$CARGO_TARGET_DIR/debug/rice-shell &
+rice ping; rice status; cargo xtask shot --root "$root"
+cargo xtask nested stop "$root"
 ```
 
-The script runs sway with `WLR_BACKENDS=headless` (1 output), niri 26.04 (winit) inside it
-with `xtask/scripts/nested-niri.kdl`, a private `dbus-launch` session bus and a throwaway
-`$HOME`; the live `WAYLAND_DISPLAY`, `DISPLAY`, `NIRI_SOCKET` and session bus are unset.
-Input: `wlrctl pointer move/click`, `wtype`. GPU rendering works headless on this machine
-(RADV Vulkan through the render node; no lavapipe needed).
+It runs sway with `WLR_BACKENDS=headless` (1 output), niri (winit; `NIRI=` picks the rice
+fork, needed for `workspace "scratch" { hidden }`) inside it with `xtask/assets/nested-niri.kdl`
+(or `--niri-config`), optionally a private `dbus-daemon` and a throwaway `$HOME`; the live
+`WAYLAND_DISPLAY`, `DISPLAY`, `NIRI_SOCKET` and session bus are scrubbed, and
+`RICE_NESTED=1`, `RICE_FAKE_POWER=1`, `RICE_NO_RELOAD=1` are set. Input: `wlrctl pointer
+move/click`, `wtype`. GPU rendering works headless on this machine (RADV Vulkan through the
+render node; no lavapipe needed). `shot-check` and `smoke` drive the same session.

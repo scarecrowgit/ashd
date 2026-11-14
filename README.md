@@ -76,9 +76,10 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
   adds: title strips, focus ring with gap, canvas grid and regions, zoom steps, canvas
   animations, the hidden `scratch` workspace, window rules. The last line includes the
   generated `niri.kdl`, which restates the theme-dependent keys (colours, gaps, fonts,
-  grid style, corner radius, default workspace mode, top strut of the floating themes).
+  grid style, corner radius, default workspace mode, top strut, and for the floating themes the
+  work-area outline and clip).
   Both are parsed into one config and merge per key; the comment at the top of
-  `modules/desktop/niri/layout.nix` lists the exceptions (`struts`, sticky `off`,
+  `modules/desktop/niri/layout.nix` lists the exceptions (`struts` on equal sides, sticky `off`,
   accumulating window rules). `niri.service` gets `NIRI_CONFIG`, so a leftover
   `~/.config/niri` is ignored.
 - **Keybinds.** Nix data in `modules/desktop/niri/binds.nix`, rendered to the `binds`
@@ -95,7 +96,7 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
 | `rice.shell.enable` | `false` (Ivant-main sets `true`) | `false`: no `rice-shell` service, no shell binds (the ones with a niri equivalent keep it), no `/etc/rice/keybinds.json`; niri and the static config still work |
 | `rice.polkitAgent` | `soteria` | `rice` selects the shell's built-in agent (needs the shell) |
 | `rice.greeter.kind` | `rice` | `tuigreet`: the old text greeter on greetd |
-| `rice.scratchpad.enable` | `true` | `false`: no hidden workspace; Super+N then means `focus-workspace N` |
+| `rice.scratchpad.enable` | `true` | `false`: no hidden workspace (Super+N is `focus-workspace N` either way, the fork skips hidden workspaces when counting) |
 | `rice.fm.enable` | `true` | `false` if `packages/fm` does not build |
 
 ## New host / hardware config

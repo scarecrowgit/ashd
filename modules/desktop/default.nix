@@ -118,15 +118,17 @@ in
 
     layout.topStrut = mkOption {
       type = types.numbers.nonnegative;
-      default = 0;
-      example = 40;
+      default = 30;
+      example = 0;
       description = ''
-        Extra space (logical px) reserved at the top of the working area, for a header the
-        shell may draw there. Written as `struts { top }` in the static niri config. The
-        generated theme fragment also writes `struts { top }` under the floating themes
-        (Ink, Midnight, Moss, Dusk: the theme gap, because the frame has no top panel to
-        reserve it) and niri replaces the whole struts block, so this value only applies
-        under Ash until rice-tokens' `niri_kdl` adds it to the fragment.
+        Space (logical px) reserved at the top of the working area for the shell's strip
+        header. Written as `struts { top }` in the static niri config, which is what applies
+        until the first `rice theme apply` has written the generated theme fragment. Once a
+        fragment exists it decides the top strut: rice-tokens' `niri_kdl` writes
+        `struts { top }` for every theme (30 px for the header, plus the theme gap under the
+        floating themes Ink, Midnight, Moss and Dusk, which start the main area one gap
+        below the screen edge), and this option has no effect any more. Set it to 0 only
+        without the shell.
       '';
     };
 
@@ -136,9 +138,8 @@ in
         default = true;
         description = ''
           Declare the hidden scratchpad workspace that `rice scratch` and Super+H use.
-          It takes index 1 on its monitor, so the Super+1..9 binds count one further
-          (`focus-workspace 2..10`) while this is on. Only exact on the monitor that owns
-          the workspace (the first output unless niri is told otherwise).
+          The fork's workspace indices count visible workspaces only, so it does not
+          shift the Super+1..9 binds (`focus-workspace 1..9`).
         '';
       };
       name = mkOption {

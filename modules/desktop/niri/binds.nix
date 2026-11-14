@@ -35,9 +35,8 @@ let
   bc = ms: group: keys: title: action: (b group keys title action) // { cooldownMs = ms; };
 
   workspaceNums = lib.genList (i: i + 1) 9;
-  # The hidden scratchpad workspace sits at index 1 of its monitor and `focus-workspace N`
-  # counts it (workspaces.nix), so "workspace N" is index N + 1 while it exists.
-  wsIdx = n: toString (n + (if cfg.scratchpad.enable then 1 else 0));
+  # `focus-workspace N` counts only visible workspaces in the fork, so the hidden
+  # scratchpad workspace (workspaces.nix) does not shift the numbers.
 
   entries = lib.filter (e: e.action != null) (
     [
@@ -80,8 +79,8 @@ let
       (b "Workspaces" "Mod+Ctrl+Shift+Up" "Move column to workspace up" "move-column-to-workspace-up")
       (b "Workspaces" "Mod+Ctrl+Shift+Down" "Move column to workspace down" "move-column-to-workspace-down")
     ]
-    ++ map (n: b "Workspaces" "Mod+${toString n}" "Workspace ${toString n}" "focus-workspace ${wsIdx n}") workspaceNums
-    ++ map (n: b "Workspaces" "Mod+Ctrl+${toString n}" "Move column to workspace ${toString n}" "move-column-to-workspace ${wsIdx n}") workspaceNums
+    ++ map (n: b "Workspaces" "Mod+${toString n}" "Workspace ${toString n}" "focus-workspace ${toString n}") workspaceNums
+    ++ map (n: b "Workspaces" "Mod+Ctrl+${toString n}" "Move column to workspace ${toString n}" "move-column-to-workspace ${toString n}") workspaceNums
     ++ [
       # ---- canvas (the fork's infinite canvas; most keys do something sensible in the strip too) ----
       (b "Canvas" "Mod+Ctrl+C" "Toggle strip / canvas" "toggle-workspace-mode")

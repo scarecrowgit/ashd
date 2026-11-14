@@ -18,8 +18,9 @@ it is a strip (`B` missing: nothing). Super+Ctrl+C switches the focused workspac
 the two; the theme decides the mode of new workspaces (Ink and Moss start as canvas).
 The cheatsheet shows the **Canvas** group only while the focused workspace is a canvas.
 
-The hidden scratchpad workspace (`rice.scratchpad`, default name `scratch`) has index 1 on
-its monitor, which is why Super+1..9 are `focus-workspace 2..10` while it exists.
+The hidden scratchpad workspace (`rice.scratchpad`, default name `scratch`) does not count
+in workspace numbers: the fork's `focus-workspace N` and `move-column-to-workspace N` count
+visible workspaces only, so Super+1..9 are plain `focus-workspace 1..9` on every monitor.
 
 Pointer (built in, not in the table): Super+left-drag moves a window, Super+right-drag
 resizes it, Super+middle-drag pans a canvas, Super+left-drag on the empty plane pans it,
@@ -74,7 +75,8 @@ and a pinch zooms it.
 | Super+Ctrl+Down | `focus-workspace-down` | |
 | Super+Ctrl+Shift+Up | `move-column-to-workspace-up` | |
 | Super+Ctrl+Shift+Down | `move-column-to-workspace-down` | |
-| Super+1 ... Super+9 | `focus-workspace N` | N is the workspace number + 1 while the scratchpad exists |
+| Super+1 ... Super+9 | `focus-workspace N` | N counts visible workspaces only (the hidden scratchpad is skipped) |
+| Super+Ctrl+1 ... Super+Ctrl+9 | `move-column-to-workspace N` | same numbering |
 
 ## Canvas
 

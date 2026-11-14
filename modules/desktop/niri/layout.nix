@@ -15,11 +15,12 @@
 # validate`: a second `layout` node inside ONE file is a "duplicate node" error, while
 # the same node in an included file is accepted and merged, and a bad value in the
 # included layout is reported as "failed to parse included config" (README.md).
-# Three things do not merge, and the generator accounts for them:
-#   - `struts` is replaced as a whole when present: the fragment writes it only for
-#     floating themes (top = theme gap); the Ash fragment writes none, so
-#     `rice.layout.topStrut` below stays in force there. A non-zero topStrut is lost
-#     under floating themes until rice-tokens learns about it (see the option).
+# Things that do not merge as one would expect, and the generator accounts for them:
+#   - `struts` merges per side across includes, but a side set in both parts takes the
+#     later value (the fragment's). The fragment writes `struts { top }` for every theme
+#     (30 px strip header, plus the theme gap under floating themes), so once it exists
+#     it decides the top strut and `rice.layout.topStrut` below is only the value used
+#     before the first `rice theme apply`.
 #   - `off` on border / focus-ring is sticky unless `on` is written later: both blocks
 #     say `on` explicitly here and in the fragment.
 #   - `window-rule`s accumulate; for the same property the later rule wins, so the
@@ -54,7 +55,8 @@ in
       default-workspace-mode "strip"
       background-color "${ash.bg}"
   ${lib.optionalString (cfg.layout.topStrut != 0) ''
-      // rice.layout.topStrut: space at the top of the working area (e.g. the canvas header).
+      // rice.layout.topStrut: space at the top of the working area for the strip header
+      // (the theme fragment overrides it).
       struts { top ${toString cfg.layout.topStrut}; }
   ''}
       preset-column-widths {

@@ -53,6 +53,10 @@ in
       center-focused-column "always"
       // Theme default; the generated fragment sets it per theme (Ink and Moss: canvas).
       default-workspace-mode "strip"
+      // Fork option: Super+N (`focus-workspace N`, `move-column-to-workspace N`) creates
+      // workspace N right away, and empty workspaces below a used one stay, so workspace
+      // numbers never shift; only trailing empty workspaces are removed.
+      create-workspaces-by-index
       background-color "${ash.bg}"
   ${lib.optionalString (cfg.layout.topStrut != 0) ''
       // ashd.layout.topStrut: space at the top of the working area for the strip header
@@ -101,7 +105,20 @@ in
       // The infinite canvas (mode of a workspace: strip or canvas).
       canvas {
           default-zoom 0.62
-          zoom-steps 0.4 0.5 0.62 0.75 0.9 1.0
+          // Mod+Equal / Mod+Minus step through these (about x1.35 per press); the first and
+          // last are the zoom limits for every kind of zoom.
+          zoom-steps 0.4 0.55 0.75 1.0
+          // Zoom feel (tune here): Mod+scroll over a canvas zooms continuously at the pointer
+          // by this factor per wheel notch (1 = off, the Mod+wheel binds take over); its
+          // spring is `canvas-wheel-zoom` in animations.nix.
+          wheel-zoom-factor 1.2
+          // Supersampled window contents when zoomed out (false: plain bilinear, aliased).
+          smooth-zoom-out true
+          // Window titles at a constant on-screen size above canvas windows once the zoom
+          // drops below `title-labels-below` (they fade in over the next 0.1); size in px.
+          title-labels true
+          title-labels-below 0.7
+          title-labels-size 12
           pan-step 120
           grid "lines"
           grid-spacing 80

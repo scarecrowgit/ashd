@@ -305,3 +305,31 @@ fork, needed for `workspace "scratch" { hidden }`) inside it with `xtask/assets/
 `ASHD_NESTED=1`, `ASHD_FAKE_POWER=1`, `ASHD_NO_RELOAD=1` are set. Input: `wlrctl pointer
 move/click`, `wtype`. GPU rendering works headless on this machine (RADV Vulkan through the
 render node; no lavapipe needed). `shot-check` and `smoke` drive the same session.
+
+
+## Motion kit, wave 2 findings (shell crates)
+
+- **`.hover()` is instant and one `on_hover` per element.** Every hover in the shell crates is
+  now `fx::hover_wash` / `hover_ring` as the first child of an element with an id; where a hover
+  also needs a callback (tray tooltips, the minimap's card) the callback stays on `on_hover` and
+  the wash is a child, so both work.
+- **GPUI cannot scale a div.** The design's "scale .96 / 1.04" swaps (mode chip, glyphs) are a
+  4 px travel plus the cross-fade (`fx::swap`, `SWAP_TRAVEL`). Only text and SVG scale.
+- **A custom `Element`'s state key must be unique under the nearest id'd ancestor.** Two `swap`s
+  with the same id inside one id'd parent share state silently (the second reads the first's
+  key and never animates): give every swap its own id (`"launcher-lead"`, `"minimap-body"`, ...).
+- **Real-time timers next to scaled tweens.** The OSD closed itself with
+  `timer(OSD_OUT)` while its fade-out ran on `duration_ms(OSD_OUT)`: invisible at scale 1, but with
+  `ASHD_MOTION_SCALE` (and with reduced motion the other way round) the surface was dropped
+  mid-fade. Any timer that destroys a surface after an animation must use `anim::duration_ms`.
+- **`PresenceList::sync` primes on its first call.** A list created lazily (the tray only syncs
+  once something is present) swallows the very first arrival without animating it: sync it with
+  an empty list in the constructor.
+- **A `Presence` that decides layout needs its ghosts in the layout.** The overflow chevron is the
+  tray's only visible part on a crowded bar; without its own presence it popped in and out
+  while the icons beside it eased.
+- **niri hides Top layers under a fullscreen window by itself**, so the bar's fade on entering
+  fullscreen cannot be seen (only the return can); the harness checks the return.
+- **wlrctl in the nested session**: `wlrctl keyboard type "text\n"` types into the focused layer
+  surface (a newline is Enter); there is no way to send arrow keys, so selection moves are
+  tested with pointer motion (the launcher selects the hovered row).

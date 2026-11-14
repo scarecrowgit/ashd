@@ -101,11 +101,18 @@ table; exit 1 on any FAIL, dead shell or panic.
 `cargo xtask motion [--scale 10] [--frames 14] [--only NAME]… [--env KEY=VALUE]… [--reduce-motion] [--no-build] [--niri-config F]`
 
 Does every surface really move? A nested session with a private bus; the shell runs with
-`ASHD_MOTION_SCALE` (every shell tween and spring takes N× as long) and `ASHD_FRAME_LOG=1`.
-Per scenario (launcher, quick-settings, calendar, session, notifications, clipboard,
-cheatsheet, theme-pick, scratchpad; `--only switch` (a modal leaves while another opens), `--only dock` (a `kitty --class` window comes and goes), `--only rail` (the active marker slides between workspaces), `--only hover` moves the pointer over a dock button, a
-rail workspace and a quick-settings tile through `wlrctl`; `--only toasts` posts and closes
-notifications through `notify-send` / `gdbus`):
+`ASHD_MOTION_SCALE` (every shell tween and spring takes N× as long), `ASHD_FRAME_LOG=1` and,
+unless `--env` says otherwise, `ASHD_BAR_FIXTURE=calm` (frozen, narrow bar readouts: a region
+of the bar only changes when a scenario changes it) and `ASHD_NET_MOCK=vpn`. It builds the two
+mocks `mock_tray` / `mock_player` (examples of `ashd-svc-tray` / `ashd-svc-mpris`) too.
+
+First batch, per scenario (launcher, quick-settings, calendar, session, notifications,
+clipboard, cheatsheet, theme-pick, scratchpad, canvas (the Scroll/Canvas toggle); `--only
+switch` (a modal leaves while another opens), `--only dock` (a `kitty --class` window comes and
+goes), `--only rail` (the active marker slides between workspaces), `--only hover` moves the
+pointer over a dock button, the bar's Canvas segment and power button, a rail workspace and a
+quick-settings tile through `wlrctl`; `--only toasts` posts and closes notifications through
+`notify-send` / `gdbus`):
 
 1. screenshot burst while it opens: at least two frames must differ from both the settled
    *before* and *after* pictures (the frames in between exist); the picture is judged *settled*
@@ -118,13 +125,23 @@ notifications through `notify-send` / `gdbus`):
    frames, the bar (fed by the 1 Hz system sample and the 160 ms meter ease) must not hold a
    frame loop.
 
-The live status block of the bar (clock, cpu, mem, network) is excluded from every comparison.
-Frames are `target-notes/motion-<scenario>-<phase>-<n>.png`, the shell log
+Second batch (shell crates; each judges a *region* of the screenshot, same in-between rule):
+
+| `--only` | what |
+|---|---|
+| `bar` | tray items arrive / leave (`mock_tray`), now-playing fades in / out (`mock_player`), the unread dot pops in and shrinks away (`notify-send`, `CloseNotification`; fixture `calm` has no forced dot) |
+| `launcher-ui` | the selection plate glides to the hovered row and back, the mode chip swaps (click on it), an inline `>` command's output enters (`wlrctl keyboard type`), closing the card while `sleep` runs still animates and leaves the shell alive and the process cleaned up |
+| `osd` | fade in, fade out, the volume to brightness cross-fade, two requests 300 ms apart settle to nothing |
+| `mode` | with a `kitty` window: Scroll to Canvas (strip header leaves, minimap card shows around the switch and is hidden when idle), a settled Canvas desktop draws no frames, the minimap card collapses into its chip and expands again, back to Scroll |
+| `fullscreen` (needs `mode`'s window) | `niri msg action fullscreen-window`: the bar returns with a fade |
+| `shape` | `theme set dusk` / `ash` (another frame shape: the frame surfaces are recreated and fade in) |
+
+The live status block of the bar (clock, cpu, mem, network) is excluded from the first
+batch's comparisons. Frames are `target-notes/motion-<scenario>-<phase>-<n>.png`, the shell log
 `target-notes/motion-shell.log`. Set `GRIM=…/bin/grim` and `WLRCTL=…/bin/wlrctl` (otherwise
-each screenshot runs `nix-build '<nixpkgs>' -A grim` first and takes seconds), and
-`--env ASHD_NET_MOCK=connected` so the network tile is calm. `--reduce-motion` starts the
-shell with `ASHD_REDUCE_MOTION=1`: bursts must then show no more than 3 in-between frames
-(the 80 ms fade).
+each screenshot runs `nix-build '<nixpkgs>' -A grim` first and takes seconds), and `NIRI=…` for
+`fullscreen`. `--reduce-motion` starts the shell with `ASHD_REDUCE_MOTION=1`: bursts must then
+show no more than 3 in-between frames (the 80 ms fade); the second batch is skipped there.
 
 ## ci
 

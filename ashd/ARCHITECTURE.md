@@ -143,7 +143,7 @@ pub struct TextInput; pub enum TextInputEvent { Changed, Submit, Cancel, Tab, Up
 pub enum Icon { … }  pub fn icon(Icon, size) -> Svg;  pub fn app_icon(..);  pub fn spinner(..);
 pub mod anim { tween, ease_*, SpringValue, duration_ms /* ASHD_REDUCE_MOTION, ASHD_MOTION_SCALE */ }
 pub mod presence { Tween, Presence, PresenceList, Timing }   // time-based state machines, plain data
-pub mod fx { hover_wash, hover_ring, flip, follow, fill_bar, reveal, state_layer, select_plate, fade_slide, mix }
+pub mod fx { hover_wash, hover_ring, flip, follow, fill_bar, reveal, state_layer, select_plate, fade_slide, mix, swap }
 ```
 
 ### Motion (shared; TOKENS.md §9, `ashd-tokens::motion`)
@@ -159,6 +159,9 @@ asks for frames only while something moves (a settled desktop draws **nothing**;
 | layout moved an element (a row above went) | `fx::flip(key, el)`: glides from the old position on the view spring (800) instead of jumping; scrolling an ancestor does not count |
 | hover / pressed fill (80 ms standard) | `fx::hover_wash(color, press, radius)` as the *first child* of an element that has an id (instead of `.hover(|s| s.bg(..))`); `hover_ring` for a border that lights up |
 | a value that changes (`fill_bar` = meter / progress fill, needs no id; slider / toggle / indicator / a selected row) | `fx::follow(id, target, timing, \|v\| el)` (first frame = target, later changes ease; `.fade()` for opacity/colour values, `.immediate(drag)`), `fx::state_layer`, `fx::select_plate` |
+| content that changes under a fixed id (a label, a glyph, a mode chip) | `fx::swap(id, key, \|p\| el)`: the old content fades out and the new one in over the same slot (`p` is the opacity, 4 px of travel instead of a scale: GPUI cannot scale a div); keyed by `key` (equal key = no motion) |
+| a surface that is shown in one mode and not in the other (strip header, canvas chip, minimap) | `canvas_hud::common::ModeFade<T>`: 280 ms out-cubic; keeps the last model so the leaving surface draws from a snapshot and tells the host to drop the passive overlay when the exit is over |
+| a frame surface (bar, rail, scratchpad) appears: shape change recreates it, a fullscreen window leaves | `Surface::appear` (a `Presence`): the surface fades in over 300 ms after a recreate (`sync_shape`) and when the bar returns from fullscreen |
 | a block that expands / collapses | `fx::reveal(id, p, \|p\| el)` with `p` from the caller's `Presence` (the caller keeps building it until the presence is gone) |
 
 Reduce motion: `"reduceMotion": true` in `shell.json` (applied at start and on SIGHUP),
@@ -448,7 +451,7 @@ which the row fits the block's maximum (`geom::BLOCK_MAX_W`; the network control
 shield that cannot fit is left out). The block is as wide as its content (the slots are fixed,
 so it changes only when an indicator appears or goes: VPN, tray, battery); the bell follows the
 layout chip (or the tray) at the row's gap and the block's border is that same gap behind it.
-`ASHD_BAR_FIXTURE=worst|worst-desktop` (nested session only) forces the widest value of every
+`ASHD_BAR_FIXTURE=worst|worst-desktop|worst-read|calm` (nested session only; `worst-read` leaves the unread dot to real notifications, `calm` shows the narrowest readouts) forces the widest value of every
 readout for screenshots. The layout chip is the only keyboard-layout
 indicator (the OSD has no layout popup). The tray area (as wide as what it draws; the bar computes its room
 with `geom::tray_avail`) holds the now-playing control (only while MPRIS has an active player: music glyph +
@@ -497,7 +500,7 @@ niri on `Request::Lock` and on the power bridge's lock events.
 | `ASHD_BT_MOCK=<scenario>` | canned Bluetooth state |
 | `ASHD_FAKE_BRIGHTNESS=n`, `ASHD_FAKE_NIGHTLIGHT=1` | fake displays / gamma (with `ASHD_NESTED=1`) |
 | `ASHD_POLKIT_AGENT=ashd`, `ASHD_POLKIT_BUS`, `ASHD_POLKIT_HELPER` | polkit agent on / mock bus + helper (`polkit_mock` example) |
-| `ASHD_BAR_FIXTURE=worst\|worst-desktop` | the bar shows its widest value in every readout (needs `ASHD_NESTED=1`) |
+| `ASHD_BAR_FIXTURE=worst\|worst-desktop\|worst-read\|calm` | the bar shows its widest value in every readout (needs `ASHD_NESTED=1`) |
 | `ASHD_FM_BIN`, `ASHD_LOCK_BIN`, `ASHD_TERMINAL`, `ASHD_KEYBINDS`, `ASHD_ICON_THEME`, `ASHD_SEARCH_URL`, `ASHD_CLIPBOARD_PRIMARY` | binaries / config overrides |
 | `ASHD_REDUCE_MOTION=1` | reduce motion (also `"reduceMotion": true` in `shell.json`; the variable wins) |
 | `ASHD_MOTION_SCALE=N` | test aid: every tween / spring N× slower (`cargo xtask motion`) |

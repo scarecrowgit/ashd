@@ -22,6 +22,8 @@ use std::{
     time::Duration,
 };
 
+mod more;
+
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use image::RgbaImage;
@@ -87,6 +89,8 @@ const SCENARIOS: &[Scenario] = &[
     Scenario { name: "cheatsheet", open: &["cheatsheet", "--open"], close: &["cheatsheet", "--close"], anchored: false },
     Scenario { name: "theme-pick", open: &["theme", "pick", "--open"], close: &["theme", "pick", "--close"], anchored: false },
     Scenario { name: "scratchpad", open: &["scratch", "open"], close: &["scratch", "close"], anchored: false },
+    // Scroll <-> Canvas: the bar's mode switch and the canvas chip swap (`toggle` is its own inverse)
+    Scenario { name: "canvas", open: &["canvas", "toggle"], close: &["canvas", "toggle"], anchored: false },
 ];
 
 /// The status block of the bar (clock, cpu, mem, network) shows live data and is not part
@@ -472,8 +476,10 @@ fn rail_marker(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result
 /// Hover: the fill of a control eases in when the pointer arrives and out when it leaves.
 fn hovers(run: &mut Run<'_>, table: &mut Table, settle: Duration, only: &[String]) -> Result<()> {
     // (name, setup command, control centre, a point outside everything)
-    let targets: [(&str, &[&str], (i32, i32)); 3] = [
+    let targets: [(&str, &[&str], (i32, i32)); 5] = [
         ("dock launcher button", &[], (680, 1057)),
+        ("bar Canvas segment", &[], (1805, 1057)),
+        ("bar power button", &[], (1893, 1057)),
         ("rail workspace 02", &[], (31, 149)),
         ("quick-settings tile", &["quick-settings", "--open"], (415, 720)),
     ];
@@ -594,6 +600,7 @@ fn run(args: &MotionArgs) -> Result<bool> {
     let (w, h) = parse_size(&args.size)?;
     if !args.no_build {
         harness::build_bins()?;
+        harness::build_examples()?;
     }
     let opts = StartOpts { size: (w, h), with_bus: true, die_with_parent: true, niri_config: args.niri_config.clone(), ..Default::default() };
     let mut hs = Harness::new(&opts, args.via)?;
@@ -608,6 +615,13 @@ fn run(args: &MotionArgs) -> Result<bool> {
         match kv.split_once('=') {
             Some((k, v)) => env.push((k, v)),
             None => bail!("--env expects KEY=VALUE, got `{kv}`"),
+        }
+    }
+    // Frozen bar values (the clock aside) so a region of the bar only changes when a scenario
+    // changes it; `--env` overrides both.
+    for (k, v) in [("ASHD_BAR_FIXTURE", "calm"), ("ASHD_NET_MOCK", "vpn")] {
+        if !env.iter().any(|(ek, _)| *ek == k) {
+            env.push((k, v));
         }
     }
     if args.reduce_motion_config {
@@ -720,6 +734,31 @@ fn run(args: &MotionArgs) -> Result<bool> {
     }
     if args.only.is_empty() || args.only.iter().any(|o| o == "toasts") {
         toasts(&mut run, &mut table, settle)?;
+    }
+    let want = |name: &str| args.only.is_empty() || args.only.iter().any(|o| o == name);
+    if want("bar") && !reduced {
+        more::bar_items(&run, &mut table, settle)?;
+    }
+    if want("launcher-ui") && !reduced {
+        more::launcher(&run, &mut table, settle)?;
+    }
+    if want("osd") && !reduced {
+        more::osd(&run, &mut table, settle)?;
+    }
+    if want("mode") && !reduced {
+        let kitty = more::mode(&run, &mut table, settle)?;
+        if want("fullscreen") {
+            more::fullscreen(&run, &mut table, settle)?;
+        }
+        // Canvas is still showing nothing but the HUD chip: a settled Canvas desktop is idle too
+        // (checked below with the rest of the idle samples); back to Scroll first.
+        if let Some(mut k) = kitty {
+            let _ = k.kill();
+            let _ = k.wait();
+        }
+    }
+    if want("shape") && !reduced {
+        more::shape(&run, &mut table, settle)?;
     }
 
     // Idle: nothing running, nothing drawn. The bar is the one surface fed by live data

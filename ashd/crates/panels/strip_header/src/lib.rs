@@ -27,12 +27,13 @@ use gpui::{
 use ashd_niri::{LiveViews, niri_ipc::Action};
 use ashd_panel_canvas_hud::common::{self, Hover, KeyBinds};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
+use ashd_tokens::metrics;
 use ashd_ui::{Icon, theme};
 
 /// Row offset inside the main area (desk-05 `left 12px; top 10px`), height 24, gap 12.
 pub const HEADER_LEFT: f32 = 12.0;
-pub const HEADER_TOP: f32 = 10.0;
-pub const HEADER_H: f32 = 24.0;
+pub const HEADER_TOP: f32 = metrics::STRIP_HEADER_TOP;
+pub const HEADER_H: f32 = metrics::STRIP_HEADER_H;
 const ROW_GAP: f32 = 12.0;
 /// Column map: bar height 10, 3 apart (desk-05 l.349).
 const BAR_H: f32 = 10.0;
@@ -47,9 +48,13 @@ const MAP_MAX_SHARE: f32 = 0.4;
 const BUTTON: f32 = 24.0;
 /// The viewport marker sticks out of the bars by this much (top and bottom).
 const MARKER_OUT: f32 = 2.0;
-/// The screen-edge distance in the mockup is the header's top inset plus its height
-/// plus 8 (desk-05: strip at `top 42`).
-pub const STRUT_NEEDED: f32 = HEADER_TOP + HEADER_H + 8.0;
+/// What niri's top strut must reserve for this header in the attached layout: its top inset
+/// and height plus the focus ring's reach ([`metrics::STRIP_HEADER_STRUT`]). The mockup stops
+/// 8 px under the row (desk-05: strip at `top 42`), which leaves 3 px between the key chips and
+/// the focused window's ring; the ring's 5 px are added so the chips clear it by the layout
+/// gap. Floating themes reserve `gap + header + gap` instead (`render::niri_top_strut`): the
+/// chips clear the work-area outline by one gap.
+pub const STRUT_NEEDED: f32 = HEADER_TOP + HEADER_H + metrics::WINDOW_RING_GAP + metrics::WINDOW_RING_W;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeaderColumn {
@@ -392,7 +397,28 @@ mod tests {
     }
 
     #[test]
-    fn strut_matches_the_mockup() {
-        assert_eq!(STRUT_NEEDED, 42.0);
+    fn strut_leaves_the_layout_gap_between_the_chips_and_the_nearest_edge_below() {
+        use ashd_tokens::{LayoutVariant, ThemeName, render::niri_gaps, render::niri_top_strut, tokens};
+        let ring = metrics::WINDOW_RING_GAP + metrics::WINDOW_RING_W;
+        assert_eq!(STRUT_NEEDED, 39.0);
+        for name in ThemeName::ALL {
+            let t = tokens(name);
+            let gap = niri_gaps(t);
+            let strut = niri_top_strut(t);
+            // The row's bottom edge: the main area's inset (floating themes) + top + height.
+            let (inset, nearest) = match t.shape.layout {
+                // Attached: no outline; the topmost window's ring is the nearest edge.
+                LayoutVariant::Attached => {
+                    assert_eq!(strut, STRUT_NEEDED, "{name}");
+                    (0.0, strut + gap - ring)
+                }
+                // Floating: the work-area outline sits at the strut.
+                LayoutVariant::Floating => (t.shape.gap, strut),
+            };
+            let header_bottom = inset + HEADER_TOP + HEADER_H;
+            assert_eq!(nearest - header_bottom, gap, "{name}: chips to the nearest edge below");
+            // And the windows themselves are further away than before (the mockup: 8).
+            assert!(strut + gap - header_bottom > 8.0, "{name}");
+        }
     }
 }

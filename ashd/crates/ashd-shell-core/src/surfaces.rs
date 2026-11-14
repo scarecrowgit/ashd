@@ -330,24 +330,29 @@ impl SurfaceRoot {
                 .when(!floating, |d| d.border_t_1())
                 .flex()
                 .flex_row()
-                .child(
+                // The status block hugs its content (at most STATUS_W); the fixed-width
+                // wrapper keeps the dock where the design puts it.
+                .child(div().flex_none().h_full().w(px(metrics::STATUS_W)).flex().flex_row().child(
                     div()
-                        .flex_none()
                         .h_full()
-                        .w(px(metrics::STATUS_W))
+                        .max_w(px(metrics::STATUS_W))
                         .border_r_1()
                         .border_color(t.line)
                         .flex()
                         .flex_row()
                         .children(start()),
-                )
+                ))
                 .child(div().flex_1().min_w_0().h_full().relative().flex().flex_row().children(self.slot(Slot::BarCenter)))
                 .child(div().flex_none().h_full().flex().flex_row().children(self.slot(Slot::BarEnd)))
                 .into_any_element(),
             // Split / Pill: transparent surface; status pill, gap, then the row that ends
             // at the main area's right edge.
             DockVariant::Split | DockVariant::Pill => {
-                let status = frame::frame_box(t).flex_none().h_full().w(px(metrics::STATUS_W)).flex().flex_row().children(start());
+                // The pill hugs its content (at most STATUS_W); the fixed-width wrapper keeps
+                // the dock pills where the design puts them.
+                let status = div().flex_none().h_full().w(px(metrics::STATUS_W)).flex().flex_row().child(
+                    frame::frame_box(t).h_full().max_w(px(metrics::STATUS_W)).flex().flex_row().children(start()),
+                );
                 let row = if t.dock == DockVariant::Split {
                     // The dock view spreads its two pills; the end view is the third pill.
                     div()

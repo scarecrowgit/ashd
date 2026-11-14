@@ -260,21 +260,25 @@ impl Render for BarPanel {
         } else {
             net_glyph.into_any_element()
         };
-        // ── tray (nothing at all while empty) ──
-        let tray = self.tray_section(&t, cx);
-        let has_net_text = net_text.is_some();
+        // ── how the row is laid out ──
+        // The block hugs its content (at most `STATUS_W`): the gap is the widest of the
+        // ladder at which the fixed parts fit, a VPN shield that cannot fit even at the
+        // tightest gap is left out, and the tray gets what the other items leave.
+        let net_chars = net_text.as_ref().map(|s| s.chars().count());
         let has_battery = sys.battery.is_some();
-        // A VPN shield that cannot fit even with every gap at its tightest is left out.
-        let vpn = vpn.filter(|_| {
-            let base = geom::Parts {
-                battery: has_battery,
-                net_text: has_net_text,
-                vpn_label: None,
-                tray: tray.is_some().then_some(geom::TRAY_CHEVRON_W),
-            };
-            geom::vpn_fits(base, ashd_tokens::metrics::STATUS_W)
-        });
+        let tray_present = self.tray_present(cx);
+        let base = geom::Parts {
+            battery: has_battery,
+            net_text: net_chars,
+            vpn_label: None,
+            tray: tray_present.then_some(geom::TRAY_CHEVRON_W),
+        };
+        let vpn = vpn.filter(|_| geom::vpn_fits(base, geom::BLOCK_MAX_W));
         let has_vpn = vpn.is_some();
+        let parts = geom::Parts { vpn_label: has_vpn.then_some(0.0), ..base };
+        let row_gap = geom::row_gap(parts, geom::BLOCK_MAX_W);
+        // ── tray (nothing at all while empty) ──
+        let tray = if tray_present { self.tray_section(&t, geom::tray_avail(parts, row_gap), cx) } else { None };
         let net_el = div()
             .flex()
             .flex_shrink(1.0)
@@ -433,25 +437,14 @@ impl Render for BarPanel {
             &t,
         );
 
-        // The widest gap at which this row's fixed parts fit the 560 px block; the network
-        // control clips what still does not fit, so the bell is never pushed out.
-        let row_gap = geom::row_gap(
-            geom::Parts {
-                battery: has_battery,
-                net_text: has_net_text,
-                vpn_label: has_vpn.then_some(0.0),
-                tray: tray.is_some().then_some(geom::TRAY_CHEVRON_W),
-            },
-            ashd_tokens::metrics::STATUS_W,
-        );
-
         let has_chip = chip.is_some();
         div()
             .id("bar-status")
-            .size_full()
+            .h_full()
+            .max_w(px(geom::BLOCK_MAX_W))
             .overflow_hidden()
             .pl(px(geom::PAD_LEFT))
-            .pr(px(geom::PAD_RIGHT))
+            .pr(px(row_gap))
             .flex()
             .items_center()
             .gap(px(row_gap))
@@ -464,8 +457,9 @@ impl Render for BarPanel {
             .children(battery)
             .when(has_chip, |d| d.child(sep(&t)))
             .children(chip)
-            // the tray area, or an empty one: either way the bell stays on the right edge
-            .child(tray.map(IntoElement::into_any_element).unwrap_or_else(|| div().flex_1().into_any_element()))
+            // the bell follows the chip (or the tray) at the row's gap; the block ends
+            // one gap after it
+            .children(tray)
             .child(bell)
     }
 }

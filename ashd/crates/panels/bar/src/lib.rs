@@ -1,8 +1,8 @@
 //! Bottom row (desk-05 `top 1034, 1920 × 46`), two panels of this crate (the dock in the
 //! middle is `ashd-panel-dock`):
 //!
-//! - [`BarPanel`] (`Slot::BarStart`, STATUS_W 560): clock + date, cpu/mem meters, the
-//!   network + volume control, battery (if any), keyboard layout chip, bell. Controls
+//! - [`BarPanel`] (`Slot::BarStart`, `STATUS_W` 560 at most, hugging its content): clock + date,
+//!   cpu/mem meters, the network + volume control, battery (if any), keyboard layout chip, bell. Controls
 //!   open popups owned by other panels through `ShellHandle::request` with their own
 //!   bounds as anchor (`DisplayInfo::bar_to_output`), and show the "open" look
 //!   (surface-2 + 2px accent underline) while their popup is the open modal.

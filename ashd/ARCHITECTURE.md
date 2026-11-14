@@ -308,9 +308,11 @@ Zones as niri applies them: the reserved strip is `exclusive_zone + margin` on t
 edge; surfaces created later lay out inside what is left, hence the creation order. Attached
 themes (Ash) have no margins. A theme switch that changes the frame `ShapeKey` (layout, gap,
 rail width, bar height) recreates bar/rail/scratchpad; everything else is a re-render
-(300 ms crossfade). The bar draws per `DockVariant`: `Bar` (Ash: one bar, status 560 with a
+(300 ms crossfade). The bar draws per `DockVariant`: `Bar` (Ash: one bar, status block with a
 border, dock centred on `DOCK_CENTER_X`), `Split` (Ink, Moss: status pill + three pills),
-`Pill` (Midnight, Dusk: status pill + one centred pill); in floating layouts the row ends at
+`Pill` (Midnight, Dusk: status pill + one centred pill). The status block hugs its content, at
+most `STATUS_W` (560): shell-core puts it in a fixed `STATUS_W` wrapper, so the dock and the
+other pills never move when the set of indicators changes. In floating layouts the row ends at
 the main area's right edge while the scratchpad is shown. Every surface root also carries
 `pointer_exit_reset()` (sticky-hover fix, GPUI-NOTES G8). `layer_options(kind, &DisplayInfo,
 &Theme)` is public. Displays map to niri outputs by `output_uuid(name)` (GPUI's v5 uuid).
@@ -402,11 +404,14 @@ clock │ cpu, mem │ network + volume (opens quick settings; VPN name capped a
 `VPN_LABEL_MAX`) · battery │ layout chip · [tray area] · bell. Numeric readouts (cpu, mem,
 volume, battery) sit in right-aligned slots as wide as their widest value (`geom::slot_w`), so
 a digit change never moves a neighbour; `geom::row_width` / `row_gap` pick the widest gap at
-which the row fits `STATUS_W` (the network control clips, a VPN shield that cannot fit is
-left out, the bell stays on the right edge). `ASHD_BAR_FIXTURE=worst|worst-desktop` (nested session only) forces the widest
-value of every readout for screenshots. The layout chip is the only keyboard-layout
-indicator (the OSD has no layout popup). The tray area (`flex-1`,
-measured) holds the now-playing control (only while MPRIS has an active player: music glyph +
+which the row fits the block's maximum (`geom::BLOCK_MAX_W`; the network control clips, a VPN
+shield that cannot fit is left out). The block is as wide as its content (the slots are fixed,
+so it changes only when an indicator appears or goes: VPN, tray, battery); the bell follows the
+layout chip (or the tray) at the row's gap and the block's border is that same gap behind it.
+`ASHD_BAR_FIXTURE=worst|worst-desktop` (nested session only) forces the widest value of every
+readout for screenshots. The layout chip is the only keyboard-layout
+indicator (the OSD has no layout popup). The tray area (as wide as what it draws; the bar computes its room
+with `geom::tray_avail`) holds the now-playing control (only while MPRIS has an active player: music glyph +
 title, accent while playing; click → `Request::Media` anchored there, middle click
 play/pause, wheel next/previous) followed by the tray icons; one width budget
 (`tray::plan_row`): the title shrinks, then disappears, before tray icons move behind the

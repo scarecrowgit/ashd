@@ -67,7 +67,7 @@ rewriting the nested niri background):
   floating themes inset by `gap`);
 - pixels (exact token colours): main area = `bg`, rail / bar / status / scratchpad fill =
   `surface`, 1px borders = `line` (or `frame`), accent pixels in the rail, plus *measured*
-  widths from the image (rail width, bar height, status width 560 with its right border,
+  widths from the image (rail width, bar height, status width — content width, at most 560 — with its right border,
   scratchpad 340), with the scratchpad shown (`ashd scratch open`) and hidden (`ashd scratch close`);
 - the shell is still running and logged no panic.
 

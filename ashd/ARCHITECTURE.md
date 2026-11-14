@@ -89,7 +89,11 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
    polkit, network, Bluetooth or power from tests: nested session only (§13).
 5. No git index/history commands; the integrator commits. No `cargo update`.
 6. **Apps are launched through niri** (`ctx.shell.spawn(argv, cx)` → `Action::Spawn`), never
-   `std::process::Command` from the shell. Binaries never rely on `LD_LIBRARY_PATH`.
+   `std::process::Command` from the shell. Binaries never rely on `LD_LIBRARY_PATH`. The one
+   exception is the launcher's inline command output (`panels/launcher/src/runner.rs`): a
+   typed command runs as `sh -lc` in `$HOME` from the shell's own environment, because its
+   stdout/stderr have to come back through pipes the shell owns (capped buffer, killed with
+   the launcher). Everything else the launcher starts still goes through niri.
 7. One module per region: a panel's state lives in its struct, its view in `render`, its
    reactions in `on_request` / listeners. Don't reach into another panel's state.
 8. No bash/python scripts in the repo: tooling is Rust (`xtask`).
@@ -327,9 +331,11 @@ Zones as niri applies them: the reserved strip is `exclusive_zone + margin` on t
 edge; surfaces created later lay out inside what is left, hence the creation order. Attached
 themes (Ash) have no margins. A theme switch that changes the frame `ShapeKey` (layout, gap,
 rail width, bar height) recreates bar/rail/scratchpad; everything else is a re-render
-(300 ms crossfade). The bar draws per `DockVariant`: `Bar` (Ash: one bar, status 560 with a
+(300 ms crossfade). The bar draws per `DockVariant`: `Bar` (Ash: one bar, status block with a
 border, dock centred on `DOCK_CENTER_X`), `Split` (Ink, Moss: status pill + three pills),
-`Pill` (Midnight, Dusk: status pill + one centred pill); in floating layouts the row ends at
+`Pill` (Midnight, Dusk: status pill + one centred pill). The status block hugs its content, at
+most `STATUS_W` (560): shell-core puts it in a fixed `STATUS_W` wrapper, so the dock and the
+other pills never move when the set of indicators changes. In floating layouts the row ends at
 the main area's right edge while the scratchpad is shown. Every surface root also carries
 `pointer_exit_reset()` (sticky-hover fix, GPUI-NOTES G8). `layer_options(kind, &DisplayInfo,
 &Theme)` is public. Displays map to niri outputs by `output_uuid(name)` (GPUI's v5 uuid).
@@ -435,8 +441,17 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
 ### Status area (bar)
 
 clock │ cpu, mem │ network + volume (opens quick settings; VPN name capped at
-`VPN_LABEL_MAX`) · battery │ layout chip · [tray area] · bell. The tray area (`flex-1`,
-measured) holds the now-playing control (only while MPRIS has an active player: music glyph +
+`VPN_LABEL_MAX`) · battery │ layout chip · [tray area] · bell. Numeric readouts (cpu, mem,
+volume, battery) sit in right-aligned slots as wide as their widest value (`geom::slot_w`), so
+a digit change never moves a neighbour; `geom::row_width` / `row_gap` pick the widest gap at
+which the row fits the block's maximum (`geom::BLOCK_MAX_W`; the network control clips, a VPN
+shield that cannot fit is left out). The block is as wide as its content (the slots are fixed,
+so it changes only when an indicator appears or goes: VPN, tray, battery); the bell follows the
+layout chip (or the tray) at the row's gap and the block's border is that same gap behind it.
+`ASHD_BAR_FIXTURE=worst|worst-desktop` (nested session only) forces the widest value of every
+readout for screenshots. The layout chip is the only keyboard-layout
+indicator (the OSD has no layout popup). The tray area (as wide as what it draws; the bar computes its room
+with `geom::tray_avail`) holds the now-playing control (only while MPRIS has an active player: music glyph +
 title, accent while playing; click → `Request::Media` anchored there, middle click
 play/pause, wheel next/previous) followed by the tray icons; one width budget
 (`tray::plan_row`): the title shrinks, then disappears, before tray icons move behind the
@@ -482,6 +497,7 @@ niri on `Request::Lock` and on the power bridge's lock events.
 | `ASHD_BT_MOCK=<scenario>` | canned Bluetooth state |
 | `ASHD_FAKE_BRIGHTNESS=n`, `ASHD_FAKE_NIGHTLIGHT=1` | fake displays / gamma (with `ASHD_NESTED=1`) |
 | `ASHD_POLKIT_AGENT=ashd`, `ASHD_POLKIT_BUS`, `ASHD_POLKIT_HELPER` | polkit agent on / mock bus + helper (`polkit_mock` example) |
+| `ASHD_BAR_FIXTURE=worst\|worst-desktop` | the bar shows its widest value in every readout (needs `ASHD_NESTED=1`) |
 | `ASHD_FM_BIN`, `ASHD_LOCK_BIN`, `ASHD_TERMINAL`, `ASHD_KEYBINDS`, `ASHD_ICON_THEME`, `ASHD_SEARCH_URL`, `ASHD_CLIPBOARD_PRIMARY` | binaries / config overrides |
 | `ASHD_REDUCE_MOTION=1` | reduce motion (also `"reduceMotion": true` in `shell.json`; the variable wins) |
 | `ASHD_MOTION_SCALE=N` | test aid: every tween / spring N× slower (`cargo xtask motion`) |

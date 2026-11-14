@@ -1,10 +1,10 @@
 //! System tray in the status block (after the keyboard-layout chip, before the bell):
 //! hidden while empty; Active and NeedsAttention items as 16px icons in 24px hit boxes
 //! (NeedsAttention with a warn dot), Passive ones — and whatever does not fit — behind a
-//! small chevron that opens the list of hidden items. The status pill is a fixed 560 px
-//! in every theme, so the tray area is `flex-1` with `min-width: 0` and clips: its width
-//! decides how many icons fit (measured after layout), never the other way round, and the
-//! bell cannot be pushed out.
+//! small chevron that opens the list of hidden items. The status block hugs its content up
+//! to `STATUS_W`: the bar computes the room the other items leave (`geom::tray_avail`), the
+//! plan fits the icons into it, and the area is as wide as what it draws (it clips, with
+//! `min-width: 0`, only if that estimate was short), so the bell is never pushed out.
 //!
 //! Mouse: left = `Activate` (or the menu when `ItemIsMenu`), middle = `SecondaryActivate`,
 //! right = the dbusmenu (else `ContextMenu`), wheel = `Scroll`. The menu itself is the
@@ -16,7 +16,7 @@
 //! pending menu, hover/tooltip, scroll accumulator, the hidden-item snapshot.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
@@ -346,8 +346,6 @@ impl ItemBounds {
 pub struct TrayBar {
     ui: Entity<TrayUi>,
     icons: ItemBounds,
-    /// Width of the tray area as laid out last frame.
-    area_w: Rc<Cell<Option<f32>>>,
     /// Ids behind the chevron in the plan last rendered.
     hidden: Rc<RefCell<Vec<String>>>,
 }
@@ -358,7 +356,7 @@ impl TrayBar {
         cx.observe(&ctx.services.tray.state, |_, _, cx| cx.notify()).detach();
         // the open menu / flyout drives the icons' "open" look
         cx.observe(&ui, |_, _, cx| cx.notify()).detach();
-        Self { ui, icons: ItemBounds::default(), area_w: Rc::new(Cell::new(None)), hidden: Rc::new(RefCell::new(Vec::new())) }
+        Self { ui, icons: ItemBounds::default(), hidden: Rc::new(RefCell::new(Vec::new())) }
     }
 }
 
@@ -450,8 +448,14 @@ impl BarPanel {
         open_look(el, open, t)
     }
 
-    /// The tray area, or `None` while there is nothing to show.
-    pub(crate) fn tray_section(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    /// Is there anything for the tray area to show (tray items or an active player)?
+    pub(crate) fn tray_present(&self, cx: &gpui::App) -> bool {
+        !self.ctx.services.tray.state.read(cx).items.is_empty() || self.has_now_playing(cx)
+    }
+
+    /// The tray area, or `None` while there is nothing to show. `avail` is the room the
+    /// status row leaves it (`geom::tray_avail`); the area is as wide as what it draws.
+    pub(crate) fn tray_section(&mut self, t: &Theme, avail: f32, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let items = self.ctx.services.tray.state.read(cx).items.clone();
         // The now-playing control shares this area (and its width budget).
         let media = self.has_now_playing(cx);
@@ -463,9 +467,8 @@ impl BarPanel {
             self.ctx.services.tray.state.read(cx).menu.as_ref().map(|m| m.item.clone())
         });
         let flyout_open = self.ctx.shell.modal(cx).is_some_and(|m| m.panel == ids::TRAY_OVERFLOW);
-        let width = self.tray.area_w.get().unwrap_or(geom::TRAY_INITIAL_W);
         let statuses: Vec<Status> = items.iter().map(|i| i.status).collect();
-        let row = plan_row(&statuses, width, media);
+        let row = plan_row(&statuses, avail, media);
         let now_playing = self.now_playing(row.media, t, cx);
         let plan = row.tray;
         *self.tray.hidden.borrow_mut() = plan.hidden.iter().map(|&i| items[i].id.clone()).collect();
@@ -508,30 +511,11 @@ impl BarPanel {
             open_look(el, flyout_open, t)
         });
 
-        // Measure the area after layout: the next frame's plan uses it.
-        let (area_w, weak) = (self.tray.area_w.clone(), cx.weak_entity());
-        let measure = canvas(
-            move |bounds, _, cx| {
-                let w = f32::from(bounds.size.width);
-                if area_w.get().is_none_or(|old| (old - w).abs() > 0.5) {
-                    area_w.set(Some(w));
-                    let weak = weak.clone();
-                    cx.defer(move |cx| {
-                        weak.update(cx, |_, cx| cx.notify()).ok();
-                    });
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
-
         let area = div()
             .id("bar-tray")
             .relative()
-            .flex_1()
+            // as wide as its content; it gives way (clips) only if the estimate was short
+            .flex_shrink(1.0)
             .min_w_0()
             .overflow_hidden()
             .h(px(geom::TRAY_BOX))
@@ -540,8 +524,7 @@ impl BarPanel {
             .gap(px(geom::TRAY_GAP))
             .children(now_playing)
             .children(buttons)
-            .children(chevron)
-            .child(measure);
+            .children(chevron);
         Some(area)
     }
 }

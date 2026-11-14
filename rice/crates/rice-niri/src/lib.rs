@@ -9,18 +9,26 @@
 //!   batch; returns a [`NiriHandle`] for actions/requests.
 //! - [`strip`]: derives the scrolling-strip columns (order + widths) from
 //!   `WindowLayout::{pos_in_scrolling_layout, tile_size}`.
+//! - [`canvas`]: canvas-mode helpers (rice fork): plane windows/bounds and [`LiveViews`],
+//!   the per-frame canvas/strip view state. View events (`CanvasViewChanged`,
+//!   `StripViewChanged`, up to one per output frame) do not republish `NiriState`; they
+//!   go to [`NiriHandle::subscribe_views`] subscribers, coalesced to at most one publish
+//!   per [`VIEWS_MIN_INTERVAL`]. Against a stock niri no view events arrive and every
+//!   workspace reports `WorkspaceMode::Strip`.
 //! - [`blocking`]: std-only helpers for the CLI (`rice app quit`).
 //!
 //! The vendored `niri_ipc` crate is re-exported; use `rice_niri::niri_ipc::Action` etc.
 //! so every crate sees one copy of the types.
 
 pub mod blocking;
+pub mod canvas;
 mod service;
 mod state;
 pub mod strip;
 
+pub use canvas::{CanvasWindow, LiveViews, PlaneRect};
 pub use niri_ipc;
-pub use service::{NiriHandle, REQUEST_TIMEOUT, start, start_with};
+pub use service::{NiriHandle, REQUEST_TIMEOUT, VIEWS_MIN_INTERVAL, is_live_view_event, start, start_with};
 pub use state::NiriState;
 pub use strip::{Strip, StripColumn};
 

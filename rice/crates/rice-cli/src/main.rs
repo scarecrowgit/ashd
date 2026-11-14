@@ -9,6 +9,7 @@ mod cli;
 mod fm_pick;
 mod lock;
 mod osd;
+mod scratch;
 mod sys;
 mod theme;
 mod ui;
@@ -92,6 +93,11 @@ fn not_running(req: &Request, socket: &std::path::Path, json: bool) -> anyhow::R
             Ok(EXIT_OK)
         }
         Request::Lock => Err(lock::exec()),
+        // Hiding / showing a window is the compositor's job: it works without the shell.
+        Request::Scratch(op) if scratch::is_local(*op) => {
+            scratch::run(*op)?;
+            Ok(EXIT_OK)
+        }
         _ => {
             if json && *req == Request::Status {
                 println!("{{\"running\":false}}");

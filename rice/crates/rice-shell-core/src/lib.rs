@@ -242,6 +242,9 @@ fn start_services(enabled: bool, cx: &mut App) -> Services {
             nightlight: idle(rice_svc_nightlight::Handle::disconnected(), cx),
             brightness: idle(rice_svc_brightness::Handle::disconnected(), cx),
             polkit: idle(rice_svc_polkit::Handle::disconnected(), cx),
+            tray: idle(rice_svc_tray::Handle::disconnected(), cx),
+            network: idle(rice_svc_network::Handle::disconnected(), cx),
+            bluetooth: idle(rice_svc_bluetooth::Handle::disconnected(), cx),
         };
     }
     Services {
@@ -257,5 +260,8 @@ fn start_services(enabled: bool, cx: &mut App) -> Services {
         nightlight: start_service(rice_svc_nightlight::start, cx),
         brightness: start_service(rice_svc_brightness::start, cx),
         polkit: start_service(rice_svc_polkit::start, cx),
+        tray: start_service(rice_svc_tray::start, cx),
+        network: start_service(rice_svc_network::start, cx),
+        bluetooth: start_service(rice_svc_bluetooth::start, cx),
     }
 }

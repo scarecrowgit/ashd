@@ -16,12 +16,16 @@ KDL now lives in `xtask/assets/`).
 
 | command | what |
 |---|---|
-| `nested start [--size 1920x1080] [--with-bus] [--theme ash]` | start, print the root (`root=$(cargo xtask nested start)`); `source "$root/env"` |
+| `nested start [--size 1920x1080] [--with-bus] [--theme ash] [--niri-config file]` | start, print the root (`root=$(cargo xtask nested start)`); `source "$root/env"` |
 | `nested env <root>` | print the `export …` lines (`eval "$(cargo xtask nested env $root)"`) |
-| `nested run [--keep] [--size …] [--with-bus] -- <cmd…>` | start, run `cmd` inside, tear down; exit code = the command's |
+| `nested run [--keep] [--size …] [--with-bus] [--niri-config file] -- <cmd…>` | start, run `cmd` inside, tear down; exit code = the command's |
 | `nested stop <root> [--keep]` | kill everything started in the session, remove the root |
 | `nested list` | roots, alive / dead, pids, age |
 | `nested gc` | remove roots of dead sessions (never a live or just-starting one) |
+
+`--niri-config <file>` replaces the built-in niri config (the Ash colours in it are still swapped
+for `--theme` / `shot-check`'s theme). `NIRI=<binary>` picks the compositor; the rice fork needs it for
+`workspace "scratch" { hidden }`, which stock niri rejects.
 
 Environment inside a session (`env`, `run`, and every process xtask starts):
 `XDG_RUNTIME_DIR=$root`, `WAYLAND_DISPLAY` (niri's socket), `NIRI_SOCKET`,
@@ -65,7 +69,7 @@ rewriting the nested niri background):
 - pixels (exact token colours): main area = `bg`, rail / bar / status / scratchpad fill =
   `surface`, 1px borders = `line` (or `frame`), accent pixels in the rail, plus *measured*
   widths from the image (rail width, bar height, status width 560 with its right border,
-  scratchpad 340), with the scratchpad shown (`rice scratch show`) and hidden;
+  scratchpad 340), with the scratchpad shown (`rice scratch open`) and hidden (`rice scratch close`);
 - the shell is still running and logged no panic.
 
 Prints PASS/FAIL per probe, exits non-zero on any failure. Saves
@@ -78,7 +82,7 @@ red fail) and `check-<theme>-noscratch.png`.
 
 Nested session **with private bus**; every `rice` command that talks to the shell
 (`ping status launcher[--mode calc] quick-settings session notifications clipboard
-cheatsheet dismiss osd volume ±N|mute, mic-mute, brightness scratch toggle|hide|show
+cheatsheet dismiss osd volume ±N|mute, mic-mute, brightness scratch toggle|open|close
 canvas … theme get|cycle|set app quit`, finally `quit-shell`; `lock` only with
 `--include-lock` because it locks the nested session). Each answer is classified `ok`,
 `not-impl` (documented "no panel handles `x` yet") or `FAIL`; after each step the shell must

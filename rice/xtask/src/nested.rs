@@ -38,6 +38,8 @@ use crate::util::{self, log_tail, pid_alive, pgid_of, resolve_tool, wait_until};
 
 pub const ROOT_PREFIX: &str = "rice-nested.";
 const NIRI_KDL: &str = include_str!("../assets/nested-niri.kdl");
+/// The user's `--niri-config` text, kept in the root so a theme switch can re-theme it.
+const NIRI_BASE: &str = "niri.base.kdl";
 
 /// Variables of the live desktop (or of services reachable through it) that must never
 /// reach anything started in a session.
@@ -77,6 +79,11 @@ pub enum Cmd {
         /// Theme whose colours the nested niri uses for background / focus ring.
         #[arg(long, default_value = "ash")]
         theme: ThemeName,
+        /// Use this niri config instead of the built-in one (theme colours are still
+        /// substituted). Needed for the fork's `workspace "scratch" { hidden }`, which stock
+        /// niri rejects.
+        #[arg(long)]
+        niri_config: Option<PathBuf>,
     },
     /// Stop a session (kills everything started in it) and remove its root.
     Stop {
@@ -95,6 +102,9 @@ pub enum Cmd {
         with_bus: bool,
         #[arg(long, default_value = "ash")]
         theme: ThemeName,
+        /// Use this niri config instead of the built-in one (see `nested start`).
+        #[arg(long)]
+        niri_config: Option<PathBuf>,
         /// Keep the session root (and print it) instead of removing it.
         #[arg(long)]
         keep: bool,
@@ -109,8 +119,8 @@ pub enum Cmd {
 
 pub fn dispatch(cmd: Cmd) -> Result<ExitCode> {
     match cmd {
-        Cmd::Start { size, with_bus, theme } => {
-            let opts = StartOpts { size: parse_size(&size)?, with_bus, theme, die_with_parent: false };
+        Cmd::Start { size, with_bus, theme, niri_config } => {
+            let opts = StartOpts { size: parse_size(&size)?, with_bus, theme, die_with_parent: false, niri_config };
             let session = Session::start(&opts)?;
             let root = session.detach();
             println!("{}", root.display());
@@ -130,7 +140,9 @@ pub fn dispatch(cmd: Cmd) -> Result<ExitCode> {
             print!("{text}");
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::Run { size, with_bus, theme, keep, cmd } => run_command(&size, with_bus, theme, keep, &cmd),
+        Cmd::Run { size, with_bus, theme, niri_config, keep, cmd } => {
+            run_command(&size, with_bus, theme, niri_config, keep, &cmd)
+        }
         Cmd::List => {
             list();
             Ok(ExitCode::SUCCESS)
@@ -160,11 +172,13 @@ pub struct StartOpts {
     /// Children get PR_SET_PDEATHSIG(SIGKILL): they die with xtask even if xtask is
     /// SIGKILLed. Off for `nested start` (the session must outlive the command).
     pub die_with_parent: bool,
+    /// A niri config to use instead of the built-in one (`--niri-config`).
+    pub niri_config: Option<PathBuf>,
 }
 
 impl Default for StartOpts {
     fn default() -> Self {
-        Self { size: (1920, 1080), with_bus: false, theme: ThemeName::Ash, die_with_parent: true }
+        Self { size: (1920, 1080), with_bus: false, theme: ThemeName::Ash, die_with_parent: true, niri_config: None }
     }
 }
 
@@ -327,7 +341,15 @@ impl Session {
                  gaps inner 0\ngaps outer 0\nfocus_follows_mouse no\n"
             ),
         )?;
-        fs::write(root.join("niri.kdl"), niri_config(opts.theme))?;
+        let base = match &opts.niri_config {
+            Some(path) => {
+                let text = fs::read_to_string(path).with_context(|| format!("reading niri config {}", path.display()))?;
+                fs::write(root.join(NIRI_BASE), &text)?;
+                text
+            }
+            None => NIRI_KDL.to_string(),
+        };
+        fs::write(root.join("niri.kdl"), themed_niri_config(&base, opts.theme))?;
 
         if let Some(dbus) = dbus {
             self.start_bus(dbus, opts)?;
@@ -450,15 +472,21 @@ impl Session {
 
     /// Rewrite niri's config for `theme` (niri live-reloads it).
     pub fn set_niri_theme(&self, theme: ThemeName) -> Result<()> {
-        fs::write(self.root.join("niri.kdl"), niri_config(theme)).context("rewriting niri.kdl")
+        let base = fs::read_to_string(self.root.join(NIRI_BASE)).unwrap_or_else(|_| NIRI_KDL.to_string());
+        fs::write(self.root.join("niri.kdl"), themed_niri_config(&base, theme)).context("rewriting niri.kdl")
     }
 }
 
 /// The nested niri config with the colours of `theme` (Ash = the checked-in file as is).
 pub fn niri_config(theme: ThemeName) -> String {
+    themed_niri_config(NIRI_KDL, theme)
+}
+
+/// [`niri_config`] for any base config text (the Ash colours in it are swapped for `theme`'s).
+pub fn themed_niri_config(base: &str, theme: ThemeName) -> String {
     let ash = rice_tokens::tokens(ThemeName::Ash);
     let t = rice_tokens::tokens(theme);
-    NIRI_KDL
+    base
         .replace("#111110", &t.colors.bg.hex())
         .replace(&ash.colors.accent.hex(), &t.colors.accent.hex())
         .replace(&ash.colors.frame.hex(), &t.colors.frame.hex())
@@ -664,8 +692,15 @@ fn install_signal_handlers() {
 
 // ── run ───────────────────────────────────────────────────────────────────────
 
-fn run_command(size: &str, with_bus: bool, theme: ThemeName, keep: bool, cmd: &[String]) -> Result<ExitCode> {
-    let opts = StartOpts { size: parse_size(size)?, with_bus, theme, die_with_parent: true };
+fn run_command(
+    size: &str,
+    with_bus: bool,
+    theme: ThemeName,
+    niri_config: Option<PathBuf>,
+    keep: bool,
+    cmd: &[String],
+) -> Result<ExitCode> {
+    let opts = StartOpts { size: parse_size(size)?, with_bus, theme, die_with_parent: true, niri_config };
     let mut session = Session::start(&opts)?;
     let status = session.command(&cmd[0]).args(&cmd[1..]).status();
     if keep {
@@ -855,6 +890,15 @@ mod tests {
         assert!(ink.contains("#0E0F11"));
         assert!(ink.contains("#FF5B3A"));
         assert!(!ink.contains("#111110"));
+    }
+
+    #[test]
+    fn custom_niri_config_is_themed_too() {
+        let base = "layout { background-color \"#111110\" }\nworkspace \"scratch\" { hidden }\n";
+        let ink = themed_niri_config(base, ThemeName::Ink);
+        assert!(ink.contains("#0E0F11") && !ink.contains("#111110"));
+        assert!(ink.contains("workspace \"scratch\" { hidden }"));
+        assert_eq!(themed_niri_config(NIRI_KDL, ThemeName::Moss), niri_config(ThemeName::Moss));
     }
 
     #[test]

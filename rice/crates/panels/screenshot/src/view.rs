@@ -158,7 +158,9 @@ impl ScreenshotPanel {
     fn toolbar(&mut self, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let prefs = self.prefs;
+        let s_has_selection = self.session.as_ref().is_some_and(|s| s.selection.is_some_and(|r| r.is_usable()));
         let hint = match prefs.mode {
+            CaptureMode::Region if s_has_selection => "capture selection",
             CaptureMode::Region => "drag to select",
             CaptureMode::Window if self.session.as_ref().is_some_and(|s| s.windows_unavailable) => "click: focused window",
             CaptureMode::Window => "click a window",

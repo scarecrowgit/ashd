@@ -1,12 +1,16 @@
 # The keybind table as data. One list drives three outputs:
-#   kdl   -> the `binds { }` block of /etc/niri/config.kdl
-#   json  -> /etc/rice/keybinds.json (the shell's cheatsheet)
-#   list  -> docs/KEYBINDS.md is written by hand from the same table
+#   kdl        -> the `binds { }` block of /etc/niri/config.kdl
+#   json       -> /etc/rice/keybinds.json (the shell's cheatsheet)
+#   duplicates -> asserted empty in niri.nix (no key combination is bound twice)
+# docs/KEYBINDS.md is written by hand from the same table.
 #
 # Mod is Super on a TTY session (Alt when niri runs nested).
 # niri's built-in recent-windows binds (Alt/Super + Tab and grave, Shift reverses) are
-# intentionally not repeated here, and pointer drags (Mod+LMB move, Mod+RMB resize)
-# are built into niri.
+# intentionally not repeated here, and pointer drags are built into niri and the fork
+# (Mod+LMB move, Mod+RMB resize, Mod+MMB / Mod+LMB on the empty plane pan the canvas).
+#
+# Group order below is the order of the cheatsheet sections. The cheatsheet shows
+# groups whose name contains "canvas" only while the focused workspace is a canvas.
 { lib, cfg }:
 
 let
@@ -19,16 +23,25 @@ let
   rice = args: spawn ([ "rice" ] ++ args);
   # Run `shell` when the rice shell is enabled, `fallback` otherwise (null = omit bind).
   ifShell = shell: fallback: if shellOn then shell else fallback;
+  # The fork's `if-canvas { <canvas action>; <strip action>; }`: first child on a canvas
+  # workspace, second (optional) on a strip workspace.
+  ifCanvas = canvas: strip:
+    "if-canvas { ${lib.concatStringsSep "; " ([ canvas ] ++ lib.optional (strip != null) strip)}; }";
 
   b = group: keys: title: action: { inherit group keys title action; };
   # Same, allowed while the session is locked.
   bl = group: keys: title: action: (b group keys title action) // { allowWhenLocked = true; };
+  # Same, with a repeat cooldown (wheel binds fire once per notch otherwise).
+  bc = ms: group: keys: title: action: (b group keys title action) // { cooldownMs = ms; };
 
   workspaceNums = lib.genList (i: i + 1) 9;
+  # The hidden scratchpad workspace sits at index 1 of its monitor and `focus-workspace N`
+  # counts it (workspaces.nix), so "workspace N" is index N + 1 while it exists.
+  wsIdx = n: toString (n + (if cfg.scratchpad.enable then 1 else 0));
 
   entries = lib.filter (e: e.action != null) (
     [
-      # ---- apps and shell ----
+      # ---- apps ----
       (b "Apps" "Mod+Space" "Launcher" (ifShell (rice [ "launcher" ]) null))
       (b "Apps" "Mod+Ctrl+Space" "Emoji picker" (ifShell (rice [ "launcher" "--mode" "emoji" ]) null))
       (b "Apps" "Mod+Return" "Terminal" (spawn [ apps.terminal ]))
@@ -38,22 +51,28 @@ let
       # ---- windows ----
       (b "Windows" "Mod+Q" "Quit app" (ifShell (rice [ "app" "quit" ]) "close-window"))
       (b "Windows" "Mod+W" "Close window" "close-window")
-      (b "Windows" "Mod+H" "Hide to scratchpad" (ifShell (rice [ "scratch" "hide" ]) null))
-      (b "Windows" "Mod+M" "Hide to scratchpad" (ifShell (rice [ "scratch" "hide" ]) null))
-      (b "Windows" "Mod+Shift+H" "Show scratchpad" (ifShell (rice [ "scratch" "show" ]) null))
+      (b "Windows" "Mod+Up" "Focus window up" "focus-window-up")
+      (b "Windows" "Mod+Down" "Focus window down" "focus-window-down")
+      (b "Windows" "Mod+Shift+Up" "Move window up" "move-window-up")
+      (b "Windows" "Mod+Shift+Down" "Move window down" "move-window-down")
+      (b "Windows" "Mod+Ctrl+F" "Fullscreen" "fullscreen-window")
       (b "Windows" "Mod+Escape" "Overview" "toggle-overview")
 
-      # ---- focus ----
-      (b "Focus" "Mod+Left" "Focus column left" "focus-column-left")
-      (b "Focus" "Mod+Right" "Focus column right" "focus-column-right")
-      (b "Focus" "Mod+Up" "Focus window up" "focus-window-up")
-      (b "Focus" "Mod+Down" "Focus window down" "focus-window-down")
-
-      # ---- move ----
-      (b "Move" "Mod+Shift+Left" "Move column left" "move-column-left")
-      (b "Move" "Mod+Shift+Right" "Move column right" "move-column-right")
-      (b "Move" "Mod+Shift+Up" "Move window up" "move-window-up")
-      (b "Move" "Mod+Shift+Down" "Move window down" "move-window-down")
+      # ---- columns (strip mode; on a canvas they act on the floating window or do nothing) ----
+      (b "Columns" "Mod+Left" "Focus column left" "focus-column-left")
+      (b "Columns" "Mod+Right" "Focus column right" "focus-column-right")
+      (b "Columns" "Mod+Shift+Left" "Move column left" "move-column-left")
+      (b "Columns" "Mod+Shift+Right" "Move column right" "move-column-right")
+      (b "Columns" "Mod+R" "Cycle column width" "switch-preset-column-width")
+      (b "Columns" "Mod+F" "Maximize column" "maximize-column")
+      (b "Columns" "Mod+BracketLeft" "Consume or expel left" "consume-or-expel-window-left")
+      (b "Columns" "Mod+BracketRight" "Consume or expel right" "consume-or-expel-window-right")
+      (b "Columns" "Mod+C" "Center column" "center-column")
+      # Wheel with Shift moves along the strip; on a canvas it pans.
+      (bc 150 "Columns" "Mod+Shift+WheelScrollUp" "Scroll left (wheel)"
+        (ifCanvas "canvas-pan-left" "focus-column-left"))
+      (bc 150 "Columns" "Mod+Shift+WheelScrollDown" "Scroll right (wheel)"
+        (ifCanvas "canvas-pan-right" "focus-column-right"))
 
       # ---- workspaces ----
       (b "Workspaces" "Mod+Ctrl+Up" "Workspace up" "focus-workspace-up")
@@ -61,31 +80,41 @@ let
       (b "Workspaces" "Mod+Ctrl+Shift+Up" "Move column to workspace up" "move-column-to-workspace-up")
       (b "Workspaces" "Mod+Ctrl+Shift+Down" "Move column to workspace down" "move-column-to-workspace-down")
     ]
-    ++ map (n: b "Workspaces" "Mod+${toString n}" "Workspace ${toString n}" "focus-workspace ${toString n}") workspaceNums
-    ++ map (n: b "Workspaces" "Mod+Ctrl+${toString n}" "Move column to workspace ${toString n}" "move-column-to-workspace ${toString n}") workspaceNums
+    ++ map (n: b "Workspaces" "Mod+${toString n}" "Workspace ${toString n}" "focus-workspace ${wsIdx n}") workspaceNums
+    ++ map (n: b "Workspaces" "Mod+Ctrl+${toString n}" "Move column to workspace ${toString n}" "move-column-to-workspace ${wsIdx n}") workspaceNums
     ++ [
-      # ---- layout ----
-      (b "Layout" "Mod+R" "Cycle column width" "switch-preset-column-width")
-      (b "Layout" "Mod+F" "Maximize column" "maximize-column")
-      (b "Layout" "Mod+Ctrl+F" "Fullscreen" "fullscreen-window")
-      (b "Layout" "Mod+BracketLeft" "Consume or expel left" "consume-or-expel-window-left")
-      (b "Layout" "Mod+BracketRight" "Consume or expel right" "consume-or-expel-window-right")
-      (b "Layout" "Mod+C" "Center column" "center-column")
-      (b "Layout" "Mod+Minus" "Narrower column" ''set-column-width "-10%"'')
-      (b "Layout" "Mod+Equal" "Wider column" ''set-column-width "+10%"'')
+      # ---- canvas (the fork's infinite canvas; most keys do something sensible in the strip too) ----
+      (b "Canvas" "Mod+Ctrl+C" "Toggle strip / canvas" "toggle-workspace-mode")
+      (b "Canvas" "Mod+Alt+Left" "Pan left" (ifCanvas "canvas-pan-left" null))
+      (b "Canvas" "Mod+Alt+Right" "Pan right" (ifCanvas "canvas-pan-right" null))
+      (b "Canvas" "Mod+Alt+Up" "Pan up" (ifCanvas "canvas-pan-up" null))
+      (b "Canvas" "Mod+Alt+Down" "Pan down" (ifCanvas "canvas-pan-down" null))
+      (b "Canvas" "Mod+Equal" "Zoom in (strip: wider column)" (ifCanvas "canvas-zoom-in" ''set-column-width "+10%"''))
+      (b "Canvas" "Mod+Minus" "Zoom out (strip: narrower column)" (ifCanvas "canvas-zoom-out" ''set-column-width "-10%"''))
+      (b "Canvas" "Mod+0" "Fit all windows (strip: center column)" (ifCanvas "canvas-fit" "center-column"))
+      (b "Canvas" "Mod+Ctrl+0" "Zoom 100%" "canvas-set-zoom 1.0")
+      (b "Canvas" "Mod+Home" "Pan to origin" "canvas-home")
+      (b "Canvas" "Mod+P" "Pin window to the screen" "toggle-window-pinned")
+      # Mod+wheel: zoom at the pointer on canvases, switch workspace in the strip.
+      (bc 150 "Canvas" "Mod+WheelScrollUp" "Zoom in at pointer (strip: workspace up)"
+        (ifCanvas "canvas-zoom-in at-cursor=true" "focus-workspace-up"))
+      (bc 150 "Canvas" "Mod+WheelScrollDown" "Zoom out at pointer (strip: workspace down)"
+        (ifCanvas "canvas-zoom-out at-cursor=true" "focus-workspace-down"))
 
-      # ---- screenshots ----
-      (b "Screenshots" "Mod+Shift+3" "Screenshot screen" "screenshot-screen")
-      (b "Screenshots" "Mod+Shift+4" "Screenshot region" "screenshot")
-      (b "Screenshots" "Mod+Shift+5" "Screenshot window" "screenshot-window")
+      # ---- scratchpad (the hidden workspace, rice.scratchpad.name) ----
+      (b "Scratchpad" "Mod+H" "Hide to scratchpad" (ifShell (rice [ "scratch" "hide" ]) null))
+      (b "Scratchpad" "Mod+M" "Hide to scratchpad" (ifShell (rice [ "scratch" "hide" ]) null))
+      (b "Scratchpad" "Mod+Shift+H" "Show last hidden window" (ifShell (rice [ "scratch" "show" ]) null))
+      (b "Scratchpad" "Mod+S" "Scratchpad panel" (ifShell (rice [ "scratch" "toggle" ]) null))
 
-      # ---- session and shell panels ----
-      (b "Session" "Mod+Ctrl+Q" "Lock screen" (ifShell (rice [ "lock" ]) null))
-      (b "Session" "Mod+Alt+Escape" "Session menu" (ifShell (rice [ "session" ]) null))
-      (b "Session" "Mod+N" "Notifications" (ifShell (rice [ "notifications" ]) null))
-      (b "Session" "Mod+Shift+V" "Clipboard history" (ifShell (rice [ "clipboard" ]) null))
-      (b "Session" "Mod+Comma" "Quick settings" (ifShell (rice [ "quick-settings" ]) null))
-      (b "Session" "Mod+Slash" "Keybind cheatsheet" (ifShell (rice [ "cheatsheet" ]) "show-hotkey-overlay"))
+      # ---- shell panels ----
+      (b "Shell" "Mod+N" "Notifications" (ifShell (rice [ "notifications" ]) null))
+      (b "Shell" "Mod+Shift+V" "Clipboard history" (ifShell (rice [ "clipboard" ]) null))
+      (b "Shell" "Mod+Comma" "Quick settings" (ifShell (rice [ "quick-settings" ]) null))
+      (b "Shell" "Mod+Shift+C" "Calendar" (ifShell (rice [ "calendar" ]) null))
+      (b "Shell" "Mod+Shift+M" "Media player" (ifShell (rice [ "media" ]) null))
+      (b "Shell" "Mod+Shift+T" "Theme switcher" (ifShell (rice [ "theme" "pick" ]) null))
+      (b "Shell" "Mod+Slash" "Keybind cheatsheet" (ifShell (rice [ "cheatsheet" ]) "show-hotkey-overlay"))
 
       # ---- media and brightness keys ----
       (bl "Media" "XF86AudioRaiseVolume" "Volume up"
@@ -98,19 +127,43 @@ let
         (ifShell (rice [ "osd" "mic-mute" ]) (spawn [ "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle" ])))
       (bl "Media" "XF86MonBrightnessUp" "Brightness up" (ifShell (rice [ "osd" "brightness" "+5" ]) null))
       (bl "Media" "XF86MonBrightnessDown" "Brightness down" (ifShell (rice [ "osd" "brightness" "-5" ]) null))
+      (bl "Media" "XF86AudioPlay" "Play / pause" (ifShell (rice [ "media" "play-pause" ]) null))
+      (bl "Media" "XF86AudioNext" "Next track" (ifShell (rice [ "media" "next" ]) null))
+      (bl "Media" "XF86AudioPrev" "Previous track" (ifShell (rice [ "media" "previous" ]) null))
+      (bl "Media" "XF86AudioStop" "Stop playback" (ifShell (rice [ "media" "stop" ]) null))
+
+      # ---- screenshots and recording (rice screenshot overlay; niri built-ins without the shell) ----
+      (b "Screenshots" "Mod+Shift+3" "Screenshot screen" (ifShell (rice [ "screenshot" "--output" ]) "screenshot-screen"))
+      (b "Screenshots" "Mod+Shift+4" "Screenshot region" (ifShell (rice [ "screenshot" "--region" ]) "screenshot"))
+      (b "Screenshots" "Mod+Shift+5" "Screenshot toolbar" (ifShell (rice [ "screenshot" ]) "screenshot-window"))
+      (b "Screenshots" "Mod+Shift+7" "Screenshot window" (ifShell (rice [ "screenshot" "--window" ]) null))
+      (b "Screenshots" "Mod+Shift+6" "Start / stop recording" (ifShell (rice [ "record" "toggle" ]) null))
+      (b "Screenshots" "Print" "Screenshot toolbar" (ifShell (rice [ "screenshot" ]) "screenshot"))
+
+      # ---- session ----
+      (b "Session" "Mod+Ctrl+Q" "Lock screen" (ifShell (rice [ "lock" ]) null))
+      (b "Session" "Mod+Alt+Escape" "Session menu" (ifShell (rice [ "session" ]) null))
     ]
   );
 
   renderBind = e:
     "${e.keys}"
+    + lib.optionalString (e ? cooldownMs) " cooldown-ms=${toString e.cooldownMs}"
     + " hotkey-overlay-title=${q e.title}"
     + lib.optionalString (e.allowWhenLocked or false) " allow-when-locked=true"
     + " { ${e.action}; }";
 
   display = keys: lib.replaceStrings [ "Mod+" ] [ "Super+" ] keys;
+
+  # niri ignores modifier order and key-name case: compare on a canonical spelling.
+  canonical = keys:
+    let parts = lib.splitString "+" (lib.toLower keys);
+    in lib.concatStringsSep "+" (lib.sort lib.lessThan (lib.init parts) ++ [ (lib.last parts) ]);
+  canonicalKeys = map (e: canonical e.keys) entries;
+  duplicates = lib.unique (lib.filter (k: lib.count (x: x == k) canonicalKeys > 1) canonicalKeys);
 in
 {
-  inherit entries;
+  inherit entries duplicates;
 
   kdl = ''
     binds {

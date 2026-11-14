@@ -50,3 +50,27 @@ pub const SEG_TEXT: f32 = 12.0;
 /// Session button: 32×32, 15px power glyph (det-13 l.284).
 pub const SESSION: f32 = 32.0;
 pub const SESSION_ICON: f32 = 15.0;
+
+/// Tray (not in the mockups; sized like the bell): 24×24 hit boxes around 16px icons,
+/// 2px apart, a 16×24 chevron with a 12px glyph for what does not fit, 6px warn dot at
+/// top 2 right 2 for NeedsAttention.
+pub const TRAY_BOX: f32 = 24.0;
+pub const TRAY_ICON: f32 = 16.0;
+pub const TRAY_GAP: f32 = 2.0;
+pub const TRAY_CHEVRON_W: f32 = 16.0;
+pub const TRAY_CHEVRON_ICON: f32 = 12.0;
+pub const TRAY_DOT: f32 = 6.0;
+pub const TRAY_DOT_INSET: f32 = 2.0;
+/// Width assumed for the tray area until the first layout has been measured.
+pub const TRAY_INITIAL_W: f32 = 4.0 * (TRAY_BOX + TRAY_GAP);
+/// Tooltip: appears after this long over an icon, 6px above the bar.
+pub const TRAY_TOOLTIP_DELAY_MS: u64 = 400;
+pub const TRAY_TOOLTIP_GAP: f32 = 6.0;
+/// One wheel notch in the `Scroll` unit apps expect (KDE: multiples of 120); a
+/// touchpad needs this many pixels per notch.
+pub const TRAY_SCROLL_NOTCH: i32 = 120;
+pub const TRAY_SCROLL_PIXELS: f32 = 40.0;
+/// A dbusmenu separator row: 1px rule with 4px margins.
+pub const MENU_SEPARATOR_H: f32 = 9.0;
+/// Leading slot (check / radio / icon) of a tray menu row.
+pub const MENU_LEAD: f32 = 14.0;

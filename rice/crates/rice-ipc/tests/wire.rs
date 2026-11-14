@@ -49,9 +49,17 @@ fn all_requests() -> Vec<(Request, String)> {
             v.push((make, format!(r#"{{"{key}":{{"op":"{name}"}}}}"#)));
         }
     }
-    for (op, name) in [(ScratchOp::Hide, "hide"), (ScratchOp::Show, "show"), (ScratchOp::Toggle, "toggle")] {
+    for (op, name) in [
+        (ScratchOp::Hide, "hide"),
+        (ScratchOp::Show, "show"),
+        (ScratchOp::Toggle, "toggle"),
+        (ScratchOp::Open, "open"),
+        (ScratchOp::Close, "close"),
+    ] {
         v.push((Request::Scratch(op), format!(r#"{{"scratch":"{name}"}}"#)));
     }
+    v.push((Request::Scratch(ScratchOp::HideWindow(7)), r#"{"scratch":{"hide-window":7}}"#.into()));
+    v.push((Request::Scratch(ScratchOp::ShowWindow(12)), r#"{"scratch":{"show-window":12}}"#.into()));
     for (op, name) in [
         (CanvasOp::Toggle, "toggle"),
         (CanvasOp::ZoomIn, "zoom-in"),

@@ -191,6 +191,12 @@ fn every_shell_command_sends_its_request() {
         (vec!["osd", "mic-mute"], Request::Osd(OsdRequest::MicMute)),
         (vec!["osd", "brightness", "-10"], Request::Osd(OsdRequest::Brightness(-10))),
         (vec!["scratch", "hide"], Request::Scratch(ScratchOp::Hide)),
+        (vec!["scratch", "show"], Request::Scratch(ScratchOp::Show)),
+        (vec!["scratch", "toggle"], Request::Scratch(ScratchOp::Toggle)),
+        (vec!["scratch", "open"], Request::Scratch(ScratchOp::Open)),
+        (vec!["scratch", "close"], Request::Scratch(ScratchOp::Close)),
+        (vec!["scratch", "hide", "--id", "7"], Request::Scratch(ScratchOp::HideWindow(7))),
+        (vec!["scratch", "show", "--id", "7"], Request::Scratch(ScratchOp::ShowWindow(7))),
         (vec!["canvas", "zoom-out"], Request::Canvas(CanvasOp::ZoomOut)),
     ];
     for (i, (args, want)) in cases.iter().enumerate() {
@@ -897,4 +903,115 @@ fn claude_rc_errors() {
     assert_eq!(run.code(), 1);
     assert!(run.stderr().contains("server exited unexpectedly"), "{}", run.stderr());
     assert!(!run.stdout().contains("started"), "{}", run.stdout());
+}
+
+// ── scratch hide / show (fake niri, no shell) ─────────────────────────────────
+
+fn niri_workspace(id: u64, hidden: bool) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "idx": id, "name": if hidden { serde_json::json!("scratch") } else { serde_json::Value::Null },
+        "output": "X", "is_urgent": false, "is_active": !hidden, "is_focused": id == 1,
+        "active_window_id": null, "is_hidden": hidden
+    })
+}
+
+fn niri_window_on(id: u64, workspace: u64, focused: bool) -> serde_json::Value {
+    let mut w = niri_window(id, "kitty", focused);
+    w["workspace_id"] = workspace.into();
+    w
+}
+
+/// Like [`fake_niri`], and it answers `Workspaces`.
+fn fake_niri_scratch(
+    env: &Env,
+    workspaces: serde_json::Value,
+    windows: serde_json::Value,
+) -> (PathBuf, Arc<Mutex<Vec<String>>>) {
+    let path = env.path("niri.sock");
+    let listener = UnixListener::bind(&path).unwrap();
+    let actions: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = actions.clone();
+    thread::spawn(move || {
+        for conn in listener.incoming().flatten() {
+            let (log, windows, workspaces) = (log.clone(), windows.clone(), workspaces.clone());
+            thread::spawn(move || {
+                let mut w = conn.try_clone().unwrap();
+                for line in BufReader::new(conn).lines().map_while(Result::ok) {
+                    let req: serde_json::Value = serde_json::from_str(&line).unwrap();
+                    let reply = if req == "Windows" {
+                        serde_json::json!({"Ok": {"Windows": windows}})
+                    } else if req == "Workspaces" {
+                        serde_json::json!({"Ok": {"Workspaces": workspaces}})
+                    } else if let Some(a) = req.get("Action") {
+                        log.lock().unwrap().push(a.to_string());
+                        serde_json::json!({"Ok": "Handled"})
+                    } else {
+                        serde_json::json!({"Err": format!("unexpected {req}")})
+                    };
+                    writeln!(w, "{reply}").unwrap();
+                }
+            });
+        }
+    });
+    (path, actions)
+}
+
+#[test]
+fn scratch_hide_and_show_work_without_the_shell() {
+    let env = Env::new();
+    let (sock, actions) = fake_niri_scratch(
+        &env,
+        serde_json::json!([niri_workspace(1, false), niri_workspace(9, true)]),
+        serde_json::json!([niri_window_on(1, 1, true), niri_window_on(2, 1, false), niri_window_on(3, 9, false)]),
+    );
+    for (args, want) in [
+        (&["scratch", "hide"][..], r#"{"HideWindow":{"id":1}}"#),
+        (&["scratch", "hide", "--id", "2"], r#"{"HideWindow":{"id":2}}"#),
+        (&["scratch", "show"], r#"{"UnhideWindow":{"id":null}}"#),
+        (&["scratch", "show", "--id", "3"], r#"{"UnhideWindow":{"id":3}}"#),
+    ] {
+        let run = env.run_with(args, |c| {
+            c.env("NIRI_SOCKET", &sock);
+        });
+        assert_eq!((run.code(), run.stdout()), (0, String::new()), "{args:?}: {}", run.stderr());
+        assert_eq!(actions.lock().unwrap().last().map(String::as_str), Some(want), "{args:?}");
+    }
+    assert_eq!(actions.lock().unwrap().len(), 4);
+    // Window 3 is already hidden, window 2 is not.
+    for (args, why) in [(&["scratch", "hide", "--id", "3"][..], "already hidden"), (&["scratch", "show", "--id", "2"], "not hidden")] {
+        let run = env.run_with(args, |c| {
+            c.env("NIRI_SOCKET", &sock);
+        });
+        assert_eq!(run.code(), 1, "{args:?}");
+        assert!(run.stderr().contains(why), "{}", run.stderr());
+    }
+    assert_eq!(actions.lock().unwrap().len(), 4, "failed requests send no action");
+}
+
+#[test]
+fn scratch_without_a_hidden_workspace_is_a_clear_error_and_does_nothing() {
+    let env = Env::new();
+    let (sock, actions) =
+        fake_niri_scratch(&env, serde_json::json!([niri_workspace(1, false)]), serde_json::json!([niri_window_on(1, 1, true)]));
+    for op in ["hide", "show"] {
+        let run = env.run_with(&["scratch", op], |c| {
+            c.env("NIRI_SOCKET", &sock);
+        });
+        assert_eq!(run.code(), 1, "{op}");
+        assert!(run.stderr().contains("no hidden workspace") && run.stderr().contains("hidden }"), "{}", run.stderr());
+    }
+    assert!(actions.lock().unwrap().is_empty());
+}
+
+#[test]
+fn scratch_outside_niri_and_panel_ops_without_the_shell() {
+    let env = Env::new();
+    let run = env.run(&["scratch", "hide"]);
+    assert_eq!(run.code(), 1);
+    assert!(run.stderr().contains("NIRI_SOCKET"), "{}", run.stderr());
+    for op in ["toggle", "open", "close"] {
+        let run = env.run(&["scratch", op]);
+        assert_eq!(run.code(), 2, "{op} needs the shell");
+        assert!(run.stderr().contains("rice-shell is not running"), "{}", run.stderr());
+    }
 }

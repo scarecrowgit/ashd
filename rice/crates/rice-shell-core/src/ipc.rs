@@ -79,10 +79,15 @@ fn fallback(handle: &crate::ShellHandle, request: &Request, cx: &mut App) -> Res
     match request {
         Request::Scratch(op) => {
             let visible = handle.entity().map(|s| s.read(cx).scratch_visible).unwrap_or(false);
+            // The scratchpad panel answers every op itself; this is the panel-less
+            // fallback: only the surface can be shown or hidden, windows cannot.
             let want = match op {
-                ScratchOp::Show => true,
-                ScratchOp::Hide => false,
+                ScratchOp::Open => true,
+                ScratchOp::Close => false,
                 ScratchOp::Toggle => !visible,
+                ScratchOp::Hide | ScratchOp::Show | ScratchOp::HideWindow(_) | ScratchOp::ShowWindow(_) => {
+                    return Response::error("no scratchpad panel is registered; cannot hide or show windows");
+                }
             };
             handle.set_scratch_visible(want, cx);
             Response::Ok

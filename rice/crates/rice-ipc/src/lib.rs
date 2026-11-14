@@ -154,9 +154,21 @@ pub enum OsdRequest {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ScratchOp {
+    /// Hide the focused window: send it to the compositor's hidden scratch workspace
+    /// (niri `hide-window`).
     Hide,
+    /// Bring back the most recently hidden window (niri `unhide-window`).
     Show,
+    /// Show / hide the scratchpad *panel* (the right-hand surface).
     Toggle,
+    /// Show the panel (`rice scratch open`).
+    Open,
+    /// Hide the panel (`rice scratch close`).
+    Close,
+    /// Hide the window with this niri id (`rice scratch hide --id N`).
+    HideWindow(u64),
+    /// Bring back the hidden window with this niri id (`rice scratch show --id N`).
+    ShowWindow(u64),
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

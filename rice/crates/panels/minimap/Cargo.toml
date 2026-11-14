@@ -16,3 +16,5 @@ rice-shell-core.workspace = true
 rice-ipc.workspace = true
 rice-niri.workspace = true
 rice-tokens.workspace = true
+rice-panel-canvas-hud.workspace = true
+tracing.workspace = true

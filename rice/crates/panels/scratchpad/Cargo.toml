@@ -16,3 +16,16 @@ rice-shell-core.workspace = true
 rice-ipc.workspace = true
 rice-niri.workspace = true
 rice-tokens.workspace = true
+rice-svc-clipboard.workspace = true
+rice-svc-apps.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shlex.workspace = true
+tracing.workspace = true
+which.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

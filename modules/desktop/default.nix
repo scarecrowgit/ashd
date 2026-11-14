@@ -18,6 +18,13 @@ in
     ./power.nix
   ];
 
+  config = lib.mkIf config.rice.enable {
+    assertions = [{
+      assertion = lib.all (id: lib.hasSuffix ".desktop" id) config.rice.dock.pinned;
+      message = "rice.dock.pinned entries are desktop file ids and must end in .desktop: ${lib.concatStringsSep ", " config.rice.dock.pinned}";
+    }];
+  };
+
   options.rice = {
     enable = mkEnableOption "the rice desktop (niri fork and rice shell)";
 
@@ -107,6 +114,49 @@ in
         default = 24;
         description = "XCursor size.";
       };
+    };
+
+    layout.topStrut = mkOption {
+      type = types.numbers.nonnegative;
+      default = 0;
+      example = 40;
+      description = ''
+        Extra space (logical px) reserved at the top of the working area, for a header the
+        shell may draw there. Written as `struts { top }` in the static niri config. The
+        generated theme fragment also writes `struts { top }` under the floating themes
+        (Ink, Midnight, Moss, Dusk: the theme gap, because the frame has no top panel to
+        reserve it) and niri replaces the whole struts block, so this value only applies
+        under Ash until rice-tokens' `niri_kdl` adds it to the fragment.
+      '';
+    };
+
+    scratchpad = {
+      enable = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          Declare the hidden scratchpad workspace that `rice scratch` and Super+H use.
+          It takes index 1 on its monitor, so the Super+1..9 binds count one further
+          (`focus-workspace 2..10`) while this is on. Only exact on the monitor that owns
+          the workspace (the first output unless niri is told otherwise).
+        '';
+      };
+      name = mkOption {
+        type = types.str;
+        default = "scratch";
+        description = "Name of the hidden workspace (`workspace \"name\" { hidden }`). The shell finds it by its hidden flag, not by name.";
+      };
+    };
+
+    windowRules.noTitleBar = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [ "^org\\.gnome\\.Nautilus$" "^com\\.mitchellh\\.ghostty$" ];
+      description = ''
+        app-id regexes of windows that get no compositor-drawn title strip, for apps with
+        their own header bar (`window-rule { title-bar false }`). Empty: every window gets
+        the strip. `prefer-no-csd` stays on, so most apps drop their own decorations.
+      '';
     };
 
     fm.enable = mkOption {

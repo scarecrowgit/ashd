@@ -120,10 +120,21 @@ pub enum Cmd {
         #[command(subcommand)]
         what: OsdCmd,
     },
-    /// Scratchpad visibility.
+    /// Scratchpad: hide / show windows, open / close the panel.
+    #[command(long_about = "Scratchpad.\n\n\
+        hide     send the focused window (or --id N) to the hidden scratch workspace\n\
+        show     bring back the most recently hidden window (or --id N)\n\
+        toggle   show / hide the scratchpad panel on the right\n\
+        open     show the panel\n\
+        close    hide the panel\n\n\
+        hide and show also work without rice-shell (straight to niri); they need the rice niri \
+        fork with `workspace \"scratch\" { hidden }` in its config.")]
     Scratch {
         #[arg(value_enum)]
         op: ScratchArg,
+        /// The niri window id to hide / show (default: the focused / most recently hidden one).
+        #[arg(long)]
+        id: Option<u64>,
     },
     /// Application helpers.
     App {
@@ -231,9 +242,16 @@ pub enum OsdCmd {
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum ScratchArg {
+    /// Hide the focused window to the scratch workspace.
     Hide,
+    /// Bring back the most recently hidden window.
     Show,
+    /// Show / hide the scratchpad panel.
     Toggle,
+    /// Show the scratchpad panel.
+    Open,
+    /// Hide the scratchpad panel.
+    Close,
 }
 
 #[derive(Subcommand, Debug)]
@@ -365,10 +383,15 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
             OsdCmd::MicMute => OsdRequest::MicMute,
             OsdCmd::Brightness { change } => OsdRequest::Brightness(signed(change)?),
         }),
-        Cmd::Scratch { op } => Request::Scratch(match op {
-            ScratchArg::Hide => ScratchOp::Hide,
-            ScratchArg::Show => ScratchOp::Show,
-            ScratchArg::Toggle => ScratchOp::Toggle,
+        Cmd::Scratch { op, id } => Request::Scratch(match (op, id) {
+            (ScratchArg::Hide, None) => ScratchOp::Hide,
+            (ScratchArg::Hide, Some(id)) => ScratchOp::HideWindow(id),
+            (ScratchArg::Show, None) => ScratchOp::Show,
+            (ScratchArg::Show, Some(id)) => ScratchOp::ShowWindow(id),
+            (_, Some(_)) => anyhow::bail!("--id only applies to `scratch hide` and `scratch show`"),
+            (ScratchArg::Toggle, None) => ScratchOp::Toggle,
+            (ScratchArg::Open, None) => ScratchOp::Open,
+            (ScratchArg::Close, None) => ScratchOp::Close,
         }),
         Cmd::Canvas { op } => Request::Canvas(match op {
             CanvasArg::Toggle => CanvasOp::Toggle,
@@ -464,9 +487,18 @@ mod tests {
         assert_eq!(req(&["theme", "pick"]), Request::ThemeSwitcher { op: PanelOp::Toggle });
         assert_eq!(req(&["theme", "pick", "--open"]), Request::ThemeSwitcher { op: PanelOp::Open });
         assert_eq!(req(&["theme", "pick", "--close"]), Request::ThemeSwitcher { op: PanelOp::Close });
-        for (arg, op) in [("hide", ScratchOp::Hide), ("show", ScratchOp::Show), ("toggle", ScratchOp::Toggle)] {
+        for (arg, op) in [
+            ("hide", ScratchOp::Hide),
+            ("show", ScratchOp::Show),
+            ("toggle", ScratchOp::Toggle),
+            ("open", ScratchOp::Open),
+            ("close", ScratchOp::Close),
+        ] {
             assert_eq!(req(&["scratch", arg]), Request::Scratch(op));
         }
+        assert_eq!(req(&["scratch", "hide", "--id", "7"]), Request::Scratch(ScratchOp::HideWindow(7)));
+        assert_eq!(req(&["scratch", "show", "--id", "7"]), Request::Scratch(ScratchOp::ShowWindow(7)));
+        assert!(to_request(&parse(&["scratch", "toggle", "--id", "7"]).unwrap().cmd).is_err());
         for (arg, op) in [
             ("toggle", CanvasOp::Toggle),
             ("zoom-in", CanvasOp::ZoomIn),

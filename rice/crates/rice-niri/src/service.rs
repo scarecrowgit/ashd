@@ -2,6 +2,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     path::{Path, PathBuf},
     rc::Rc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -10,7 +11,56 @@ use futures_lite::{AsyncBufReadExt, AsyncWriteExt, Future, future, io::BufReader
 use niri_ipc::{Action, Event, Reply, Request, Response};
 use smol::{LocalExecutor, Timer, net::unix::UnixStream};
 
-use crate::{NiriError, NiriState, SOCKET_ENV};
+use crate::{LiveViews, NiriError, NiriState, SOCKET_ENV};
+
+/// Live view snapshots ([`NiriHandle::subscribe_views`]) are published at most this often
+/// (one 240 Hz frame). niri already limits view events to one per output frame; this
+/// also folds together the events of several outputs animating at once.
+pub const VIEWS_MIN_INTERVAL: Duration = Duration::from_micros(4167);
+
+/// Events that only move a view (one per output frame while it animates). They update
+/// the live views and do not republish [`NiriState`].
+pub fn is_live_view_event(event: &Event) -> bool {
+    matches!(event, Event::CanvasViewChanged { .. } | Event::StripViewChanged { .. })
+}
+
+/// Broadcast of the latest [`LiveViews`] to any number of subscribers (each gets a
+/// bounded(1) channel fed with `force_send`: a slow subscriber only sees the newest).
+#[derive(Default)]
+struct ViewsHub {
+    inner: Mutex<HubInner>,
+}
+
+#[derive(Default)]
+struct HubInner {
+    latest: Arc<LiveViews>,
+    subs: Vec<Sender<Arc<LiveViews>>>,
+}
+
+impl ViewsHub {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HubInner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn subscribe(&self) -> Receiver<Arc<LiveViews>> {
+        let (tx, rx) = async_channel::bounded(1);
+        let mut inner = self.lock();
+        let _ = tx.force_send(inner.latest.clone());
+        inner.subs.push(tx);
+        rx
+    }
+
+    /// Hand `views` to every live subscriber; unchanged values are dropped.
+    fn publish(&self, views: LiveViews) {
+        let mut inner = self.lock();
+        if *inner.latest == views {
+            return;
+        }
+        inner.latest = Arc::new(views);
+        let latest = inner.latest.clone();
+        inner.subs.retain(|tx| tx.force_send(latest.clone()).is_ok());
+    }
+}
 
 /// A single request/answer exchange (connect, write, read) must finish within this.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -34,9 +84,19 @@ struct Cmd {
 #[derive(Clone)]
 pub struct NiriHandle {
     tx: Sender<Cmd>,
+    views: Arc<ViewsHub>,
 }
 
 impl NiriHandle {
+    /// Live canvas/strip view state. The receiver yields the current value right away,
+    /// then a new snapshot whenever a view changed (at most once per
+    /// [`VIEWS_MIN_INTERVAL`], newest only). Each call is an independent subscription;
+    /// drop the receiver to unsubscribe. Only panels that draw view positions should
+    /// subscribe — everything else reads modes and windows from [`NiriState`].
+    pub fn subscribe_views(&self) -> Receiver<Arc<LiveViews>> {
+        self.views.subscribe()
+    }
+
     /// Fire-and-forget action (errors are logged). Use from GPUI listeners.
     pub fn send_action(&self, action: Action) {
         let name = format!("{action:?}");
@@ -67,7 +127,7 @@ impl NiriHandle {
     /// For tests and for running panels without a compositor.
     pub fn disconnected() -> Self {
         let (tx, _rx) = async_channel::bounded(1);
-        Self { tx }
+        Self { tx, views: Arc::default() }
     }
 }
 
@@ -86,9 +146,15 @@ pub fn start() -> (NiriHandle, Receiver<NiriState>) {
 pub fn start_with(socket: Option<PathBuf>) -> (NiriHandle, Receiver<NiriState>) {
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
     let (state_tx, state_rx) = async_channel::bounded::<NiriState>(1);
+    let hub = Arc::new(ViewsHub::default());
+    let thread_hub = hub.clone();
     let spawned = std::thread::Builder::new().name("rice-niri".into()).spawn(move || {
         let ex = Rc::new(LocalExecutor::new());
-        let main = future::zip(command_loop(ex.clone(), socket.clone(), cmd_rx), event_loop(socket, state_tx));
+        let (views_tx, views_rx) = async_channel::bounded::<LiveViews>(1);
+        let main = future::zip(
+            command_loop(ex.clone(), socket.clone(), cmd_rx),
+            future::zip(event_loop(socket, state_tx, views_tx), views_loop(views_rx, thread_hub)),
+        );
         smol::block_on(ex.run(main));
     });
     if let Err(e) = spawned {
@@ -99,7 +165,17 @@ pub fn start_with(socket: Option<PathBuf>) -> (NiriHandle, Receiver<NiriState>) 
         let _ = tx.force_send(NiriState::default());
         return (NiriHandle::disconnected(), rx);
     }
-    (NiriHandle { tx: cmd_tx }, state_rx)
+    (NiriHandle { tx: cmd_tx, views: hub }, state_rx)
+}
+
+/// Forward live view snapshots to the hub, at most one per [`VIEWS_MIN_INTERVAL`]. The
+/// event loop `force_send`s into a bounded(1) channel, so after the pause the newest
+/// snapshot (e.g. the settled `animating: false` one) is always the one published.
+async fn views_loop(rx: Receiver<LiveViews>, hub: Arc<ViewsHub>) {
+    while let Ok(views) = rx.recv().await {
+        hub.publish(views);
+        Timer::after(VIEWS_MIN_INTERVAL).await;
+    }
 }
 
 /// Fail with `TimedOut` if `fut` takes longer than `dur`.
@@ -162,13 +238,35 @@ async fn refresh_outputs(path: &Path, state: &mut NiriState) {
     }
 }
 
-/// Publish a snapshot. `false` once the consumer is gone.
-fn publish(tx: &Sender<NiriState>, state: &NiriState) -> bool {
-    // force_send replaces the queued snapshot if the consumer has not taken it yet.
-    tx.force_send(state.clone()).is_ok()
+/// The two outputs of the event loop: full state snapshots and live view snapshots.
+struct Publisher {
+    state: Sender<NiriState>,
+    views: Sender<LiveViews>,
 }
 
-async fn event_loop(socket: Option<PathBuf>, tx: Sender<NiriState>) {
+impl Publisher {
+    fn is_closed(&self) -> bool {
+        self.state.is_closed()
+    }
+}
+
+/// Publish a snapshot. `false` once the consumer is gone.
+fn publish(tx: &Publisher, state: &NiriState) -> bool {
+    // force_send replaces the queued snapshot if the consumer has not taken it yet.
+    tx.state.force_send(state.clone()).is_ok()
+}
+
+/// Queue a live view snapshot for [`views_loop`] (never blocks; newest wins).
+fn publish_views(tx: &Publisher, state: &NiriState) {
+    let _ = tx.views.force_send(live_views(state));
+}
+
+fn live_views(state: &NiriState) -> LiveViews {
+    LiveViews { canvas: state.canvas_views.clone(), strip: state.strip_views.clone() }
+}
+
+async fn event_loop(socket: Option<PathBuf>, tx: Sender<NiriState>, views_tx: Sender<LiveViews>) {
+    let tx = Publisher { state: tx, views: views_tx };
     let mut state = NiriState::default();
     if !publish(&tx, &state) {
         return;
@@ -207,7 +305,7 @@ async fn event_loop(socket: Option<PathBuf>, tx: Sender<NiriState>) {
 
 /// Follow one event-stream connection until it ends. `Ok(())` = closed by niri or by the
 /// consumer going away.
-async fn follow(path: &Path, state: &mut NiriState, tx: &Sender<NiriState>) -> Result<(), NiriError> {
+async fn follow(path: &Path, state: &mut NiriState, tx: &Publisher) -> Result<(), NiriError> {
     let stream = timeout(REQUEST_TIMEOUT, async { Ok(UnixStream::connect(path).await?) }).await?;
     let mut writer = stream.clone();
     let mut reader = BufReader::with_capacity(EVENT_BUF, stream);
@@ -231,7 +329,7 @@ async fn follow(path: &Path, state: &mut NiriState, tx: &Sender<NiriState>) -> R
     // From here on `state` is rebuilt from niri's initial dump. Nothing is published until
     // that dump (one batch) is in, so consumers never see "connected but empty".
     *state = NiriState { connected: true, ..NiriState::default() };
-    let (mut dirty, mut refresh, mut first) = (false, false, true);
+    let (mut dirty, mut views_dirty, mut refresh, mut first) = (false, false, false, true);
     loop {
         line.clear();
         if reader.read_line(&mut line).await? == 0 {
@@ -239,12 +337,16 @@ async fn follow(path: &Path, state: &mut NiriState, tx: &Sender<NiriState>) -> R
         }
         match serde_json::from_str::<Event>(&line) {
             Ok(event) => {
+                let live = is_live_view_event(&event);
+                let views = live || matches!(event, Event::CanvasViewsChanged { .. } | Event::StripViewsChanged { .. });
                 // Belt and braces: `apply` guards the known panics of niri-ipc's reducers.
                 match catch_unwind(AssertUnwindSafe(|| state.apply(event))) {
                     Ok(outputs) => refresh |= outputs,
                     Err(_) => return Err(NiriError::Niri("the state reducer panicked; reconnecting".into())),
                 }
-                dirty = true;
+                // Per-frame view events only reach the live-view subscribers.
+                dirty |= !live;
+                views_dirty |= views;
             }
             // A newer niri may send events this niri-ipc copy does not know yet.
             Err(e) => tracing::debug!("niri: skipping unknown event ({e}): {}", line.trim_end()),
@@ -270,10 +372,14 @@ async fn follow(path: &Path, state: &mut NiriState, tx: &Sender<NiriState>) -> R
                 refresh = false;
                 dirty = true;
             }
+            if views_dirty || first {
+                publish_views(tx, state);
+            }
             if (dirty || first) && !publish(tx, state) {
                 return Ok(());
             }
             dirty = false;
+            views_dirty = false;
             first = false;
         }
     }

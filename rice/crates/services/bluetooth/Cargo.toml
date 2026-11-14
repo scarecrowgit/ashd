@@ -1,6 +1,6 @@
 [package]
 name = "rice-svc-bluetooth"
-description = "BlueZ devices."
+description = "BlueZ adapter and devices over D-Bus (zbus 5), with a pairing agent. No GPUI."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,3 +10,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+zbus.workspace = true
+smol.workspace = true
+async-channel.workspace = true
+futures-lite.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }

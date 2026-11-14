@@ -55,6 +55,7 @@ pub(crate) fn render(
         .font_family(t.font_sans.clone())
         .track_focus(&p.state.focus)
         .key_context("PolkitDialog")
+        .on_action(cx.listener(|this, _: &crate::EscapeRequest, _, cx| this.escape(cx)))
         .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
             // Enter in the field is the field's Submit; this covers the dialog's own focus
             // (Retry after a helper failure).
@@ -65,10 +66,11 @@ pub(crate) fn render(
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {
-                if this.state.menu_open {
-                    this.state.menu_open = false;
-                    cx.notify();
-                }
+                // A click anywhere on the card closes the menu and gives the focus back
+                // to where the phase wants it (the field while prompting).
+                this.state.menu_open = false;
+                this.state.focused = None;
+                cx.notify();
             }),
         )
         .child(body)
@@ -256,7 +258,12 @@ fn details(req: &AuthRequest, t: &Theme, cx: &App) -> Div {
             ProcessRole::Subject => "requested by",
             ProcessRole::Caller => "caller",
         };
-        col = col.child(detail_row(role, format!("{} (pid {})", proc_.program(), proc_.pid), t));
+        let who = if proc_.exe.is_none() && proc_.comm.is_none() {
+            format!("pid {} (gone or not readable)", proc_.pid)
+        } else {
+            format!("{} (pid {})", proc_.program(), proc_.pid)
+        };
+        col = col.child(detail_row(role, who, t));
         if let Some(cmd) = &proc_.cmdline {
             col = col.child(detail_row("", cmd.clone(), t));
         }

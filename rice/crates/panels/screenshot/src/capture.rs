@@ -457,6 +457,12 @@ impl RecorderKind {
         }
     }
 
+    /// `wf-recorder` asks the compositor for a frame only when the screen changed, and a
+    /// recorder waiting for one cannot be stopped (SIGINT is only looked at between frames):
+    /// on a still screen the mp4 would never be finalized. `-D -r 60` records at a constant
+    /// 60 fps instead.
+    const WF_COMMON: [&'static str; 3] = ["-D", "-r", "60"];
+
     /// Command-line arguments that record `target` into `file`.
     ///
     /// - `wf-recorder`: `-o <output>` or `-g "x,y wxh"` (global logical coordinates, the
@@ -466,9 +472,15 @@ impl RecorderKind {
     pub fn args(self, target: &RecTarget, file: &Path) -> Vec<String> {
         let file = file.to_string_lossy().into_owned();
         match (self, target) {
-            (RecorderKind::WfRecorder, RecTarget::Output(name)) => vec!["-o".into(), name.clone(), "-f".into(), file],
+            (RecorderKind::WfRecorder, RecTarget::Output(name)) => {
+                let mut v = Self::WF_COMMON.map(String::from).to_vec();
+                v.extend(["-o".into(), name.clone(), "-f".into(), file]);
+                v
+            }
             (RecorderKind::WfRecorder, RecTarget::Region { rect, .. }) => {
-                vec!["-g".into(), format!("{},{} {}x{}", rect.x, rect.y, rect.w, rect.h), "-f".into(), file]
+                let mut v = Self::WF_COMMON.map(String::from).to_vec();
+                v.extend(["-g".into(), format!("{},{} {}x{}", rect.x, rect.y, rect.w, rect.h), "-f".into(), file]);
+                v
             }
             (RecorderKind::GpuScreenRecorder, RecTarget::Output(name)) => {
                 vec!["-w".into(), name.clone(), "-f".into(), "60".into(), "-o".into(), file]
@@ -822,8 +834,11 @@ mod tests {
         let out = RecTarget::Output("DP-1".into());
         let region = RecTarget::Region { output: "DP-1".into(), rect: GlobalRect { x: 520, y: 200, w: 760, h: 480 } };
         let f = file.to_str().unwrap().to_string();
-        assert_eq!(RecorderKind::WfRecorder.args(&out, file), vec!["-o", "DP-1", "-f", &f]);
-        assert_eq!(RecorderKind::WfRecorder.args(&region, file), vec!["-g", "520,200 760x480", "-f", &f]);
+        assert_eq!(RecorderKind::WfRecorder.args(&out, file), vec!["-D", "-r", "60", "-o", "DP-1", "-f", &f]);
+        assert_eq!(
+            RecorderKind::WfRecorder.args(&region, file),
+            vec!["-D", "-r", "60", "-g", "520,200 760x480", "-f", &f]
+        );
         assert_eq!(RecorderKind::GpuScreenRecorder.args(&out, file), vec!["-w", "DP-1", "-f", "60", "-o", &f]);
         assert_eq!(
             RecorderKind::GpuScreenRecorder.args(&region, file),

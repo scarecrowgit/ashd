@@ -71,7 +71,7 @@ pub fn mode_index(m: Mode) -> usize {
 pub fn mode_hint(s: &NightlightState) -> String {
     match s.mode {
         Mode::Off => "never tinted".into(),
-        Mode::On => "tinted until switched off".into(),
+        Mode::On => "stays on".into(),
         Mode::Fixed => format!("{} to {}", s.start, s.end),
         Mode::Sun if s.has_location => "sunset to sunrise".into(),
         Mode::Sun => format!("no location in shell.json · using {} to {}", s.start, s.end),

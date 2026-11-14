@@ -403,7 +403,7 @@ pub fn run(args: &CheckArgs) -> Result<bool> {
         harness::build_bins()?;
     }
     let first = themes[0];
-    let opts = StartOpts { size: (w, h), with_bus: false, theme: first, die_with_parent: true };
+    let opts = StartOpts { size: (w, h), with_bus: false, theme: first, die_with_parent: true, niri_config: None };
     let mut hs = Harness::new(&opts, args.via)?;
     let notes = util::notes_dir();
     std::fs::create_dir_all(&notes)?;
@@ -438,9 +438,9 @@ pub fn run(args: &CheckArgs) -> Result<bool> {
         let mut rep = Report::default();
 
         // scratchpad shown
-        let o = hs.rice(&["scratch", "show"])?;
+        let o = hs.rice(&["scratch", "open"])?;
         if o.code != Some(0) {
-            rep.push("rice scratch show", false, "exit 0", format!("exit {:?}: {}", o.code, o.stderr.trim()));
+            rep.push("rice scratch open", false, "exit 0", format!("exit {:?}: {}", o.code, o.stderr.trim()));
         }
         let st = wait_layout(&mut hs, &lay, theme, true)?;
         rep.extend(check_status(&st, &lay, theme, true));
@@ -457,15 +457,15 @@ pub fn run(args: &CheckArgs) -> Result<bool> {
         rep.extend(img_rep);
 
         // scratchpad hidden
-        let o = hs.rice(&["scratch", "hide"])?;
+        let o = hs.rice(&["scratch", "close"])?;
         if o.code != Some(0) {
-            rep.push("rice scratch hide", false, "exit 0", format!("exit {:?}: {}", o.code, o.stderr.trim()));
+            rep.push("rice scratch close", false, "exit 0", format!("exit {:?}: {}", o.code, o.stderr.trim()));
         }
         let st = wait_layout(&mut hs, &lay, theme, false)?;
         rep.extend(check_status(&st, &lay, theme, false));
         let img = hs.screenshot_settled(&notes.join(format!("check-{theme}-noscratch.png")))?;
         rep.extend(check_image(&img, &lay, t, false));
-        let _ = hs.rice(&["scratch", "show"]);
+        let _ = hs.rice(&["scratch", "open"]);
 
         print_report("probes", &rep);
         total.extend(rep);

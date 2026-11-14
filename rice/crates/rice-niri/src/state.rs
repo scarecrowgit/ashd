@@ -1,14 +1,17 @@
 use std::collections::HashMap;
 
 use niri_ipc::{
-    Cast, Event, KeyboardLayouts, Output, Window, Workspace,
+    Cast, CanvasViewState, Event, KeyboardLayouts, Output, StripViewState, Window, Workspace, WorkspaceMode,
     state::{
-        CastsState, ConfigState, EventStreamStatePart, KeyboardLayoutsState, OverviewState,
-        TouchpadState, WindowsState, WorkspacesState,
+        CanvasState, CastsState, ConfigState, EventStreamStatePart, KeyboardLayoutsState, OverviewState,
+        StripState, TouchpadState, WindowsState, WorkspacesState,
     },
 };
 
-use crate::strip::{self, Strip};
+use crate::{
+    canvas::{self, CanvasWindow, PlaneRect},
+    strip::{self, Strip},
+};
 
 /// Snapshot of the compositor as seen through the event stream. Cheap enough to clone
 /// on every event (a few dozen windows).
@@ -31,6 +34,18 @@ pub struct NiriState {
     pub outputs: HashMap<String, Output>,
     /// Path of the last screenshot niri saved (`Event::ScreenshotCaptured`).
     pub last_screenshot: Option<String>,
+    /// View (pan/zoom, regions) of every canvas-mode workspace, by workspace id (rice fork;
+    /// empty on a stock niri).
+    ///
+    /// Kept current inside the rice-niri thread, but the per-frame
+    /// `CanvasViewChanged` events do **not** republish `NiriState` (the bar and rail would
+    /// re-render every frame of a pan). In a published snapshot this is the state as of the
+    /// last structural change; for live positions subscribe to
+    /// [`NiriHandle::subscribe_views`](crate::NiriHandle::subscribe_views).
+    pub canvas_views: HashMap<u64, CanvasViewState>,
+    /// Scroll state of every strip-mode workspace, by workspace id (rice fork; empty on a
+    /// stock niri). Same publishing caveat as [`Self::canvas_views`].
+    pub strip_views: HashMap<u64, StripViewState>,
 }
 
 impl NiriState {
@@ -81,6 +96,16 @@ impl NiriState {
         self.touchpad_on = tp.on;
         let Some(event) = rest else { return outputs_may_change };
 
+        let mut canvas = CanvasState { views: std::mem::take(&mut self.canvas_views) };
+        let rest = canvas.apply(event);
+        self.canvas_views = canvas.views;
+        let Some(event) = rest else { return outputs_may_change };
+
+        let mut strip = StripState { views: std::mem::take(&mut self.strip_views) };
+        let rest = strip.apply(event);
+        self.strip_views = strip.views;
+        let Some(event) = rest else { return outputs_may_change };
+
         if let Event::ScreenshotCaptured { path } = event {
             self.last_screenshot = path;
         }
@@ -92,6 +117,7 @@ impl NiriState {
         let known = match &event {
             Event::WorkspaceActivated { id, .. } => self.workspaces.contains_key(id),
             Event::WorkspaceActiveWindowChanged { workspace_id, .. } => self.workspaces.contains_key(workspace_id),
+            Event::WorkspaceModeChanged { id, .. } => self.workspaces.contains_key(id),
             Event::WindowClosed { id } => self.windows.contains_key(id),
             Event::KeyboardLayoutSwitched { .. } => self.keyboard_layouts.is_some(),
             Event::CastStopped { stream_id } => self.casts.contains_key(stream_id),
@@ -108,19 +134,83 @@ impl NiriState {
         known.then_some(event)
     }
 
-    /// Workspaces of `output`, in on-screen order (`idx`).
+    /// Visible workspaces of `output`, in on-screen order (`idx`). Hidden (scratchpad)
+    /// workspaces are left out: they are never shown or navigated to; see
+    /// [`Self::workspaces_on_including_hidden`].
     pub fn workspaces_on(&self, output: &str) -> Vec<&Workspace> {
+        let mut v = self.workspaces_on_including_hidden(output);
+        v.retain(|w| !w.is_hidden);
+        v
+    }
+
+    /// Every workspace of `output` (hidden ones too), in `idx` order.
+    pub fn workspaces_on_including_hidden(&self, output: &str) -> Vec<&Workspace> {
         let mut v: Vec<_> =
             self.workspaces.values().filter(|w| w.output.as_deref() == Some(output)).collect();
         v.sort_by_key(|w| w.idx);
         v
     }
 
-    /// All workspaces sorted by (output, idx).
+    /// All visible (non-hidden) workspaces sorted by (output, idx).
     pub fn workspaces_sorted(&self) -> Vec<&Workspace> {
+        let mut v = self.workspaces_sorted_including_hidden();
+        v.retain(|w| !w.is_hidden);
+        v
+    }
+
+    /// All workspaces (hidden ones too) sorted by (output, idx).
+    pub fn workspaces_sorted_including_hidden(&self) -> Vec<&Workspace> {
         let mut v: Vec<_> = self.workspaces.values().collect();
         v.sort_by(|a, b| a.output.cmp(&b.output).then(a.idx.cmp(&b.idx)));
         v
+    }
+
+    /// Hidden (scratchpad) workspaces sorted by (output, idx).
+    pub fn hidden_workspaces(&self) -> Vec<&Workspace> {
+        let mut v = self.workspaces_sorted_including_hidden();
+        v.retain(|w| w.is_hidden);
+        v
+    }
+
+    /// Window arrangement mode of workspace `id` (`Strip` when unknown, and always on a
+    /// stock niri).
+    pub fn workspace_mode(&self, id: u64) -> WorkspaceMode {
+        self.workspaces.get(&id).map(|w| w.mode).unwrap_or_default()
+    }
+
+    /// Workspace `id` is in canvas mode.
+    pub fn is_canvas(&self, id: u64) -> bool {
+        self.workspace_mode(id) == WorkspaceMode::Canvas
+    }
+
+    /// The view of canvas workspace `id` as of this snapshot (see the caveat on
+    /// [`Self::canvas_views`]).
+    pub fn canvas_view(&self, id: u64) -> Option<&CanvasViewState> {
+        self.canvas_views.get(&id)
+    }
+
+    /// The scroll state of strip workspace `id` as of this snapshot.
+    pub fn strip_view(&self, id: u64) -> Option<&StripViewState> {
+        self.strip_views.get(&id)
+    }
+
+    /// Windows on the canvas plane of workspace `id` (`pos_in_canvas` set), sorted by id.
+    /// Fullscreen/maximized windows of a canvas leave the plane and are not listed. On a
+    /// workspace that is not focused the active window counts as focused.
+    pub fn canvas_windows(&self, id: u64) -> Vec<CanvasWindow> {
+        let active = self.workspaces.get(&id).and_then(|w| w.active_window_id);
+        canvas::canvas_windows(self.windows.values().filter(|w| w.workspace_id == Some(id)), active)
+    }
+
+    /// Union of the plane rects of workspace `id`'s canvas windows and its regions (from
+    /// this snapshot's view). `None` when there is nothing on the plane.
+    pub fn canvas_bounds(&self, id: u64) -> Option<PlaneRect> {
+        self.canvas_bounds_in(id, self.canvas_views.get(&id))
+    }
+
+    /// [`Self::canvas_bounds`] with the regions of an explicit (live) `view`.
+    pub fn canvas_bounds_in(&self, id: u64, view: Option<&CanvasViewState>) -> Option<PlaneRect> {
+        canvas::bounds(&self.canvas_windows(id), view.map(|v| v.regions.as_slice()).unwrap_or_default())
     }
 
     /// The globally focused workspace.
@@ -189,6 +279,8 @@ pub(crate) mod tests {
             is_active: active,
             is_focused: focused,
             active_window_id: None,
+            mode: Default::default(),
+            is_hidden: false,
         }
     }
 
@@ -208,8 +300,11 @@ pub(crate) mod tests {
                 window_size: (w as i32, 1000),
                 tile_pos_in_workspace_view: None,
                 window_offset_in_tile: (0.0, 0.0),
+                pos_in_canvas: None,
+                is_pinned: false,
             },
             focus_timestamp: None,
+            hidden_from_workspace_id: None,
         }
     }
 
@@ -519,6 +614,114 @@ pub(crate) mod tests {
         let floating = s.strip(3);
         assert!(floating.columns.is_empty() && floating.floating == vec![13]);
         assert!(s.strip(404).is_empty());
+    }
+
+    fn view(ws: u64, x: f64) -> CanvasViewState {
+        CanvasViewState {
+            workspace_id: ws,
+            offset: (x, 0.0),
+            zoom: 0.5,
+            target_offset: (x, 0.0),
+            target_zoom: 0.5,
+            view_size: (1920.0, 1080.0),
+            animating: false,
+            regions: vec![niri_ipc::CanvasRegion { name: "r".into(), x: -500.0, y: -500.0, w: 100.0, h: 100.0 }],
+        }
+    }
+
+    #[test]
+    fn workspace_modes_and_views() {
+        let mut s = session();
+        assert_eq!(s.workspace_mode(1), WorkspaceMode::Strip);
+        assert_eq!(s.workspace_mode(404), WorkspaceMode::Strip);
+        s.apply(Event::WorkspaceModeChanged { id: 1, mode: WorkspaceMode::Canvas });
+        assert!(s.is_canvas(1) && !s.is_canvas(2));
+        // An unknown workspace is ignored (niri-ipc's reducer would panic).
+        s.apply(Event::WorkspaceModeChanged { id: 999, mode: WorkspaceMode::Canvas });
+        assert_eq!(s.workspaces.len(), 3);
+
+        s.apply(Event::CanvasViewsChanged { views: vec![view(1, 0.0)] });
+        s.apply(Event::StripViewsChanged {
+            views: vec![StripViewState {
+                workspace_id: 2,
+                view_offset: 0.0,
+                target_view_offset: 0.0,
+                working_area_width: 1500.0,
+                column_xs: vec![0.0],
+            }],
+        });
+        assert!(s.canvas_view(1).is_some() && s.strip_view(2).is_some());
+        s.apply(Event::CanvasViewChanged { view: view(1, 42.0) });
+        assert_eq!(s.canvas_view(1).map(|v| v.offset.0), Some(42.0));
+        s.apply(Event::StripViewChanged {
+            workspace_id: 2,
+            view_offset: 7.0,
+            target_view_offset: 9.0,
+            working_area_width: 1500.0,
+            column_xs: vec![0.0, 512.0],
+        });
+        assert_eq!(s.strip_view(2).map(|v| (v.view_offset, v.column_xs.len())), Some((7.0, 2)));
+        // Full replacements drop workspaces that left a mode.
+        s.apply(Event::CanvasViewsChanged { views: vec![] });
+        assert!(s.canvas_view(1).is_none());
+        assert!(!s.apply(Event::CanvasViewChanged { view: view(1, 0.0) }), "views never ask for an outputs refresh");
+    }
+
+    #[test]
+    fn canvas_windows_and_bounds() {
+        let mut s = session();
+        s.apply(Event::WorkspaceModeChanged { id: 1, mode: WorkspaceMode::Canvas });
+        let mut a = s.windows[&10].layout.clone();
+        a.pos_in_scrolling_layout = None;
+        a.pos_in_canvas = Some((100.0, 200.0));
+        a.tile_size = (800.0, 600.0);
+        let mut b = s.windows[&11].layout.clone();
+        b.pos_in_scrolling_layout = None;
+        b.pos_in_canvas = Some((-300.0, 0.0));
+        b.tile_size = (200.0, 100.0);
+        b.is_pinned = true;
+        s.apply(Event::WindowLayoutsChanged { changes: vec![(10, a), (11, b)] });
+        let w = s.canvas_windows(1);
+        assert_eq!(w.iter().map(|w| (w.id, w.focused, w.pinned)).collect::<Vec<_>>(), vec![(10, true, false), (11, false, true)]);
+        assert_eq!(s.canvas_bounds(1), Some(PlaneRect::new(-300.0, 0.0, 1200.0, 800.0)));
+        // Regions of the view widen the bounds.
+        s.apply(Event::CanvasViewsChanged { views: vec![view(1, 0.0)] });
+        assert_eq!(s.canvas_bounds(1), Some(PlaneRect::new(-500.0, -500.0, 1400.0, 1300.0)));
+        assert_eq!(s.canvas_bounds_in(1, None), Some(PlaneRect::new(-300.0, 0.0, 1200.0, 800.0)));
+        assert!(s.canvas_windows(2).is_empty() && s.canvas_bounds(2).is_none());
+    }
+
+    #[test]
+    fn hidden_workspaces_are_left_out_of_the_default_lists() {
+        let mut s = session();
+        let mut scratch = ws(4, 3, "DP-1", false, false);
+        scratch.name = Some("scratch".into());
+        scratch.is_hidden = true;
+        let mut all: Vec<_> = s.workspaces.values().cloned().collect();
+        all.push(scratch);
+        s.apply(Event::WorkspacesChanged { workspaces: all });
+        assert_eq!(s.workspaces_on("DP-1").iter().map(|w| w.id).collect::<Vec<_>>(), vec![1, 2]);
+        assert_eq!(s.workspaces_on_including_hidden("DP-1").iter().map(|w| w.id).collect::<Vec<_>>(), vec![1, 2, 4]);
+        assert_eq!(s.workspaces_sorted().iter().map(|w| w.id).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(s.workspaces_sorted_including_hidden().len(), 4);
+        assert_eq!(s.hidden_workspaces().iter().map(|w| w.id).collect::<Vec<_>>(), vec![4]);
+    }
+
+    /// A newer compositor's workspace/window JSON with the fork fields, and an old one
+    /// without them, both parse; the old one is plain Strip.
+    #[test]
+    fn fork_fields_parse_with_and_without() {
+        let new = r#"{"WorkspacesChanged":{"workspaces":[{"id":3,"idx":1,"name":"scratch","output":"winit","is_urgent":false,"is_active":false,"is_focused":false,"active_window_id":null,"mode":"Canvas","is_hidden":true}]}}"#;
+        let old = r#"{"WorkspacesChanged":{"workspaces":[{"id":3,"idx":1,"name":null,"output":"winit","is_urgent":false,"is_active":true,"is_focused":true,"active_window_id":null}]}}"#;
+        let mut s = NiriState::default();
+        s.apply(serde_json::from_str(new).unwrap());
+        assert!(s.is_canvas(3) && s.workspaces[&3].is_hidden);
+        assert!(s.workspaces_on("winit").is_empty());
+        s.apply(serde_json::from_str(old).unwrap());
+        assert!(!s.is_canvas(3) && !s.workspaces[&3].is_hidden);
+        let win = r#"{"WindowOpenedOrChanged":{"window":{"id":7,"title":"foot","app_id":"foot","pid":4242,"workspace_id":3,"is_focused":true,"is_floating":true,"is_urgent":false,"layout":{"pos_in_scrolling_layout":null,"tile_size":[802.0,602.0],"window_size":[800,600],"tile_pos_in_workspace_view":[611.0,224.0],"window_offset_in_tile":[1.0,1.0],"pos_in_canvas":[559.0,239.0],"is_pinned":false},"focus_timestamp":null,"hidden_from_workspace_id":null}}}"#;
+        s.apply(serde_json::from_str(win).unwrap());
+        assert_eq!(s.canvas_windows(3).first().map(|w| w.rect), Some(PlaneRect::new(559.0, 239.0, 802.0, 602.0)));
     }
 
     #[test]

@@ -18,4 +18,5 @@ rice-tokens.workspace = true
 rice-niri.workspace = true
 rice-svc-sysinfo.workspace = true
 rice-svc-audio.workspace = true
+rice-svc-tray.workspace = true
 chrono.workspace = true

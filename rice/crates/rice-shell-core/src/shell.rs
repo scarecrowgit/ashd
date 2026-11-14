@@ -39,6 +39,9 @@ pub struct Services {
     pub nightlight: Service<rice_svc_nightlight::NightlightState, rice_svc_nightlight::Handle>,
     pub brightness: Service<rice_svc_brightness::BrightnessState, rice_svc_brightness::Handle>,
     pub polkit: Service<rice_svc_polkit::PolkitState, rice_svc_polkit::Handle>,
+    pub tray: Service<rice_svc_tray::TrayState, rice_svc_tray::Handle>,
+    pub network: Service<rice_svc_network::NetworkState, rice_svc_network::Handle>,
+    pub bluetooth: Service<rice_svc_bluetooth::BluetoothState, rice_svc_bluetooth::Handle>,
 }
 
 /// The open modal: which panel, on which display, anchored where.

@@ -105,8 +105,8 @@ fn steps() -> Vec<Step> {
         step("osd-brightness", &["osd", "brightness", "+5"], Nothing, 350),
         step("scratch-toggle", &["scratch", "toggle"], ScratchFlip, 400),
         step("scratch-toggle-again", &["scratch", "toggle"], ScratchFlip, 400),
-        step("scratch-hide", &["scratch", "hide"], Scratch(false), 400),
-        step("scratch-show", &["scratch", "show"], Scratch(true), 400),
+        step("scratch-close", &["scratch", "close"], Scratch(false), 400),
+        step("scratch-open", &["scratch", "open"], Scratch(true), 400),
         step("canvas-toggle", &["canvas", "toggle"], Nothing, 500),
         step("canvas-zoom-in", &["canvas", "zoom-in"], Nothing, 300),
         step("canvas-zoom-out", &["canvas", "zoom-out"], Nothing, 300),
@@ -207,7 +207,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     if !args.no_build {
         harness::build_bins()?;
     }
-    let opts = StartOpts { size: (w, h), with_bus: true, theme: ThemeName::Ash, die_with_parent: true };
+    let opts = StartOpts { size: (w, h), with_bus: true, theme: ThemeName::Ash, die_with_parent: true, niri_config: None };
     let mut hs = Harness::new(&opts, args.via)?;
     let notes = util::notes_dir();
     std::fs::create_dir_all(&notes)?;
@@ -405,7 +405,7 @@ mod tests {
         for needle in [
             "ping", "status", "launcher", "launcher --mode calc", "quick-settings", "session", "notifications",
             "clipboard", "cheatsheet", "osd volume +5", "osd volume mute", "osd mic-mute", "osd brightness +5",
-            "scratch toggle", "scratch hide", "scratch show", "canvas toggle", "canvas zoom-in", "canvas zoom-out",
+            "scratch toggle", "scratch close", "scratch open", "canvas toggle", "canvas zoom-in", "canvas zoom-out",
             "canvas fit", "canvas home", "theme get", "theme cycle --no-reload", "dismiss", "app quit",
         ] {
             assert!(all.iter().any(|a| a == needle), "no smoke step for `rice {needle}`");

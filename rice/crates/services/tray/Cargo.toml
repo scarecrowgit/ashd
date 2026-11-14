@@ -1,6 +1,6 @@
 [package]
 name = "rice-svc-tray"
-description = "StatusNotifierItem tray."
+description = "StatusNotifierWatcher / StatusNotifierItem host and DBusMenu client (zbus 5). No GPUI."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,3 +10,19 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+zbus.workspace = true
+zvariant.workspace = true
+smol.workspace = true
+async-channel.workspace = true
+futures-lite.workspace = true
+tracing.workspace = true
+image.workspace = true
+freedesktop-icons.workspace = true
+walkdir.workspace = true
+rustix.workspace = true
+rice-svc-apps.workspace = true
+
+[dev-dependencies]
+# tests/bus.rs and examples/mock_tray.rs share `tests/support/mock.rs`.
+tempfile.workspace = true
+serde.workspace = true

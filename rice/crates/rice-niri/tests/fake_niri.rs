@@ -70,6 +70,8 @@ fn workspace(id: u64, idx: u8, out: &str, active: bool, focused: bool) -> Worksp
         is_active: active,
         is_focused: focused,
         active_window_id: None,
+        mode: Default::default(),
+        is_hidden: false,
     }
 }
 
@@ -89,8 +91,11 @@ fn window(id: u64, app: Option<&str>, focused: bool) -> Window {
             window_size: (496, 896),
             tile_pos_in_workspace_view: None,
             window_offset_in_tile: (0.0, 0.0),
+            pos_in_canvas: None,
+            is_pinned: false,
         },
         focus_timestamp: None,
+        hidden_from_workspace_id: None,
     }
 }
 
@@ -373,8 +378,11 @@ fn actions_and_requests_reach_niri() {
     while fake.actions().len() < 3 && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
-    let got: Vec<String> = fake.actions().iter().map(|a| format!("{a:?}")).collect();
-    let want: Vec<String> = [
+    let mut got: Vec<String> = fake.actions().iter().map(|a| format!("{a:?}")).collect();
+    // Fire-and-forget actions run on their own connections: only the awaited first one
+    // is ordered.
+    got[1..].sort();
+    let mut want: Vec<String> = [
         Action::FocusWorkspaceUp {},
         Action::Spawn { command: vec!["kitty".into(), "--single-instance".into()] },
         Action::SpawnSh { command: "echo hi".into() },
@@ -382,6 +390,7 @@ fn actions_and_requests_reach_niri() {
     .iter()
     .map(|a| format!("{a:?}"))
     .collect();
+    want[1..].sort();
     assert_eq!(got, want);
 
     match block(handle.request(Request::Outputs)).unwrap() {
@@ -524,4 +533,113 @@ fn blocking_connection_errors() {
     });
     let mut conn = blocking::Connection::connect_to(&path).unwrap();
     assert!(matches!(conn.request(&Request::Version), Err(NiriError::Gone)));
+}
+
+// ── canvas / strip views (rice fork) ─────────────────────────────────────────
+
+fn canvas_view(ws: u64, x: f64, zoom: f64, animating: bool) -> niri_ipc::CanvasViewState {
+    niri_ipc::CanvasViewState {
+        workspace_id: ws,
+        offset: (x, 0.0),
+        zoom,
+        target_offset: (x, 0.0),
+        target_zoom: zoom,
+        view_size: (1920.0, 1080.0),
+        animating,
+        regions: vec![],
+    }
+}
+
+/// Wait until the newest live-view snapshot satisfies `pred`.
+fn wait_views(
+    rx: &Receiver<Arc<rice_niri::LiveViews>>,
+    what: &str,
+    pred: impl Fn(&rice_niri::LiveViews) -> bool,
+) -> Arc<rice_niri::LiveViews> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let next = smol::block_on(smol::future::or(async { rx.recv().await.ok() }, async {
+            Timer::after(left).await;
+            None
+        }));
+        match next {
+            Some(v) if pred(&v) => return v,
+            Some(_) => {}
+            None => panic!("timed out waiting for: {what}"),
+        }
+    }
+}
+
+#[test]
+fn view_events_reach_view_subscribers_only_and_are_coalesced() {
+    let (_dir, fake) = setup();
+    let (handle, rx) = start_with(Some(fake.path.clone()));
+    let views = handle.subscribe_views();
+    let other = handle.subscribe_views();
+    wait_for(&rx, "connected", |s| s.connected && s.windows.len() == 2);
+
+    // Mode change: a structural event (main state) followed by the new view sets.
+    fake.emit(&Event::WorkspaceModeChanged { id: 1, mode: niri_ipc::WorkspaceMode::Canvas });
+    fake.emit(&Event::CanvasViewsChanged { views: vec![canvas_view(1, 0.0, 1.0, true)] });
+    fake.emit(&Event::StripViewsChanged { views: vec![] });
+    let s = wait_for(&rx, "mode change", |s| s.is_canvas(1));
+    assert!(!s.is_canvas(2));
+    wait_views(&views, "canvas views", |v| v.canvas(1).is_some());
+    while rx.try_recv().is_ok() {}
+
+    // A burst of per-frame view events: no NiriState publish, a few view publishes, the
+    // last one being the settled view.
+    for i in 0..200 {
+        fake.emit(&Event::CanvasViewChanged { view: canvas_view(1, i as f64, 0.62, i < 199) });
+    }
+    let last = wait_views(&views, "settled", |v| v.canvas(1).is_some_and(|c| !c.animating));
+    assert_eq!(last.canvas(1).map(|c| c.offset.0), Some(199.0));
+    // Every subscriber sees the newest value.
+    wait_views(&other, "other subscriber settled", |v| v.canvas(1).is_some_and(|c| !c.animating));
+    thread::sleep(Duration::from_millis(50));
+    assert!(rx.try_recv().is_err(), "per-frame view events must not republish NiriState");
+
+    // A structural event republishes the state, which carries the current views too.
+    fake.emit(&Event::WorkspaceUrgencyChanged { id: 2, urgent: true });
+    let s = wait_for(&rx, "urgency", |s| s.workspaces[&2].is_urgent);
+    assert_eq!(s.canvas_view(1).map(|c| c.offset.0), Some(199.0));
+
+    // Strip views behave the same.
+    fake.emit(&Event::StripViewChanged {
+        workspace_id: 2,
+        view_offset: 10.0,
+        target_view_offset: 20.0,
+        working_area_width: 1500.0,
+        column_xs: vec![0.0, 512.0],
+    });
+    let v = wait_views(&views, "strip view", |v| v.strip(2).is_some());
+    assert_eq!(v.strip(2).map(|s| s.column_xs.len()), Some(2));
+    // A subscriber that joins late gets the current value right away.
+    let late = handle.subscribe_views();
+    assert!(late.recv_blocking().unwrap().strip(2).is_some());
+}
+
+#[test]
+fn old_compositor_without_view_events_stays_in_strip_mode() {
+    let (_dir, fake) = setup();
+    // An old niri: workspaces and windows without the fork's fields.
+    fake.with(|g| {
+        g.initial = vec![];
+    });
+    let (handle, rx) = start_with(Some(fake.path.clone()));
+    let views = handle.subscribe_views();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while fake.inner.lock().unwrap().streams.is_empty() {
+        assert!(Instant::now() < deadline, "no event stream client");
+        thread::sleep(Duration::from_millis(10));
+    }
+    fake.emit_raw(r#"{"WorkspacesChanged":{"workspaces":[{"id":1,"idx":1,"name":null,"output":"winit","is_urgent":false,"is_active":true,"is_focused":true,"active_window_id":null}]}}"#);
+    fake.emit_raw(r#"{"WindowsChanged":{"windows":[{"id":1,"title":"~","app_id":"kitty","pid":4242,"workspace_id":1,"is_focused":true,"is_floating":false,"is_urgent":false,"layout":{"pos_in_scrolling_layout":[1,1],"tile_size":[960.0,1080.0],"window_size":[956,1076],"tile_pos_in_workspace_view":[0.0,0.0],"window_offset_in_tile":[2.0,2.0]},"focus_timestamp":null}]}}"#);
+    let s = wait_for(&rx, "windows", |s| s.connected && s.windows.len() == 1);
+    assert!(!s.is_canvas(1));
+    assert!(s.canvas_windows(1).is_empty());
+    assert_eq!(s.canvas_bounds(1), None);
+    assert_eq!(s.workspaces_on("winit").len(), 1);
+    assert!(views.recv_blocking().unwrap().canvas.is_empty());
 }

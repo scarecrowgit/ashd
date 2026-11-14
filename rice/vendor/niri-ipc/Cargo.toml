@@ -1,6 +1,6 @@
 # VENDORED COPY of `niri-ipc` from the niri fork
 #   repo:   /mnt/storage/projects/rice/rice-design/niri (branch `rice`)
-#   commit: 73a04441 (niri v26.4.0+, identical to upstream main at the time)
+#   commit: 49cb1a31 (rice fork: canvas, hidden workspaces, canvas/strip view IPC)
 #   licence: GPL-3.0-or-later (see LICENSE, copied from the niri repo root)
 #
 # src/ is byte-identical to niri-ipc/src at that commit. Only this manifest differs

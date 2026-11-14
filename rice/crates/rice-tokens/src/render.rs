@@ -11,7 +11,7 @@
 //! | [`gtk_css`] | `@import` from gtk.css (adw-gtk3, libadwaita) | tests (declaration shape) |
 //! | [`niri_kdl`] | `include` in niri's config | `niri validate` (ignored test, `NIRI_BIN`) |
 
-use crate::{Colors, LayoutVariant, Rgba, Tokens, metrics};
+use crate::{Colors, LayoutVariant, Rgba, Tokens, WindowMode, metrics};
 
 /// One generated theme file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -29,7 +29,7 @@ pub enum Target {
     Nvim,
     /// GTK 3/4 + libadwaita `@define-color`s and radius rules.
     Gtk,
-    /// niri KDL fragment (focus ring, gaps, corner radius, backdrop) for `include`.
+    /// niri KDL fragment (layout colours, gaps, title strips, canvas grid, corner radius, backdrop) for `include`.
     Niri,
 }
 
@@ -418,30 +418,105 @@ pub fn niri_gaps(t: &Tokens) -> f32 {
     }
 }
 
-/// niri fragment: gaps, workspace background, 1px accent focus ring (inactive: `frame`),
-/// insert hint, overview backdrop and the window corner radius.
+/// Top strut of the working area: floating themes inset the frame panels by `gap`
+/// on every anchored edge, but there is no top panel to reserve that space with a
+/// layer-shell exclusive zone, so niri gets it as `struts { top }`. Attached (Ash): 0.
+pub fn niri_top_strut(t: &Tokens) -> f32 {
+    match t.shape.layout {
+        LayoutVariant::Attached => 0.0,
+        LayoutVariant::Floating => t.shape.gap,
+    }
+}
+
+/// Canvas grid of a theme: (`lines`|`dots`, spacing in plane px, line width / dot
+/// diameter, colour). TOKENS.md §6 / design: themes whose default mode is the strip get
+/// an 80 px line grid in the `surface` colour; canvas-default themes (Ink, Moss) get a
+/// 40 px dot grid in the `line` colour (2 px dots).
+pub fn niri_canvas_grid(t: &Tokens) -> (&'static str, f32, f32, Rgba) {
+    match t.shape.default_mode {
+        WindowMode::Scroll => ("lines", 80.0, 1.0, t.colors.surface),
+        WindowMode::Canvas => ("dots", 40.0, 2.0, t.colors.line),
+    }
+}
+
+/// niri's `default-workspace-mode` value for a theme.
+pub fn niri_default_mode(t: &Tokens) -> &'static str {
+    match t.shape.default_mode {
+        WindowMode::Scroll => "strip",
+        WindowMode::Canvas => "canvas",
+    }
+}
+
+/// niri fragment, `include`d at the END of the NixOS-generated config. It carries every
+/// theme-dependent value of the fork's compositor-side decorations; the static config
+/// (modules/desktop/niri/layout.nix) carries the Ash values as the fallback and the
+/// theme-independent settings (title-bar height/padding, ring gap, canvas zoom, presets).
+///
+/// Merging: niri applies an included file's sections to the same config in order, and
+/// `layout` / `window-rule` / `animations` sections MERGE field by field with what came
+/// before (niri-config `Layout::merge_with`); only fields that are written here change.
+/// Pitfalls honoured below: `border`/`focus-ring` carry `on` explicitly (an earlier `off`
+/// is sticky unless `on` is given), `struts` replaces the whole struts block when
+/// present (so Ash writes none), and `window-rule`s accumulate, the later one winning.
+///
+/// Contents: gaps, workspace background, default workspace mode, floating-theme top
+/// strut, 1 px `frame` window border plus 1 px accent focus ring 4 px outside it (on
+/// canvases the window border takes the ring colour, `canvas-style "border"`), title-strip
+/// colours and the theme's mono font, canvas grid / plane background / region colours and
+/// font, insert hint, overview backdrop and the window corner radius.
 pub fn niri_kdl(t: &Tokens) -> String {
     let c = &t.colors;
+    let (grid, grid_spacing, grid_width, grid_color) = niri_canvas_grid(t);
+    let top = niri_top_strut(t);
+    let struts = if top > 0.0 {
+        format!("    struts {{\n        top {top}\n    }}\n")
+    } else {
+        String::new()
+    };
     let mut s = header("//", t);
     s.push_str(&format!(
         r#"layout {{
     gaps {gaps}
+    default-workspace-mode "{mode}"
     background-color "{bg}"
-    focus-ring {{
+{struts}    focus-ring {{
         on
         width 1
+        gap 4
         active-color "{accent}"
         inactive-color "{frame}"
         urgent-color "{err}"
+        canvas-style "border"
     }}
     border {{
-        off
+        on
+        width 1
+        active-color "{frame}"
+        inactive-color "{frame}"
+        urgent-color "{err}"
     }}
     shadow {{
         off
     }}
     insert-hint {{
         color "{accent}40"
+    }}
+    title-bar {{
+        font "{mono} 11"
+        background-color "{surface2}"
+        text-color "{fg}"
+        muted-color "{muted}"
+        line-color "{line}"
+    }}
+    canvas {{
+        grid "{grid}"
+        grid-spacing {grid_spacing}
+        grid-color "{grid_color}"
+        grid-line-width {grid_width}
+        background-color "{bg}"
+        region-color "{line}"
+        region-label-color "{muted}"
+        region-font "{mono} 16"
     }}
 }}
 
@@ -455,10 +530,17 @@ window-rule {{
 }}
 "#,
         gaps = niri_gaps(t),
+        mode = niri_default_mode(t),
         bg = c.bg.hex(),
         accent = c.accent.hex(),
         frame = c.frame.hex(),
         err = c.err.hex(),
+        surface2 = c.surface_2.hex(),
+        fg = c.fg.hex(),
+        muted = c.fg_muted.hex(),
+        line = c.line.hex(),
+        mono = t.fonts.mono,
+        grid_color = grid_color.hex(),
         radius = t.radius.window,
     ));
     s
@@ -721,14 +803,67 @@ mod tests {
         assert!(ash.contains("geometry-corner-radius 0"));
         assert!(ash.contains("active-color \"#E0A458\""));
         assert!(ash.contains("backdrop-color \"#111110\""));
+        assert!(ash.contains("default-workspace-mode \"strip\""));
+        // Attached layout: no strut, so the static `rice.layout.topStrut` stays in force.
+        assert!(!ash.contains("struts"));
         let dusk = niri_kdl(tokens(ThemeName::Dusk));
         assert!(dusk.contains("gaps 12") && dusk.contains("geometry-corner-radius 8"));
+        assert!(dusk.contains("top 12"));
         let moss = niri_kdl(tokens(ThemeName::Moss));
         assert!(moss.contains("gaps 8") && moss.contains("geometry-corner-radius 3"));
-        assert!(niri_kdl(tokens(ThemeName::Midnight)).contains("gaps 10"));
+        let midnight = niri_kdl(tokens(ThemeName::Midnight));
+        assert!(midnight.contains("gaps 10") && midnight.contains("top 10"));
         for name in ThemeName::ALL {
             let out = niri_kdl(tokens(name));
             assert_eq!(out.matches('{').count(), out.matches('}').count());
+        }
+    }
+
+    #[test]
+    fn niri_decorations_per_theme() {
+        // (theme, grid, spacing, grid colour, mono font, default mode, strut)
+        let rows = [
+            (ThemeName::Ash, "lines", "80", "#161615", "JetBrains Mono", "strip", None),
+            (ThemeName::Ink, "dots", "40", "#2A2E34", "IBM Plex Mono", "canvas", Some("10")),
+            (ThemeName::Midnight, "lines", "80", "#12151C", "Geist Mono", "strip", Some("10")),
+            (ThemeName::Moss, "dots", "40", "#262C26", "Geist Mono", "canvas", Some("8")),
+            (ThemeName::Dusk, "lines", "80", "#16131B", "JetBrains Mono", "strip", Some("12")),
+        ];
+        for (name, grid, spacing, grid_color, mono, mode, strut) in rows {
+            let t = tokens(name);
+            let out = niri_kdl(t);
+            let c = &t.colors;
+            for needle in [
+                format!("grid \"{grid}\""),
+                format!("grid-spacing {spacing}"),
+                format!("grid-color \"{grid_color}\""),
+                format!("grid-line-width {}", if grid == "dots" { 2 } else { 1 }),
+                format!("font \"{mono} 11\""),
+                format!("region-font \"{mono} 16\""),
+                format!("default-workspace-mode \"{mode}\""),
+                format!("canvas-style \"border\""),
+                // title strip colours: surface-2 background, fg / fg-muted text, line rule
+                format!("background-color \"{}\"", c.surface_2.hex()),
+                format!("text-color \"{}\"", c.fg.hex()),
+                format!("muted-color \"{}\"", c.fg_muted.hex()),
+                format!("line-color \"{}\"", c.line.hex()),
+                // canvas plane = workspace background; regions in the line colour
+                format!("region-color \"{}\"", c.line.hex()),
+                format!("region-label-color \"{}\"", c.fg_muted.hex()),
+                // window border and focus ring colours
+                format!("active-color \"{}\"", c.accent.hex()),
+                format!("inactive-color \"{}\"", c.frame.hex()),
+                format!("geometry-corner-radius {}", t.radius.window),
+            ] {
+                assert!(out.contains(&needle), "{name}: missing `{needle}` in\n{out}");
+            }
+            assert_eq!(out.contains("struts"), strut.is_some(), "{name}");
+            if let Some(top) = strut {
+                assert!(out.contains(&format!("struts {{\n        top {top}\n    }}")), "{name}");
+            }
+            // the border is explicitly `on`: an earlier `off` in the static config is sticky
+            assert!(out.contains("border {\n        on\n"), "{name}");
+            assert!(out.contains("focus-ring {\n        on\n"), "{name}");
         }
     }
 

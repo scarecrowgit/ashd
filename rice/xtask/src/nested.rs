@@ -478,6 +478,7 @@ impl Session {
 }
 
 /// The nested niri config with the colours of `theme` (Ash = the checked-in file as is).
+#[cfg(test)]
 pub fn niri_config(theme: ThemeName) -> String {
     themed_niri_config(NIRI_KDL, theme)
 }

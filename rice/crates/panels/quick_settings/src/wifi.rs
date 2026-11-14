@@ -3,6 +3,7 @@
 //! connected. Needs NetworkManager (the service only reports Wi-Fi then).
 
 use gpui::{
+    Focusable as _,
     ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Styled as _, Window, div, prelude::*, px,
 };
 use rice_svc_network::{AccessPoint, WifiState};

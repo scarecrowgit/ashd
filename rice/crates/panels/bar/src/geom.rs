@@ -74,3 +74,7 @@ pub const TRAY_SCROLL_PIXELS: f32 = 40.0;
 pub const MENU_SEPARATOR_H: f32 = 9.0;
 /// Leading slot (check / radio / icon) of a tray menu row.
 pub const MENU_LEAD: f32 = 14.0;
+/// Gap of the status row while the tray is shown. The Ash status block is 560 px with
+/// only ~10 px to spare (a VPN label in the network control eats the rest), so the row
+/// tightens from `GAP` (12) to make room for at least the chevron.
+pub const TRAY_ROW_GAP: f32 = 8.0;

@@ -1,0 +1,443 @@
+{
+  "backend": "ReadOnly",
+  "can_configure": false,
+  "dns": [
+    "100.100.100.100",
+    "fd7a:115c:a1e0::53"
+  ],
+  "interfaces": [
+    {
+      "carrier": true,
+      "gateway": "192.168.100.1",
+      "ipv4": [
+        "192.168.100.8/24"
+      ],
+      "ipv6": [
+        "fe80::da5e:d3ff:fe6d:a144/64"
+      ],
+      "is_default": true,
+      "kind": "Wired",
+      "link": "100 Mb/s · full duplex · MTU 1500",
+      "link_up": "20h 19m",
+      "mac": "d8:5e:d3:6d:a1:44",
+      "name": "eno1",
+      "operstate": "Up",
+      "rx_bytes": 13805759157,
+      "tx_bytes": 1635585996
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "198.18.0.1/30"
+      ],
+      "ipv6": [
+        "fe80::551a:84f2:6319:1724/64"
+      ],
+      "is_default": false,
+      "kind": "Tunnel",
+      "link": "10000 Mb/s · full duplex · MTU 9000",
+      "link_up": null,
+      "mac": null,
+      "name": "FlClashX",
+      "operstate": "Unknown",
+      "rx_bytes": 13329895049,
+      "tx_bytes": 1287988520
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "100.105.6.124/32"
+      ],
+      "ipv6": [
+        "fd7a:115c:a1e0::639:67d/128",
+        "fe80::a7fa:ef11:aea7:ae9e/64"
+      ],
+      "is_default": false,
+      "kind": "Tunnel",
+      "link": "full duplex · MTU 1280",
+      "link_up": null,
+      "mac": null,
+      "name": "tailscale0",
+      "operstate": "Unknown",
+      "rx_bytes": 10229382,
+      "tx_bytes": 60840204
+    },
+    {
+      "carrier": false,
+      "gateway": null,
+      "ipv4": [
+        "172.22.0.1/16"
+      ],
+      "ipv6": [],
+      "is_default": false,
+      "kind": "Bridge",
+      "link": "MTU 1500",
+      "link_up": null,
+      "mac": "02:45:30:05:15:20",
+      "name": "br-33f27a481d32",
+      "operstate": "Down",
+      "rx_bytes": 0,
+      "tx_bytes": 0
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "172.20.0.1/16"
+      ],
+      "ipv6": [
+        "fe80::c030:50ff:fefb:4de5/64"
+      ],
+      "is_default": false,
+      "kind": "Bridge",
+      "link": "10000 Mb/s · MTU 1500",
+      "link_up": null,
+      "mac": "c2:30:50:fb:4d:e5",
+      "name": "br-3d6097e7ac6e",
+      "operstate": "Up",
+      "rx_bytes": 280,
+      "tx_bytes": 634
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "172.21.0.1/16"
+      ],
+      "ipv6": [
+        "fe80::d4b8:9aff:fe6f:d399/64"
+      ],
+      "is_default": false,
+      "kind": "Bridge",
+      "link": "10000 Mb/s · MTU 1500",
+      "link_up": null,
+      "mac": "d6:b8:9a:6f:d3:99",
+      "name": "br-6cc862728fe6",
+      "operstate": "Up",
+      "rx_bytes": 280,
+      "tx_bytes": 634
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "172.18.0.1/16"
+      ],
+      "ipv6": [
+        "fe80::a073:bfff:fee0:9536/64"
+      ],
+      "is_default": false,
+      "kind": "Bridge",
+      "link": "10000 Mb/s · MTU 1500",
+      "link_up": null,
+      "mac": "a2:73:bf:e0:95:36",
+      "name": "br-7b0372a1738b",
+      "operstate": "Up",
+      "rx_bytes": 168,
+      "tx_bytes": 688
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "172.19.0.1/16"
+      ],
+      "ipv6": [
+        "fe80::9081:58ff:fe71:a5aa/64"
+      ],
+      "is_default": false,
+      "kind": "Bridge",
+      "link": "10000 Mb/s · MTU 1500",
+      "link_up": null,
+      "mac": "92:81:58:71:a5:aa",
+      "name": "br-cc298a87c774",
+      "operstate": "Up",
+      "rx_bytes": 8068,
+      "tx_bytes": 13097
+    },
+    {
+      "carrier": false,
+      "gateway": null,
+      "ipv4": [
+        "172.17.0.1/16"
+      ],
+      "ipv6": [
+        "fe80::b81d:6cff:fe0a:fd2b/64"
+      ],
+      "is_default": false,
+      "kind": "Bridge",
+      "link": "MTU 1500",
+      "link_up": null,
+      "mac": "ba:1d:6c:0a:fd:2b",
+      "name": "docker0",
+      "operstate": "Down",
+      "rx_bytes": 112,
+      "tx_bytes": 746
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.121.66/16"
+      ],
+      "ipv6": [
+        "fe80::e426:2cff:fee7:3583/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "e6:26:2c:e7:35:83",
+      "name": "veth0ce1fb4",
+      "operstate": "Up",
+      "rx_bytes": 14463767,
+      "tx_bytes": 21086649
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.251.112/16"
+      ],
+      "ipv6": [
+        "fe80::7409:ddff:fee2:f520/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "76:09:dd:e2:f5:20",
+      "name": "veth0e5d613",
+      "operstate": "Up",
+      "rx_bytes": 13763330,
+      "tx_bytes": 21286645
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.11.93/16"
+      ],
+      "ipv6": [
+        "fe80::bc59:6dff:fe0e:4c4/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "be:59:6d:0e:04:c4",
+      "name": "veth2304f7b",
+      "operstate": "Up",
+      "rx_bytes": 126,
+      "tx_bytes": 426776
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.101.126/16"
+      ],
+      "ipv6": [
+        "fe80::907f:7dff:fe46:8561/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "92:7f:7d:46:85:61",
+      "name": "veth340c605",
+      "operstate": "Up",
+      "rx_bytes": 51232140,
+      "tx_bytes": 133851800
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.205.164/16"
+      ],
+      "ipv6": [
+        "fe80::482e:4ff:fe68:4dd1/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "4a:2e:04:68:4d:d1",
+      "name": "veth38d9512",
+      "operstate": "Up",
+      "rx_bytes": 126,
+      "tx_bytes": 426991
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.51.239/16"
+      ],
+      "ipv6": [
+        "fe80::e0be:9eff:fe2c:e087/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "e2:be:9e:2c:e0:87",
+      "name": "veth3f523ff",
+      "operstate": "Up",
+      "rx_bytes": 20860189,
+      "tx_bytes": 14189564
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.21.103/16"
+      ],
+      "ipv6": [
+        "fe80::b4bc:abff:fec7:9d64/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "b6:bc:ab:c7:9d:64",
+      "name": "veth4635378",
+      "operstate": "Up",
+      "rx_bytes": 20659956,
+      "tx_bytes": 14890592
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.242.249/16"
+      ],
+      "ipv6": [
+        "fe80::1c4c:88ff:feb5:33cb/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "1e:4c:88:b5:33:cb",
+      "name": "vetha766a4d",
+      "operstate": "Up",
+      "rx_bytes": 126,
+      "tx_bytes": 426965
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.240.35/16"
+      ],
+      "ipv6": [
+        "fe80::fc57:b9ff:fe1d:6724/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "fe:57:b9:1d:67:24",
+      "name": "vethd35f161",
+      "operstate": "Up",
+      "rx_bytes": 126,
+      "tx_bytes": 426510
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.25.75/16"
+      ],
+      "ipv6": [
+        "fe80::e83a:adff:feac:2005/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "ea:3a:ad:ac:20:05",
+      "name": "vethe2e7e23",
+      "operstate": "Up",
+      "rx_bytes": 126,
+      "tx_bytes": 426482
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "169.254.102.201/16"
+      ],
+      "ipv6": [
+        "fe80::b035:9cff:fed6:8345/64"
+      ],
+      "is_default": false,
+      "kind": "Virtual",
+      "link": "10000 Mb/s · full duplex · MTU 1500",
+      "link_up": null,
+      "mac": "b2:35:9c:d6:83:45",
+      "name": "vethe96bdca",
+      "operstate": "Up",
+      "rx_bytes": 133433874,
+      "tx_bytes": 51671374
+    },
+    {
+      "carrier": true,
+      "gateway": null,
+      "ipv4": [
+        "127.0.0.1/8"
+      ],
+      "ipv6": [
+        "::1/128"
+      ],
+      "is_default": false,
+      "kind": "Loopback",
+      "link": "MTU 65536",
+      "link_up": null,
+      "mac": null,
+      "name": "lo",
+      "operstate": "Unknown",
+      "rx_bytes": 28231324,
+      "tx_bytes": 28231324
+    }
+  ],
+  "primary": {
+    "hint": null,
+    "ifname": "eno1",
+    "kind": "Wired",
+    "profile": null,
+    "status": "Connected",
+    "steps": []
+  },
+  "tile": {
+    "subtitle": "eno1 · 100 Mb/s",
+    "title": "Ethernet"
+  },
+  "vpns": [
+    {
+      "addrs": [
+        "198.18.0.1"
+      ],
+      "connected": true,
+      "default_route": false,
+      "kind": "Other",
+      "name": "FlClashX",
+      "toggleable": false
+    },
+    {
+      "addrs": [
+        "100.105.6.124",
+        "fd7a:115c:a1e0::639:67d"
+      ],
+      "connected": true,
+      "default_route": false,
+      "kind": "Tailscale",
+      "name": "tailscale0",
+      "toggleable": false
+    }
+  ]
+}

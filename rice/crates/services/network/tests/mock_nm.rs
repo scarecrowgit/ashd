@@ -279,6 +279,9 @@ fn fixture(fake: bool, connectivity: u32, safe_apply: Duration) -> Fixture {
             .unwrap()
             .serve_at(PROFILE_WIFI, Profile { log: log.clone(), path: PROFILE_WIFI, settings: profile_settings("home", "u-wifi", "802-11-wireless", None, "auto", None, true) })
             .unwrap()
+            // The trial profile AddAndActivateConnection "creates" (deletable, not listed).
+            .serve_at("/org/freedesktop/NetworkManager/Settings/9", Profile { log: log.clone(), path: "/org/freedesktop/NetworkManager/Settings/9", settings: Settings::new() })
+            .unwrap()
             .serve_at(DEV_ETH, mk_dev(DEV_ETH, "enp5s0", 1, 100, true))
             .unwrap()
             .serve_at(DEV_WIFI, mk_dev(DEV_WIFI, "wlan0", 2, 30, false))
@@ -395,7 +398,7 @@ fn activate_disconnect_forget_scan_and_wifi_power() {
     wait_for(&f.rx, "ready", |s| s.wifi.is_some());
 
     f.handle.activate_profile("u-lab");
-    assert_eq!(wait_log(&f.log, "ActivateConnection"), format!("ActivateConnection {PROFILE_LAB} {DEV_ETH} /"));
+    assert_eq!(wait_log(&f.log, "ActivateConnection /org"), format!("ActivateConnection {PROFILE_LAB} {DEV_ETH} /"));
 
     f.handle.disconnect_device("enp5s0");
     wait_log(&f.log, &format!("Disconnect {DEV_ETH}"));
@@ -418,7 +421,7 @@ fn wifi_connect_hands_the_password_to_networkmanager_only() {
 
     // A saved profile needs no password: plain activation against the AP.
     f.handle.wifi_connect("home", None);
-    assert_eq!(wait_log(&f.log, "ActivateConnection"), format!("ActivateConnection {PROFILE_WIFI} {DEV_WIFI} {AP_HOME}"));
+    assert_eq!(wait_log(&f.log, "ActivateConnection /org"), format!("ActivateConnection {PROFILE_WIFI} {DEV_WIFI} {AP_HOME}"));
 
     // A new secured network: profile + passphrase created in one call.
     f.handle.wifi_connect("studio-5G", Some(Zeroizing::new("hunter22".to_string())));
@@ -474,7 +477,7 @@ fn static_profile_is_kept_when_confirmed() {
     f.handle.keep_apply();
     wait_for(&f.rx, "banner gone", |s| s.pending_apply.is_none());
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(count(&f.log, "ActivateConnection "), 0, "no revert after Keep: {:?}", f.log.lock().unwrap());
+    assert_eq!(count(&f.log, "ActivateConnection /org"), 0, "no revert after Keep: {:?}", f.log.lock().unwrap());
     assert_eq!(count(&f.log, "Delete"), 0);
 }
 
@@ -485,7 +488,7 @@ fn static_profile_reverts_after_the_timeout() {
     f.handle.apply_static(lab_config());
     wait_for(&f.rx, "banner", |s| s.pending_apply.is_some());
     // No answer: back to Home, trial profile deleted.
-    let line = wait_log(&f.log, "ActivateConnection");
+    let line = wait_log(&f.log, "ActivateConnection /org");
     assert_eq!(line, format!("ActivateConnection {PROFILE_HOME} {DEV_ETH} /"));
     wait_log(&f.log, "Delete /org/freedesktop/NetworkManager/Settings/9");
     wait_for(&f.rx, "banner gone", |s| s.pending_apply.is_none());

@@ -213,10 +213,12 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
     if let Err(e) = conn.request_name_with_flags(host.as_str(), RequestNameFlags::DoNotQueue.into()).await {
         tracing::debug!("tray: host name {host}: {e}");
     }
-    // The watcher name: NOT `ReplaceExisting` (zbus' default flags would), and queued, so
+    // The watcher name: NOT `ReplaceExisting` (zbus' `Default` flags are ReplaceExisting | DoNotQueue,
+    // and other zbus-based shells set AllowReplacement, so a default request would steal it), and queued, so
     // when the current owner leaves the bus promotes us and `NameOwnerChanged` says so.
-    let reply = conn.request_name_with_flags(WATCHER_NAME, Default::default()).await?;
-    eprintln!("DEBUG reply {reply:?}");
+    // the empty flag set (`BitFlags::default()` of this enum is not empty)
+    let no_flags = (RequestNameFlags::DoNotQueue | RequestNameFlags::ReplaceExisting) & RequestNameFlags::AllowReplacement;
+    let reply = conn.request_name_with_flags(WATCHER_NAME, no_flags).await?;
     let is_watcher = matches!(reply, RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner);
 
     let mut svc = Svc {

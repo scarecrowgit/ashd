@@ -29,7 +29,7 @@ use std::{
 
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, Global, InteractiveElement as _, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollWheelEvent,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollDelta, ScrollEvent,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, prelude::*, px,
 };
 use rice_niri::{
@@ -353,7 +353,7 @@ impl MinimapPanel {
         cx.notify();
     }
 
-    fn on_wheel(&mut self, ev: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    fn on_wheel(&mut self, ev: &ScrollEvent, cx: &mut Context<Self>) {
         let dy = match ev.delta {
             ScrollDelta::Lines(p) => p.y * WHEEL_PX_PER_STEP,
             ScrollDelta::Pixels(p) => f32::from(p.y),
@@ -568,7 +568,7 @@ impl Render for MinimapPanel {
                     .child(recorder),
             )
             .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, _, cx| this.on_map_down(ev, cx)))
-            .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| this.on_wheel(ev, cx)));
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.on_wheel(ev, cx)));
 
         // ── header ──
         let n_regions = regions.len();

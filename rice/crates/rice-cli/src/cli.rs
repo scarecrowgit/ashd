@@ -385,9 +385,9 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
         }),
         Cmd::Scratch { op, id } => Request::Scratch(match (op, id) {
             (ScratchArg::Hide, None) => ScratchOp::Hide,
-            (ScratchArg::Hide, Some(id)) => ScratchOp::HideWindow(id),
+            (ScratchArg::Hide, Some(id)) => ScratchOp::HideWindow(*id),
             (ScratchArg::Show, None) => ScratchOp::Show,
-            (ScratchArg::Show, Some(id)) => ScratchOp::ShowWindow(id),
+            (ScratchArg::Show, Some(id)) => ScratchOp::ShowWindow(*id),
             (_, Some(_)) => anyhow::bail!("--id only applies to `scratch hide` and `scratch show`"),
             (ScratchArg::Toggle, None) => ScratchOp::Toggle,
             (ScratchArg::Open, None) => ScratchOp::Open,

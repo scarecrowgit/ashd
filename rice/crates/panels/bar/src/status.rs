@@ -382,6 +382,7 @@ impl Render for BarPanel {
 
         // ── tray (nothing at all while empty) ──
         let tray = self.tray_section(&t, cx);
+        let row_gap = if tray.is_some() { geom::TRAY_ROW_GAP } else { geom::GAP };
 
         let has_chip = chip.is_some();
         div()
@@ -391,7 +392,7 @@ impl Render for BarPanel {
             .px(px(geom::PAD_X - 4.))
             .flex()
             .items_center()
-            .gap(px(geom::GAP))
+            .gap(px(row_gap))
             .child(clock)
             .child(sep(&t))
             .child(cpu)
@@ -401,7 +402,7 @@ impl Render for BarPanel {
             .children(battery)
             .when(has_chip, |d| d.child(sep(&t)))
             .children(chip)
-            .children(tray.map(|(separator, area)| [separator, area]).into_iter().flatten())
+            .children(tray)
             .child(bell)
     }
 }

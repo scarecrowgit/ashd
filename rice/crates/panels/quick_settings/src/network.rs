@@ -12,11 +12,12 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
+    Focusable as _,
     ClickEvent, Context, Div, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
 };
 use rice_svc_network::{
-    IfKind, Interface, IpMethod, LinkStatus, NetworkState, Profile, ProfileKind, StaticConfig, StepStatus, Vpn, fmt, nm::parse_cidr,
+    IfKind, Interface, LinkStatus, NetworkState, Profile, ProfileKind, StaticConfig, StepStatus, Vpn, fmt, nm::parse_cidr,
 };
 use rice_tokens::metrics;
 use rice_ui::{Icon, TextInput, TextInputEvent, icon, label, theme};
@@ -577,12 +578,12 @@ impl QuickSettingsPanel {
         // Details grid.
         let copied = self.state.conn.copied.filter(|(_, at)| at.elapsed() < Duration::from_millis(COPIED_MS)).map(|(k, _)| k);
         let mut grid = div().flex().flex_col();
-        for d in details(net, iface) {
+        for (dix, d) in details(net, iface).into_iter().enumerate() {
             let key = d.key;
             let value = d.value.clone();
             let copy: gpui::AnyElement = if d.copy {
                 let done = copied == Some(key);
-                tiny_icon_button(ElementId::from(("net-copy", key)), if done { Icon::Check } else { Icon::Copy }, if done { t.ok } else { t.fg_muted }, cx)
+                tiny_icon_button(ElementId::from(("net-copy", dix as u32)), if done { Icon::Check } else { Icon::Copy }, if done { t.ok } else { t.fg_muted }, cx)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy(key, value.clone(), cx)))
                     .into_any_element()
             } else {
@@ -973,6 +974,5 @@ mod tests {
         assert!(parse_static("e", "x", "10.0.0.5/24", "nope", "").is_err());
         assert!(parse_static("e", "x", "10.0.0.5/24", "", "1.1.1").unwrap_err().contains("1.1.1"));
         assert!(parse_static("e", "x", "10.0.0.5/24", "", "").unwrap().gateway.is_none());
-        let _ = IpMethod::Static;
     }
 }

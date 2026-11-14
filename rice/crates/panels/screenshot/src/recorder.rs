@@ -100,9 +100,20 @@ pub fn spawn(
             let mut cmd = Command::new(&program);
             cmd.args(&args).env_clear().envs(env).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
             cmd.process_group(0);
-            // SAFETY: the closure only calls `prctl`, which is async-signal-safe.
+            // SAFETY: the closure only calls `prctl`, `sigemptyset`, `sigprocmask` and `signal`,
+            // all async-signal-safe.
             unsafe {
                 cmd.pre_exec(|| {
+                    // The shell blocks SIGINT / SIGTERM / SIGHUP process-wide (one thread
+                    // receives them) and Rust ignores SIGPIPE; the signal mask and the
+                    // ignored set survive exec, so a recorder started as is would never see
+                    // our SIGINT. Start it with a clean slate.
+                    let mut set: libc::sigset_t = std::mem::zeroed();
+                    libc::sigemptyset(&mut set);
+                    libc::sigprocmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
+                    for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGPIPE] {
+                        libc::signal(sig, libc::SIG_DFL);
+                    }
                     libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT);
                     Ok(())
                 });
@@ -225,13 +236,25 @@ mod tests {
     fn stopping_sends_sigint_and_waits_for_the_file() {
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("fake-recorder");
-        std::fs::write(&script, "#!/bin/sh\ntrap 'echo done > \"$2\"; exit 0' INT\nwhile :; do sleep 0.05; done\n").unwrap();
+        std::fs::write(
+            &script,
+            "#!/bin/sh\ntrap 'echo done > \"$5\"; exit 0' INT\ntouch \"$5.ready\"\nwhile :; do sleep 0.05; done\n",
+        )
+        .unwrap();
         {
             use std::os::unix::fs::PermissionsExt as _;
             std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let file = dir.path().join("out/rec.mp4");
-        // `wf-recorder -o <output> -f <file>`: "$2" is the output name here, so point the
+        // The shell blocks SIGINT process-wide; the recorder must not inherit that.
+        // SAFETY: plain libc signal-mask calls on this test's own thread.
+        unsafe {
+            let mut set: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut set);
+            libc::sigaddset(&mut set, libc::SIGINT);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        }
+        // `wf-recorder -D -r 60 -o <output> -f <file>`: "$5" is the output name here, so point the
         // fake at the file through the target name.
         let target = RecTarget::Output(file.to_string_lossy().into_owned());
         let (rec, rx) = spawn(
@@ -242,7 +265,15 @@ mod tests {
             vec![("PATH".into(), std::env::var("PATH").unwrap_or_default())],
         )
         .unwrap();
-        std::thread::sleep(Duration::from_millis(200));
+        // wait until the script has installed its trap (a loaded machine can be slow)
+        let ready = dir.path().join("out/rec.mp4.ready");
+        for _ in 0..200 {
+            if ready.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert!(ready.exists(), "the stand-in recorder never started");
         assert!(rx.try_recv().is_err(), "still running");
         rec.stop();
         let exit = rx.recv_blocking().unwrap();

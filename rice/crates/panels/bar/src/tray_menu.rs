@@ -27,7 +27,7 @@ use rice_ui::{
     app_icon, icon, menu, menu_separator, theme,
 };
 
-use crate::{geom, ids, tray::lead_slot, tray::popup_bottom};
+use crate::{geom, tray::lead_slot, tray::popup_bottom};
 
 /// Clear of the output edge.
 const EDGE: f32 = 8.0;

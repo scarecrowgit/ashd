@@ -7,8 +7,8 @@ use std::{path::PathBuf, sync::Arc};
 
 use gpui::{
     App, AppContext as _, Bounds, Context, Div, ElementId, Entity, Global, Hsla, InteractiveElement as _, IntoElement,
-    MouseExitEvent, ParentElement as _, Pixels, Stateful, Styled as _, Window, canvas, div, point,
-    prelude::FluentBuilder as _, px, size,
+    MouseExitEvent, ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas,
+    div, point, prelude::FluentBuilder as _, px, size,
 };
 use rice_niri::{
     LiveViews, NiriHandle, NiriState,

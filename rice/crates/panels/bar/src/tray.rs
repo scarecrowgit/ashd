@@ -32,7 +32,7 @@ use rice_svc_tray::{Orientation, Status, TrayItem, TrayState};
 use rice_tokens::{LayoutVariant, metrics};
 use rice_ui::{Icon, Theme, app_icon, icon, theme, tooltip};
 
-use crate::{BarPanel, geom, ids, open_look, sep};
+use crate::{BarPanel, geom, ids, open_look};
 
 // ── what fits ─────────────────────────────────────────────────────────────────
 
@@ -136,10 +136,13 @@ impl TrayUi {
     }
 
     fn on_tray(&mut self, state: &Entity<TrayState>, cx: &mut Context<Self>) {
-        let s = state.read(cx);
+        let (menu_item, tip_gone) = {
+            let s = state.read(cx);
+            (s.menu.as_ref().map(|m| m.item.clone()), self.tip.as_ref().is_some_and(|t| s.item(&t.id).is_none()))
+        };
         let menu_modal_open = self.shell.modal(cx).is_some_and(|m| m.panel == ids::TRAY_MENU);
-        if let Some(menu) = &s.menu {
-            if let Some(p) = self.pending.take_if(|p| p.id == menu.item) {
+        if let Some(item) = menu_item {
+            if let Some(p) = self.pending.take_if(|p| p.id == item) {
                 if p.expires > Instant::now() && !menu_modal_open {
                     self.tip = None;
                     self.shell.open_modal(ids::TRAY_MENU, p.anchor, cx);
@@ -149,7 +152,7 @@ impl TrayUi {
             // the item left, or the app dropped its menu
             self.shell.close_modal(cx);
         }
-        if self.tip.as_ref().is_some_and(|t| s.item(&t.id).is_none()) {
+        if tip_gone {
             self.tip = None;
             self.shell.refresh_overlays(cx);
         }
@@ -159,7 +162,7 @@ impl TrayUi {
     }
 
     /// Ask the service for `item`'s menu; the modal opens when it arrives.
-    pub fn request_menu(&mut self, item: &TrayItem, anchor: Option<ModalAnchor>, patience: Duration, cx: &mut Context<Self>) {
+    pub fn request_menu(&mut self, item: &TrayItem, anchor: Option<ModalAnchor>, patience: Duration, _cx: &mut Context<Self>) {
         self.pending = Some(Pending { id: item.id.clone(), anchor, expires: Instant::now() + patience });
         if patience == MENU_PATIENCE {
             self.handle.open_menu(&item.id);
@@ -385,8 +388,8 @@ impl BarPanel {
         open_look(el, open, t)
     }
 
-    /// The separator + tray area, or `None` while there is nothing to show.
-    pub(crate) fn tray_section(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<(Div, Div)> {
+    /// The tray area, or `None` while there is nothing to show.
+    pub(crate) fn tray_section(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let items = self.ctx.services.tray.state.read(cx).items.clone();
         if items.is_empty() {
             return None;
@@ -471,7 +474,7 @@ impl BarPanel {
             .children(buttons)
             .children(chevron)
             .child(measure);
-        Some((sep(t), area))
+        Some(area)
     }
 }
 

@@ -4,6 +4,7 @@
 //! fed by the service's pairing agent. Hidden entirely while BlueZ is unavailable.
 
 use gpui::{
+    Focusable as _,
     ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, Stateful, StatefulInteractiveElement as _,
     Styled as _, Window, div, prelude::*, px,
 };

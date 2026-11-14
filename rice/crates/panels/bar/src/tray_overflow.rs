@@ -19,7 +19,7 @@ use rice_ui::{
 };
 
 use crate::tray::{Button, TrayUi, popup_bottom};
-use crate::{geom, ids};
+use crate::geom;
 
 pub struct TrayOverflowPanel {
     ctx: PanelContext,

@@ -414,20 +414,6 @@ mod tests {
         )
     }
 
-    fn wait_for(rx: &Receiver<BrightnessState>, what: &str, pred: impl Fn(&BrightnessState) -> bool) -> BrightnessState {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut latest = BrightnessState::default();
-        while Instant::now() < deadline {
-            while let Ok(s) = rx.try_recv() {
-                latest = s;
-            }
-            if pred(&latest) {
-                return latest;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        panic!("timed out waiting for {what}; last state {latest:?}");
-    }
 
     #[test]
     fn stepping_rounds_to_whole_percents_and_clamps() {
@@ -453,29 +439,31 @@ mod tests {
     #[test]
     fn the_fake_backend_lists_displays_and_follows_commands() {
         let (h, rx) = start_fake(2);
-        let s = wait_for(&rx, "two displays", |s| s.displays.len() == 2);
+        let mut rx = Watch::new(rx);
+        let s = rx.until("two displays", |s| s.displays.len() == 2);
         assert!(s.available);
         assert_eq!(s.displays[0].backend, BackendKind::Fake);
         assert_eq!(s.displays[0].name, "Fake display 1");
         assert!((s.displays[0].value - 0.40).abs() < 1e-6);
 
         h.step(Target::Display("fake:0".into()), 10);
-        wait_for(&rx, "step", |s| near(lvl(s, 0), 0.50) && near(lvl(s, 1), 0.70));
+        rx.until("step", |s| near(lvl(s, 0), 0.50) && near(lvl(s, 1), 0.70));
         h.set(Target::All, 0.25);
-        wait_for(&rx, "set all", |s| !s.displays.is_empty() && s.displays.iter().all(|d| near(d.value, 0.25)));
+        rx.until("set all", |s| !s.displays.is_empty() && s.displays.iter().all(|d| near(d.value, 0.25)));
         h.step(Target::All, -50);
-        let s = wait_for(&rx, "clamped", |s| !s.displays.is_empty() && s.displays.iter().all(|d| d.value == 0.0));
+        let s = rx.until("clamped", |s| !s.displays.is_empty() && s.displays.iter().all(|d| d.value == 0.0));
         assert_eq!(s.primary().unwrap().id, "fake:0");
         h.set(Target::All, f32::NAN);
         h.set(Target::Display("nope".into()), 0.9);
         h.set(Target::All, 7.0);
-        wait_for(&rx, "clamped high", |s| !s.displays.is_empty() && s.displays.iter().all(|d| d.value == 1.0));
+        rx.until("clamped high", |s| !s.displays.is_empty() && s.displays.iter().all(|d| d.value == 1.0));
     }
 
     #[test]
     fn nothing_to_control_means_unavailable() {
         let (_h, rx) = start_with(Vec::new());
-        let s = wait_for(&rx, "first", |_| true);
+        let mut rx = Watch::new(rx);
+        let s = rx.until("first", |_| true);
         assert_eq!(s, BrightnessState { available: false, displays: Vec::new() });
     }
 
@@ -483,7 +471,8 @@ mod tests {
     fn a_slider_flood_reaches_the_hardware_rate_limited_with_the_last_value() {
         let (b, log) = recording(BackendKind::Ddc, &[("ddc:a", 0.3)], 150);
         let (h, rx) = start_with(vec![b]);
-        wait_for(&rx, "listed", |s| s.available);
+        let mut rx = Watch::new(rx);
+        rx.until("listed", |s| s.available);
         let t0 = Instant::now();
         // 40 updates, 5 ms apart: a 200 ms drag
         for i in 0..40 {
@@ -491,7 +480,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         // the UI sees every value at once
-        let s = wait_for(&rx, "ui value", |s| near(lvl(s, 0), 0.69));
+        let s = rx.until("ui value", |s| near(lvl(s, 0), 0.69));
         assert_eq!(s.displays[0].backend, BackendKind::Ddc);
         // the hardware gets the final value after the interval
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -512,10 +501,11 @@ mod tests {
     fn a_failed_write_shows_what_the_hardware_has() {
         let (b, log) = recording(BackendKind::Ddc, &[("ddc:a", 0.3)], 0);
         let (h, rx) = start_with(vec![b]);
-        wait_for(&rx, "listed", |s| s.available);
+        let mut rx = Watch::new(rx);
+        rx.until("listed", |s| s.available);
         log.lock().unwrap().fail_sets = true;
         h.set(Target::All, 0.9);
-        wait_for(&rx, "reverted", |s| near(lvl(s, 0), 0.3) && log.lock().unwrap().reads > 0);
+        rx.until("reverted", |s| near(lvl(s, 0), 0.3) && log.lock().unwrap().reads > 0);
     }
 
     #[test]
@@ -523,9 +513,10 @@ mod tests {
         let (a, _) = recording(BackendKind::Backlight, &[("backlight:x", 0.5)], 0);
         let (b, _) = recording(BackendKind::Ddc, &[("ddc:card1-DP-1", 0.8)], 0);
         let (h, rx) = start_with(vec![a, b]);
-        let s = wait_for(&rx, "both", |s| s.displays.len() == 2);
+        let mut rx = Watch::new(rx);
+        let s = rx.until("both", |s| s.displays.len() == 2);
         assert_eq!(s.displays.iter().map(|d| d.backend).collect::<Vec<_>>(), [BackendKind::Backlight, BackendKind::Ddc]);
         h.step(Target::All, 10);
-        wait_for(&rx, "both stepped", |s| near(lvl(s, 0), 0.6) && near(lvl(s, 1), 0.9));
+        rx.until("both stepped", |s| near(lvl(s, 0), 0.6) && near(lvl(s, 1), 0.9));
     }
 }

@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn sun_mode_follows_sunset_and_sunrise() {
-        // Moscow, 2024-12-21 (MSK = UTC+3): sunrise ~08:57, sunset ~15:00.
+        // Moscow, 2024-12-21 (MSK = UTC+3): sunrise ~08:57, sunset ~15:57.
         let tz = FixedOffset::east_opt(3 * 3600).unwrap();
         let at = |h, m| tz.with_ymd_and_hms(2024, 12, 21, h, m, 0).unwrap();
         let s = Schedule { mode: Mode::Sun, latitude: Some(55.75), longitude: Some(37.62), ..Schedule::default() };
@@ -287,7 +287,7 @@ mod tests {
         assert!(s.decide(at(18, 0)).active);
         let d = s.decide(at(12, 0));
         let t = TimeOfDay::of(&d.next_change.unwrap());
-        assert!(t >= TimeOfDay::new(14, 55) && t <= TimeOfDay::new(15, 5), "sunset at {t}");
+        assert!(t >= TimeOfDay::new(15, 52) && t <= TimeOfDay::new(16, 2), "sunset at {t}");
         let d = s.decide(at(3, 0));
         let t = TimeOfDay::of(&d.next_change.unwrap());
         assert!(t >= TimeOfDay::new(8, 52) && t <= TimeOfDay::new(9, 2), "sunrise at {t}");

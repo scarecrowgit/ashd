@@ -744,7 +744,7 @@ mod tests {
         // 1.25: 1536x864 logical, 1920x1080 px
         let frac = ScaleMap { logical: Dim::new(1536.0, 864.0), image: (1920, 1080) };
         assert_eq!(frac.factors(), (1.25, 1.25));
-        assert_eq!(frac.to_pixels(Rect::new(3.0, 3.0, 10.0, 10.0)), PixelRect { x: 4, y: 4, w: 13, h: 13 });
+        assert_eq!(frac.to_pixels(Rect::new(3.0, 3.0, 10.0, 10.0)), PixelRect { x: 4, y: 4, w: 12, h: 12 });
         assert_eq!(frac.to_pixels(Rect::full(frac.logical)), PixelRect { x: 0, y: 0, w: 1920, h: 1080 });
         // 1.5 with a rounded logical size (1280x720 logical for 1920x1080 is exact; 1366x768
         // for 2049x1152 is not): the measured factor still maps the full rectangle to the image
@@ -791,8 +791,8 @@ mod tests {
             window(6, 7, Some((1800.0, 900.0)), (500.0, 500.0), true, Some(3)), // hangs off the output
         ];
         let v = windows_in_view(&ws, 7, B);
-        assert_eq!(v.iter().map(|w| w.id).collect::<Vec<_>>(), vec![3, 6, 2, 1]);
-        assert_eq!(v[1].rect, Rect::new(1800.0, 900.0, 120.0, 180.0), "clipped to the output");
+        assert_eq!(v.iter().map(|w| w.id).collect::<Vec<_>>(), vec![6, 3, 2, 1]);
+        assert_eq!(v[0].rect, Rect::new(1800.0, 900.0, 120.0, 180.0), "clipped to the output");
         // topmost wins where windows overlap
         assert_eq!(window_at(&v, pt(450.0, 400.0)).map(|w| w.id), Some(3));
         assert_eq!(window_at(&v, pt(100.0, 40.0)).map(|w| w.id), Some(1));

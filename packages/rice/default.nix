@@ -1,4 +1,5 @@
-# The rice Cargo workspace (../../rice): bin/rice (CLI), bin/rice-shell, bin/rice-lock.
+# The rice Cargo workspace (../../rice): bin/rice (CLI), bin/rice-shell, bin/rice-lock,
+# bin/rice-greeter.
 #
 # Built with crane so the (huge) dependency graph, including gpui from the Zed git
 # repo, is compiled once in `cargoArtifacts` and reused when only workspace sources
@@ -32,7 +33,9 @@ let
   # cleanCargoSource keeps *.rs/Cargo.*/etc; the workspace also needs its design
   # tokens, embedded assets and vendored crates at build time.
   extraFilter = path: _type:
-    builtins.match ".*/(tokens|assets|vendor)(/.*)?$" path != null;
+    builtins.match ".*/(tokens|assets|vendor|fixtures)(/.*)?$" path != null
+    # Files pulled in with include_str! from inside a crate's src/.
+    || builtins.match ".*\\.lua$" path != null;
   src = lib.cleanSourceWith {
     src = root;
     filter = path: type: (extraFilter path type) || (craneLib.filterCargoSources path type);
@@ -77,6 +80,10 @@ let
     ];
 
     LIBCLANG_PATH = "${libclang.lib}/lib";
+
+    # The workspace's default-members do not list every binary: name them. rice-greeter
+    # (the graphical greetd login screen, modules/desktop/session.nix) is built here.
+    cargoExtraArgs = "--locked -p rice-shell -p rice-cli -p rice-lock -p rice-greeter";
   };
 
   cargoArtifacts = craneLib.buildDepsOnly commonArgs;
@@ -87,9 +94,12 @@ craneLib.buildPackage (commonArgs // {
   # Tests (gpui, wayland, PAM) need a display or a session; they run in the dev shell.
   doCheck = false;
 
-  # `rice` itself dlopens nothing; the shell and the lock screen do.
+  # `rice` itself dlopens nothing; the shell, the lock screen and the greeter do (the
+  # greeter runs as the unprivileged `greeter` user with an empty environment, so it
+  # needs the RUNPATH even more than the others).
   postFixup = ''
-    patchelf --add-rpath ${lib.makeLibraryPath dlopenLibs} $out/bin/rice-shell $out/bin/rice-lock
+    patchelf --add-rpath ${lib.makeLibraryPath dlopenLibs} \
+      $out/bin/rice-shell $out/bin/rice-lock $out/bin/rice-greeter
   '';
 
   # Completions come from the binary itself (clap_complete).

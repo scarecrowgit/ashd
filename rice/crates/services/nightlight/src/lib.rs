@@ -567,7 +567,7 @@ mod tests {
         OutputStatus { name: name.into(), available }
     }
 
-    fn fake_service(settings: Settings, state_file: Option<PathBuf>, outputs: Vec<OutputStatus>) -> (Handle, Receiver<NightlightState>, Arc<Mutex<Fake>>) {
+    fn fake_service(settings: Settings, state_file: Option<PathBuf>, outputs: Vec<OutputStatus>) -> (Handle, Watch<NightlightState>, Arc<Mutex<Fake>>) {
         let shared = Arc::new(Mutex::new(Fake { outputs, ..Fake::default() }));
         let s = shared.clone();
         let (h, rx) = start_env(Env {
@@ -578,27 +578,13 @@ mod tests {
             settings,
             state_file,
         });
-        (h, rx, shared)
+        (h, Watch::new(rx), shared)
     }
 
     fn fast() -> Settings {
         Settings { manual_transition: Duration::from_millis(120), ..Settings::default() }
     }
 
-    fn wait_for(rx: &Receiver<NightlightState>, what: &str, pred: impl Fn(&NightlightState) -> bool) -> NightlightState {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut latest = NightlightState::default();
-        while Instant::now() < deadline {
-            while let Ok(s) = rx.try_recv() {
-                latest = s;
-            }
-            if pred(&latest) {
-                return latest;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("timed out waiting for {what}; last state {latest:?}");
-    }
 
     #[test]
     fn toggling_glides_the_ramp_to_the_night_temperature_and_back() {
@@ -606,13 +592,13 @@ mod tests {
         s.last_mode = Mode::On; // independent of the time of day
         s.set_mode(Mode::Off);
         s.last_mode = Mode::On;
-        let (h, rx, fake) = fake_service(s, None, vec![out("DP-1", true)]);
-        let st = wait_for(&rx, "connected", |s| s.available);
+        let (h, mut rx, fake) = fake_service(s, None, vec![out("DP-1", true)]);
+        let st = rx.until("connected", |s| s.available);
         assert!(!st.enabled && !st.active);
         assert_eq!(st.current, NEUTRAL_K);
 
         h.toggle();
-        wait_for(&rx, "on and settled", |s| s.active && s.current == 3400);
+        rx.until("on and settled", |s| s.active && s.current == 3400);
         {
             let f = fake.lock().unwrap();
             assert_eq!(f.applied.first(), Some(&[1.0, 1.0, 1.0]));
@@ -621,11 +607,11 @@ mod tests {
             let blues: Vec<f32> = f.applied.iter().map(|c| c[2]).collect();
             assert!(blues.windows(2).all(|w| w[1] <= w[0] + 1e-6), "monotonic glide {blues:?}");
         }
-        let st = wait_for(&rx, "state", |s| s.mode == Mode::On);
+        let st = rx.until("state", |s| s.mode == Mode::On);
         assert!(st.enabled && st.active && st.until.is_none());
 
         h.toggle();
-        let st = wait_for(&rx, "off again", |s| !s.enabled && s.current == NEUTRAL_K);
+        let st = rx.until("off again", |s| !s.enabled && s.current == NEUTRAL_K);
         assert_eq!(st.until, None);
         assert_eq!(fake.lock().unwrap().applied.last(), Some(&[1.0, 1.0, 1.0]));
     }
@@ -634,11 +620,11 @@ mod tests {
     fn manual_on_has_no_until_and_scheduled_modes_do() {
         let mut s = fast();
         s.set_mode(Mode::On);
-        let (h, rx, _fake) = fake_service(s, None, vec![out("DP-1", true)]);
-        let st = wait_for(&rx, "tinted", |s| s.active && s.current == 3400);
+        let (h, mut rx, _fake) = fake_service(s, None, vec![out("DP-1", true)]);
+        let st = rx.until("tinted", |s| s.active && s.current == 3400);
         assert_eq!((st.mode, st.until), (Mode::On, None));
         h.set_mode(Mode::Fixed);
-        let st = wait_for(&rx, "fixed", |s| s.mode == Mode::Fixed);
+        let st = rx.until("fixed", |s| s.mode == Mode::Fixed);
         assert!(st.until.is_some_and(|t| t == st.start || t == st.end), "{st:?}");
     }
 
@@ -646,17 +632,17 @@ mod tests {
     fn temperature_changes_reach_the_outputs() {
         let mut s = fast();
         s.set_mode(Mode::On);
-        let (h, rx, fake) = fake_service(s, None, vec![out("DP-1", true)]);
-        wait_for(&rx, "tinted", |s| s.current == 3400);
+        let (h, mut rx, fake) = fake_service(s, None, vec![out("DP-1", true)]);
+        rx.until("tinted", |s| s.current == 3400);
         h.set_temperature(2500);
-        wait_for(&rx, "2500 K", |s| s.current == 2500 && s.temperature == 2500);
+        rx.until("2500 K", |s| s.current == 2500 && s.temperature == 2500);
         assert_eq!(fake.lock().unwrap().applied.last(), Some(&kelvin_to_rgb(2500.0)));
     }
 
     #[test]
     fn a_refused_output_is_unavailable_and_retried_later() {
-        let (_h, rx, fake) = fake_service(fast(), None, vec![out("DP-1", false)]);
-        let st = wait_for(&rx, "first snapshot", |_| true);
+        let (_h, mut rx, fake) = fake_service(fast(), None, vec![out("DP-1", false)]);
+        let st = rx.until("first snapshot", |_| true);
         assert!(!st.available);
         assert_eq!(st.outputs, vec![out("DP-1", false)]);
         // The compositor later grants it.
@@ -665,7 +651,7 @@ mod tests {
             f.outputs = vec![out("DP-1", true)];
             f.input.as_ref().unwrap().try_send(Input::OutputsChanged).unwrap();
         }
-        wait_for(&rx, "available after hotplug event", |s| s.available);
+        rx.until("available after hotplug event", |s| s.available);
         // The new table was applied on that event.
         assert!(!fake.lock().unwrap().applied.is_empty());
     }
@@ -674,15 +660,15 @@ mod tests {
     fn hotplug_reapplies_the_current_table() {
         let mut s = fast();
         s.set_mode(Mode::On);
-        let (_h, rx, fake) = fake_service(s, None, vec![out("DP-1", true)]);
-        wait_for(&rx, "tinted", |s| s.current == 3400);
+        let (_h, mut rx, fake) = fake_service(s, None, vec![out("DP-1", true)]);
+        rx.until("tinted", |s| s.current == 3400);
         let before = fake.lock().unwrap().applied.len();
         {
             let mut f = fake.lock().unwrap();
             f.outputs.push(out("HDMI-A-1", true));
             f.input.as_ref().unwrap().try_send(Input::OutputsChanged).unwrap();
         }
-        wait_for(&rx, "second output listed", |s| s.outputs.len() == 2);
+        rx.until("second output listed", |s| s.outputs.len() == 2);
         let f = fake.lock().unwrap();
         assert!(f.applied.len() > before);
         assert_eq!(f.applied.last(), Some(&kelvin_to_rgb(3400.0)));
@@ -694,11 +680,11 @@ mod tests {
         let path = dir.path().join("nightlight.json");
         let mut s = fast();
         s.set_mode(Mode::Off);
-        let (h, rx, fake) = fake_service(s, Some(path.clone()), vec![out("DP-1", true)]);
-        wait_for(&rx, "connected", |s| s.available);
+        let (h, mut rx, fake) = fake_service(s, Some(path.clone()), vec![out("DP-1", true)]);
+        rx.until("connected", |s| s.available);
         h.set_temperature(2800);
         h.set_mode(Mode::On);
-        wait_for(&rx, "applied", |s| s.mode == Mode::On && s.temperature == 2800);
+        rx.until("applied", |s| s.mode == Mode::On && s.temperature == 2800);
         drop(h);
         let deadline = Instant::now() + Duration::from_secs(5);
         while !fake.lock().unwrap().dropped && Instant::now() < deadline {
@@ -713,12 +699,12 @@ mod tests {
     fn a_lost_connection_reconnects_and_reapplies() {
         let mut s = fast();
         s.set_mode(Mode::On);
-        let (_h, rx, fake) = fake_service(s, None, vec![out("DP-1", true)]);
-        wait_for(&rx, "tinted", |s| s.current == 3400 && s.available);
+        let (_h, mut rx, fake) = fake_service(s, None, vec![out("DP-1", true)]);
+        rx.until("tinted", |s| s.current == 3400 && s.available);
         let tx = fake.lock().unwrap().input.clone().unwrap();
         tx.try_send(Input::Lost).unwrap();
-        wait_for(&rx, "unavailable", |s| !s.available);
-        wait_for(&rx, "reconnected", |s| s.available);
+        rx.until("unavailable", |s| !s.available);
+        rx.until("reconnected", |s| s.available);
         assert_eq!(fake.lock().unwrap().applied.last(), Some(&kelvin_to_rgb(3400.0)));
     }
 }

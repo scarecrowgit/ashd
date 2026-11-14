@@ -361,7 +361,7 @@ mod tests {
         }
     }
 
-    fn fake(cfg: IdleConfig, connect_ok: bool) -> (Handle, Receiver<IdleState>, Arc<Mutex<Shared>>) {
+    fn fake(cfg: IdleConfig, connect_ok: bool) -> (Handle, Watch<IdleState>, Arc<Mutex<Shared>>) {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let s = shared.clone();
         let (h, rx) = start_env(Env {
@@ -376,24 +376,9 @@ mod tests {
             inhibit: Some(Arc::new(FakeInhibit(shared.clone()))),
             config: cfg,
         });
-        (h, rx, shared)
+        (h, Watch::new(rx), shared)
     }
 
-    /// Wait (bounded) until the newest snapshot satisfies `pred`.
-    fn wait_for(rx: &Receiver<IdleState>, what: &str, pred: impl Fn(&IdleState) -> bool) -> IdleState {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let mut latest = IdleState::default();
-        while Instant::now() < deadline {
-            if let Ok(s) = rx.try_recv() {
-                latest = s;
-            }
-            if pred(&latest) {
-                return latest;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        panic!("timed out waiting for {what}; last state {latest:?}");
-    }
 
     fn cfg() -> IdleConfig {
         IdleConfig::new(Some(Duration::from_secs(5)), Some(Duration::from_secs(8)))
@@ -405,20 +390,20 @@ mod tests {
 
     #[test]
     fn connects_arms_the_timers_and_walks_the_stages() {
-        let (h, rx, shared) = fake(cfg(), true);
-        let s = wait_for(&rx, "available", |s| s.available);
+        let (h, mut rx, shared) = fake(cfg(), true);
+        let s = rx.until("available", |s| s.available);
         assert_eq!(s.stage, Stage::Active);
         assert_eq!(shared.lock().unwrap().timeouts, vec![(Some(Duration::from_secs(5)), Some(Duration::from_secs(8)))]);
 
         inject(&shared, Input::Idled(Kind::Lock));
-        let s = wait_for(&rx, "lock stage", |s| s.stage == Stage::Lock);
+        let s = rx.until("lock stage", |s| s.stage == Stage::Lock);
         assert_eq!(s.lock_seq, 1);
         assert!(s.idle_since.is_some());
 
         inject(&shared, Input::Idled(Kind::ScreenOff));
-        wait_for(&rx, "screen off", |s| s.stage == Stage::ScreenOff);
+        rx.until("screen off", |s| s.stage == Stage::ScreenOff);
         h.simulate_activity();
-        let s = wait_for(&rx, "back to active", |s| s.stage == Stage::Active);
+        let s = rx.until("back to active", |s| s.stage == Stage::Active);
         assert_eq!((s.idle_since, s.lock_seq), (None, 1));
         let deadline = Instant::now() + Duration::from_secs(5);
         while shared.lock().unwrap().effects.len() < 2 && Instant::now() < deadline {
@@ -429,11 +414,11 @@ mod tests {
 
     #[test]
     fn a_logind_idle_inhibitor_defers_the_stages_until_it_is_released() {
-        let (h, rx, shared) = fake(cfg(), true);
-        wait_for(&rx, "available", |s| s.available);
+        let (h, mut rx, shared) = fake(cfg(), true);
+        rx.until("available", |s| s.available);
         shared.lock().unwrap().logind = true;
         inject(&shared, Input::Idled(Kind::Lock));
-        let s = wait_for(&rx, "inhibited", |s| s.inhibited);
+        let s = rx.until("inhibited", |s| s.inhibited);
         assert_eq!((s.stage, s.lock_seq), (Stage::Active, 0));
         // An external release is not enough while logind still holds one.
         h.set_inhibited(false);
@@ -445,31 +430,31 @@ mod tests {
         // finds the machine free.
         shared.lock().unwrap().logind = false;
         inject(&shared, Input::Idled(Kind::ScreenOff));
-        let s = wait_for(&rx, "released", |s| s.stage == Stage::ScreenOff);
+        let s = rx.until("released", |s| s.stage == Stage::ScreenOff);
         assert_eq!(s.lock_seq, 1, "the deferred lock fires with it");
     }
 
     #[test]
     fn set_inhibited_defers_and_releases() {
-        let (h, rx, shared) = fake(cfg(), true);
-        wait_for(&rx, "available", |s| s.available);
+        let (h, mut rx, shared) = fake(cfg(), true);
+        rx.until("available", |s| s.available);
         h.set_inhibited(true);
-        wait_for(&rx, "inhibited", |s| s.inhibited);
+        rx.until("inhibited", |s| s.inhibited);
         inject(&shared, Input::Idled(Kind::Lock));
         std::thread::sleep(Duration::from_millis(100));
         h.set_inhibited(false);
-        let s = wait_for(&rx, "lock after release", |s| s.lock_seq == 1);
+        let s = rx.until("lock after release", |s| s.lock_seq == 1);
         assert_eq!(s.stage, Stage::Lock);
         assert!(!s.inhibited);
     }
 
     #[test]
     fn set_config_rearms_the_timers() {
-        let (h, rx, shared) = fake(cfg(), true);
-        wait_for(&rx, "available", |s| s.available);
+        let (h, mut rx, shared) = fake(cfg(), true);
+        rx.until("available", |s| s.available);
         let new = IdleConfig::new(Some(Duration::from_secs(60)), None);
         h.set_config(new);
-        let s = wait_for(&rx, "new config", |s| s.config == new);
+        let s = rx.until("new config", |s| s.config == new);
         assert_eq!(s.stage, Stage::Active);
         let t = shared.lock().unwrap().timeouts.clone();
         assert_eq!(t.last(), Some(&(Some(Duration::from_secs(60)), None)));
@@ -477,27 +462,27 @@ mod tests {
 
     #[test]
     fn unavailable_without_a_compositor_and_recovers_after_a_lost_connection() {
-        let (_h, rx, _shared) = fake(cfg(), false);
-        let s = wait_for(&rx, "first snapshot", |_| true);
+        let (_h, mut rx, _shared) = fake(cfg(), false);
+        let s = rx.until("first snapshot", |_| true);
         assert!(!s.available);
 
-        let (_h, rx, shared) = fake(cfg(), true);
-        wait_for(&rx, "available", |s| s.available);
+        let (_h, mut rx, shared) = fake(cfg(), true);
+        rx.until("available", |s| s.available);
         inject(&shared, Input::Lost);
-        wait_for(&rx, "lost", |s| !s.available);
+        rx.until("lost", |s| !s.available);
         // reconnect after the back-off (1 s)
-        wait_for(&rx, "reconnected", |s| s.available);
+        rx.until("reconnected", |s| s.available);
         assert_eq!(shared.lock().unwrap().timeouts.len(), 2, "timers armed again on the new connection");
     }
 
     #[test]
     fn simulate_idle_walks_to_the_requested_stage() {
-        let (h, rx, _shared) = fake(cfg(), true);
-        wait_for(&rx, "available", |s| s.available);
+        let (h, mut rx, _shared) = fake(cfg(), true);
+        rx.until("available", |s| s.available);
         h.simulate_idle(Stage::Lock);
-        let s = wait_for(&rx, "lock", |s| s.stage == Stage::Lock);
+        let s = rx.until("lock", |s| s.stage == Stage::Lock);
         assert_eq!(s.lock_seq, 1);
         h.simulate_idle(Stage::ScreenOff);
-        wait_for(&rx, "off", |s| s.stage == Stage::ScreenOff);
+        rx.until("off", |s| s.stage == Stage::ScreenOff);
     }
 }

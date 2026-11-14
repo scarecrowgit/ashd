@@ -109,11 +109,11 @@ mod tests {
 
     #[test]
     fn moscow_midwinter() {
-        // 2024-12-21: sunrise 08:57 MSK, sunset 15:00 MSK (05:57 / 12:00 UTC).
+        // 2024-12-21: sunrise 08:57 MSK, sunset 15:57 MSK (05:57 / 12:57 UTC).
         let day = d(2024, 12, 21);
         let SunDay::Normal { rise, set } = sun_day(day, 55.75, 37.62) else { panic!("normal day") };
         assert_near(minutes_of(rise, day), 5, 57, 5.0, "sunrise");
-        assert_near(minutes_of(set, day), 12, 0, 5.0, "sunset");
+        assert_near(minutes_of(set, day), 12, 57, 5.0, "sunset");
     }
 
     #[test]

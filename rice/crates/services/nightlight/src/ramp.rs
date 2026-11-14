@@ -42,6 +42,12 @@ fn helland(kelvin: f32) -> [f32; 3] {
 /// big, unlike steps in Kelvin.
 pub fn lerp_kelvin(from: f32, to: f32, t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
+    if t == 0.0 {
+        return from;
+    }
+    if t == 1.0 {
+        return to;
+    }
     let (a, b) = (1.0e6 / from.max(1.0), 1.0e6 / to.max(1.0));
     1.0e6 / (a + (b - a) * t)
 }

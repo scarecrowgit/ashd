@@ -14,10 +14,32 @@ let
   };
 in
 {
+  # Polkit authentication agent of the session. "rice": the shell's built-in agent
+  # (rice-svc-polkit + the polkit dialog panel), switched on by RICE_POLKIT_AGENT=rice in
+  # the rice-shell unit; polkit's socket-activated helper (/run/polkit/agent-helper.socket,
+  # polkit-agent-helper.socket, set up by security.polkit) does the PAM conversation.
+  # "soteria": the interim third-party agent; the built-in one stays off.
+  options.rice.polkitAgent = lib.mkOption {
+    type = lib.types.enum [ "rice" "soteria" ];
+    default = "soteria";
+    description = ''
+      Which polkit authentication agent runs in the rice session. "soteria" (default
+      until the built-in agent has been tested on real hardware) or "rice" (built into
+      rice-shell; needs rice.shell.enable).
+    '';
+  };
+
   config = lib.mkIf cfg.enable (lib.mkMerge [
     {
-      # Interim polkit agent (installs polkit-soteria.service, started with the session).
-      security.soteria.enable = true;
+      assertions = [{
+        assertion = cfg.polkitAgent != "rice" || cfg.shell.enable;
+        message = "rice.polkitAgent = \"rice\" needs rice.shell.enable (the agent lives in rice-shell).";
+      }];
+
+      # Exactly one agent per session: soteria (polkit-soteria.service, started with the
+      # session) unless the shell's own agent is selected.
+      security.soteria.enable = cfg.polkitAgent == "soteria";
+      security.polkit.enable = true;
 
       environment.etc."rice/theme".text = cfg.theme + "\n";
     }
@@ -38,6 +60,8 @@ in
         # WAYLAND_DISPLAY, XDG_*, PATH, DBUS_SESSION_BUS_ADDRESS ... come from the user
         # manager's environment, which niri-session / niri.service import before this
         # unit (ordered After=niri.service) starts.
+        # The built-in polkit agent reads this (rice-svc-polkit, `options_from_env`).
+        environment = lib.mkIf (cfg.polkitAgent == "rice") { RICE_POLKIT_AGENT = "rice"; };
         serviceConfig = {
           ExecStart = "${cfg.package}/bin/rice-shell";
           Restart = "on-failure";

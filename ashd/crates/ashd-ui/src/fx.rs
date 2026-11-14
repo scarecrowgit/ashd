@@ -504,6 +504,101 @@ pub fn select_plate(id: impl Into<ElementId>, selected: bool, fill: Hsla, bar: O
     .fade()
 }
 
+// ── swap (a value that changes cross-fades) ───────────────────────────────────
+
+/// An element built from `p` that dips and comes back (from [`SWAP_FROM`] to 1, 120 ms) each
+/// time `key` changes between frames: a clock minute, a workspace name, a speed readout.
+/// The first frame (and a new element) shows the final look. Use `p` for opacity.
+pub fn swap<E: IntoElement + 'static>(
+    id: impl Into<ElementId>,
+    key: impl std::hash::Hash,
+    build: impl FnOnce(f32) -> E + 'static,
+) -> Swap<E> {
+    use std::hash::Hasher as _;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut h);
+    Swap { id: id.into(), key: h.finish(), build: Some(Box::new(build)) }
+}
+
+/// Opacity a swapped value starts from.
+pub const SWAP_FROM: f32 = 0.3;
+
+pub struct Swap<E> {
+    id: ElementId,
+    key: u64,
+    build: Option<Box<dyn FnOnce(f32) -> E>>,
+}
+
+struct SwapState {
+    key: u64,
+    tween: Tween,
+}
+
+impl<E: IntoElement + 'static> Element for Swap<E> {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, AnyElement) {
+        let now = Instant::now();
+        let (p, animating) = match id {
+            Some(id) => window.with_element_state(id, |state: Option<SwapState>, _| {
+                let mut s = state.unwrap_or_else(|| SwapState { key: self.key, tween: Tween::new(1.0, now) });
+                if s.key != self.key {
+                    s.key = self.key;
+                    s.tween.snap(SWAP_FROM, now);
+                    s.tween.go(1.0, Timing::new(motion::timing::SWAP, motion::EASE_STANDARD), 1.0, now);
+                }
+                ((s.tween.value(now), s.tween.is_animating(now)), s)
+            }),
+            None => (1.0, false),
+        };
+        if animating {
+            window.request_animation_frame();
+        }
+        let mut el = (self.build.take().expect("request_layout runs once"))(p).into_any_element();
+        (el.request_layout(window, cx), el)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        el: &mut AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        el.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        el: &mut AnyElement,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        el.paint(window, cx);
+    }
+}
+
 // ── fill bar (meters, progress) ───────────────────────────────────────────────
 
 /// The fill of a meter / progress bar: it fills `value` (0..=1) of the width of the box it

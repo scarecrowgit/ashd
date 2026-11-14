@@ -284,6 +284,41 @@ fn pointer_to(run: &Run<'_>, x: i32, y: i32) -> Result<()> {
     Ok(())
 }
 
+/// A modal that is dismissed while another opens: the old one leaves while the new one arrives
+/// (two layer surfaces at once), and the shell ends up showing only the new one.
+fn switch(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
+    println!("== switch ==");
+    let _ = run.h.ashd(&["calendar", "--open"])?;
+    let only = run.settled(&run.path("switch", "calendar", 0), settle)?;
+    let _ = run.h.ashd(&["calendar", "--close"])?;
+    let empty = run.settled(&run.path("switch", "empty", 0), settle)?;
+    let _ = run.h.ashd(&["launcher", "--open"])?;
+    util::sleep_ms(300);
+    let _ = run.h.ashd(&["calendar", "--open"])?;
+    let mut frames = Vec::new();
+    for n in 0..run.frames {
+        let p = run.path("switch", "mid", n);
+        shot::capture(&run.h.session, &p, run.h.via)?;
+        frames.push(shot::load(&p)?);
+    }
+    let after = run.settled(&run.path("switch", "after", 0), settle)?;
+    let st = run.h.status()?;
+    table.add(
+        "switch: launcher -> calendar leaves only the calendar",
+        st.modal.as_deref() == Some("calendar") && diff_anchored(&only, &after) <= SAME,
+        format!("modal {:?}; differs from the calendar alone by {:.3} %", st.modal, diff_anchored(&only, &after) * 100.0),
+    );
+    table.add(
+        "switch: both surfaces are on screen meanwhile",
+        between(&frames, &empty, &after) >= 2,
+        format!("{} in-between frames", between(&frames, &empty, &after)),
+    );
+    let _ = run.h.ashd(&["calendar", "--close"])?;
+    let gone = run.settled(&run.path("switch", "gone", 0), settle)?;
+    table.add("switch: closing restores the start", diff(&empty, &gone) <= SAME, format!("differs by {}", describe(&empty, &gone)));
+    Ok(())
+}
+
 /// A new app's dock button grows in and a closed one shrinks away (`kitty --class …` as the
 /// client; skipped when kitty cannot start in the session).
 fn dock(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
@@ -605,6 +640,9 @@ fn run(args: &MotionArgs) -> Result<bool> {
         }
     }
 
+    if args.only.is_empty() || args.only.iter().any(|o| o == "switch") {
+        switch(&mut run, &mut table, settle)?;
+    }
     if args.only.is_empty() || args.only.iter().any(|o| o == "dock") {
         dock(&mut run, &mut table, settle)?;
     }

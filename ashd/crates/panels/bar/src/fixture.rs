@@ -13,6 +13,13 @@ pub enum Fixture {
     Worst,
     /// The same on a machine without a battery.
     WorstDesktop,
+    /// [`Fixture::Worst`] without the forced unread dot: a real notification flips it (the
+    /// motion harness watches the dot pop in).
+    WorstRead,
+    /// The opposite: the narrowest readouts (`0%`, `1.2G`, volume 50, no battery, nothing
+    /// unread), so the status block has room for tray items and the motion harness can watch
+    /// them come and go.
+    Calm,
 }
 
 /// The fixture requested by the environment, if any.
@@ -25,6 +32,8 @@ fn parse(nested: bool, value: Option<&str>) -> Option<Fixture> {
     match (nested, value) {
         (true, Some("worst")) => Some(Fixture::Worst),
         (true, Some("worst-desktop")) => Some(Fixture::WorstDesktop),
+        (true, Some("worst-read")) => Some(Fixture::WorstRead),
+        (true, Some("calm")) => Some(Fixture::Calm),
         _ => None,
     }
 }
@@ -39,14 +48,22 @@ pub struct Forced {
 impl Fixture {
     pub fn apply(self, sys: &mut SysinfoState) -> Forced {
         match self {
-            Fixture::Worst | Fixture::WorstDesktop => {
+            Fixture::Calm => {
+                sys.ready = true;
+                sys.cpu = 0.0;
+                sys.mem_total = 16 << 30;
+                sys.mem_used = (1.2 * (1u64 << 30) as f64) as u64;
+                sys.battery = None;
+                Forced { volume: (50, false), unread: false }
+            }
+            Fixture::Worst | Fixture::WorstDesktop | Fixture::WorstRead => {
                 sys.ready = true;
                 sys.cpu = 1.0;
                 // 99.9 GiB of 128: the widest memory label (`99.9G`)
                 sys.mem_total = 128 << 30;
                 sys.mem_used = ((99.9 * (1u64 << 30) as f64) as u64).min(sys.mem_total);
-                sys.battery = (self == Fixture::Worst).then_some(BatteryInfo { percent: 100, status: BatteryStatus::Charging });
-                Forced { volume: (150, false), unread: true }
+                sys.battery = (self != Fixture::WorstDesktop).then_some(BatteryInfo { percent: 100, status: BatteryStatus::Charging });
+                Forced { volume: (150, false), unread: self != Fixture::WorstRead }
             }
         }
     }
@@ -60,6 +77,8 @@ mod tests {
     fn only_in_the_nested_session() {
         assert_eq!(parse(true, Some("worst")), Some(Fixture::Worst));
         assert_eq!(parse(true, Some("worst-desktop")), Some(Fixture::WorstDesktop));
+        assert_eq!(parse(true, Some("worst-read")), Some(Fixture::WorstRead));
+        assert_eq!(parse(true, Some("calm")), Some(Fixture::Calm));
         assert_eq!(parse(false, Some("worst")), None);
         assert_eq!(parse(true, Some("nope")), None);
         assert_eq!(parse(true, None), None);
@@ -76,5 +95,11 @@ mod tests {
         let mut desktop = SysinfoState::default();
         Fixture::WorstDesktop.apply(&mut desktop);
         assert!(desktop.battery.is_none());
+        assert!(forced.unread);
+        assert!(!Fixture::WorstRead.apply(&mut SysinfoState::default()).unread);
+        let mut calm = SysinfoState::default();
+        let forced = Fixture::Calm.apply(&mut calm);
+        assert!(calm.battery.is_none() && !forced.unread);
+        assert_eq!(calm.mem_used_label(), "1.2G");
     }
 }

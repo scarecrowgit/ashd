@@ -371,6 +371,9 @@ pub struct TrayBar {
     presence: PresenceList<String, TrayItem>,
     /// The now-playing control as drawn (its last look is kept while it fades out).
     np: PresenceList<u8, (String, bool, MediaFit)>,
+    /// The overflow chevron (what is behind it is not drawn, so it is the tray's whole
+    /// presence when the row is crowded).
+    chev: PresenceList<u8, ()>,
     /// Something is entering or leaving: the bar asks for frames.
     pub(crate) animating: bool,
 }
@@ -382,14 +385,16 @@ impl TrayBar {
         // the open menu / flyout drives the icons' "open" look
         cx.observe(&ui, |_, _, cx| cx.notify()).detach();
         let (enter, exit) = (Timing::new(timing::ITEM_IN, EASE_OUT_EXPO), Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD));
-        Self {
-            ui,
-            icons: ItemBounds::default(),
-            hidden: Rc::new(RefCell::new(Vec::new())),
-            presence: PresenceList::new(enter, exit),
-            np: PresenceList::new(enter, exit),
-            animating: false,
-        }
+        // (a list's first `sync` only fills it: take that now, so the first item that ever
+        // arrives animates in)
+        let now = Instant::now();
+        let mut presence = PresenceList::new(enter, exit);
+        presence.sync(now, []);
+        let mut np = PresenceList::new(enter, exit);
+        np.sync(now, []);
+        let mut chev = PresenceList::new(enter, exit);
+        chev.sync(now, []);
+        Self { ui, icons: ItemBounds::default(), hidden: Rc::new(RefCell::new(Vec::new())), presence, np, chev, animating: false }
     }
 }
 
@@ -494,6 +499,7 @@ impl BarPanel {
             || self.has_now_playing(cx)
             || !self.tray.presence.is_empty()
             || !self.tray.np.is_empty()
+            || !self.tray.chev.is_empty()
     }
 
     /// The tray area, or `None` while there is nothing to show. `avail` is the room the
@@ -502,7 +508,7 @@ impl BarPanel {
         let items = self.ctx.services.tray.state.read(cx).items.clone();
         // The now-playing control shares this area (and its width budget).
         let media = self.has_now_playing(cx);
-        if items.is_empty() && !media && self.tray.presence.is_empty() && self.tray.np.is_empty() {
+        if items.is_empty() && !media && self.tray.presence.is_empty() && self.tray.np.is_empty() && self.tray.chev.is_empty() {
             self.bounds.forget("media", cx);
             return None;
         }
@@ -521,9 +527,13 @@ impl BarPanel {
         self.tray.presence.sync(now, plan.shown.iter().map(|&i| (items[i].id.clone(), items[i].clone())));
         let np_label = crate::nowplaying::now_playing_label(self.ctx.services.mpris.state.read(cx)).filter(|_| row.media != MediaFit::None);
         self.tray.np.sync(now, np_label.map(|(title, playing)| (0u8, (title, playing, row.media))));
+        self.tray.chev.sync(now, (!plan.hidden.is_empty()).then_some((0u8, ())));
         // (once everything has gone one more frame lets the bar drop the empty area)
         self.tray.animating =
-            self.tray.presence.is_animating(now) || self.tray.np.is_animating(now) || (items.is_empty() && !media);
+            self.tray.presence.is_animating(now)
+                || self.tray.np.is_animating(now)
+                || self.tray.chev.is_animating(now)
+                || (items.is_empty() && !media);
         if !media {
             self.bounds.forget("media", cx);
         }
@@ -561,11 +571,13 @@ impl BarPanel {
             .collect();
         let buttons = (!slots.is_empty()).then(|| div().flex().flex_none().items_center().ml(px(-geom::TRAY_GAP)).children(slots));
 
-        let chevron = (!plan.hidden.is_empty()).then(|| {
+        let chev_entries: Vec<_> = self.tray.chev.entries(now).to_vec();
+        let chevrons: Vec<AnyElement> = chev_entries.into_iter().map(|e| {
+            let (fade, grow) = (e.presence.value(now), e.presence.movement(now));
             let needs_attention = plan.hidden.iter().any(|&i| items[i].status == Status::NeedsAttention);
             let warn = t.warn;
             let hidden = self.tray.hidden.clone();
-            div()
+            let chevron = div()
                 .id("tray-chevron")
                 .relative()
                 .flex_none()
@@ -592,8 +604,10 @@ impl BarPanel {
                         ui.chevron = anchor;
                     });
                     this.ctx.shell.toggle_modal(ids::TRAY_OVERFLOW, anchor, cx);
-                }))
-        });
+                }));
+            // grows in and shrinks away with the icons
+            div().flex_none().h(px(geom::TRAY_BOX)).w(px(geom::TRAY_CHEVRON_W * grow)).overflow_hidden().opacity(fade).child(chevron).into_any_element()
+        }).collect();
 
         let area = div()
             .id("bar-tray")
@@ -608,7 +622,7 @@ impl BarPanel {
             .gap(px(geom::TRAY_GAP))
             .children(now_playing)
             .children(buttons)
-            .children(chevron);
+            .children(chevrons);
         Some(area)
     }
 }

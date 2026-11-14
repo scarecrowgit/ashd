@@ -22,7 +22,7 @@ use ashd_shell_core::{Panel, PanelContext, PanelId, Placement};
 use ashd_svc_audio::{Device, Target};
 use ashd_tokens::{metrics, motion::timing};
 use ashd_ui::{
-    Icon, follow, icon,
+    Icon, anim::duration_ms, follow, icon,
     presence::{Presence, Timing},
     swap, theme,
 };
@@ -126,7 +126,7 @@ impl OsdPanel {
         self.state.showing = Some(kind);
         // Replacing the task cancels the previous hold.
         self.state.hide = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(timing::OSD_IN + timing::OSD_HOLD)).await;
+            cx.background_executor().timer(Duration::from_millis(duration_ms(timing::OSD_IN) + timing::OSD_HOLD)).await;
             if this.update(cx, |this, cx| {
                 this.state.leaving = true;
                 if let Some(p) = this.state.presence.as_mut() {
@@ -138,7 +138,7 @@ impl OsdPanel {
             {
                 return;
             }
-            cx.background_executor().timer(Duration::from_millis(timing::OSD_OUT)).await;
+            cx.background_executor().timer(Duration::from_millis(duration_ms(timing::OSD_OUT))).await;
             this.update(cx, |this, cx| {
                 this.state.showing = None;
                 this.state.leaving = false;

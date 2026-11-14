@@ -191,8 +191,10 @@ impl Panel for ScreenshotPanel {
                     self.stop_recording(cx);
                     return Some(Response::Ok);
                 }
-                let kind = if r.record { Some(Kind::Record) } else { None };
-                Some(self.open(r.mode, kind, r.op, cx))
+                // `rice screenshot` is a Shot unless `--record`: the keybinds must not inherit a
+                // Record left over from an earlier use.
+                let kind = if r.record { Kind::Record } else { Kind::Shot };
+                Some(self.open(r.mode, Some(kind), r.op, cx))
             }
             _ => None,
         }
@@ -243,6 +245,7 @@ impl ScreenshotPanel {
                 Response::Ok
             }
             (_, false) => {
+                self.prefs.delay = Delay::Off;
                 if kind == Some(Kind::Record) && self.probe == Probe::Missing {
                     let output = self.focused_output_label(cx);
                     self.show_toast(output, failed("recording", NO_RECORDER), cx);

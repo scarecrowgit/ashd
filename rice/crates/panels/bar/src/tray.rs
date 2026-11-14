@@ -232,15 +232,29 @@ impl TrayUi {
         let tip = Tip { id: id.to_string(), anchor, display };
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(geom::TRAY_TOOLTIP_DELAY_MS)).await;
-            this.update(cx, |this, cx| {
-                // still over the same icon, and no menu in the way
-                if this.tip_generation == generation && this.shell.modal(cx).is_none() {
-                    this.tip = Some(tip);
-                    cx.notify();
-                    this.shell.refresh_overlays(cx);
-                }
-            })
-            .ok();
+            let shown = this
+                .update(cx, |this, cx| {
+                    // still over the same icon, and no menu in the way
+                    let show = this.tip_generation == generation && this.shell.modal(cx).is_none();
+                    if show {
+                        this.tip = Some(tip);
+                        cx.notify();
+                        this.shell.refresh_overlays(cx);
+                    }
+                    show
+                })
+                .unwrap_or(false);
+            // GPUI keeps the last pointer position when the pointer leaves the surface, so a
+            // fast exit can leave the icon "hovered": the tooltip must not outlive that.
+            if shown {
+                cx.background_executor().timer(Duration::from_millis(geom::TRAY_TOOLTIP_TTL_MS)).await;
+                this.update(cx, |this, cx| {
+                    if this.tip_generation == generation {
+                        this.hide_tip(cx);
+                    }
+                })
+                .ok();
+            }
         })
         .detach();
     }

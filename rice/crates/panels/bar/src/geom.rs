@@ -78,3 +78,6 @@ pub const MENU_LEAD: f32 = 14.0;
 /// only ~10 px to spare (a VPN label in the network control eats the rest), so the row
 /// tightens from `GAP` (12) to make room for at least the chevron.
 pub const TRAY_ROW_GAP: f32 = 8.0;
+/// A tooltip hides itself after this long even if the pointer never "left" (GPUI keeps the
+/// last position when the pointer exits a layer surface quickly).
+pub const TRAY_TOOLTIP_TTL_MS: u64 = 5000;

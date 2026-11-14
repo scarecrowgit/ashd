@@ -76,8 +76,10 @@ pub fn workspace_label(niri: &NiriState, ws: &Workspace) -> String {
 /// Short name of a window for "focus: …": its title, else its app id.
 pub fn window_label(w: &NiriWindow) -> String {
     let s = w.title.as_deref().filter(|t| !t.trim().is_empty()).or(w.app_id.as_deref()).unwrap_or("window");
-    let mut out: String = s.chars().take(40).collect();
-    if s.chars().count() > 40 {
+    // Terminal titles are often the whole prompt: keep the chip short.
+    const MAX: usize = 28;
+    let mut out: String = s.chars().take(MAX).collect();
+    if s.chars().count() > MAX {
         out.push('…');
     }
     out

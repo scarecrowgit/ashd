@@ -42,9 +42,11 @@ pub struct BarNet {
 }
 
 /// Tunnel names are shortened to this many characters.
-pub const VPN_NAME_MAX: usize = 8;
+pub const VPN_NAME_MAX: usize = 9;
 
 fn short(name: &str) -> String {
+    // `tailscale0` → `tailscale`: the trailing unit number is noise in a 10 px label.
+    let name = if name.chars().count() > VPN_NAME_MAX { name.trim_end_matches(|c: char| c.is_ascii_digit()) } else { name };
     if name.chars().count() <= VPN_NAME_MAX { name.to_string() } else { name.chars().take(VPN_NAME_MAX).collect::<String>() + "…" }
 }
 
@@ -92,7 +94,8 @@ mod tests {
     #[test]
     fn vpn_adds_a_shield_with_the_short_name() {
         let v = bar_net(&scenario("vpn").unwrap());
-        assert_eq!(v.vpn.as_deref(), Some("tailscal…"));
+        assert_eq!(v.vpn.as_deref(), Some("tailscale"));
         assert_eq!(short("wg0"), "wg0");
+        assert_eq!(short("a-very-long-tunnel"), "a-very-lo…");
     }
 }

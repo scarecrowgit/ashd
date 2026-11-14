@@ -392,7 +392,7 @@ impl QuickSettingsPanel {
             let sub = match (w.enabled, w.active()) {
                 (true, Some(a)) => format!("{} · {}", a.ssid, a.band()),
                 (true, None) => format!("{} networks", w.aps.len()),
-                (false, _) if net.status() == LinkStatus::Connected => "off · ethernet in use".to_string(),
+                (false, _) if net.status() == LinkStatus::Connected => "off · wired in use".to_string(),
                 (false, _) => "off".to_string(),
             };
             let ic = if w.enabled { Icon::wifi(w.active().map(|a| f32::from(a.strength) / 100.0).or(Some(1.0))) } else { Icon::WifiOff };
@@ -429,6 +429,7 @@ impl QuickSettingsPanel {
                     div()
                         .flex()
                         .items_center()
+                        .flex_wrap()
                         .gap(px(10.))
                         .px(px(10.))
                         .py(px(8.))
@@ -436,7 +437,7 @@ impl QuickSettingsPanel {
                         .child(
                             div()
                                 .flex_1()
-                                .min_w_0()
+                                .min_w(px(250.))
                                 .flex()
                                 .flex_col()
                                 .gap(px(3.))
@@ -587,7 +588,7 @@ impl QuickSettingsPanel {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy(key, value.clone(), cx)))
                     .into_any_element()
             } else {
-                div().size(px(22.)).flex_none().into_any_element()
+                div().into_any_element()
             };
             grid = grid.child(
                 div()

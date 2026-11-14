@@ -90,6 +90,13 @@ impl QuickSettingsPanel {
     pub(crate) fn wifi_section(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let net = self.ctx.services.network.state.read(cx).clone();
         let w = net.wifi?;
+        // Connected to the network the password field was open for: it has done its job.
+        if let Some(pick) = self.state.conn.wifi_pick.clone()
+            && w.active().is_some_and(|a| a.ssid == pick)
+        {
+            self.state.conn.wifi_pick = None;
+            self.state.conn.wifi_input = None;
+        }
         let t = theme(cx).clone();
         let s2 = t.surface_2;
 

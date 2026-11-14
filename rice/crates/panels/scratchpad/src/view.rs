@@ -30,6 +30,8 @@ use crate::{
 const PAD: f32 = 16.0;
 const SECTION_GAP: f32 = 14.0;
 const ROW_GAP: f32 = 8.0;
+/// Between clipboard rows (desk-05: `gap: 2px`).
+const LIST_GAP: f32 = 2.0;
 const FIELD_H: f32 = metrics::INPUT_H;
 const THUMB_H: f32 = 60.0;
 const PREVIEW_H: f32 = 170.0;
@@ -62,7 +64,8 @@ impl Data {
 
 /// One scroll row and whether it holds the selected item.
 struct Rows {
-    rows: Vec<AnyElement>,
+    /// Each row with the space below it.
+    rows: Vec<(AnyElement, f32)>,
     selected: Option<usize>,
 }
 
@@ -75,7 +78,15 @@ impl Rows {
         if holds_selection {
             self.selected = Some(self.rows.len());
         }
-        self.rows.push(el.into_any_element());
+        self.rows.push((el.into_any_element(), ROW_GAP));
+    }
+
+    /// A row that sits close to the next one (the 2 px list gap of the clipboard rows).
+    fn push_tight(&mut self, el: impl IntoElement, holds_selection: bool) {
+        self.push(el, holds_selection);
+        if let Some(last) = self.rows.last_mut() {
+            last.1 = LIST_GAP;
+        }
     }
 }
 
@@ -111,7 +122,7 @@ impl Render for ScratchpadPanel {
             self.scroll.scroll_to_item(ix);
         }
         let seq = self.open_seq;
-        let rows = rows.into_iter().enumerate().map(|(ix, row)| stagger(row, ix, seq));
+        let rows = rows.into_iter().enumerate().map(|(ix, (row, gap))| stagger(row, gap, ix, seq));
 
         let top = div()
             .flex_none()
@@ -153,16 +164,15 @@ impl Render for ScratchpadPanel {
                     .track_scroll(&self.scroll)
                     .flex()
                     .flex_col()
-                    .gap(px(ROW_GAP))
                     .children(rows),
             )
     }
 }
 
 /// Fade the first rows in with a staggered start (an 80 ms fade under reduced motion).
-fn stagger(row: AnyElement, ix: usize, seq: u64) -> AnyElement {
+fn stagger(row: AnyElement, gap: f32, ix: usize, seq: u64) -> AnyElement {
     if ix >= STAGGER_ROWS {
-        return row;
+        return div().w_full().flex_none().mb(px(gap)).child(row).into_any_element();
     }
     let delay = if anim::reduced_motion() { 0 } else { ix as u64 * STAGGER_MS };
     let dur = anim::duration_ms(motion::DUR_BASE);
@@ -170,6 +180,7 @@ fn stagger(row: AnyElement, ix: usize, seq: u64) -> AnyElement {
     div()
         .w_full()
         .flex_none()
+        .mb(px(gap))
         .child(row)
         .with_animation(("scratchpad-in", seq * 8 + ix as u64), Animation::new(Duration::from_millis(total)), move |el, t| {
             let p = ((t * total as f32 - delay as f32) / dur as f32).clamp(0., 1.);
@@ -179,7 +190,7 @@ fn stagger(row: AnyElement, ix: usize, seq: u64) -> AnyElement {
 }
 
 fn divider(cx: &App) -> Div {
-    hline(cx).mx(px(-PAD))
+    hline(cx).w_auto().mx(px(-PAD))
 }
 
 /// A section divider inside the scroll column (full bleed, `line` colour).
@@ -366,7 +377,8 @@ impl ScratchpadPanel {
             .rice_tooltip("Hide the focused window here", self.hints.hide.as_deref())
             .on_click(cx.listener(|this, _, _, cx| this.hide_last_window(cx)))
             .into_any_element();
-        let (name, sub) = if tabs { ("Hidden windows", format!("{n}")) } else { ("Windows", format!("{n} hidden")) };
+        let count = if d.lists.total_windows == n { n.to_string() } else { format!("{n} of {}", d.lists.total_windows) };
+        let (name, sub) = if tabs { ("Hidden windows", count) } else { ("Windows", format!("{count} hidden")) };
         out.push(section_header(name, sub, vec![plus], cx), false);
         if d.lists.windows.is_empty() {
             out.push(self.windows_empty(d, cx), false);
@@ -635,7 +647,7 @@ impl ScratchpadPanel {
         let now = now_ms();
         for e in &d.lists.clips {
             let selected = d.is_selected(&ItemKey::Clip(e.id));
-            out.push(self.clip_row(e, selected, tabs, now, t, cx), selected);
+            out.push_tight(self.clip_row(e, selected, tabs, now, t, cx), selected);
         }
     }
 
@@ -759,7 +771,7 @@ impl ScratchpadPanel {
         let terminal = self.terminal_argv(cx);
         let run_note = armed.then(|| {
             let term = terminal.first().cloned().unwrap_or_else(|| "a terminal".into());
-            label(format!("click run again to execute it in {term} · esc cancels"), cx).text_color(t.warn)
+            label(format!("again to run in {term} · esc cancels"), cx).text_color(t.warn)
         });
         div()
             .flex_none()

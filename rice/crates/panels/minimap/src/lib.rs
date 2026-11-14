@@ -626,7 +626,7 @@ impl Render for MinimapPanel {
         let coords = visible
             .map(|v| {
                 let (x, y) = v.center();
-                format!("x {}  y {}", x.round() as i64, y.round() as i64)
+                format!("x {} y {}", x.round() as i64, y.round() as i64)
             })
             .unwrap_or_default();
         let footer = div()
@@ -637,8 +637,16 @@ impl Render for MinimapPanel {
             .child(pct)
             .child(zin)
             .child(fit)
-            .child(div().flex_1())
-            .child(common::label_sized(coords, COORD_SIZE, t.fg_muted, &t));
+            // The readout takes the rest of the row, right-aligned, clipped when long.
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .flex()
+                    .justify_end()
+                    .child(common::label_sized(coords, COORD_SIZE, t.fg_muted, &t)),
+            );
 
         let card = common::card(&t, t.radius_panel)
             .w(px(CARD_W))

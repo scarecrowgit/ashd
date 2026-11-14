@@ -87,14 +87,14 @@ and a pinch zooms it.
 | Super+Alt+Right | `if-canvas { canvas-pan-right; }` | |
 | Super+Alt+Up | `if-canvas { canvas-pan-up; }` | |
 | Super+Alt+Down | `if-canvas { canvas-pan-down; }` | pans by `pan-step` (120 px); does nothing in the strip |
-| Super+Equal | `if-canvas { canvas-zoom-in; set-column-width "+10%"; }` | |
+| Super+Equal | `if-canvas { canvas-zoom-in; set-column-width "+10%"; }` | zoom steps 0.4 0.55 0.75 1.0; holding the key keeps zooming |
 | Super+Minus | `if-canvas { canvas-zoom-out; set-column-width "-10%"; }` | |
 | Super+0 | `if-canvas { canvas-fit; center-column; }` | |
 | Super+Ctrl+0 | `canvas-set-zoom 1.0` | |
 | Super+Home | `canvas-home` | |
 | Super+P | `toggle-window-pinned` | |
-| Super+WheelScrollUp | `if-canvas { canvas-zoom-in at-cursor=true; focus-workspace-up; }` | 150 ms cooldown |
-| Super+WheelScrollDown | `if-canvas { canvas-zoom-out at-cursor=true; focus-workspace-down; }` | 150 ms cooldown |
+| Super+WheelScrollUp | `if-canvas { canvas-zoom-in at-cursor=true; focus-workspace-up; }` | over a canvas: continuous zoom at the pointer, x1.2 per notch, no cooldown (built in); strip: 150 ms cooldown |
+| Super+WheelScrollDown | `if-canvas { canvas-zoom-out at-cursor=true; focus-workspace-down; }` | same; Super+two-finger scroll on a touchpad zooms too |
 
 ## Scratchpad
 

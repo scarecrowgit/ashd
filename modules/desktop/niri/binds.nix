@@ -96,7 +96,10 @@ let
       (b "Canvas" "Mod+Ctrl+0" "Zoom 100%" "canvas-set-zoom 1.0")
       (b "Canvas" "Mod+Home" "Pan to origin" "canvas-home")
       (b "Canvas" "Mod+P" "Pin window to the screen" "toggle-window-pinned")
-      # Mod+wheel: zoom at the pointer on canvases, switch workspace in the strip.
+      # Mod+wheel: switch workspace in the strip. Over a canvas the fork zooms natively and
+      # continuously at the pointer (`wheel-zoom-factor`, no cooldown) before these binds are
+      # looked at; the canvas branch only fires where that does not apply (e.g. pointer over the
+      # bar) and stays here so the shell's HUD/cheatsheet find the zoom keys.
       (bc 150 "Canvas" "Mod+WheelScrollUp" "Zoom in at pointer (strip: workspace up)"
         (ifCanvas "canvas-zoom-in at-cursor=true" "focus-workspace-up"))
       (bc 150 "Canvas" "Mod+WheelScrollDown" "Zoom out at pointer (strip: workspace down)"

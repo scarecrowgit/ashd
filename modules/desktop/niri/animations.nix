@@ -19,8 +19,10 @@
       overview-open-close { spring damping-ratio=1.0 stiffness=800 epsilon=0.0001; }
       // The fork's canvas: pan / fly-to and zoom (design motion tokens, ashd/tokens/tokens.json).
       canvas-pan { spring damping-ratio=1.0 stiffness=500 epsilon=0.0001; }
-      // Keyboard zoom; a held key retargets it and keeps its speed. Mod+scroll uses the fork's
-      // snappier `canvas-wheel-zoom` (default stiffness 1200).
+      // Keyboard zoom; a held key retargets it and keeps its speed.
       canvas-zoom { spring damping-ratio=1.0 stiffness=600 epsilon=0.0001; }
+      // Mod+scroll zoom: every notch retargets it and keeps its speed; higher stiffness =
+      // snappier (keep damping-ratio >= 1.0: no overshoot past the zoom limits).
+      canvas-wheel-zoom { spring damping-ratio=1.0 stiffness=1200 epsilon=0.0001; }
   }
 ''

@@ -106,10 +106,19 @@ in
       canvas {
           default-zoom 0.62
           // Mod+Equal / Mod+Minus step through these (about x1.35 per press); the first and
-          // last are the zoom limits for every kind of zoom. Mod+scroll zooms continuously
-          // (the fork's `wheel-zoom-factor`, 1.2 per wheel notch; left at its default so that
-          // this file also parses with a niri that predates the key).
+          // last are the zoom limits for every kind of zoom.
           zoom-steps 0.4 0.55 0.75 1.0
+          // Zoom feel (tune here): Mod+scroll over a canvas zooms continuously at the pointer
+          // by this factor per wheel notch (1 = off, the Mod+wheel binds take over); its
+          // spring is `canvas-wheel-zoom` in animations.nix.
+          wheel-zoom-factor 1.2
+          // Supersampled window contents when zoomed out (false: plain bilinear, aliased).
+          smooth-zoom-out true
+          // Window titles at a constant on-screen size above canvas windows once the zoom
+          // drops below `title-labels-below` (they fade in over the next 0.1); size in px.
+          title-labels true
+          title-labels-below 0.7
+          title-labels-size 12
           pan-step 120
           grid "lines"
           grid-spacing 80

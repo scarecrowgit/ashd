@@ -12,6 +12,7 @@
 //! Owner: shell frame.
 
 mod end;
+mod fixture;
 mod nowplaying;
 pub mod geom;
 mod status;
@@ -134,6 +135,12 @@ pub(crate) fn caps(text: impl Into<SharedString>, size: f32, color: Hsla, t: &Th
         .line_height(px((size * 1.3).round()))
         .text_color(color)
         .child(t.label_text(&text))
+}
+
+/// A numeric readout: mono text right-aligned in a slot as wide as its widest value
+/// (`chars` characters), so digits appearing or disappearing move nothing.
+pub(crate) fn slot(text: impl Into<SharedString>, chars: usize, size: f32, color: Hsla, t: &Theme) -> Div {
+    caps(text, size, color, t).min_w(px(geom::slot_w(chars, size))).flex().justify_end()
 }
 
 /// 1×22 vertical separator.

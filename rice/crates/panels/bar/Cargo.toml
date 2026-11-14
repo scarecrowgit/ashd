@@ -14,6 +14,7 @@ gpui.workspace = true
 rice-ui.workspace = true
 rice-shell-core.workspace = true
 rice-ipc.workspace = true
+rice-svc-mpris.workspace = true
 rice-tokens.workspace = true
 rice-niri.workspace = true
 rice-svc-sysinfo.workspace = true

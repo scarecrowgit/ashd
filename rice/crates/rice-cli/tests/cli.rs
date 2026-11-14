@@ -95,14 +95,34 @@ impl Env {
     }
 
     fn run(&self, args: &[&str]) -> Run {
-        Run { out: self.command(args).output().expect("spawn rice") }
+        Run { out: output_retrying(&mut self.command(args)) }
     }
 
     fn run_with(&self, args: &[&str], f: impl FnOnce(&mut Command)) -> Run {
         let mut c = self.command(args);
         f(&mut c);
-        Run { out: c.output().expect("spawn rice") }
+        Run { out: output_retrying(&mut c) }
     }
+}
+
+/// `c.output()`, retried while an executable involved is "busy" (ETXTBSY). Two sources,
+/// neither a bug in `rice`: a test thread's freshly written fake tool (or `rice` copy) is
+/// still open for writing in a child another test thread just forked (the fd closes on
+/// that child's exec), and a concurrent `cargo build` in the shared target dir rewriting
+/// the `rice` binary itself. ETXTBSY can surface as a spawn error (exec of `rice`) or as
+/// `rice`'s own exec of a helper failing ("Text file busy" on stderr).
+fn output_retrying(c: &mut Command) -> Output {
+    const BUSY: &str = "Text file busy";
+    for _ in 0..50 {
+        match c.output() {
+            Ok(out) if String::from_utf8_lossy(&out.stderr).contains(BUSY) => {}
+            Ok(out) => return out,
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
+            Err(e) => panic!("spawn {:?}: {e}", c.get_program()),
+        }
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("{:?} stayed busy (ETXTBSY) for 5 s", c.get_program());
 }
 
 /// A fake rice-shell speaking the real protocol.
@@ -623,7 +643,10 @@ fn lock_finds_rice_lock_next_to_the_binary_or_in_path() {
     let bindir = env.path("install");
     fs::create_dir(&bindir).unwrap();
     let rice = bindir.join("rice");
-    fs::copy(RICE, &rice).unwrap();
+    // Copy under a temporary name and rename: `rice` never exists half-written.
+    let partial = bindir.join(".rice.partial");
+    fs::copy(RICE, &partial).unwrap();
+    fs::rename(&partial, &rice).unwrap();
 
     let run_copy = |env: &Env| {
         let mut c = Command::new(&rice);
@@ -632,16 +655,9 @@ fn lock_finds_rice_lock_next_to_the_binary_or_in_path() {
             .env("RICE_SOCKET", env.socket())
             .env("PATH", env.path("bin"))
             .env("HOME", env.path("home"));
-        // The fresh copy may still be open for writing in a concurrently forked test
-        // process: exec then fails with ETXTBSY for a moment.
-        for _ in 0..50 {
-            match c.output() {
-                Ok(out) => return Run { out },
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => thread::sleep(std::time::Duration::from_millis(100)),
-                Err(e) => panic!("spawn rice copy: {e}"),
-            }
-        }
-        panic!("rice copy stayed busy");
+        // The fresh copy (and the fake `rice-lock`s) may still be open for writing in a
+        // concurrently forked test process: see `output_retrying`.
+        Run { out: output_retrying(&mut c) }
     };
 
     let run = run_copy(&env);
@@ -753,11 +769,15 @@ fn flclashx_sync_is_idempotent_and_installs_setuid_core() {
 fn fm_pick_execs_fm() {
     let env = Env::new();
     env.tool("fm", "echo \"fm $*\"\nexit 3");
+    // fm follows the theme (the persisted one; Ash in a fresh state dir), like `rice fm`.
     let cases: [(&[&str], &str); 4] = [
-        (&["0", "0", "0", "/data", "/tmp/out"], "fm --pick --out /tmp/out /data"),
-        (&["1", "0", "0", "/data", "/tmp/out"], "fm --pick --multiple --out /tmp/out /data"),
-        (&["1", "1", "0", "/data", "/tmp/out"], "fm --pick --directory --out /tmp/out /data"),
-        (&["0", "0", "1", "", "/tmp/out"], &format!("fm --pick --save --out /tmp/out {}", env.path("home").display())),
+        (&["0", "0", "0", "/data", "/tmp/out"], "fm --theme ash --pick --out /tmp/out /data"),
+        (&["1", "0", "0", "/data", "/tmp/out"], "fm --theme ash --pick --multiple --out /tmp/out /data"),
+        (&["1", "1", "0", "/data", "/tmp/out"], "fm --theme ash --pick --directory --out /tmp/out /data"),
+        (
+            &["0", "0", "1", "", "/tmp/out"],
+            &format!("fm --theme ash --pick --save --out /tmp/out {}", env.path("home").display()),
+        ),
     ];
     for (args, want) in cases {
         let mut full = vec!["sys", "fm-pick"];
@@ -768,9 +788,34 @@ fn fm_pick_execs_fm() {
         assert_eq!(run.stderr(), "", "no debug output unless asked");
     }
     let run = env.run(&["sys", "fm-pick", "0", "0", "1", "/a b", "/tmp/o", "1"]);
-    assert_eq!(run.stderr().trim(), "fm --pick --save --out /tmp/o '/a b'", "debug=1 prints the command");
+    assert_eq!(run.stderr().trim(), "fm --theme ash --pick --save --out /tmp/o '/a b'", "debug=1 prints the command");
     let run = env.run(&["sys", "fm-pick", "0", "0", "0", "/x", "/tmp/o", "0"]);
     assert_eq!(run.stderr(), "");
+}
+
+#[test]
+fn fm_follows_the_theme_unless_unchecked() {
+    let env = Env::new();
+    let fm = env.script(&env.path("my-fm"), "echo \"fm $*\"\nexit 4");
+    fs::write(env.state_dir().join("theme"), "moss\n").unwrap();
+    let run = env.run_with(&["fm", "--", "--pick", "/x y"], |c| {
+        c.env("RICE_FM_BIN", &fm);
+    });
+    assert_eq!((run.code(), run.stdout().trim()), (4, "fm --theme moss --pick /x y"), "{}", run.stderr());
+    // plain `rice fm`, fm from PATH
+    env.tool("fm", "echo \"path-fm $*\"");
+    assert_eq!(env.run(&["fm"]).stdout().trim(), "path-fm --theme moss");
+    // "apply to" without fm: no theme
+    fs::write(env.state_dir().join("apply-to.json"), r#"{"fm": false}"#).unwrap();
+    assert_eq!(env.run(&["fm", "--", "/tmp"]).stdout().trim(), "path-fm /tmp");
+}
+
+#[test]
+fn fm_without_fm_is_an_error() {
+    let env = Env::new();
+    let run = env.run(&["fm"]);
+    assert_eq!(run.code(), 1);
+    assert!(run.stderr().contains("RICE_FM_BIN"), "{}", run.stderr());
 }
 
 #[test]
@@ -909,7 +954,8 @@ fn claude_rc_errors() {
 
 fn niri_workspace(id: u64, hidden: bool) -> serde_json::Value {
     serde_json::json!({
-        "id": id, "idx": id, "name": if hidden { serde_json::json!("scratch") } else { serde_json::Value::Null },
+        // the rice fork: hidden workspaces have idx 0
+        "id": id, "idx": if hidden { 0 } else { id }, "name": if hidden { serde_json::json!("scratch") } else { serde_json::Value::Null },
         "output": "X", "is_urgent": false, "is_active": !hidden, "is_focused": id == 1,
         "active_window_id": null, "is_hidden": hidden
     })

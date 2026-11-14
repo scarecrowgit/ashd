@@ -1,5 +1,5 @@
 //! The headless nested test session: sway (headless wlroots backend) → niri (winit) →
-//! your clients. Rust port of `scripts/nested-session.sh` with the same root layout and
+//! your clients. Same root layout and
 //! environment contract (`source "$root/env"` keeps working), plus robust teardown and
 //! environment scrubbing.
 //!
@@ -281,7 +281,7 @@ impl Session {
         s
     }
 
-    /// Re-attach to a root created earlier (by us or by `nested-session.sh`).
+    /// Re-attach to a root created earlier (`nested start`).
     pub fn attach(root: &Path) -> Result<Session> {
         let root = checked_root(root)?;
         let text = fs::read_to_string(root.join("env")).with_context(|| format!("{}/env", root.display()))?;

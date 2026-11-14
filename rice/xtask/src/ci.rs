@@ -15,6 +15,10 @@ pub struct CiArgs {
     /// Skip the nested-session steps (shot-check, smoke).
     #[arg(long)]
     fast: bool,
+    /// niri config for the nested steps (with `NIRI=` the rice fork: a config declaring
+    /// `workspace "scratch" { hidden }` lets smoke hide / show a window).
+    #[arg(long)]
+    niri_config: Option<std::path::PathBuf>,
 }
 
 struct Row {
@@ -53,9 +57,12 @@ pub fn dispatch(args: CiArgs) -> Result<ExitCode> {
         if built {
             let mut c = check::CheckArgs::defaults();
             c.no_build = true;
-            timed(&mut rows, "shot-check (ash)", || report(check::run(&c)));
+            c.theme = "all".into();
+            c.niri_config = args.niri_config.clone();
+            timed(&mut rows, "shot-check --theme all", || report(check::run(&c)));
             let mut s = smoke::SmokeArgs::defaults();
             s.no_build = true;
+            s.niri_config = args.niri_config.clone();
             timed(&mut rows, "smoke", || report(smoke::run(&s)));
         }
     }

@@ -12,6 +12,7 @@
 //! Owner: shell frame.
 
 mod end;
+mod nowplaying;
 pub mod geom;
 mod status;
 mod tray;
@@ -38,21 +39,47 @@ pub mod ids {
     pub const NOTIFICATION_CENTER: PanelId = PanelId("notification-center");
     pub const CALENDAR: PanelId = PanelId("calendar");
     pub const SESSION: PanelId = PanelId("session");
+    pub const MEDIA: PanelId = PanelId("media");
     pub const TRAY_MENU: PanelId = PanelId("tray-menu");
     pub const TRAY_OVERFLOW: PanelId = PanelId("tray-overflow");
 }
 
-/// Last painted bounds of the bar's controls (bar-surface px), for popup anchors.
+/// Last painted bounds of the bar's controls (bar-surface px), for popup anchors. Also
+/// publishes them as shell-core named anchors (`rice_shell_core::anchors`), so popups
+/// opened from a keybind / the CLI sit where a click would have put them.
 #[derive(Clone, Default)]
-pub(crate) struct BoundsStore(Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>);
+pub(crate) struct BoundsStore(Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>, Option<gpui::DisplayId>);
+
+/// Named anchors (`rice_shell_core::anchors::names`) each tracked control publishes.
+fn anchor_names(key: &'static str) -> &'static [&'static str] {
+    use rice_shell_core::anchors::names::*;
+    match key {
+        "clock" => &[CLOCK],
+        "netvol" => &[NETWORK, VOLUME],
+        "bell" => &[BELL],
+        "session" => &[SESSION],
+        "media" => &[MEDIA],
+        _ => &[],
+    }
+}
 
 impl BoundsStore {
+    pub fn new(ctx: &PanelContext) -> Self {
+        Self(Rc::default(), ctx.display.as_ref().map(|d| d.id))
+    }
+
     /// An invisible absolute child that records its parent's bounds under `key`.
     pub fn track(&self, key: &'static str) -> impl IntoElement {
         let store = self.0.clone();
+        let display = self.1;
         canvas(
-            move |bounds, _, _| {
+            move |bounds, _, cx| {
                 store.borrow_mut().insert(key, bounds);
+                if let Some(d) = display {
+                    for name in anchor_names(key) {
+                        rice_shell_core::anchors::publish(d, rice_shell_core::SurfaceKind::Bar, name, bounds, cx);
+                    }
+                }
             },
             |_, _, _, _| {},
         )
@@ -67,6 +94,16 @@ impl BoundsStore {
         let bounds = *self.0.borrow().get(key)?;
         let info = ctx.shell.display(ctx.display.as_ref()?.id, cx)?;
         Some(info.bar_to_output(bounds, theme(cx)))
+    }
+
+    /// Control `key` is not shown (this frame): forget its bounds and named anchors.
+    pub fn forget(&self, key: &'static str, cx: &mut App) {
+        self.0.borrow_mut().remove(key);
+        if let Some(d) = self.1 {
+            for name in anchor_names(key) {
+                rice_shell_core::anchors::forget(d, name, cx);
+            }
+        }
     }
 }
 

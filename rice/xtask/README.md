@@ -10,9 +10,8 @@ only, it does not wait for the rest of the workspace.)
 ## Nested session
 
 Headless sway (wlroots headless backend) → niri (winit) with `assets/nested-niri.kdl`, in
-a private `XDG_RUNTIME_DIR` (`/tmp/rice-nested.XXXXXX`, mode 0700). Same root layout and
-`env` contract as the old `scripts/nested-session.sh` (which the integrator removes; the
-KDL now lives in `xtask/assets/`).
+a private `XDG_RUNTIME_DIR` (`/tmp/rice-nested.XXXXXX`, mode 0700): the root holds the
+compositor configs, logs, pid files, sockets and an `env` file to `source`.
 
 | command | what |
 |---|---|
@@ -57,7 +56,7 @@ is SIGKILLed; `nested gc` cleans the leftover roots.
 
 ## shot-check
 
-`cargo xtask shot-check [--theme ash|ink|midnight|moss|dusk|all] [--no-build] [--keep]`
+`cargo xtask shot-check [--theme ash|ink|midnight|moss|dusk|all] [--no-build] [--niri-config F] [--keep]`
 
 Builds `rice-shell` and `rice`, starts a session and the shell, waits for `rice ping`, and
 asserts, per theme (`all` switches live with `rice theme set <t> --no-reload`, also
@@ -78,24 +77,35 @@ red fail) and `check-<theme>-noscratch.png`.
 
 ## smoke
 
-`cargo xtask smoke [--no-build] [--skip <step>] [--include-lock] [--keep]`
+`cargo xtask smoke [--no-build] [--skip <step>] [--include-lock] [--niri-config F] [--keep]`
 
-Nested session **with private bus**; every `rice` command that talks to the shell
-(`ping status launcher[--mode calc] quick-settings session notifications clipboard
-cheatsheet dismiss osd volume ±N|mute, mic-mute, brightness scratch toggle|open|close
-canvas … theme get|cycle|set app quit`, finally `quit-shell`; `lock` only with
-`--include-lock` because it locks the nested session). Each answer is classified `ok`,
-`not-impl` (documented "no panel handles `x` yet") or `FAIL`; after each step the shell must
-be alive with no new panic (and `smoke` refuses to start unless `RICE_FAKE_POWER=1` and `RICE_NO_RELOAD=1` are in the shell's own environment), and shell-core-guaranteed state is verified (modal open/closed,
+Nested session **with private bus** and a plain client window (`$SMOKE_CLIENT`, else
+`foot` from `PATH`); every `rice` command that talks to the shell (`ping status
+launcher[--mode calc] quick-settings session notifications clipboard cheatsheet calendar
+media media play-pause theme pick screenshot --region record toggle dismiss osd volume
+±N|mute, mic-mute, brightness scratch toggle|open|close|hide|show canvas … theme
+get|cycle|set app quit`, finally `quit-shell`; `lock` only with `--include-lock` because it
+locks the nested session; `record toggle` only opens the overlay in Record — nothing records;
+`fm` is not driven). `scratch hide|show` need `NIRI=` the rice fork and `--niri-config` with
+`workspace "scratch" { hidden }` (e.g. `crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl`);
+without a client window they are skipped. Each answer is classified `ok`, `not-impl`
+(documented "no panel handles `x` yet", "… unavailable", "no active media player") or
+`FAIL`; after each step the shell must be alive with no new panic line in its log (and
+`smoke` refuses to start unless `RICE_FAKE_POWER=1` and `RICE_NO_RELOAD=1` are in the shell's
+own environment), and shell-core-guaranteed state is verified (modal open/closed,
 scratchpad surface, theme). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
 table; exit 1 on any FAIL, dead shell or panic.
 
 ## ci
 
-`cargo xtask ci [--fast]`: `cargo check --workspace --all-targets`,
+`cargo xtask ci [--fast] [--niri-config F]`: `cargo check --workspace --all-targets`,
 `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, then
-build + `shot-check` + `smoke` (`--fast` skips the nested steps). Summary table, exit 1 if
-anything failed (all steps always run).
+build + `shot-check --theme all` + `smoke` (`--fast` skips the nested steps;
+`--niri-config` goes to both). Summary table, exit 1 if anything failed (all steps always
+run). The full gate:
+
+    NIRI=/mnt/storage/projects/rice/.cargo-target-niri/debug/niri cargo xtask ci \
+        --niri-config crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl
 
 ## Notes for agents
 
@@ -105,3 +115,6 @@ anything failed (all steps always run).
 - Extra tools are looked up as `$SWAY`, `$NIRI`, `$DBUS_DAEMON`, `$GRIM`, then `PATH`, then
   `nix-build '<nixpkgs>' -A <pkg>`.
 - Failure artefacts: `target-notes/{check,smoke}-shell.log` (the shell's stderr).
+- Never run `cargo` in a shell that sourced `$root/env`: it sets `HOME` to the session's
+  throwaway home, so cargo starts a fresh registry there and rebuilds every dependency in the
+  shared target dir. Source the env only for the binaries you start in the session.

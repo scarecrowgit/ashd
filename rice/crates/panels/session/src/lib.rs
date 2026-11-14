@@ -266,6 +266,7 @@ fn kbd(text: &'static str, cx: &gpui::App) -> Div {
 impl Panel for SessionPanel {
     const ID: PanelId = PanelId("session");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: true });
+    const ANCHORS: &'static [&'static str] = &[rice_shell_core::anchors::names::SESSION];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.logind.state, |_, _, cx| cx.notify()).detach();

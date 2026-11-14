@@ -94,7 +94,8 @@ mod tests {
 
     fn ws(id: u64, hidden: bool) -> Workspace {
         serde_json::from_value(serde_json::json!({
-            "id": id, "idx": id, "name": null, "output": "X", "is_urgent": false,
+            // the rice fork: hidden workspaces have idx 0
+            "id": id, "idx": if hidden { 0 } else { id }, "name": null, "output": "X", "is_urgent": false,
             "is_active": !hidden, "is_focused": id == 1, "active_window_id": null, "is_hidden": hidden
         }))
         .unwrap()

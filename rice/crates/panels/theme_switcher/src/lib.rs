@@ -2,10 +2,10 @@
 //! checkboxes, as a centred modal over a scrim. `rice theme pick [--open|--close]`.
 //!
 //! Left / Right / 1–5 select a card, Enter applies it, Escape closes; hovering a card
-//! previews it (the preview crossfades over 300 ms). Applying = persist + write the files of
-//! the checked consumers (`rice_tokens::state::apply_selected`) + `rice_ui::set_theme` in
-//! this process + consumer reload (niri `LoadConfigFile`, kitty `SIGUSR1`) unless
-//! `RICE_NO_RELOAD` is set.
+//! previews it (the preview crossfades over 300 ms). Applying = `rice_ui::set_theme` in this
+//! process + `rice_theme::apply` (persist, write the files of the checked consumers, reload
+//! niri / kitty unless `RICE_NO_RELOAD` / `RICE_FAKE_POWER`) — the sequence `rice theme set`
+//! and the quick-settings theme row share. The "fm" checkbox decides whether `rice fm` passes `--theme`.
 //!
 //! Owner: theme switcher. Consumers / persistence: `consumers.rs`; the mini desktop:
 //! `preview.rs`; cards and layout: `view.rs`.
@@ -18,7 +18,6 @@ use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, Context, FocusHandle, KeyDownEvent, Window};
 use rice_ipc::{PanelOp, Request, Response};
-use rice_niri::niri_ipc::Action;
 use rice_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
 use rice_tokens::{ThemeName, motion};
 use rice_ui::Theme;
@@ -220,30 +219,27 @@ impl ThemeSwitcherPanel {
         self.applied = name;
         self.status = None;
         let sel = self.apply_to;
-        let plan = consumers::reload_plan(consumers::reload_enabled(), &sel);
-        let task = cx.background_spawn(async move { consumers::write_files(name, &sel) });
-        let shell = self.ctx.shell.clone();
+        // The shared sequence (`rice_theme::apply`): persist, write the checked consumers'
+        // files, reload unless RICE_NO_RELOAD / RICE_FAKE_POWER.
+        let task = cx.background_spawn(async move { rice_theme::apply(name, &sel, true) });
         cx.spawn(async move |this, cx| {
             let result = task.await;
+            match &result {
+                Ok(a) => {
+                    for w in a.reload.iter().flat_map(|r| r.warnings()) {
+                        tracing::warn!("theme switcher: {w}");
+                    }
+                }
+                Err(e) => tracing::warn!("theme switcher: cannot write the theme files for {name}: {e}"),
+            }
             this.update(cx, |this, cx| {
                 this.status = Some(match &result {
-                    Ok(files) => Status::Applied { theme: name, files: files.len() },
+                    Ok(a) => Status::Applied { theme: name, files: a.written.len() },
                     Err(e) => Status::Failed(e.to_string()),
                 });
                 cx.notify();
             })
             .ok();
-            match result {
-                Ok(_) => cx.update(|cx| {
-                    if plan.niri {
-                        shell.niri_action(Action::LoadConfigFile { path: None }, cx);
-                    }
-                    if plan.kitty {
-                        shell.spawn(consumers::KITTY_SIGNAL, cx);
-                    }
-                }),
-                Err(e) => tracing::warn!("theme switcher: cannot write the theme files for {name}: {e}"),
-            }
         })
         .detach();
         cx.notify();

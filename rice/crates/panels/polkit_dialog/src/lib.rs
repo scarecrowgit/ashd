@@ -19,7 +19,7 @@
 
 mod view;
 
-use std::{collections::HashSet, time::Duration};
+use std::collections::HashSet;
 
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement, KeyBinding, Render, Window, actions,
@@ -30,13 +30,6 @@ use rice_ui::{TextInput, TextInputEvent};
 
 /// Card width (det-09).
 pub const DIALOG_W: f32 = 440.0;
-
-/// Escape cancels only once no further Escape arrived for this long. A real tap is one
-/// key-down; a held key repeats every ~40 ms and acts on release. This defends against a
-/// GPUI Wayland quirk: when a modal surface is destroyed between an Escape press and its
-/// release, the release is dropped and the key repeat stays armed, so the next surface
-/// (the dialog of the next queued request) receives an endless stream of Escapes.
-pub const ESCAPE_DEBOUNCE: Duration = Duration::from_millis(150);
 
 actions!(polkit_dialog, [EscapeRequest]);
 
@@ -75,8 +68,6 @@ pub struct PolkitDialogPanelState {
     focus: FocusHandle,
     /// The request on screen.
     shown: Option<u64>,
-    /// Bumped by every Escape; a debounced cancel fires only if it is still current.
-    escape_seq: u64,
     /// Requests this dialog cancelled (never re-opened while the service catches up).
     cancelled: HashSet<u64>,
     pub details_open: bool,
@@ -153,21 +144,12 @@ impl PolkitDialogPanel {
         cx.notify();
     }
 
-    /// Escape (in the field, or anywhere on the card): cancel once the key went quiet for
-    /// [`ESCAPE_DEBOUNCE`] (see there). The Cancel button acts at once.
+    /// Escape (in the field, or anywhere on the card): cancel, like the Cancel button. A
+    /// held Escape from the previous request's dialog never reaches this one: the modal
+    /// host swallows key repeats a modal surface did not see start (rice-shell-core
+    /// `overlay.rs`, "key repeat across modal surfaces").
     pub fn escape(&mut self, cx: &mut Context<Self>) {
-        self.state.escape_seq += 1;
-        let seq = self.state.escape_seq;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(ESCAPE_DEBOUNCE).await;
-            this.update(cx, |this, cx| {
-                if this.state.escape_seq == seq {
-                    this.cancel(cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
+        self.cancel(cx);
     }
 
     /// Cancel the request on screen and close the dialog.
@@ -227,14 +209,13 @@ impl Panel for PolkitDialogPanel {
         })
         .detach();
         cx.observe(&ctx.services.polkit.state, |this, _, cx| this.sync(cx)).detach();
-        // Escape on the card itself (focus outside the field) goes through the same
-        // debounce instead of the modal host's immediate `ModalDismiss`.
+        // Escape on the card itself (focus outside the field) cancels the request, the same
+        // path as Escape in the field (instead of the modal host's plain `ModalDismiss`).
         cx.bind_keys([KeyBinding::new("escape", EscapeRequest, Some("PolkitDialog"))]);
         let state = PolkitDialogPanelState {
             input,
             focus: cx.focus_handle(),
             shown: None,
-            escape_seq: 0,
             cancelled: HashSet::new(),
             details_open: false,
             menu_open: false,

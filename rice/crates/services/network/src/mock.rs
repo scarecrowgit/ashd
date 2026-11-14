@@ -315,6 +315,14 @@ fn finish_connect(s: &mut NetworkState, ssid: &str) {
     }
 }
 
+/// Disconnect / Connect in the mock raise the link event a real cable would (the shell's
+/// network toast can be exercised in the nested session).
+fn mock_link_event(s: &mut NetworkState, kind: LinkEventKind, seq: &mut u64) {
+    let Some(i) = s.primary_interface().cloned() else { return };
+    *seq += 1;
+    s.last_event = Some(LinkEvent { seq: *seq, kind, ifname: i.name.clone(), detail: crate::engine::event_detail(kind, &i) });
+}
+
 fn apply_command(s: &mut NetworkState, cmd: Command, sampling: &mut bool, connect_at: &mut Option<(Instant, String)>, seq: &mut u64) {
     match cmd {
         Command::SetSampling(on) => *sampling = on,
@@ -332,6 +340,7 @@ fn apply_command(s: &mut NetworkState, cmd: Command, sampling: &mut bool, connec
             for p in &mut s.profiles {
                 p.active = false;
             }
+            mock_link_event(s, LinkEventKind::Unplugged, seq);
         }
         Command::ConnectDevice { .. } => {
             if let Some(p) = s.primary.as_mut() {
@@ -340,6 +349,7 @@ fn apply_command(s: &mut NetworkState, cmd: Command, sampling: &mut bool, connec
             if let Some(h) = s.profiles.first_mut() {
                 h.active = true;
             }
+            mock_link_event(s, LinkEventKind::Connected, seq);
         }
         Command::KeepApply => s.pending_apply = None,
         Command::RevertApply => {

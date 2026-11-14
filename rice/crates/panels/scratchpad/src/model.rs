@@ -104,7 +104,10 @@ pub fn hidden_windows(niri: &NiriState, apps: &[App], since: &HashMap<u64, Insta
             let origin = w
                 .hidden_from_workspace_id
                 .and_then(|id| niri.workspaces.get(&id))
-                .map(|ws| workspace_label(ws.idx, ws.name.as_deref()));
+                .map(|ws| {
+                    let n = niri.visible_number(ws.id).map_or(ws.idx.max(1), |n| n.min(u8::MAX as usize) as u8);
+                    workspace_label(n, ws.name.as_deref())
+                });
             HiddenWindow {
                 id: w.id,
                 title: w.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| app_id.clone()),
@@ -531,7 +534,8 @@ mod tests {
     #[test]
     fn hidden_windows_come_with_origin_and_age() {
         let n = niri(
-            vec![ws(1, 2, Some("code"), false), ws(9, 3, Some("scratch"), true)],
+            // the fork: hidden scratch idx 0, visible ones by visual index
+            vec![ws(9, 0, Some("scratch"), true), ws(5, 1, Some("web"), false), ws(1, 2, Some("code"), false)],
             vec![
                 win(1, 1, true, None, "main", "kitty"),
                 win(2, 9, false, Some(1), "btop", "btop"),
@@ -568,7 +572,7 @@ mod tests {
     #[test]
     fn scratch_window_plans() {
         let n = niri(
-            vec![ws(1, 1, None, false), ws(9, 2, Some("scratch"), true)],
+            vec![ws(1, 1, None, false), ws(9, 0, Some("scratch"), true)],
             vec![win(1, 1, true, None, "a", "a"), win(2, 1, false, None, "b", "b"), win(3, 9, false, Some(1), "c", "c")],
         );
         assert_eq!(p(ScratchOp::Hide, &n, None), Ok(r#"{"HideWindow":{"id":1}}"#.to_string()));
@@ -588,7 +592,7 @@ mod tests {
             assert_eq!(p(op, &n, None), Err(NO_HIDDEN_WORKSPACE.to_string()), "{op:?}");
         }
         // Nothing focused: the panel's remembered window is used if it still exists.
-        let n = niri(vec![ws(1, 1, None, false), ws(9, 2, None, true)], vec![win(1, 1, false, None, "a", "a")]);
+        let n = niri(vec![ws(1, 1, None, false), ws(9, 0, None, true)], vec![win(1, 1, false, None, "a", "a")]);
         assert_eq!(p(ScratchOp::Hide, &n, None), Err("no focused window to hide".into()));
         assert_eq!(p(ScratchOp::Hide, &n, Some(1)), Ok(r#"{"HideWindow":{"id":1}}"#.to_string()));
         assert_eq!(p(ScratchOp::Hide, &n, Some(55)), Err("no focused window to hide".into()));
@@ -628,7 +632,7 @@ mod tests {
 
     #[test]
     fn command_lines() {
-        let yes = ["niri msg action focus-column-right", "ls -la ~/Pictures", "foo --bar baz", "cat a | grep b", "/usr/bin/x --y", "./run.sh now"];
+        let yes = ["niri msg action focus-column-right", "ls -la ~/Pictures", "foo --bar baz", "cat a | grep b", "/usr/bin/x --y", "./configure --prefix=/usr"];
         let no = ["hello", "hello world", "https://example.com/a b", "#E0A458", "/home/me/file.txt", "~/dots/niri/config.kdl", "", "Niri msg action x"];
         for s in yes {
             assert!(looks_like_command(&entry(1, Kind::Text, s)), "{s:?} should be a command");

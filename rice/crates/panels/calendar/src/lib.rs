@@ -34,8 +34,8 @@ use crate::{
     model::{GRID_WEEKS, WEEKDAYS},
 };
 
-/// Popup width (det-11: 340).
-pub const CALENDAR_W: f32 = 340.0;
+// Popup width (det-11: 340): the shared metric.
+pub use rice_tokens::metrics::CALENDAR_W;
 /// Agenda rows shown before "+N more".
 const AGENDA_ROWS: usize = 5;
 
@@ -110,6 +110,7 @@ impl CalendarPanel {
 impl Panel for CalendarPanel {
     const ID: PanelId = PanelId("calendar");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const ANCHORS: &'static [&'static str] = &[rice_shell_core::anchors::names::CLOCK];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let state = CalendarPanelState {

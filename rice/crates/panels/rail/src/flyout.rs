@@ -89,7 +89,7 @@ impl Render for RailFlyoutPanel {
         let strip = niri.strip(ws_id);
         let canvas = niri.is_canvas(ws_id);
         let canvas_windows = niri.canvas_windows(ws_id);
-        let ws_number = niri.visible_number(ws_id).map_or(ws.idx, |n| n.min(u8::MAX as usize) as u8);
+        let ws_number = niri.visible_number(ws_id).map_or(ws.idx.max(1), |n| n.min(u8::MAX as usize) as u8);
         let ws_focused = ws.is_focused;
         let apps = self.ctx.services.apps.state.read(cx).apps.clone();
         let rows: Vec<Row> = niri

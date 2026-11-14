@@ -40,11 +40,14 @@ pub struct CheckArgs {
     /// Keep the session root (logs) instead of removing it.
     #[arg(long)]
     pub keep: bool,
+    /// niri config replacing the built-in one (e.g. one with `workspace "scratch" { hidden }`).
+    #[arg(long)]
+    pub niri_config: Option<std::path::PathBuf>,
 }
 
 impl CheckArgs {
     pub fn defaults() -> Self {
-        Self { theme: "ash".into(), size: "1920x1080".into(), no_build: false, via: Via::Grim, keep: false }
+        Self { theme: "ash".into(), size: "1920x1080".into(), no_build: false, via: Via::Grim, keep: false, niri_config: None }
     }
 }
 
@@ -403,7 +406,7 @@ pub fn run(args: &CheckArgs) -> Result<bool> {
         harness::build_bins()?;
     }
     let first = themes[0];
-    let opts = StartOpts { size: (w, h), with_bus: false, theme: first, die_with_parent: true, niri_config: None };
+    let opts = StartOpts { size: (w, h), with_bus: false, theme: first, die_with_parent: true, niri_config: args.niri_config.clone() };
     let mut hs = Harness::new(&opts, args.via)?;
     let notes = util::notes_dir();
     std::fs::create_dir_all(&notes)?;

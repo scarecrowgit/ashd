@@ -32,7 +32,7 @@ impl BarEndPanel {
             Some(o) => niri.active_workspace(&o),
             None => niri.focused_workspace(),
         }?;
-        let n = niri.visible_number(ws.id).map_or(ws.idx, |n| n.min(u8::MAX as usize) as u8);
+        let n = niri.visible_number(ws.id).map_or(ws.idx.max(1), |n| n.min(u8::MAX as usize) as u8);
         Some((n, ws.name.clone(), niri.is_canvas(ws.id), ws.id))
     }
 
@@ -78,7 +78,8 @@ impl Panel for BarEndPanel {
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |_, _, cx| cx.notify()).detach();
         }
-        Self { ctx, state: BarEndState::default(), bounds: BoundsStore::default() }
+        let bounds = BoundsStore::new(&ctx);
+        Self { ctx, state: BarEndState::default(), bounds }
     }
 }
 

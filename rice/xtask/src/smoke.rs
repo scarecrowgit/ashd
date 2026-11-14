@@ -4,7 +4,9 @@
 //! Each step: run the CLI, classify the answer (ok / "not implemented yet" / failure),
 //! check the shell is alive and did not panic, verify the visible state change where the
 //! shell core guarantees one (modal open/closed, scratchpad surface, theme), screenshot.
-//! Panels are implemented in parallel: "no panel handles `x` yet" is reported, not failed.
+//! "no panel handles `x` yet" / "unavailable" / "no active media player" are reported as
+//! not-impl, not failed. `scratch hide|show` act on a client window (`$SMOKE_CLIENT`, else
+//! foot) and need the rice niri fork with a hidden scratch workspace (`--niri-config`).
 
 use std::{process::ExitCode, time::Duration};
 
@@ -38,11 +40,15 @@ pub struct SmokeArgs {
     /// Keep the session root (logs) instead of removing it.
     #[arg(long)]
     pub keep: bool,
+    /// niri config replacing the built-in one; the `scratch hide|show` steps need the rice
+    /// fork (`NIRI=`) and `workspace "scratch" { hidden }` in it.
+    #[arg(long)]
+    pub niri_config: Option<std::path::PathBuf>,
 }
 
 impl SmokeArgs {
     pub fn defaults() -> Self {
-        Self { size: "1920x1080".into(), no_build: false, via: Via::Grim, include_lock: false, skip: vec![], keep: false }
+        Self { size: "1920x1080".into(), no_build: false, via: Via::Grim, include_lock: false, skip: vec![], keep: false, niri_config: None }
     }
 }
 
@@ -118,6 +124,23 @@ fn steps() -> Vec<Step> {
         step("theme-set-moss", &["theme", "set", "moss", "--no-reload"], ThemeIs(ThemeName::Moss), 900),
         step("theme-set-dusk", &["theme", "set", "dusk", "--no-reload"], ThemeIs(ThemeName::Dusk), 900),
         step("theme-set-ash", &["theme", "set", "ash", "--no-reload"], ThemeIs(ThemeName::Ash), 900),
+        // popups and overlays added after M1
+        step("calendar", &["calendar"], ModalOpen, 500),
+        step("dismiss-7", &["dismiss"], ModalClosed, 300),
+        step("media", &["media"], ModalOpen, 500),
+        step("media-play-pause", &["media", "play-pause"], Nothing, 200),
+        step("dismiss-8", &["dismiss"], ModalClosed, 300),
+        step("theme-pick", &["theme", "pick"], ModalOpen, 700),
+        step("dismiss-9", &["dismiss"], ModalClosed, 300),
+        step("screenshot-region", &["screenshot", "--region"], ModalOpen, 900),
+        step("dismiss-10", &["dismiss"], ModalClosed, 400),
+        // Opens the overlay in "Record"; nothing records until a region is confirmed.
+        step("record-toggle", &["record", "toggle"], ModalOpen, 900),
+        step("dismiss-11", &["dismiss"], ModalClosed, 400),
+        // hide / show the client window started before the steps (rice fork + a
+        // `workspace "scratch" { hidden }` niri config)
+        step("scratch-hide", &["scratch", "hide"], Nothing, 500),
+        step("scratch-show", &["scratch", "show"], Nothing, 500),
         step("app-quit", &["app", "quit"], Nothing, 200),
         step("dismiss-idle", &["dismiss"], ModalClosed, 200),
     ]
@@ -165,7 +188,11 @@ pub fn classify(o: &RiceOut) -> Outcome {
 
 /// The documented "nothing handles this yet / service absent on this machine" answers.
 pub fn is_not_implemented(e: &str) -> bool {
-    e.contains("no panel handles") || e.contains("not implemented") || e.contains("unavailable")
+    e.contains("no panel handles")
+        || e.contains("not implemented")
+        || e.contains("unavailable")
+        // nothing to control in the nested session (no MPRIS player)
+        || e.contains("no active media player")
 }
 
 struct Row {
@@ -207,7 +234,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     if !args.no_build {
         harness::build_bins()?;
     }
-    let opts = StartOpts { size: (w, h), with_bus: true, theme: ThemeName::Ash, die_with_parent: true, niri_config: None };
+    let opts = StartOpts { size: (w, h), with_bus: true, theme: ThemeName::Ash, die_with_parent: true, niri_config: args.niri_config.clone() };
     let mut hs = Harness::new(&opts, args.via)?;
     let notes = util::notes_dir();
     std::fs::create_dir_all(&notes)?;
@@ -230,6 +257,11 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     let first = hs.status().ok();
     let mut theme_now = first.as_ref().map(|s| s.theme).unwrap_or(ThemeName::Ash);
     let mut scratch_now = first.as_ref().is_some_and(|s| surfaces_of(s, "scratchpad") > 0);
+    // A plain client window for `scratch hide|show` (and `app quit`).
+    let client = start_client(&hs);
+    if client.is_some() {
+        util::sleep_ms(1500);
+    }
     let mut all_steps = steps();
     if args.include_lock {
         all_steps.push(step("lock", &["lock"], After::Nothing, 800));
@@ -239,6 +271,11 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
         let cmd = format!("rice {}", s.args.join(" "));
         if args.skip.iter().any(|k| k == s.name) {
             rows.push(Row { name: s.name.into(), cmd, outcome: Outcome::Skipped("--skip".into()), note: String::new(), alive: true });
+            continue;
+        }
+        if client.is_none() && matches!(s.name, "scratch-hide" | "scratch-show") {
+            let why = "no client window ($SMOKE_CLIENT or foot in PATH)".into();
+            rows.push(Row { name: s.name.into(), cmd, outcome: Outcome::Skipped(why), note: String::new(), alive: true });
             continue;
         }
         if dead {
@@ -356,6 +393,24 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     Ok(failed == 0 && final_panics == 0)
 }
 
+/// A plain Wayland client window inside the session (`$SMOKE_CLIENT`, else `foot` from
+/// `PATH`); torn down with the session.
+fn start_client(hs: &Harness) -> Option<std::process::Child> {
+    let bin = std::env::var_os("SMOKE_CLIENT").map(std::path::PathBuf::from).or_else(|| util::find_in_path("foot"))?;
+    let mut c = hs.session.command(&bin);
+    c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    match c.spawn() {
+        Ok(child) => {
+            println!("smoke: client window {}", bin.display());
+            Some(child)
+        }
+        Err(e) => {
+            println!("smoke: cannot start {}: {e}", bin.display());
+            None
+        }
+    }
+}
+
 fn print_table(rows: &[Row]) {
     let wn = rows.iter().map(|r| r.name.len()).max().unwrap_or(4).max(4);
     let wc = rows.iter().map(|r| r.cmd.len()).max().unwrap_or(7).max(7);
@@ -407,6 +462,8 @@ mod tests {
             "clipboard", "cheatsheet", "osd volume +5", "osd volume mute", "osd mic-mute", "osd brightness +5",
             "scratch toggle", "scratch close", "scratch open", "canvas toggle", "canvas zoom-in", "canvas zoom-out",
             "canvas fit", "canvas home", "theme get", "theme cycle --no-reload", "dismiss", "app quit",
+            "calendar", "media", "media play-pause", "theme pick", "screenshot --region", "record toggle",
+            "scratch hide", "scratch show",
         ] {
             assert!(all.iter().any(|a| a == needle), "no smoke step for `rice {needle}`");
         }

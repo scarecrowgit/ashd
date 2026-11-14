@@ -484,6 +484,14 @@ mod tests {
         let v = rail_workspaces(&n, "DP-1");
         assert_eq!(v.iter().map(|w| (w.id, w.idx)).collect::<Vec<_>>(), vec![(1, 1), (2, 2)]);
         assert_eq!(trailing_empty(&n, "DP-1"), Some(3));
+
+        // The current fork: hidden workspaces have idx 0, the rest their visual index.
+        let mut scratch = ws(4, 0, false);
+        scratch.is_hidden = true;
+        n.apply(Event::WorkspacesChanged { workspaces: vec![scratch, ws(1, 1, true), ws(2, 2, false), ws(3, 3, false)] });
+        let v = rail_workspaces(&n, "DP-1");
+        assert_eq!(v.iter().map(|w| (w.id, w.idx)).collect::<Vec<_>>(), vec![(1, 1), (2, 2)]);
+        assert_eq!(trailing_empty(&n, "DP-1"), Some(3));
     }
 
     #[test]

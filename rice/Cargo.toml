@@ -1,7 +1,7 @@
-# rice — desktop shell workspace. See ARCHITECTURE.md (the contract) and
+# rice — desktop shell workspace. See ARCHITECTURE.md (how it is built) and
 # ../docs/GPUI-NOTES.md (why gpui is pinned the way it is).
 #
-# OWNERSHIP: only the integrator edits this file and Cargo.lock. Crate agents may use any
+# Only the integrator edits this file and Cargo.lock. Crates may use any
 # dependency listed in [workspace.dependencies] (`foo.workspace = true` in their own
 # crate's Cargo.toml) but must not add new ones here.
 
@@ -15,17 +15,17 @@ members = [
     "crates/rice-shell-core",
     "crates/rice-shell",
     "crates/rice-cli",
+    "crates/rice-theme",
     "crates/rice-gfx",
     "crates/rice-lockui",
     "crates/rice-lock",
     "crates/rice-greeter",
-    # M1 services
+    # services (no GPUI)
     "crates/services/apps",
     "crates/services/notifications",
     "crates/services/audio",
     "crates/services/logind",
     "crates/services/sysinfo",
-    # later services (stubs)
     "crates/services/mpris",
     "crates/services/upower",
     "crates/services/network",
@@ -36,7 +36,7 @@ members = [
     "crates/services/brightness",
     "crates/services/polkit",
     "crates/services/tray",
-    # M1 panels
+    # panels (GPUI)
     "crates/panels/rail",
     "crates/panels/bar",
     "crates/panels/dock",
@@ -45,7 +45,6 @@ members = [
     "crates/panels/osd",
     "crates/panels/quick_settings",
     "crates/panels/session",
-    # later panels (stubs)
     "crates/panels/scratchpad",
     "crates/panels/strip_header",
     "crates/panels/canvas_hud",
@@ -62,7 +61,8 @@ members = [
     "vendor/niri-ipc",
     "xtask",
 ]
-default-members = ["crates/rice-shell", "crates/rice-cli", "crates/rice-lock"]
+# = what packages/rice builds (`-p rice-shell -p rice-cli -p rice-lock -p rice-greeter`).
+default-members = ["crates/rice-shell", "crates/rice-cli", "crates/rice-lock", "crates/rice-greeter"]
 
 [workspace.package]
 version = "0.1.0"
@@ -88,6 +88,7 @@ rice-tokens = { path = "crates/rice-tokens" }
 rice-ui = { path = "crates/rice-ui" }
 rice-ipc = { path = "crates/rice-ipc" }
 rice-niri = { path = "crates/rice-niri" }
+rice-theme = { path = "crates/rice-theme" }
 rice-shell-core = { path = "crates/rice-shell-core" }
 rice-gfx = { path = "crates/rice-gfx" }
 rice-lockui = { path = "crates/rice-lockui" }

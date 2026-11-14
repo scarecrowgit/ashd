@@ -143,11 +143,12 @@ impl NiriState {
         v
     }
 
-    /// Every workspace of `output` (hidden ones too), in `idx` order.
+    /// Every workspace of `output`: the visible ones in `idx` order, then the hidden ones
+    /// (the rice fork gives hidden workspaces `idx` 0; older forks numbered them in line).
     pub fn workspaces_on_including_hidden(&self, output: &str) -> Vec<&Workspace> {
         let mut v: Vec<_> =
             self.workspaces.values().filter(|w| w.output.as_deref() == Some(output)).collect();
-        v.sort_by_key(|w| w.idx);
+        v.sort_by_key(|w| (w.is_hidden, w.idx));
         v
     }
 
@@ -158,17 +159,18 @@ impl NiriState {
         v
     }
 
-    /// All workspaces (hidden ones too) sorted by (output, idx).
+    /// All workspaces sorted by (output, hidden last, idx).
     pub fn workspaces_sorted_including_hidden(&self) -> Vec<&Workspace> {
         let mut v: Vec<_> = self.workspaces.values().collect();
-        v.sort_by(|a, b| a.output.cmp(&b.output).then(a.idx.cmp(&b.idx)));
+        v.sort_by(|a, b| a.output.cmp(&b.output).then((a.is_hidden, a.idx).cmp(&(b.is_hidden, b.idx))));
         v
     }
 
     /// The number to show for workspace `id`: its 1-based position among the visible
-    /// workspaces of its output. niri's `idx` counts hidden (scratchpad) workspaces too, so
-    /// it is not what the user sees (the binds render `focus-workspace N+1` past the
-    /// scratch workspace). `None` for hidden or unknown workspaces.
+    /// workspaces of its output — never 0. Computed from the sorted visible list so it is right
+    /// with every niri: a stock one (no hidden workspaces), the current fork (`idx` is the
+    /// visual index, 0 for hidden ones) and older forks that counted hidden ones in `idx`.
+    /// `None` for hidden or unknown workspaces.
     pub fn visible_number(&self, id: u64) -> Option<usize> {
         let ws = self.workspaces.get(&id).filter(|w| !w.is_hidden)?;
         let mut v: Vec<_> =
@@ -734,13 +736,32 @@ pub(crate) mod tests {
         assert_eq!(s.visible_number(3), Some(1), "numbered per output");
         assert_eq!(s.visible_number(4), None);
         assert_eq!(s.visible_number(404), None);
+
+        // The current fork: visible workspaces carry their visual index, hidden ones idx 0.
+        let mut all: Vec<_> = s.workspaces.values().cloned().collect();
+        for w in &mut all {
+            match w.id {
+                4 => w.idx = 0,
+                1 => w.idx = 1,
+                2 => w.idx = 2,
+                _ => {}
+            }
+        }
+        s.apply(Event::WorkspacesChanged { workspaces: all });
+        assert_eq!((s.visible_number(1), s.visible_number(2), s.visible_number(4)), (Some(1), Some(2), None));
+        assert_eq!(
+            s.workspaces_on_including_hidden("DP-1").iter().map(|w| w.id).collect::<Vec<_>>(),
+            vec![1, 2, 4],
+            "hidden (idx 0) last, not first"
+        );
+        assert_eq!(s.workspaces_sorted_including_hidden().iter().map(|w| w.id).collect::<Vec<_>>(), vec![1, 2, 4, 3]);
     }
 
     /// A newer compositor's workspace/window JSON with the fork fields, and an old one
     /// without them, both parse; the old one is plain Strip.
     #[test]
     fn fork_fields_parse_with_and_without() {
-        let new = r#"{"WorkspacesChanged":{"workspaces":[{"id":3,"idx":1,"name":"scratch","output":"winit","is_urgent":false,"is_active":false,"is_focused":false,"active_window_id":null,"mode":"Canvas","is_hidden":true}]}}"#;
+        let new = r#"{"WorkspacesChanged":{"workspaces":[{"id":3,"idx":0,"name":"scratch","output":"winit","is_urgent":false,"is_active":false,"is_focused":false,"active_window_id":null,"mode":"Canvas","is_hidden":true}]}}"#;
         let old = r#"{"WorkspacesChanged":{"workspaces":[{"id":3,"idx":1,"name":null,"output":"winit","is_urgent":false,"is_active":true,"is_focused":true,"active_window_id":null}]}}"#;
         let mut s = NiriState::default();
         s.apply(serde_json::from_str(new).unwrap());

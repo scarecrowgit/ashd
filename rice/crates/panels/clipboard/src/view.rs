@@ -21,10 +21,12 @@ use crate::{
     model::{Filter, MAX_VISIBLE, age_label, counts, fit, human_size, meta_line, row_text},
 };
 
-const PANEL_W: f32 = 860.0;
+use rice_tokens::metrics::CLIPBOARD_W as PANEL_W;
 const HEADER_H: f32 = 50.0;
 const BODY_H: f32 = 380.0;
 const FOOTER_H: f32 = 36.0;
+// The panel height the shared metric promises.
+const _: () = assert!(HEADER_H + BODY_H + FOOTER_H == rice_tokens::metrics::CLIPBOARD_H);
 const PANE_W: f32 = 320.0;
 const ROW_H: f32 = 36.0;
 /// The thumbnail box (inside its 1 px border).

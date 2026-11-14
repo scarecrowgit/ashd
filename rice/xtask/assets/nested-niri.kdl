@@ -1,4 +1,4 @@
-// niri config for the headless nested test session (xtask/scripts/nested-session.sh).
+// niri config for the headless nested test session (`cargo xtask nested`).
 // Ash-like layout so screenshots resemble the real desktop; no spawn-at-startup.
 input {
     keyboard {

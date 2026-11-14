@@ -75,6 +75,7 @@ pub struct QuickSettingsPanel {
 impl Panel for QuickSettingsPanel {
     const ID: PanelId = PanelId("quick-settings");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const ANCHORS: &'static [&'static str] = &[rice_shell_core::anchors::names::NETWORK, rice_shell_core::anchors::names::VOLUME];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.audio.state, |_, _, cx| cx.notify()).detach();
@@ -449,7 +450,8 @@ impl Render for QuickSettingsPanel {
         let shell = self.ctx.shell.clone();
         card = card.child(themes::theme_row(
             current_theme,
-            move |name, cx| themes::select_theme(&shell, name, cx),
+            themes::select_theme,
+            move |cx| themes::open_switcher(&shell, cx),
             cx,
         ));
 

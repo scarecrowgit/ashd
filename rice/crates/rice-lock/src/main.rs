@@ -97,7 +97,7 @@ fn main() -> ExitCode {
     if !nested() {
         eprintln!(
             "rice-lock: debug build refuses to start without RICE_NESTED=1 (run it only inside the nested \
-             test session, xtask/scripts/nested-session.sh — never on a live desktop)"
+             test session, `cargo xtask nested` — never on a live desktop)"
         );
         return ExitCode::from(2);
     }

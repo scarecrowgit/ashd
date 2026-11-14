@@ -164,15 +164,16 @@ impl Icons {
                 Icon::embedded($n, include_str!(concat!("../../../assets/icons/", $n, ".svg")))
             };
         }
-        // The glyphs det-07 uses: field = pin, footer = wifi/bat/vol, buttons = pause/act/minus.
+        // The icon set's real glyphs (det-07 drew placeholders: pin, pause, activity, minus):
+        // field = lock, footer = wifi/bat/vol, buttons = moon (suspend) / reboot / power.
         Self {
-            field: icon!("pin"),
+            field: icon!("lock"),
             battery: icon!("bat"),
             wifi: icon!("wifi"),
             volume: icon!("vol"),
-            suspend: icon!("pause"),
-            reboot: icon!("act"),
-            power_off: icon!("minus"),
+            suspend: icon!("moon"),
+            reboot: icon!("reboot"),
+            power_off: icon!("power"),
         }
     }
 }

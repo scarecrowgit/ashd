@@ -17,6 +17,7 @@ path = "src/main.rs"
 rice-ipc.workspace = true
 rice-tokens.workspace = true
 rice-niri.workspace = true
+rice-theme.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 clap_complete.workspace = true

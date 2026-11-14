@@ -84,6 +84,11 @@ pub trait Panel: Render + Sized + 'static {
     const ID: PanelId;
     const PLACEMENT: Placement;
 
+    /// Modal popups: named anchors (`crate::anchors::names`) this panel grows from when it
+    /// is opened without an explicit anchor (keybind, `rice …`); the first one a frame
+    /// panel published on the target display wins. Panels keep honouring an explicit anchor.
+    const ANCHORS: &'static [&'static str] = &[];
+
     /// Build the panel. No `Window` here: modal panels are created at startup before any
     /// overlay window exists. Subscribe to what you render:
     /// `cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();`
@@ -117,6 +122,8 @@ pub trait Panel: Render + Sized + 'static {
 pub struct PanelInstance {
     pub id: PanelId,
     pub placement: Placement,
+    /// [`Panel::ANCHORS`].
+    pub anchors: &'static [&'static str],
     pub view: AnyView,
     pub(crate) vtable: Rc<dyn PanelVTable>,
     pub(crate) entity: Rc<dyn Any>,
@@ -190,6 +197,7 @@ impl PanelRegistry {
             PanelInstance {
                 id: P::ID,
                 placement: P::PLACEMENT,
+                anchors: P::ANCHORS,
                 view: entity.clone().into(),
                 vtable: Rc::new(VTable::<P>(std::marker::PhantomData)),
                 entity: Rc::new(entity),

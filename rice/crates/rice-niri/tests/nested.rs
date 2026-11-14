@@ -2,9 +2,9 @@
 //!
 //! ```sh
 //! nix-shell rice/shell.nix
-//! root=$(rice/xtask/scripts/nested-session.sh start 1920x1080); source "$root/env"
-//! cd rice && cargo test -p rice-niri --test nested -- --ignored
-//! rice/xtask/scripts/nested-session.sh stop "$root"
+//! cd rice && root=$(cargo xtask nested start); source "$root/env"
+//! cargo test -p rice-niri --test nested -- --ignored
+//! cargo xtask nested stop "$root"
 //! ```
 //! Ignored by default; refuses to run unless `$NIRI_SOCKET` lives in a `rice-nested.*`
 //! directory.

@@ -31,8 +31,8 @@ use rice_svc_mpris::{MprisState, Player, PlaybackStatus};
 use rice_tokens::{LayoutVariant, metrics, motion};
 use rice_ui::{Icon, anim, icon, label, theme};
 
-/// Card width: the mockup's 340 (`metrics::MEDIA_W` says 360 — see the report).
-const CARD_W: f32 = 340.0;
+// Card width (det-11: 340): the shared metric.
+use rice_tokens::metrics::MEDIA_W as CARD_W;
 /// Queue rows shown ("up next", starting at the current track).
 const QUEUE_ROWS: usize = 5;
 
@@ -53,6 +53,7 @@ pub struct MediaPanel {
 impl Panel for MediaPanel {
     const ID: PanelId = PanelId("media");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const ANCHORS: &'static [&'static str] = &[rice_shell_core::anchors::names::MEDIA, rice_shell_core::anchors::names::CLOCK];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.mpris.state, |_, _, cx| cx.notify()).detach();

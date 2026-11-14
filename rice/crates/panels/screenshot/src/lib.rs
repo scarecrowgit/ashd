@@ -53,8 +53,6 @@ const STILL_TIMEOUT: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(180);
 /// Result toasts stay up this long (errors a bit longer so they can be read).
 const TOAST_HOLD: Duration = Duration::from_millis(2000);
-/// How long after asking niri for a capture its notification is swallowed.
-const NIRI_NOTE_WINDOW: Duration = Duration::from_secs(6);
 const TOAST_HOLD_ERROR: Duration = Duration::from_millis(5000);
 
 /// Mode, Shot / Record and delay survive from one use of the overlay to the next.
@@ -120,9 +118,6 @@ pub struct ScreenshotPanel {
     rec_tick: Option<Task<()>>,
     toast_task: Option<Task<()>>,
     toast_seq: u64,
-    /// Until then niri's own "Screenshot captured" notification (it announces every
-    /// capture we ask it for) is dismissed on arrival.
-    quiet_until: Option<Instant>,
 }
 
 impl Panel for ScreenshotPanel {
@@ -135,14 +130,6 @@ impl Panel for ScreenshotPanel {
         cx.subscribe(&hud, |this: &mut Self, _, ev: &HudEvent, cx| match ev {
             HudEvent::StopRecording => this.stop_recording(cx),
             HudEvent::CancelCountdown => this.cancel_pending(cx),
-        })
-        .detach();
-        cx.observe(&ctx.services.notifications.state, |this: &mut Self, state, cx| {
-            if this.quiet_until.is_some_and(|t| t > Instant::now()) {
-                for n in state.read(cx).notifications.iter().filter(|n| n.app_name == "niri" && n.summary.starts_with("Screenshot")) {
-                    this.ctx.services.notifications.handle.dismiss(n.id);
-                }
-            }
         })
         .detach();
         // Which recorder is installed is looked up off the main thread (it stats PATH).
@@ -165,7 +152,6 @@ impl Panel for ScreenshotPanel {
             rec_tick: None,
             toast_task: None,
             toast_seq: 0,
-            quiet_until: None,
         }
     }
 
@@ -217,10 +203,6 @@ impl Panel for ScreenshotPanel {
 }
 
 impl ScreenshotPanel {
-    fn expect_niri_note(&mut self) {
-        self.quiet_until = Some(Instant::now() + NIRI_NOTE_WINDOW);
-    }
-
     fn modal_open(&self, cx: &gpui::App) -> bool {
         self.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID)
     }
@@ -295,7 +277,6 @@ impl ScreenshotPanel {
         let windows_unavailable =
             windows.is_empty() && active_ws.is_some_and(|ws| niri.windows.values().any(|w| w.workspace_id == Some(ws)));
         self.clear_toast(cx);
-        self.expect_niri_note();
         let handle = self.ctx.niri_handle.clone();
         let id = display.id;
         self.capturing = Some(cx.spawn(async move |this, cx| {
@@ -490,9 +471,6 @@ impl ScreenshotPanel {
             }
             if secs > 0 || record || job.window_fallback {
                 cx.background_executor().timer(SETTLE).await;
-            }
-            if (job.window_fallback || (!record && secs > 0)) && this.update(cx, |this, _| this.expect_niri_note()).is_err() {
-                return;
             }
             let fresh = if job.window_fallback {
                 Some(take_window_still(&handle, cx).await)
@@ -727,12 +705,27 @@ fn human_size(bytes: u64) -> String {
 
 /// Ask niri for a still of the focused output (no pointer) and wait for the file.
 async fn take_still(handle: &NiriHandle, cx: &AsyncApp) -> Result<Still, String> {
-    grab(handle, cx, |path| Action::ScreenshotScreen { write_to_disk: true, show_pointer: false, path: Some(path) }).await
+    // Internal stills: never on the clipboard, no niri notification (rice fork fields).
+    grab(handle, cx, |path| Action::ScreenshotScreen {
+        write_to_disk: true,
+        show_pointer: false,
+        path: Some(path),
+        copy_to_clipboard: false,
+        notify: false,
+    })
+    .await
 }
 
 /// The focused window on its own (niri renders just that window).
 async fn take_window_still(handle: &NiriHandle, cx: &AsyncApp) -> Result<Still, String> {
-    grab(handle, cx, |path| Action::ScreenshotWindow { id: None, write_to_disk: true, show_pointer: false, path: Some(path) })
+    grab(handle, cx, |path| Action::ScreenshotWindow {
+        id: None,
+        write_to_disk: true,
+        show_pointer: false,
+        path: Some(path),
+        copy_to_clipboard: false,
+        notify: false,
+    })
         .await
 }
 

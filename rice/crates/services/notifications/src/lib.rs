@@ -29,6 +29,9 @@ use async_channel::{Receiver, Sender};
 /// Toast lifetime when the app does not ask for one (the timer bar of det-05).
 pub const DEFAULT_TIMEOUT_MS: u32 = 6000;
 
+/// [`LocalNotification::icon`] prefix of a rice glyph name.
+pub const RICE_ICON_PREFIX: &str = "rice:";
+
 /// Advertise the `inline-reply` capability. Off: the toasts live on a passive layer
 /// surface that cannot take keyboard input, so a reply field there would be a lie. Turn it
 /// on once the notification centre (a modal, keyboard exclusive) hosts the reply field;
@@ -149,8 +152,64 @@ pub enum CloseReason {
     Undefined = 4,
 }
 
+/// A notification the shell itself raises (network link events, …): the same store, toast
+/// path and history as a D-Bus `Notify`, without the bus round trip. Works with no session
+/// bus at all.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LocalNotification {
+    /// Header of the toast (`network`).
+    pub app_name: String,
+    pub summary: String,
+    /// Plain text.
+    pub body: String,
+    /// An icon-theme name, a file path, or `rice:<name>` for a rice glyph (`rice:ethernet`;
+    /// stored as `NotificationImage::Name(name)`, never looked up in the icon theme).
+    pub icon: Option<String>,
+    pub urgency: Urgency,
+    /// `None`: [`DEFAULT_TIMEOUT_MS`]; `Some(ZERO)`: until dismissed.
+    pub timeout: Option<Duration>,
+    /// Buttons (no `default`: there is no app to send `ActionInvoked` to).
+    pub actions: Vec<Action>,
+    /// Freedesktop category (`network.connected`, `network.disconnected`, `network.error`).
+    pub category: Option<String>,
+    /// Replace the previous local notification with this tag (one network toast, not a
+    /// stack of them).
+    pub tag: Option<String>,
+}
+
+impl LocalNotification {
+    fn into_request(self) -> (core::NewNotification, image::ImageSpec) {
+        let spec = image::ImageSpec {
+            app_icon: self.icon.clone().unwrap_or_default(),
+            app_name: self.app_name.clone(),
+            ..Default::default()
+        };
+        let req = core::NewNotification {
+            app_name: self.app_name,
+            replaces_id: 0,
+            summary: self.summary,
+            body: self.body,
+            actions: self.actions,
+            urgency: self.urgency,
+            image: None,
+            category: self.category,
+            desktop_entry: None,
+            expire_timeout_ms: self.timeout.map(|d| d.as_millis().min(u32::MAX as u128) as u32),
+            resident: false,
+            transient: false,
+            progress: None,
+            reply_placeholder: None,
+            sync_tag: self.tag,
+            received: chrono::Local::now(),
+        };
+        (req, spec)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
+    /// [`Handle::post`].
+    Post(Box<LocalNotification>),
     Dismiss(u32, CloseReason),
     DismissAll,
     InvokeAction { id: u32, key: String },
@@ -190,6 +249,10 @@ impl Handle {
     pub fn set_dnd(&self, on: bool) {
         self.send(Command::SetDnd(on));
     }
+    /// Raise a shell-originated notification (toast + history), no D-Bus involved.
+    pub fn post(&self, n: LocalNotification) {
+        self.send(Command::Post(Box::new(n)));
+    }
     pub fn disconnected() -> Self {
         Self { tx: async_channel::bounded(1).0 }
     }
@@ -216,7 +279,19 @@ async fn run(commands: Receiver<Command>, state: Sender<NotificationsState>, add
     shared.publish();
     let conn_task = smol::spawn(bus::manage(shared.clone(), address));
     while let Ok(cmd) = commands.recv().await {
+        if let Command::Post(n) = cmd {
+            let (mut req, spec) = n.into_request();
+            req.image = match spec.app_icon.strip_prefix(RICE_ICON_PREFIX) {
+                // a rice glyph: never looked up in the icon theme
+                Some(name) => Some(NotificationImage::Name(name.to_string())),
+                None => smol::unblock(move || image::resolve(spec)).await,
+            };
+            let events = shared.mutate(|c| local_notify(c, req));
+            shared.emit(events).await;
+            continue;
+        }
         let events = shared.mutate(|c| match cmd {
+            Command::Post(_) => unreachable!("handled above"),
             Command::Dismiss(id, reason) => c.close(id, reason),
             Command::DismissAll => c.dismiss_all(),
             Command::InvokeAction { id, key } => c.invoke(id, &key),
@@ -229,6 +304,12 @@ async fn run(commands: Receiver<Command>, state: Sender<NotificationsState>, add
         shared.emit(events).await;
     }
     conn_task.cancel().await;
+}
+
+/// Store a local notification: replaces the previous one with the same tag from the same
+/// "app" (D-Bus notifications never share a tag with it: theirs come with their app name).
+fn local_notify(c: &mut core::Core, req: core::NewNotification) -> Vec<core::Event> {
+    c.notify(req).1
 }
 
 #[cfg(test)]
@@ -286,5 +367,50 @@ mod tests {
         let keys: Vec<_> = n(Urgency::Normal, None).button_actions().map(|a| a.key.clone()).collect();
         assert_eq!(keys, ["snooze"]);
         assert!(n(Urgency::Normal, None).has_default_action());
+    }
+
+    /// No bus at all (an address nobody listens on): local posts still reach the state,
+    /// and a tagged post replaces the previous one.
+    #[test]
+    fn local_posts_need_no_bus_and_replace_by_tag() {
+        let (handle, rx) = start_at(Some("unix:path=/nonexistent/rice-test-bus".into()));
+        let wait = |pred: &dyn Fn(&NotificationsState) -> bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                let s = smol::block_on(async {
+                    futures_lite::future::or(async { rx.recv().await.ok() }, async {
+                        smol::Timer::after(Duration::from_millis(200)).await;
+                        None
+                    })
+                    .await
+                });
+                if let Some(s) = s
+                    && pred(&s)
+                {
+                    return s;
+                }
+                assert!(std::time::Instant::now() < deadline, "timed out");
+            }
+        };
+        let post = |summary: &str| LocalNotification {
+            app_name: "network".into(),
+            summary: summary.into(),
+            body: "enp5s0".into(),
+            icon: Some("rice:ethernet".into()),
+            category: Some("network.connected".into()),
+            tag: Some("link".into()),
+            ..Default::default()
+        };
+        handle.post(post("Ethernet connected"));
+        let s = wait(&|s| !s.notifications.is_empty());
+        let first = s.notifications[0].clone();
+        assert_eq!((first.app_name.as_str(), first.summary.as_str()), ("network", "Ethernet connected"));
+        assert_eq!(first.category.as_deref(), Some("network.connected"));
+        assert_eq!(first.timeout(), Some(Duration::from_millis(DEFAULT_TIMEOUT_MS.into())));
+        handle.post(post("Ethernet cable unplugged"));
+        let s = wait(&|s| s.notifications.iter().any(|n| n.summary == "Ethernet cable unplugged"));
+        assert_eq!(s.notifications.len(), 1, "the tag replaced the first one");
+        assert_eq!(s.notifications[0].id, first.id);
+        assert!(s.notifications[0].seq > first.seq, "a replacement toasts again");
     }
 }

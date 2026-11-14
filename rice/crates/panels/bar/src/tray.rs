@@ -65,6 +65,53 @@ pub fn plan(statuses: &[Status], width: f32) -> Plan {
     Plan { shown, hidden }
 }
 
+/// How the now-playing control ([`crate::nowplaying`]) fits next to the tray.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MediaFit {
+    /// No active player: no control.
+    None,
+    /// Only the music glyph (no room for a title).
+    Glyph,
+    /// Glyph + title, the title at most this wide (ellipsised).
+    Title(f32),
+}
+
+/// [`plan`] for the whole area the tray shares with the now-playing control. The control's
+/// glyph always shows while a player is active; the tray gets the rest by [`plan`]; the
+/// title takes what the tray leaves, and goes first when space runs out (title → glyph
+/// only → then tray icons move behind the chevron).
+#[derive(Debug, PartialEq)]
+pub struct RowPlan {
+    pub tray: Plan,
+    pub media: MediaFit,
+}
+
+/// Width the tray's drawn icons (+ chevron) take for `plan`.
+fn tray_used(p: &Plan) -> f32 {
+    let icons = p.shown.len() as f32;
+    let mut w = icons * geom::TRAY_BOX + (icons - 1.0).max(0.0) * geom::TRAY_GAP;
+    if !p.hidden.is_empty() {
+        w += geom::TRAY_CHEVRON_W + if icons > 0.0 { geom::TRAY_GAP } else { 0.0 };
+    }
+    w
+}
+
+pub fn plan_row(statuses: &[Status], width: f32, media: bool) -> RowPlan {
+    if !media {
+        return RowPlan { tray: plan(statuses, width), media: MediaFit::None };
+    }
+    let glyph = geom::NOW_PLAYING_GLYPH_W + geom::TRAY_GAP;
+    let tray = plan(statuses, width - glyph);
+    let used = tray_used(&tray);
+    let leftover = width - glyph - used - geom::NOW_PLAYING_TITLE_GAP;
+    let media = if leftover >= geom::NOW_PLAYING_TITLE_MIN {
+        MediaFit::Title(leftover.min(geom::NOW_PLAYING_TITLE_MAX))
+    } else {
+        MediaFit::Glyph
+    };
+    RowPlan { tray, media }
+}
+
 // ── shared UI state ───────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -406,7 +453,10 @@ impl BarPanel {
     /// The tray area, or `None` while there is nothing to show.
     pub(crate) fn tray_section(&mut self, t: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let items = self.ctx.services.tray.state.read(cx).items.clone();
-        if items.is_empty() {
+        // The now-playing control shares this area (and its width budget).
+        let media = self.has_now_playing(cx);
+        if items.is_empty() && !media {
+            self.bounds.forget("media", cx);
             return None;
         }
         let open_menu = self.ctx.shell.modal(cx).filter(|m| m.panel == ids::TRAY_MENU).and_then(|_| {
@@ -415,7 +465,9 @@ impl BarPanel {
         let flyout_open = self.ctx.shell.modal(cx).is_some_and(|m| m.panel == ids::TRAY_OVERFLOW);
         let width = self.tray.area_w.get().unwrap_or(geom::TRAY_INITIAL_W);
         let statuses: Vec<Status> = items.iter().map(|i| i.status).collect();
-        let plan = plan(&statuses, width);
+        let row = plan_row(&statuses, width, media);
+        let now_playing = self.now_playing(row.media, t, cx);
+        let plan = row.tray;
         *self.tray.hidden.borrow_mut() = plan.hidden.iter().map(|&i| items[i].id.clone()).collect();
 
         let buttons: Vec<Stateful<Div>> =
@@ -486,6 +538,7 @@ impl BarPanel {
             .flex()
             .items_center()
             .gap(px(geom::TRAY_GAP))
+            .children(now_playing)
             .children(buttons)
             .children(chevron)
             .child(measure);
@@ -616,5 +669,31 @@ mod tests {
             let chevron = if p.hidden.is_empty() { 0.0 } else { geom::TRAY_CHEVRON_W + if p.shown.is_empty() { 0.0 } else { geom::TRAY_GAP } };
             assert!(p.shown.is_empty() || drawn + chevron <= w + 0.001, "width {w}: {drawn} + {chevron}");
         }
+    }
+
+    #[test]
+    fn the_now_playing_title_shrinks_first_then_the_glyph_stays() {
+        let glyph = geom::NOW_PLAYING_GLYPH_W + geom::TRAY_GAP;
+        let title_room = geom::NOW_PLAYING_TITLE_GAP + geom::NOW_PLAYING_TITLE_MAX;
+        // Plenty of room: full title, every icon.
+        let r = plan_row(&[A, A], glyph + 2.0 * PITCH + title_room + 50.0, true);
+        assert_eq!(r.media, MediaFit::Title(geom::NOW_PLAYING_TITLE_MAX));
+        assert!(r.tray.hidden.is_empty());
+        // Less room: the title is cut, the icons stay.
+        let r = plan_row(&[A, A], glyph + 2.0 * PITCH + geom::NOW_PLAYING_TITLE_GAP + geom::NOW_PLAYING_TITLE_MIN + 5.0, true);
+        assert!(matches!(r.media, MediaFit::Title(w) if w < geom::NOW_PLAYING_TITLE_MAX));
+        assert!(r.tray.hidden.is_empty());
+        // Even less: glyph only, still every icon.
+        let r = plan_row(&[A, A], glyph + 2.0 * PITCH, true);
+        assert_eq!(r.media, MediaFit::Glyph);
+        assert!(r.tray.hidden.is_empty());
+        // Then the icons go behind the chevron; the glyph stays.
+        let r = plan_row(&[A, A], glyph + PITCH, true);
+        assert_eq!(r.media, MediaFit::Glyph);
+        assert!(!r.tray.hidden.is_empty());
+        // No player: the old plan, untouched.
+        assert_eq!(plan_row(&[A, A], 2.0 * PITCH, false), RowPlan { tray: plan(&[A, A], 2.0 * PITCH), media: MediaFit::None });
+        // Only a player, no tray: the title takes the area.
+        assert_eq!(plan_row(&[], 400.0, true).media, MediaFit::Title(geom::NOW_PLAYING_TITLE_MAX));
     }
 }

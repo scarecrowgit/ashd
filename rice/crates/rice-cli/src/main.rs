@@ -60,6 +60,7 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
             Ok(EXIT_OK)
         }
         Cmd::Sys { cmd } => sys_command(cmd),
+        Cmd::Fm { args } => Err(theme::exec_fm(&args)),
         Cmd::ClaudeRc => {
             for line in claude_rc::run(&std::env::current_dir().context("reading the current directory")?)? {
                 println!("{line}");

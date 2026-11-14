@@ -22,6 +22,7 @@ rice-svc-network.workspace = true
 rice-svc-bluetooth.workspace = true
 rice-tokens.workspace = true
 rice-niri.workspace = true
+rice-theme.workspace = true
 rustix.workspace = true
 tracing.workspace = true
 

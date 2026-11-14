@@ -153,6 +153,13 @@ pub enum Cmd {
         #[command(subcommand)]
         cmd: ThemeCmd,
     },
+    /// Launch fm, the file manager, in the current theme: `fm --theme <theme> ARGS…` (binary
+    /// from $RICE_FM_BIN or PATH; no `--theme` when fm is unchecked in `rice theme pick`).
+    Fm {
+        /// Passed to fm unchanged (after `--`).
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// NixOS helpers.
     Sys {
         #[command(subcommand)]
@@ -405,7 +412,7 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
         Cmd::Ping => Request::Ping,
         Cmd::Dismiss => Request::Dismiss,
         Cmd::QuitShell => Request::Quit,
-        Cmd::App { .. } | Cmd::Theme { .. } | Cmd::Sys { .. } | Cmd::ClaudeRc | Cmd::Completions { .. } => {
+        Cmd::App { .. } | Cmd::Theme { .. } | Cmd::Fm { .. } | Cmd::Sys { .. } | Cmd::ClaudeRc | Cmd::Completions { .. } => {
             return Ok(None);
         }
     }))

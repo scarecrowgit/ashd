@@ -1,6 +1,6 @@
 //! M0 GPUI spike: proves the layer-shell features rice needs on niri.
 //! Results: docs/GPUI-NOTES.md. Run ONLY inside the nested session
-//! (xtask/scripts/nested-session.sh), never on the live desktop.
+//! (`cargo xtask nested run -- …`), never on the live desktop.
 //!
 //! Driven by commands on stdin (one per line) so an external script can step through
 //! the items and take screenshots in between:

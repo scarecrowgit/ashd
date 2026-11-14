@@ -295,6 +295,11 @@ pub struct SurfaceRoot {
     /// drawn ("dock: hide on fullscreen"; niri also draws the top layer below fullscreen
     /// windows, so this mostly saves the dock's re-renders).
     pub(crate) fullscreen: bool,
+    /// Modal overlay only: the root focus target (key-ups must reach the root).
+    pub(crate) focus: Option<gpui::FocusHandle>,
+    /// Modal overlay only: closed, kept until the keys pressed in it are released
+    /// (`overlay.rs`, "key repeat across modal surfaces").
+    pub(crate) lingering: bool,
 }
 
 impl SurfaceRoot {
@@ -395,7 +400,7 @@ impl Render for SurfaceRoot {
                 .border_color(t.frame)
                 .when(floating, |d| d.border_1().rounded(t.radius_panel))
         };
-        match self.kind {
+        let el = match self.kind {
             SurfaceKind::Rail => frame(div()).when(!floating, |d| d.border_r_1()).flex().flex_col().children(self.slot(Slot::Rail)).into_any_element(),
             SurfaceKind::Scratchpad => frame(div())
                 .when(!floating, |d| d.border_l_1())
@@ -426,7 +431,9 @@ impl Render for SurfaceRoot {
                     )
                     .into_any_element()
             }
-        }
+        };
+        // Every surface: hover never outlives the pointer (see `pointer_exit_reset`).
+        div().size_full().relative().child(el).child(overlay::pointer_exit_reset())
     }
 }
 
@@ -486,6 +493,8 @@ pub(crate) fn open_surface(
                 hit: Default::default(),
                 size: Size::default(),
                 fullscreen: false,
+                focus: (kind == SurfaceKind::OverlayModal).then(|| cx.focus_handle()),
+                lingering: false,
             }
         })
     })?;
@@ -512,7 +521,7 @@ pub(crate) fn close_surface(shell: &Entity<Shell>, display: DisplayId, kind: Sur
 /// `remove_window` fails while the window is being dispatched to (a close triggered by
 /// its own event handler): retry at the end of the effect cycle so no layer surface is
 /// left behind.
-fn remove_window(h: WindowHandle<SurfaceRoot>, kind: SurfaceKind, attempt: u32, cx: &mut App) {
+pub(crate) fn remove_window(h: WindowHandle<SurfaceRoot>, kind: SurfaceKind, attempt: u32, cx: &mut App) {
     if h.update(cx, |_, window, _| window.remove_window()).is_ok() {
         return;
     }
@@ -545,6 +554,7 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
         shell.update(cx, |s, _| {
             s.displays.remove(&id);
         });
+        crate::anchors::forget_display(id, cx);
     }
     if shell.read(cx).shutting_down {
         return;

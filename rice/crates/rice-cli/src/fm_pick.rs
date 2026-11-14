@@ -27,14 +27,16 @@ pub fn fm_args(multiple: &str, directory: &str, save: &str, path: &str, outfile:
     args
 }
 
-/// Replace this process with `fm`. Only returns on failure.
+/// Replace this process with fm (like `rice fm`: `$RICE_FM_BIN` or `fm`, `--theme
+/// <current>` unless fm is unchecked in the theme switcher). Only returns on failure.
 pub fn exec(args: &[String], debug: bool) -> anyhow::Error {
+    let (bin, argv) = rice_theme::fm_command(args);
     if debug {
-        eprintln!("fm {}", args.iter().map(|a| shell_words(a)).collect::<Vec<_>>().join(" "));
+        eprintln!("{} {}", bin.to_string_lossy(), argv.iter().map(|a| shell_words(a)).collect::<Vec<_>>().join(" "));
     }
-    let err = Command::new("fm").args(args).exec();
+    let err = Command::new(&bin).args(&argv).exec();
     if err.kind() == std::io::ErrorKind::NotFound {
-        anyhow::anyhow!("`fm` not found in PATH")
+        anyhow::anyhow!("`{}` not found (set $RICE_FM_BIN or put fm in PATH)", bin.to_string_lossy())
     } else {
         anyhow::Error::new(err).context("running fm")
     }

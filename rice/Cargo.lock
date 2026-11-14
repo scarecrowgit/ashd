@@ -4775,6 +4775,7 @@ dependencies = [
  "pretty_assertions",
  "rice-ipc",
  "rice-niri",
+ "rice-theme",
  "rice-tokens",
  "serde_json",
  "tempfile",
@@ -4900,6 +4901,7 @@ dependencies = [
  "rice-niri",
  "rice-shell-core",
  "rice-svc-audio",
+ "rice-svc-mpris",
  "rice-svc-network",
  "rice-svc-sysinfo",
  "rice-svc-tray",
@@ -5096,6 +5098,7 @@ dependencies = [
  "rice-svc-logind",
  "rice-svc-network",
  "rice-svc-nightlight",
+ "rice-theme",
  "rice-tokens",
  "rice-ui",
  "rustix",
@@ -5199,6 +5202,7 @@ dependencies = [
  "rice-ipc",
  "rice-niri",
  "rice-shell-core",
+ "rice-theme",
  "rice-tokens",
  "rice-ui",
  "serde",
@@ -5510,6 +5514,18 @@ dependencies = [
 [[package]]
 name = "rice-svc-upower"
 version = "0.1.0"
+
+[[package]]
+name = "rice-theme"
+version = "0.1.0"
+dependencies = [
+ "nix",
+ "rice-niri",
+ "rice-tokens",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "rice-tokens"

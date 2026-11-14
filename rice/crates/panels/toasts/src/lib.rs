@@ -158,14 +158,39 @@ impl Panel for ToastsPanel {
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let seen = ctx.services.notifications.state.read(cx).last_seq;
         cx.observe(&ctx.services.notifications.state, |this, _, cx| this.on_state(cx)).detach();
+        // Opening / closing the notification centre hides / brings back the toasts.
+        if let Some(shell) = ctx.shell.entity() {
+            let mut was_open = false;
+            cx.observe(&shell, move |this: &mut Self, _, cx| {
+                let open = this.centre_open(cx);
+                if open != was_open {
+                    was_open = open;
+                    this.ctx.shell.refresh_overlays(cx);
+                    cx.notify();
+                }
+            })
+            .detach();
+        }
         Self {
             ctx,
             state: ToastsPanelState { queue: Queue::new(seen), images: HashMap::new(), timer: None },
         }
     }
 
-    fn is_live(&self, _cx: &gpui::App) -> bool {
-        !self.state.queue.is_empty()
+    fn is_live(&self, cx: &gpui::App) -> bool {
+        !self.state.queue.is_empty() && !self.centre_open(cx)
+    }
+}
+
+/// The notification centre (a modal): while it is open toasts stand aside — what they
+/// would show is in its list, and a passive surface created before the modal would be
+/// stacked *under* it (a critical toast half-hidden behind the centre). They come back
+/// (those that did not time out meanwhile) when it closes.
+const NOTIFICATION_CENTER: PanelId = PanelId("notification-center");
+
+impl ToastsPanel {
+    fn centre_open(&self, cx: &gpui::App) -> bool {
+        self.ctx.shell.modal(cx).is_some_and(|m| m.panel == NOTIFICATION_CENTER)
     }
 }
 
@@ -179,8 +204,24 @@ fn render_image(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<RenderImage>
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
-/// The glyph in the 32x32 box when the app sent no picture.
+/// Card width: the compact det-12 card for network notices, else the det-05 one.
+pub fn toast_width(category: Option<&str>) -> f32 {
+    if category.is_some_and(|c| c.starts_with("network")) { metrics::TOAST_COMPACT_W } else { metrics::TOAST_W }
+}
+
+/// Freedesktop `*.error` / `*.warning` categories get the warn frame (det-12 "no internet").
+pub fn is_warning(category: Option<&str>) -> bool {
+    category.is_some_and(|c| c.ends_with(".error") || c.ends_with(".warning"))
+}
+
+/// The glyph in the 32x32 box when the app sent no picture: a rice icon named by the
+/// notification (shell notices send `ethernet`, `wifi_off` …), else a guess.
 fn fallback_icon(t: &Toast) -> Icon {
+    if let Some(NotificationImage::Name(name)) = &t.n.image
+        && let Some(ic) = Icon::ALL.iter().copied().find(|ic| ic.path().strip_prefix("icons/").and_then(|p| p.strip_suffix(".svg")) == Some(name.as_str()))
+    {
+        return ic;
+    }
     let hay = format!(
         "{} {} {}",
         t.n.app_name.to_lowercase(),
@@ -220,8 +261,16 @@ impl ToastsPanel {
         let hovered = toast.hovered;
         let has_default = n.has_default_action();
 
+        // Shell notices (det-12): compact width, warn frame for `*.error` categories.
+        let warn = !critical && is_warning(n.category.as_deref());
         // 32x32 icon box
-        let tint = if critical { t.err } else { t.fg };
+        let tint = if critical {
+            t.err
+        } else if warn {
+            t.warn
+        } else {
+            t.fg
+        };
         let glyph = icon(fallback_icon(toast), 15.).text_color(tint).into_any_element();
         let picture = match &n.image {
             Some(NotificationImage::Path(p)) => Some(img(p.clone())),
@@ -381,10 +430,16 @@ impl ToastsPanel {
         let err = t.err;
         let card = div()
             .id(SharedString::from(format!("toast-card-{id}")))
-            .w(px(metrics::TOAST_W))
+            .w(px(toast_width(n.category.as_deref())))
             .bg(t.surface)
             .border_1()
-            .border_color(if critical { t.err } else { t.line })
+            .border_color(if critical {
+                t.err
+            } else if warn {
+                t.warn
+            } else {
+                t.line
+            })
             .rounded(t.radius_panel)
             .shadow(ring_base.clone())
             .overflow_hidden()
@@ -427,8 +482,9 @@ impl Render for ToastsPanel {
             rice_tokens::LayoutVariant::Floating => f32::from(t.gap),
             rice_tokens::LayoutVariant::Attached => 0.0,
         };
-        let shown: Vec<Toast> = self.state.queue.display().into_iter().cloned().collect();
-        let queued = self.state.queue.queued();
+        let shown: Vec<Toast> =
+            if self.centre_open(cx) { Vec::new() } else { self.state.queue.display().into_iter().cloned().collect() };
+        let queued = if self.centre_open(cx) { 0 } else { self.state.queue.queued() };
         let cards: Vec<_> = shown
             .iter()
             .map(|toast| {
@@ -475,7 +531,9 @@ impl Render for ToastsPanel {
                 .absolute()
                 .left(px(EDGE + margin))
                 .bottom(px(f32::from(t.bar_h) + margin + EDGE))
+                // the widest card; compact cards keep their own width (left-aligned)
                 .w(px(metrics::TOAST_W))
+                .items_start()
                 .flex()
                 .flex_col()
                 .gap(px(metrics::TOAST_GAP))

@@ -81,3 +81,15 @@ pub const TRAY_ROW_GAP: f32 = 8.0;
 /// A tooltip hides itself after this long even if the pointer never "left" (GPUI keeps the
 /// last position when the pointer exits a layer surface quickly).
 pub const TRAY_TOOLTIP_TTL_MS: u64 = 5000;
+
+/// Now-playing control in the tray area (not in the mockups; sized like a tray icon):
+/// a 24 high box, 14px music glyph, title (mono value size) after a 6px gap, at most
+/// 120 and at least 40 wide, otherwise glyph only.
+pub const NOW_PLAYING_GLYPH_W: f32 = TRAY_BOX;
+pub const NOW_PLAYING_ICON: f32 = STATUS_ICON;
+pub const NOW_PLAYING_TITLE_GAP: f32 = 6.0;
+pub const NOW_PLAYING_TITLE_MIN: f32 = 40.0;
+pub const NOW_PLAYING_TITLE_MAX: f32 = 120.0;
+/// The VPN name in the network control is cut at this width (a long name used to eat the
+/// whole status pill).
+pub const VPN_LABEL_MAX: f32 = 64.0;

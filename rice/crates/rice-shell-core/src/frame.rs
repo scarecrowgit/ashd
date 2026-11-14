@@ -116,8 +116,11 @@ mod tests {
                 window_size: (tile.0 as i32, tile.1 as i32),
                 tile_pos_in_workspace_view: None,
                 window_offset_in_tile: (0.0, 0.0),
+                pos_in_canvas: None,
+                is_pinned: false,
             },
             focus_timestamp: None,
+            hidden_from_workspace_id: None,
         }
     }
 
@@ -134,6 +137,8 @@ mod tests {
                 is_active: true,
                 is_focused: true,
                 active_window_id: Some(w.id),
+                mode: Default::default(),
+                is_hidden: false,
             }],
         });
         n.apply(Event::WindowsChanged { windows: vec![w] });

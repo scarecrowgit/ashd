@@ -56,6 +56,8 @@ pub fn layout_code(name: &str) -> String {
 pub struct BarState {
     /// Highest notification `seq` seen while the notification centre was open.
     pub seen_seq: u64,
+    /// Wheel travel on the now-playing control not yet turned into a track change.
+    pub media_scroll: f32,
 }
 
 pub struct BarPanel {
@@ -95,6 +97,7 @@ impl Panel for BarPanel {
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.mpris.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.audio.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.network.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.notifications.state, |this, _, cx| {
@@ -124,7 +127,8 @@ impl Panel for BarPanel {
         }
         Self::schedule_clock(cx);
         let tray = crate::tray::TrayBar::new(&ctx, cx);
-        Self { ctx, state: BarState::default(), bounds: BoundsStore::default(), tray }
+        let bounds = BoundsStore::new(&ctx);
+        Self { ctx, state: BarState::default(), bounds, tray }
     }
 }
 
@@ -170,9 +174,8 @@ impl Render for BarPanel {
                 )
                 .child(self.bounds.track("clock"))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    // No calendar request in the protocol yet: toggle the modal directly.
                     let anchor = this.bounds.anchor("clock", &this.ctx, cx);
-                    this.ctx.shell.toggle_modal(ids::CALENDAR, anchor, cx);
+                    this.ctx.shell.request(Request::Calendar { op: PanelOp::Toggle }, anchor, cx);
                 })),
             clock_open,
             &t,
@@ -264,7 +267,14 @@ impl Render for BarPanel {
                     .items_center()
                     .gap(px(4.))
                     .child(icon(Icon::Shield, 12.).text_color(t.accent))
-                    .child(caps(name, geom::CAPTION_SIZE, t.accent, &t))
+                    // A long VPN name is cut, not allowed to eat the status pill.
+                    .child(
+                        caps(name, geom::CAPTION_SIZE, t.accent, &t)
+                            .max_w(px(geom::VPN_LABEL_MAX))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis(),
+                    )
             }));
         let vol_el = sink.map(|d| {
             let pct = (d.volume * 100.0).round() as u32;

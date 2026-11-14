@@ -32,7 +32,7 @@ pub fn find_in_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Resolve an external tool: `$ENV_VAR`, then `$PATH`, then `nix-build '<nixpkgs>' -A attr`
-/// (what `nested-session.sh` did for sway).
+/// (how the nested session finds sway).
 pub fn resolve_tool(env_var: &str, bin: &str, nix_attr: &str) -> Result<PathBuf> {
     if let Some(v) = env::var_os(env_var) {
         let p = PathBuf::from(v);

@@ -184,16 +184,18 @@ impl DockPanel {
         self.ctx.shell.niri_action(Action::FocusWindow { id: ids[to as usize] }, cx);
     }
 
-    /// (index, name) of the active workspace of this panel's output (focused one if the
-    /// output is unknown) — the split dock's launcher pill shows it.
-    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>)> {
+    /// (number the user sees, name, canvas mode) of the active workspace of this panel's
+    /// output (focused one if the output is unknown) — the split dock's launcher pill shows
+    /// it. The number skips hidden (scratchpad) workspaces, unlike niri's raw `idx`.
+    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>, bool)> {
         let niri = self.ctx.niri.read(cx);
         let output = self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).and_then(|d| d.output);
         let ws = match output {
             Some(o) => niri.active_workspace(&o),
             None => niri.focused_workspace(),
         }?;
-        Some((ws.idx, ws.name.clone()))
+        let n = niri.visible_number(ws.id).map_or(ws.idx.max(1), |n| n.min(u8::MAX as usize) as u8);
+        Some((n, ws.name.clone(), niri.is_canvas(ws.id)))
     }
 
     fn launcher_anchor(&self, cx: &App) -> Option<ModalAnchor> {
@@ -211,7 +213,7 @@ impl Panel for DockPanel {
         // Re-render only when the dock's inputs change (not on every window move): windows,
         // their apps and focus, and (split dock: the launcher pill's label) the active
         // workspace of this output.
-        type Key = (Vec<(u64, Option<String>, bool)>, Option<(u8, Option<String>)>);
+        type Key = (Vec<(u64, Option<String>, bool)>, Option<(u8, Option<String>, bool)>);
         cx.observe(&ctx.niri, {
             let mut last: Option<Key> = None;
             move |this: &mut Self, niri, cx| {
@@ -407,13 +409,18 @@ impl Render for DockPanel {
                     .flex_none()
                     .items_center()
                     .gap(px(geom::LABEL_GAP))
-                    .children(ws.as_ref().map(|(idx, _)| text(format!("{idx:02}"), geom::LABEL_INDEX_SIZE, fg)))
+                    .children(ws.as_ref().map(|(n, _, _)| text(format!("{n:02}"), geom::LABEL_INDEX_SIZE, fg)))
                     .children(
-                        ws.and_then(|(_, n)| n)
+                        ws.as_ref()
+                            .and_then(|(_, n, _)| n.clone())
                             .filter(|n| !n.is_empty())
                             .map(|n| text(n, metrics::type_scale::LABEL.0, muted)),
                     )
-                    .child(text("scroll".into(), metrics::type_scale::LABEL.0, muted));
+                    .child(text(
+                        if ws.as_ref().is_some_and(|w| w.2) { "canvas" } else { "scroll" }.into(),
+                        metrics::type_scale::LABEL.0,
+                        muted,
+                    ));
                 let pill = || {
                     frame::frame_box(&t).flex_none().h_full().px(px(frame::SPLIT_PILL_PAD_X)).flex().items_center().gap(px(frame::PILL_GAP))
                 };
@@ -468,8 +475,11 @@ mod tests {
                 window_size: (1, 1),
                 tile_pos_in_workspace_view: None,
                 window_offset_in_tile: (0.0, 0.0),
+                pos_in_canvas: None,
+                is_pinned: false,
             },
             focus_timestamp: None,
+            hidden_from_workspace_id: None,
         }
     }
 

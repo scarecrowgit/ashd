@@ -11,10 +11,12 @@
 //! })
 //! ```
 
+pub mod anchors;
 pub mod apps;
 pub mod config;
 pub mod frame;
 mod ipc;
+pub mod notices;
 mod overlay;
 mod panel;
 mod power;
@@ -28,7 +30,7 @@ use async_channel::Receiver;
 use gpui::{App, AppContext as _, Entity, QuitMode};
 pub use config::{AppsConfig, ShellConfig, config};
 pub use ipc::dispatch;
-pub use overlay::{ModalDismiss, hit_area};
+pub use overlay::{LINGER_MAX, ModalDismiss, hit_area, pointer_exit_reset};
 pub use panel::{ModalAnchor, ModalStyle, Panel, PanelContext, PanelId, PanelInstance, PanelRegistry, Placement, Slot};
 use rice_tokens::ThemeName;
 pub use shell::{ModalState, Service, Services, Shell, ShellHandle};
@@ -154,6 +156,7 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
 
             if options.services {
                 power::wire(&services, shell.downgrade(), cx);
+                notices::wire(&services, cx);
             }
             if let Some(server) = server {
                 ipc::serve(server, shell.downgrade(), cx);
@@ -175,6 +178,7 @@ pub(crate) fn shutdown(shell: &Entity<Shell>, cx: &mut App) {
     }
     tracing::info!("shutting down");
     overlay::close_modal(shell, cx);
+    overlay::end_all_lingering(cx);
     shell.update(cx, |s, _| s.shutting_down = true);
     let ids: Vec<_> = shell.read(cx).displays.keys().copied().collect();
     for id in ids {

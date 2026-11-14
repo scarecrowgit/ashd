@@ -6,10 +6,12 @@
 //! - `shot-check`: ashd-shell frame geometry and token colours, by pixel probes
 //! - `smoke`: every IPC request, shell liveness, a screenshot per step
 //! - `motion`: slow-motion bursts: frames exist between the end states, reversal settles, idle draws nothing
-//! - `ci`: check, clippy, test, shot-check, smoke
+//! - `fullscreen`: fullscreen workspaces and edge reveal against the ashd niri fork
+//! - `ci`: check, clippy, test, shot-check, smoke, fullscreen
 
 mod check;
 mod ci;
+mod fullscreen;
 mod harness;
 mod motion;
 mod nested;
@@ -43,7 +45,9 @@ enum Task {
     Smoke(smoke::SmokeArgs),
     /// Slow-motion burst screenshots of every surface's open / close, reversal and idle frames.
     Motion(motion::MotionArgs),
-    /// check + clippy + test + shot-check + smoke.
+    /// Fullscreen window: the rail's app entry, edge reveal of the rail and bar, overlays over it (ashd niri fork).
+    Fullscreen(fullscreen::FullscreenArgs),
+    /// check + clippy + test + shot-check + smoke + fullscreen.
     Ci(ci::CiArgs),
 }
 
@@ -54,6 +58,7 @@ fn main() -> ExitCode {
         Task::ShotCheck(a) => check::dispatch(a),
         Task::Smoke(a) => smoke::dispatch(a),
         Task::Motion(a) => motion::dispatch(a),
+        Task::Fullscreen(a) => fullscreen::dispatch(a),
         Task::Ci(a) => ci::dispatch(a),
     };
     match result {

@@ -747,11 +747,6 @@ fn run(args: &MotionArgs) -> Result<bool> {
     }
     if want("mode") && !reduced {
         let kitty = more::mode(&run, &mut table, settle)?;
-        if want("fullscreen") {
-            more::fullscreen(&run, &mut table, settle)?;
-        }
-        // Canvas is still showing nothing but the HUD chip: a settled Canvas desktop is idle too
-        // (checked below with the rest of the idle samples); back to Scroll first.
         if let Some(mut k) = kitty {
             let _ = k.kill();
             let _ = k.wait();

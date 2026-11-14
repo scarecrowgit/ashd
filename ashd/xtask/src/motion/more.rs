@@ -377,26 +377,6 @@ pub(super) fn mode(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result
     Ok(Some(child))
 }
 
-/// A fullscreen window takes the bar away: it fades instead of cutting.
-pub(super) fn fullscreen(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
-    println!("== fullscreen ==");
-    let niri = util::resolve_tool("NIRI", "niri", "niri")?;
-    let toggle = |run: &Run<'_>| -> Result<()> {
-        let mut cmd = run.h.session.command(&niri);
-        cmd.args(["msg", "action", "fullscreen-window"]);
-        let c = util::run_captured(cmd, Duration::from_secs(10))?;
-        if c.code != Some(0) {
-            bail!("niri msg action fullscreen-window: {:?} {}", c.code, c.stderr.trim());
-        }
-        Ok(())
-    };
-    let before = run.settled(&run.path("fullscreen", "before", 0), settle)?;
-    let (full, _) = step(run, table, settle, "fullscreen", "the bar is gone under a fullscreen window (niri hides the Top layer itself)", BAR, &before, (0, 150), &mut |r| toggle(r))?;
-    let (back, _) = step(run, table, settle, "fullscreen", "and fades back in", BAR, &full, BIG, &mut |r| toggle(r))?;
-    restored(table, "fullscreen: the bar is back as it was", &before, &back, BAR);
-    Ok(())
-}
-
 /// A theme with another frame shape recreates the frame surfaces; the new ones fade in.
 pub(super) fn shape(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== shape ==");

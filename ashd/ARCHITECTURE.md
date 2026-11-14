@@ -161,7 +161,7 @@ asks for frames only while something moves (a settled desktop draws **nothing**;
 | a value that changes (`fill_bar` = meter / progress fill, needs no id; slider / toggle / indicator / a selected row) | `fx::follow(id, target, timing, \|v\| el)` (first frame = target, later changes ease; `.fade()` for opacity/colour values, `.immediate(drag)`), `fx::state_layer`, `fx::select_plate` |
 | content that changes under a fixed id (a label, a glyph, a mode chip) | `fx::swap(id, key, \|p\| el)`: the old content fades out and the new one in over the same slot (`p` is the opacity, 4 px of travel instead of a scale: GPUI cannot scale a div); keyed by `key` (equal key = no motion) |
 | a surface that is shown in one mode and not in the other (strip header, canvas chip, minimap) | `canvas_hud::common::ModeFade<T>`: 280 ms out-cubic; keeps the last model so the leaving surface draws from a snapshot and tells the host to drop the passive overlay when the exit is over |
-| a frame surface (bar, rail, scratchpad) appears: shape change recreates it, a fullscreen window leaves | `Surface::appear` (a `Presence`): the surface fades in over 300 ms after a recreate (`sync_shape`) and when the bar returns from fullscreen |
+| a frame surface (bar, rail, scratchpad) appears: a theme shape change recreates it | `Surface::appear` (a `Presence`): the surface fades in over the theme crossfade after a recreate (`sync_shape`). Never tied to fullscreen: see below |
 | a block that expands / collapses | `fx::reveal(id, p, \|p\| el)` with `p` from the caller's `Presence` (the caller keeps building it until the presence is gone) |
 
 Reduce motion: `"reduceMotion": true` in `shell.json` (applied at start and on SIGHUP),
@@ -281,6 +281,25 @@ the visual index among the output's visible workspaces and **0 for hidden ones**
 (`focus-workspace N` counts visible ones); ashd-niri sorts hidden workspaces last and every
 number shown comes from `visible_number` (never 0), which is right for a stock niri, the
 current fork and older forks alike.
+
+**Fullscreen workspaces** (fork option `layout { fullscreen-workspaces }`): a window that goes
+fullscreen moves to a workspace of its own right after its origin; `Workspace::{fullscreen_window_id,
+fullscreen_origin_id}` (additive, `serde(default)`) mark it, its `idx` is 0 and it is visible. The
+model: `NiriState::workspaces_on` / `workspaces_sorted` return the **on-screen order** (numbered
+desks by `idx`; a fullscreen workspace right after its origin, the newest nearest; hidden last),
+`visible_number` counts desks only (a fullscreen workspace has none, so no other desk's number
+moves), `desk(id)` / `desk_number(id)` give a fullscreen workspace's origin (what the bar label,
+dock pill, canvas HUD and launcher rows show), `fullscreen_window(id)`, `is_fullscreen_workspace`.
+Empty workspaces in the middle of the list (`create-workspaces-by-index`) are ordinary desks.
+The rail draws a fullscreen workspace as a compact **app entry** under its origin desk
+(`RailKind::Fullscreen`, `geom::FS_H`: the window's app icon, a 1 px elbow to the desk above,
+the active marker shorter), never as a numbered desk; its flyout shows the window and one action,
+*Leave fullscreen*. **The shell never reacts to fullscreen with the bar or the rail**: they are
+Top-layer surfaces, the compositor covers them over a fullscreen window and slides them in on an
+edge dwell (`edge-reveal`), so they always render their real content. Only the passive overlay
+chrome that lives on the *overlay* layer and would sit on top of the window (strip header, canvas
+chip, minimap: `canvas_hud::common::suppressed`, via `frame::is_fullscreen`) steps aside, with
+the usual `ModeFade`; the OSD and toasts stay (an OSD over a video is wanted).
 **Vendored niri-ipc** (`vendor/niri-ipc`, GPL-3.0-or-later): `src/` is a byte copy of the
 fork's `niri-ipc/src`; only the manifest differs. Re-sync whenever the fork's IPC changes
 (integrator); unknown events are skipped. The workspace licence is GPL-3.0-or-later.

@@ -133,21 +133,37 @@ Second batch (shell crates; each judges a *region* of the screenshot, same in-be
 | `launcher-ui` | the selection plate glides to the hovered row and back, the mode chip swaps (click on it), an inline `>` command's output enters (`wlrctl keyboard type`), closing the card while `sleep` runs still animates and leaves the shell alive and the process cleaned up |
 | `osd` | fade in, fade out, the volume to brightness cross-fade, two requests 300 ms apart settle to nothing |
 | `mode` | with a `kitty` window: Scroll to Canvas (strip header leaves, minimap card shows around the switch and is hidden when idle), a settled Canvas desktop draws no frames, the minimap card collapses into its chip and expands again, back to Scroll |
-| `fullscreen` (needs `mode`'s window) | `niri msg action fullscreen-window`: the bar returns with a fade |
 | `shape` | `theme set dusk` / `ash` (another frame shape: the frame surfaces are recreated and fade in) |
 
 The live status block of the bar (clock, cpu, mem, network) is excluded from the first
 batch's comparisons. Frames are `target-notes/motion-<scenario>-<phase>-<n>.png`, the shell log
 `target-notes/motion-shell.log`. Set `GRIM=…/bin/grim` and `WLRCTL=…/bin/wlrctl` (otherwise
-each screenshot runs `nix-build '<nixpkgs>' -A grim` first and takes seconds), and `NIRI=…` for
-`fullscreen`. `--reduce-motion` starts the shell with `ASHD_REDUCE_MOTION=1`: bursts must then
+each screenshot runs `nix-build '<nixpkgs>' -A grim` first and takes seconds). `--reduce-motion` starts the shell with `ASHD_REDUCE_MOTION=1`: bursts must then
 show no more than 3 in-between frames (the 80 ms fade); the second batch is skipped there.
+
+## fullscreen
+
+`cargo xtask fullscreen [--no-build] [--niri-config F]` (needs `NIRI=` the ashd fork with
+`fullscreen-workspaces` and `edge-reveal`): a nested session with
+`assets/nested-niri-fullscreen.kdl` (`fullscreen-workspaces`, `create-workspaces-by-index`,
+`edge-reveal` for `^ashd-(rail|bar)$`, hidden scratch workspace), the shell, and a `kitty`
+window. A window goes fullscreen (`niri msg action fullscreen-window`):
+
+- niri lists one workspace with `idx` 0 and `fullscreen_origin_id` / `fullscreen_window_id` set;
+- the rail and the bar are covered (by the compositor: the shell blanks nothing), the strip header
+  (overlay layer, hidden by the shell) is off; the OSD and a toast still show over the window;
+- the pointer rests at the left edge (`wlrctl`, relative moves): the rail slides in with its real
+  content, the desk and the compact app entry with its lit marker; at the bottom edge: the bar,
+  its status block pixel-identical to the windowed bar; away from both: covered again;
+- leaving fullscreen: the workspace is gone and rail and bar look as before.
+
+Screenshots: `target-notes/fullscreen-NN-<step>.png`. `ci` runs it after `smoke`.
 
 ## ci
 
 `cargo xtask ci [--fast] [--niri-config F]`: `cargo check --workspace --all-targets`,
 `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, then
-build + `shot-check --theme all` + `smoke` (`--fast` skips the nested steps;
+build + `shot-check --theme all` + `smoke` + `fullscreen` (`--fast` skips the nested steps;
 `--niri-config` goes to both). Summary table, exit 1 if anything failed (all steps always
 run). The full gate:
 

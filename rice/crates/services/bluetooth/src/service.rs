@@ -450,10 +450,10 @@ async fn on_command(s: &mut Session, conn: &Connection, ex: &LocalExecutor<'_>, 
             return;
         }
         Command::PairingReply { seq, reply } => {
-            if s.pairing.as_ref().is_some_and(|(p, _, _)| p.seq == *seq) {
-                if let Some((_, answer, _)) = s.pairing.take() {
-                    let _ = answer.try_send(reply.clone());
-                }
+            if s.pairing.as_ref().is_some_and(|(p, _, _)| p.seq == *seq)
+                && let Some((_, answer, _)) = s.pairing.take()
+            {
+                let _ = answer.try_send(reply.clone());
             }
             return;
         }

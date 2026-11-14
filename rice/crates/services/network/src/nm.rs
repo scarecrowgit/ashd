@@ -155,7 +155,7 @@ fn path(p: &str) -> zbus::Result<ObjectPath<'_>> {
 
 async fn get_all(conn: &Connection, p: &str, iface: &str) -> zbus::Result<Props> {
     let msg = conn.call_method(Some(NM), path(p)?, Some(PROPS), "GetAll", &(iface,)).await?;
-    Ok(msg.body().deserialize::<Props>()?)
+    msg.body().deserialize::<Props>()
 }
 
 fn real_path(p: Option<String>) -> Option<String> {
@@ -736,8 +736,8 @@ mod tests {
         assert_eq!(sec.get("key-mgmt").and_then(s_of).as_deref(), Some("wpa-psk"));
         assert!(!st.contains_key("ipv4"));
         // Open networks have no security section; a secured one without a password too.
-        assert!(wifi_profile_settings("cafe", Security::Open, None, "u").get("802-11-wireless-security").is_none());
-        assert!(wifi_profile_settings("x", Security::Psk, None, "u").get("802-11-wireless-security").is_none());
+        assert!(!wifi_profile_settings("cafe", Security::Open, None, "u").contains_key("802-11-wireless-security"));
+        assert!(!wifi_profile_settings("x", Security::Psk, None, "u").contains_key("802-11-wireless-security"));
     }
 
     fn dev(state: u32) -> NmDevice {

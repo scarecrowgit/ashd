@@ -57,6 +57,10 @@ in
       // workspace N right away, and empty workspaces below a used one stay, so workspace
       // numbers never shift; only trailing empty workspaces are removed.
       create-workspaces-by-index
+      // Fork option: a fullscreen window gets a workspace of its own right after the one it
+      // came from (no number, shown to the shell as an app); leaving fullscreen brings it
+      // back there.
+      fullscreen-workspaces
       background-color "${ash.bg}"
   ${lib.optionalString (cfg.layout.topStrut != 0) ''
       // ashd.layout.topStrut: space at the top of the working area for the strip header
@@ -134,5 +138,17 @@ in
   window-rule {
       geometry-corner-radius 0
       clip-to-geometry true
+  }
+
+  // Fork option: over a fullscreen window, resting the pointer against the left or bottom
+  // edge slides the shell's rail or bar (with the dock) in; they slide out when the pointer
+  // leaves them. Never while a game holds the pointer (pointer lock / confinement), a button
+  // is held or a grab is active. The panels also slide (instead of popping) when a window
+  // enters or leaves fullscreen.
+  edge-reveal {
+      on
+      dwell-ms 150
+      hide-delay-ms 400
+      namespace "^ashd-(rail|bar)$"
   }
 ''

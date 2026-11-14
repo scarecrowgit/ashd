@@ -142,6 +142,16 @@ impl Interface {
     pub fn speed_text(&self) -> Option<String> {
         self.speed_mbps.map(speed_text)
     }
+    /// `1G`, `2.5G`, `100M` — the status bar's compact form.
+    pub fn speed_short(&self) -> Option<String> {
+        let s = self.speed_mbps?;
+        Some(if s >= 1000 {
+            let g = s as f32 / 1000.0;
+            if (g - g.round()).abs() < 0.05 { format!("{}G", g.round() as u32) } else { format!("{g:.1}G") }
+        } else {
+            format!("{s}M")
+        })
+    }
     /// `1000 Mb/s · full duplex · MTU 1500`.
     pub fn link_text(&self) -> String {
         let mut parts = Vec::new();

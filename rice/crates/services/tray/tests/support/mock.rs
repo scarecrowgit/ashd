@@ -146,7 +146,11 @@ impl MItem {
 
 /// `(ia{sv}av)` — one dbusmenu layout node.
 #[derive(Serialize, Type, zbus::zvariant::Value, zbus::zvariant::OwnedValue)]
-pub struct Node(i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+pub struct Node {
+    id: i32,
+    props: HashMap<String, OwnedValue>,
+    children: Vec<OwnedValue>,
+}
 
 fn node(item: &MItem, depth: i32, shown: &[i32]) -> Node {
     let expose = depth != 0 && (!item.lazy || shown.contains(&item.id));
@@ -155,7 +159,7 @@ fn node(item: &MItem, depth: i32, shown: &[i32]) -> Node {
     } else {
         vec![]
     };
-    Node(item.id, item.props(), children)
+    Node { id: item.id, props: item.props(), children }
 }
 
 // ── shared state ──────────────────────────────────────────────────────────────

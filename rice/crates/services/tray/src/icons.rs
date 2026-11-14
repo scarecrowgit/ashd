@@ -179,7 +179,7 @@ mod tests {
         let small = touch(d.path(), "hicolor/16x16/status/app.png");
         let big = touch(d.path(), "hicolor/48x48/status/app.png");
         let _huge = touch(d.path(), "hicolor/512x512/status/app.png");
-        assert_eq!(find_in_dir(d.path(), "app"), Some(big), "nearest size at least 32 wins");
+        assert_eq!(find_in_dir(d.path(), "app"), Some(big.clone()), "nearest size at least 32 wins");
         std::fs::remove_file(&big).unwrap();
         std::fs::remove_file(d.path().join("hicolor/512x512/status/app.png")).unwrap();
         assert_eq!(find_in_dir(d.path(), "app"), Some(small));

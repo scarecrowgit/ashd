@@ -11,7 +11,11 @@
 //! This crate also hosts what the session panel shares with it: [`power`] (countdown +
 //! session buttons), [`identity`] (`user@host`, uptime strings) and [`themes`].
 
+mod bluetooth;
 mod display;
+mod network;
+mod sparkline;
+mod wifi;
 pub mod identity;
 pub mod power;
 pub mod themes;
@@ -58,6 +62,8 @@ pub struct QuickSettingsPanelState {
     pending_temp: Option<(f32, Instant)>,
     /// Brightness the user just set, by display id.
     pending_brightness: HashMap<String, (f32, Instant)>,
+    /// Network / Wi-Fi / Bluetooth sections ([`network::ConnState`]).
+    conn: network::ConnState,
     pub countdown: Entity<PowerCountdown>,
 }
 
@@ -77,6 +83,8 @@ impl Panel for QuickSettingsPanel {
         cx.observe(&ctx.services.logind.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.nightlight.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.brightness.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.network.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.bluetooth.state, |_, _, cx| cx.notify()).detach();
         let countdown = cx.new(|cx| PowerCountdown::new(ctx.clone(), false, cx));
         cx.observe(&countdown, |_, _, cx| cx.notify()).detach();
         let state = QuickSettingsPanelState {
@@ -91,6 +99,7 @@ impl Panel for QuickSettingsPanel {
             night_open: false,
             pending_temp: None,
             pending_brightness: HashMap::new(),
+            conn: network::ConnState::default(),
             countdown,
         };
         Self { ctx, state }
@@ -131,6 +140,7 @@ impl Panel for QuickSettingsPanel {
         self.state.pending_temp = None;
         self.state.pending_brightness.clear();
         self.state.night_open = false;
+        self.connectivity_on_close(cx);
     }
 }
 
@@ -349,11 +359,22 @@ impl Render for QuickSettingsPanel {
         if let Some(night) = self.night_light_tile(cx) {
             tiles = tiles.child(night);
         }
-        // (Network tile: the sysinfo service exposes no network summary yet — hidden.
-        //  Wi-Fi / Bluetooth arrive with their services.)
+        // Network (+ Wi-Fi) and Bluetooth tiles come from their services (network.rs, bluetooth.rs).
+        for t in self.network_tiles(cx) {
+            tiles = tiles.child(t);
+        }
+        if let Some(bt) = self.bluetooth_tile(cx) {
+            tiles = tiles.child(bt);
+        }
 
         // ── audio ──
         let mut card = div().p(px(14.)).flex().flex_col().gap(px(12.)).child(tiles);
+        if let Some(banner) = self.apply_banner(window, cx) {
+            card = card.child(banner);
+        }
+        if let Some(section) = self.connectivity_section(window, cx) {
+            card = card.child(section);
+        }
         if let Some(section) = self.night_light_section(window, cx) {
             card = card.child(section);
         }

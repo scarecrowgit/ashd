@@ -14,6 +14,9 @@
 mod end;
 pub mod geom;
 mod status;
+mod tray;
+mod tray_menu;
+mod tray_overflow;
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -24,6 +27,9 @@ use gpui::{
 use rice_shell_core::{ModalAnchor, PanelContext, PanelId};
 use rice_ui::{Theme, theme};
 pub use status::{BarPanel, layout_code};
+pub use tray::{TrayTooltipPanel, plan as tray_plan};
+pub use tray_menu::TrayMenuPanel;
+pub use tray_overflow::TrayOverflowPanel;
 
 /// Panel ids of the popups the bar opens (no crate dependency between panels).
 pub mod ids {
@@ -32,6 +38,8 @@ pub mod ids {
     pub const NOTIFICATION_CENTER: PanelId = PanelId("notification-center");
     pub const CALENDAR: PanelId = PanelId("calendar");
     pub const SESSION: PanelId = PanelId("session");
+    pub const TRAY_MENU: PanelId = PanelId("tray-menu");
+    pub const TRAY_OVERFLOW: PanelId = PanelId("tray-overflow");
 }
 
 /// Last painted bounds of the bar's controls (bar-surface px), for popup anchors.

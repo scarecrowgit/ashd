@@ -433,7 +433,7 @@ mod tests {
             0,
             vec![("children-display", v("submenu".to_string()))],
             vec![
-                node(1, vec![("label", v("_Open".to_string())), ("shortcut", Value::Array(Array::from(vec![Array::from(vec!["Control".to_string(), "O".to_string()])])))], vec![]),
+                node(1, vec![("label", v("_Open".to_string())), ("shortcut", Value::from(vec![vec!["Control".to_string(), "O".to_string()]]))], vec![]),
                 node(2, vec![("type", v("separator".to_string()))], vec![]),
                 node(3, vec![("label", v("Mute".to_string())), ("toggle-type", v("checkmark".to_string())), ("toggle-state", v(1i32))], vec![]),
                 node(4, vec![("label", v("Pick".to_string())), ("toggle-type", v("radio".to_string())), ("toggle-state", v(0i32)), ("enabled", v(false))], vec![]),

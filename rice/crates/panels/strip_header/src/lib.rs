@@ -167,7 +167,7 @@ impl StripHeaderPanel {
             .collect();
         Some(HeaderModel {
             workspace: ws.id,
-            label: common::workspace_label(ws),
+            label: common::workspace_label(niri, ws),
             columns,
             hint: self.binds.read(cx).pair("focus-column-left", "focus-column-right", false),
             area_width: f64::from(f32::from(d.area.size.width)),

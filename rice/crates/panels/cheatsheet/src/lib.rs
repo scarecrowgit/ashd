@@ -71,6 +71,10 @@ impl Panel for CheatsheetPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.focus_handle(cx).focus(window, cx);
+        // Open in the focused workspace's mode (rice canvas).
+        let niri = self.ctx.niri.read(cx);
+        let canvas = niri.focused_workspace().is_some_and(|w| niri.is_canvas(w.id));
+        self.mode = if canvas { WindowMode::Canvas } else { WindowMode::Scroll };
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.seq += 1;
         let seq = self.seq;

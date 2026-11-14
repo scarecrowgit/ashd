@@ -68,7 +68,7 @@ impl Probe {
             },
             async {
                 smol::Timer::after(Duration::from_secs(10)).await;
-                panic!("timed out waiting for: {what}; last state: {:#?}", self.last)
+                panic!("timed out waiting for: {what}")
             },
         ));
         self.last = s.clone();

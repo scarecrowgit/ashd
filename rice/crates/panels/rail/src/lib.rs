@@ -25,7 +25,7 @@ pub use flyout::RailFlyoutPanel;
 use hover::RailHover;
 pub use rename::RailRenamePanel;
 use rice_niri::{
-    NiriState, Strip,
+    CanvasWindow, NiriState, PlaneRect, Strip,
     niri_ipc::{Action, WorkspaceReferenceArg},
 };
 use rice_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, frame};
@@ -36,22 +36,25 @@ use rice_ui::{Icon, Theme, icon, theme};
 #[derive(Clone, Debug, PartialEq)]
 pub struct RailWorkspace {
     pub id: u64,
+    /// The number shown: 1-based among the *visible* workspaces of the output (niri's
+    /// `idx` also counts the hidden scratch workspace).
     pub idx: u8,
     pub name: Option<String>,
     pub active: bool,
     pub windows: usize,
 }
 
-/// The workspaces shown for `output`: niri's list in order, minus the trailing empty
-/// workspace niri always keeps (that one is the "new workspace" button) unless it is the
-/// active one.
+/// The workspaces shown for `output`: niri's list in order (hidden scratch workspaces
+/// left out), minus the trailing empty workspace niri always keeps (that one is the "new
+/// workspace" button) unless it is the active one.
 pub fn rail_workspaces(niri: &NiriState, output: &str) -> Vec<RailWorkspace> {
     let mut v: Vec<RailWorkspace> = niri
         .workspaces_on(output)
         .into_iter()
-        .map(|w| RailWorkspace {
+        .enumerate()
+        .map(|(i, w)| RailWorkspace {
             id: w.id,
-            idx: w.idx,
+            idx: (i + 1).min(u8::MAX as usize) as u8,
             name: w.name.clone(),
             active: w.is_active,
             windows: niri.windows.values().filter(|win| win.workspace_id == Some(w.id)).count(),
@@ -77,6 +80,56 @@ pub fn neighbour(niri: &NiriState, output: &str, steps: i32) -> Option<u64> {
     let cur = all.iter().position(|w| w.is_active)? as i32;
     let to = (cur + steps).clamp(0, all.len() as i32 - 1) as usize;
     (to as i32 != cur).then(|| all[to].id)
+}
+
+/// What a workspace preview (thumbnail, flyout strip) draws.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Preview {
+    /// Scroll mode: the strip columns.
+    Strip(Strip),
+    /// Canvas mode: the windows on the plane.
+    Canvas(Vec<CanvasWindow>),
+}
+
+impl Preview {
+    pub fn of(niri: &NiriState, ws: u64) -> Self {
+        if niri.is_canvas(ws) { Preview::Canvas(niri.canvas_windows(ws)) } else { Preview::Strip(niri.strip(ws)) }
+    }
+}
+
+/// Canvas window rects (focused flag, rect) scaled into a `w × h` box keeping the
+/// aspect, centred.
+pub fn canvas_preview_rects(windows: &[CanvasWindow], w: f64, h: f64) -> Vec<(bool, PlaneRect)> {
+    let Some(b) = rice_niri::canvas::bounds(windows, &[]) else { return Vec::new() };
+    let scale = (w / b.w.max(1.0)).min(h / b.h.max(1.0));
+    let (sx, sy) = ((w - b.w * scale) / 2.0, (h - b.h * scale) / 2.0);
+    windows
+        .iter()
+        .map(|win| {
+            let r = win.rect;
+            (win.focused, PlaneRect::new((r.x - b.x) * scale + sx, (r.y - b.y) * scale + sy, r.w * scale, r.h * scale))
+        })
+        .collect()
+}
+
+/// A tiny canvas map: window rects in a `w × h` box (`surface_2` fill, `line` border;
+/// focused `accent` when `lit`).
+pub(crate) fn canvas_map(windows: &[CanvasWindow], w: f32, h: f32, lit: bool, t: &Theme) -> gpui::Div {
+    let inner = px((f32::from(t.radius_control) / 3.0).floor());
+    div().relative().w(px(w)).h(px(h)).flex_none().children(canvas_preview_rects(windows, w as f64, h as f64).into_iter().map(
+        |(focused, r)| {
+            div()
+                .absolute()
+                .left(px(r.x as f32))
+                .top(px(r.y as f32))
+                .w(px((r.w as f32).max(2.0)))
+                .h(px((r.h as f32).max(2.0)))
+                .bg(t.surface_2)
+                .border_1()
+                .border_color(if lit && focused { t.accent } else { t.line })
+                .rounded(inner)
+        },
+    ))
 }
 
 /// "02 · code" — index and name as in the flyout title.
@@ -186,10 +239,19 @@ impl RailPanel {
         out
     }
 
-    /// Content of a `thumb` button (desk-06/09): 72×40 column preview + "02 code".
-    fn thumb_content(ws: &RailWorkspace, strip: &Strip, t: &Theme) -> Vec<AnyElement> {
+    /// Content of a `thumb` button (desk-06/09): 72×40 column preview (canvas workspaces:
+    /// a tiny map of the window rects) + "02 code".
+    fn thumb_content(ws: &RailWorkspace, preview: &Preview, t: &Theme) -> Vec<AnyElement> {
         let outer = frame::nested_radius(t);
         let inner = px((f32::from(t.radius_control) / 3.0).floor());
+        let empty = Strip::default();
+        let (strip, map) = match preview {
+            Preview::Strip(s) => (s, None),
+            Preview::Canvas(w) => {
+                let (iw, ih) = (geom::THUMB_W - 2.0 * (geom::THUMB_PAD + 1.0), geom::THUMB_H - 2.0 * (geom::THUMB_PAD + 1.0));
+                (&empty, Some(canvas_map(w, iw, ih, ws.active, t)))
+            }
+        };
         let total: f64 = strip.columns.iter().map(|c| c.width.max(1.0)).sum();
         let cols = strip.columns.iter().map(|c| {
             let focused = ws.active && c.focused;
@@ -215,7 +277,8 @@ impl RailPanel {
             .border_1()
             .border_color(if ws.active { t.accent } else { t.line })
             .rounded(outer)
-            .children(cols);
+            .children(cols)
+            .children(map);
         let name = ws.name.as_deref().filter(|n| !n.is_empty());
         let text = match name {
             Some(n) => format!("{:02} {n}", ws.idx),
@@ -258,8 +321,8 @@ impl Render for RailPanel {
         let output = self.output(cx);
         let niri = self.ctx.niri.read(cx);
         let workspaces = output.as_deref().map(|o| rail_workspaces(niri, o)).unwrap_or_default();
-        let strips: Vec<Strip> =
-            if t.rail == RailVariant::Thumb { workspaces.iter().map(|w| niri.strip(w.id)).collect() } else { Vec::new() };
+        let previews: Vec<Preview> =
+            if t.rail == RailVariant::Thumb { workspaces.iter().map(|w| Preview::of(niri, w.id)).collect() } else { Vec::new() };
         let trailing = output.as_deref().and_then(|o| trailing_empty(niri, o));
         let hovered = self.hover.read(cx).shown.map(|(id, _)| id);
         let (s2, muted) = (t.surface_2, t.fg_muted);
@@ -270,7 +333,7 @@ impl Render for RailPanel {
             let lit = ws.active || hovered == Some(id);
             let (gap, content) = match t.rail {
                 RailVariant::Num => (geom::BUTTON_INNER_GAP, Self::num_content(&ws, &t)),
-                RailVariant::Thumb => (geom::THUMB_LABEL_GAP, Self::thumb_content(&ws, &strips[index], &t)),
+                RailVariant::Thumb => (geom::THUMB_LABEL_GAP, Self::thumb_content(&ws, &previews[index], &t)),
                 RailVariant::Pill => (geom::PILL_LABEL_GAP, Self::pill_content(&ws, &t)),
             };
             div()
@@ -372,6 +435,8 @@ mod tests {
             is_active: active,
             is_focused: active,
             active_window_id: None,
+            mode: Default::default(),
+            is_hidden: false,
         }
     }
 
@@ -391,8 +456,11 @@ mod tests {
                 window_size: (100, 100),
                 tile_pos_in_workspace_view: None,
                 window_offset_in_tile: (0.0, 0.0),
+                pos_in_canvas: None,
+                is_pinned: false,
             },
             focus_timestamp: None,
+            hidden_from_workspace_id: None,
         }
     }
 
@@ -407,5 +475,27 @@ mod tests {
         assert_eq!(neighbour(&n, "DP-1", 1), Some(2));
         assert_eq!(neighbour(&n, "DP-1", -1), None);
         assert_eq!(workspace_title(2, Some("code")), "02 · code");
+
+        // A hidden scratch workspace (idx 1) is not shown and does not shift the numbers.
+        let mut scratch = ws(4, 1, false);
+        scratch.is_hidden = true;
+        scratch.name = Some("scratch".into());
+        n.apply(Event::WorkspacesChanged { workspaces: vec![scratch, ws(1, 2, true), ws(2, 3, false), ws(3, 4, false)] });
+        let v = rail_workspaces(&n, "DP-1");
+        assert_eq!(v.iter().map(|w| (w.id, w.idx)).collect::<Vec<_>>(), vec![(1, 1), (2, 2)]);
+        assert_eq!(trailing_empty(&n, "DP-1"), Some(3));
+    }
+
+    #[test]
+    fn canvas_preview_maps_window_rects() {
+        let windows = [
+            CanvasWindow { id: 1, rect: PlaneRect::new(0.0, 0.0, 1000.0, 500.0), focused: true, pinned: false },
+            CanvasWindow { id: 2, rect: PlaneRect::new(1000.0, 500.0, 1000.0, 500.0), focused: false, pinned: false },
+        ];
+        let r = canvas_preview_rects(&windows, 60.0, 30.0);
+        assert_eq!(r.len(), 2);
+        assert!(r.iter().all(|(_, m)| m.x >= -1e-6 && m.y >= -1e-6 && m.right() <= 60.0 + 1e-6 && m.bottom() <= 30.0 + 1e-6));
+        assert!(r[0].0 && !r[1].0);
+        assert!(canvas_preview_rects(&[], 60.0, 30.0).is_empty());
     }
 }

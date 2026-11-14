@@ -165,6 +165,18 @@ impl NiriState {
         v
     }
 
+    /// The number to show for workspace `id`: its 1-based position among the visible
+    /// workspaces of its output. niri's `idx` counts hidden (scratchpad) workspaces too, so
+    /// it is not what the user sees (the binds render `focus-workspace N+1` past the
+    /// scratch workspace). `None` for hidden or unknown workspaces.
+    pub fn visible_number(&self, id: u64) -> Option<usize> {
+        let ws = self.workspaces.get(&id).filter(|w| !w.is_hidden)?;
+        let mut v: Vec<_> =
+            self.workspaces.values().filter(|w| w.output == ws.output && !w.is_hidden).map(|w| (w.idx, w.id)).collect();
+        v.sort_unstable();
+        v.iter().position(|(_, wid)| *wid == id).map(|p| p + 1)
+    }
+
     /// Hidden (scratchpad) workspaces sorted by (output, idx).
     pub fn hidden_workspaces(&self) -> Vec<&Workspace> {
         let mut v = self.workspaces_sorted_including_hidden();
@@ -705,6 +717,23 @@ pub(crate) mod tests {
         assert_eq!(s.workspaces_sorted().iter().map(|w| w.id).collect::<Vec<_>>(), vec![1, 2, 3]);
         assert_eq!(s.workspaces_sorted_including_hidden().len(), 4);
         assert_eq!(s.hidden_workspaces().iter().map(|w| w.id).collect::<Vec<_>>(), vec![4]);
+
+        // A hidden workspace in the middle shifts the visible numbers, not niri's idx.
+        let mut all: Vec<_> = s.workspaces.values().cloned().collect();
+        for w in &mut all {
+            match w.id {
+                4 => w.idx = 1,
+                1 => w.idx = 2,
+                2 => w.idx = 3,
+                _ => {}
+            }
+        }
+        s.apply(Event::WorkspacesChanged { workspaces: all });
+        assert_eq!(s.visible_number(1), Some(1));
+        assert_eq!(s.visible_number(2), Some(2));
+        assert_eq!(s.visible_number(3), Some(1), "numbered per output");
+        assert_eq!(s.visible_number(4), None);
+        assert_eq!(s.visible_number(404), None);
     }
 
     /// A newer compositor's workspace/window JSON with the fork fields, and an old one

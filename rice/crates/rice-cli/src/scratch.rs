@@ -111,17 +111,21 @@ mod tests {
         .unwrap()
     }
 
+    fn p(op: ScratchOp, w: &[Workspace], win: &[Window]) -> Result<String, String> {
+        plan(op, w, win).map(|a| serde_json::to_string(&a).unwrap())
+    }
+
     #[test]
     fn hide_and_show_plans() {
         let w = [ws(1, false), ws(9, true)];
         let win = [win(1, 1, true), win(2, 1, false), win(3, 9, false)];
-        assert_eq!(plan(ScratchOp::Hide, &w, &win), Ok(Action::HideWindow { id: Some(1) }));
-        assert_eq!(plan(ScratchOp::HideWindow(2), &w, &win), Ok(Action::HideWindow { id: Some(2) }));
-        assert_eq!(plan(ScratchOp::Show, &w, &win), Ok(Action::UnhideWindow { id: None }));
-        assert_eq!(plan(ScratchOp::ShowWindow(3), &w, &win), Ok(Action::UnhideWindow { id: Some(3) }));
-        assert!(plan(ScratchOp::HideWindow(3), &w, &win).unwrap_err().contains("already hidden"));
-        assert!(plan(ScratchOp::HideWindow(77), &w, &win).unwrap_err().contains("no window"));
-        assert!(plan(ScratchOp::ShowWindow(2), &w, &win).unwrap_err().contains("not hidden"));
+        assert_eq!(p(ScratchOp::Hide, &w, &win), Ok(r#"{"HideWindow":{"id":1}}"#.to_string()));
+        assert_eq!(p(ScratchOp::HideWindow(2), &w, &win), Ok(r#"{"HideWindow":{"id":2}}"#.to_string()));
+        assert_eq!(p(ScratchOp::Show, &w, &win), Ok(r#"{"UnhideWindow":{"id":null}}"#.to_string()));
+        assert_eq!(p(ScratchOp::ShowWindow(3), &w, &win), Ok(r#"{"UnhideWindow":{"id":3}}"#.to_string()));
+        assert!(p(ScratchOp::HideWindow(3), &w, &win).unwrap_err().contains("already hidden"));
+        assert!(p(ScratchOp::HideWindow(77), &w, &win).unwrap_err().contains("no window"));
+        assert!(p(ScratchOp::ShowWindow(2), &w, &win).unwrap_err().contains("not hidden"));
     }
 
     #[test]
@@ -129,15 +133,15 @@ mod tests {
         let w = [ws(1, false)];
         let win = [win(1, 1, true)];
         for op in [ScratchOp::Hide, ScratchOp::Show, ScratchOp::HideWindow(1), ScratchOp::ShowWindow(1)] {
-            assert_eq!(plan(op, &w, &win), Err(NO_HIDDEN_WORKSPACE.to_string()), "{op:?}");
+            assert_eq!(p(op, &w, &win), Err(NO_HIDDEN_WORKSPACE.to_string()), "{op:?}");
         }
     }
 
     #[test]
     fn nothing_to_hide_or_show() {
         let w = [ws(1, false), ws(9, true)];
-        assert_eq!(plan(ScratchOp::Hide, &w, &[win(1, 1, false)]), Err("no focused window to hide".into()));
-        assert_eq!(plan(ScratchOp::Show, &w, &[win(1, 1, true)]), Err("no hidden windows".into()));
+        assert_eq!(p(ScratchOp::Hide, &w, &[win(1, 1, false)]), Err("no focused window to hide".into()));
+        assert_eq!(p(ScratchOp::Show, &w, &[win(1, 1, true)]), Err("no hidden windows".into()));
     }
 
     #[test]

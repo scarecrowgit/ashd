@@ -214,6 +214,11 @@ pub(crate) fn dot(color: gpui::Hsla) -> Div {
 
 /// The bordered section card: header (title left, status right) over a padded body.
 pub(crate) fn card(title: impl Into<SharedString>, right: impl IntoElement, body: Div, cx: &gpui::App) -> Div {
+    card_with(title, right, body.p(px(10.)).flex().flex_col().gap(px(10.)), cx)
+}
+
+/// [`card`] whose body brings its own padding (rows that run edge to edge).
+pub(crate) fn card_with(title: impl Into<SharedString>, right: impl IntoElement, body: Div, cx: &gpui::App) -> Div {
     let t = theme(cx).clone();
     div()
         .flex()
@@ -234,7 +239,7 @@ pub(crate) fn card(title: impl Into<SharedString>, right: impl IntoElement, body
                 .child(div().flex_1())
                 .child(right),
         )
-        .child(body.p(px(10.)).flex().flex_col().gap(px(10.)))
+        .child(body)
 }
 
 /// 26 px action button: `primary` = accent fill, `ghost` = no border.

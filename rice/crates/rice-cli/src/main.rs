@@ -4,6 +4,7 @@
 //!
 //! Owner: plumbing.
 
+mod canvas;
 mod claude_rc;
 mod cli;
 mod fm_pick;
@@ -93,6 +94,11 @@ fn not_running(req: &Request, socket: &std::path::Path, json: bool) -> anyhow::R
             Ok(EXIT_OK)
         }
         Request::Lock => Err(lock::exec()),
+        // Canvas actions are the compositor's: they work without the shell.
+        Request::Canvas(op) => {
+            canvas::run(*op)?;
+            Ok(EXIT_OK)
+        }
         // Hiding / showing a window is the compositor's job: it works without the shell.
         Request::Scratch(op) if scratch::is_local(*op) => {
             scratch::run(*op)?;

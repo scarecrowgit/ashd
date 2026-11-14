@@ -107,10 +107,6 @@ impl Core {
         }
     }
 
-    pub fn system(usage_file: Option<PathBuf>) -> Self {
-        Self::new(Paths::system(), Box::new(sysfs::system_addrs), usage_file)
-    }
-
     /// Read everything and derive the state.
     pub fn tick(&mut self, t: &Tick<'_>) -> NetworkState {
         let snap = sysfs::read_snapshot(&self.paths, &*self.addrs);

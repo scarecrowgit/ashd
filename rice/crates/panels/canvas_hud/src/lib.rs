@@ -86,7 +86,7 @@ impl CanvasHudPanel {
         };
         Some(HudModel {
             workspace: ws.id,
-            label: common::workspace_label(ws),
+            label: common::workspace_label(niri, ws),
             focus: common::focus_window(niri, ws).map(common::window_label),
             zoom_pct: zoom.map(|z| (z * 100.0).round().max(0.0) as u32),
             hint,

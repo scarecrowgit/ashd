@@ -63,11 +63,13 @@ pub fn suppressed(niri: &NiriState, output: Option<&str>) -> bool {
     niri.overview_open || !niri.connected || output.is_some_and(|o| frame::is_fullscreen(niri, o))
 }
 
-/// "02 code" — index and name as in the mockups.
-pub fn workspace_label(ws: &Workspace) -> String {
+/// "02 code" — number and name as in the mockups. The number counts the *visible*
+/// workspaces of the output (niri's `idx` also counts the hidden scratch workspace).
+pub fn workspace_label(niri: &NiriState, ws: &Workspace) -> String {
+    let n = niri.visible_number(ws.id).unwrap_or(ws.idx as usize);
     match ws.name.as_deref().filter(|n| !n.is_empty()) {
-        Some(n) => format!("{:02} {n}", ws.idx),
-        None => format!("{:02}", ws.idx),
+        Some(name) => format!("{n:02} {name}"),
+        None => format!("{n:02}"),
     }
 }
 

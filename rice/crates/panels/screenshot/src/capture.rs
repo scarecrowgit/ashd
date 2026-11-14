@@ -353,13 +353,14 @@ pub struct WinRect {
 /// is in output-local logical px (the workspace view starts at the output's origin and the
 /// working area is already included) and is `None` for tiles scrolled out of view.
 pub fn windows_in_view<'a>(windows: impl IntoIterator<Item = &'a Window>, workspace: u64, bounds: Dim) -> Vec<WinRect> {
+    let windows: Vec<&Window> = windows.into_iter().filter(|w| w.workspace_id == Some(workspace)).collect();
+    let zoom = canvas_zoom(&windows);
     let mut v: Vec<(Option<(u64, u32)>, WinRect)> = windows
         .into_iter()
-        .filter(|w| w.workspace_id == Some(workspace))
         .filter_map(|w| {
             let (x, y) = w.layout.tile_pos_in_workspace_view?;
             let (tw, th) = w.layout.tile_size;
-            let rect = Rect::new(x as f32, y as f32, tw as f32, th as f32).clamp_to(bounds);
+            let rect = Rect::new(x as f32, y as f32, (tw * zoom) as f32, (th * zoom) as f32).clamp_to(bounds);
             rect.is_usable().then(|| {
                 (
                     w.focus_timestamp.map(|t| (t.secs, t.nanos)),
@@ -382,6 +383,31 @@ pub fn windows_in_view<'a>(windows: impl IntoIterator<Item = &'a Window>, worksp
             .then_with(|| a.1.id.cmp(&b.1.id))
     });
     v.into_iter().map(|(_, w)| w).collect()
+}
+
+/// The zoom of a canvas-mode workspace (1.0 for the scrolling layout and when it cannot be
+/// told). On a canvas niri reports the tile position *in the view* but the tile size
+/// *unscaled*; two windows that have both a plane position (`pos_in_canvas`) and a view
+/// position give the zoom as the ratio of their distances.
+pub fn canvas_zoom(windows: &[&Window]) -> f64 {
+    let pts: Vec<((f64, f64), (f64, f64))> = windows
+        .iter()
+        .filter(|w| !w.layout.is_pinned)
+        .filter_map(|w| Some((w.layout.pos_in_canvas?, w.layout.tile_pos_in_workspace_view?)))
+        .collect();
+    for (i, (pa, va)) in pts.iter().enumerate() {
+        for (pb, vb) in &pts[i + 1..] {
+            for (dp, dv) in [(pa.0 - pb.0, va.0 - vb.0), (pa.1 - pb.1, va.1 - vb.1)] {
+                if dp.abs() > 50.0 {
+                    let z = dv / dp;
+                    if z.is_finite() && z > 0.05 && z < 20.0 {
+                        return z;
+                    }
+                }
+            }
+        }
+    }
+    1.0
 }
 
 /// The topmost window under `p`.
@@ -787,8 +813,11 @@ mod tests {
                 window_size: (size.0 as i32, size.1 as i32),
                 tile_pos_in_workspace_view: pos,
                 window_offset_in_tile: (0.0, 0.0),
+                pos_in_canvas: None,
+                is_pinned: false,
             },
             focus_timestamp: focus.map(|secs| Timestamp { secs, nanos: 0 }),
+            hidden_from_workspace_id: None,
         }
     }
 
@@ -810,6 +839,22 @@ mod tests {
         assert_eq!(window_at(&v, pt(100.0, 40.0)).map(|w| w.id), Some(1));
         assert_eq!(window_at(&v, pt(1.0, 1.0)), None);
         assert_eq!(v[3].title, "w1");
+    }
+
+    #[test]
+    fn canvas_zoom_scales_the_tiles() {
+        let mut a = window(1, 7, Some((100.0, 100.0)), (400.0, 300.0), true, None);
+        let mut b = window(2, 7, Some((300.0, 100.0)), (400.0, 300.0), true, None);
+        // plane positions 0 and 400 apart, seen 200 apart: zoom 0.5
+        a.layout.pos_in_canvas = Some((0.0, 0.0));
+        b.layout.pos_in_canvas = Some((400.0, 0.0));
+        assert_eq!(canvas_zoom(&[&a, &b]), 0.5);
+        let v = windows_in_view([&a, &b], 7, B);
+        assert_eq!(v.iter().find(|w| w.id == 1).unwrap().rect, Rect::new(100.0, 100.0, 200.0, 150.0));
+        // one window, or none on the plane: 1.0
+        assert_eq!(canvas_zoom(&[&a]), 1.0);
+        let plain = window(3, 7, Some((0.0, 0.0)), (10.0, 10.0), false, None);
+        assert_eq!(canvas_zoom(&[&plain, &plain]), 1.0);
     }
 
     #[test]

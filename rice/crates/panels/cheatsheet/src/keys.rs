@@ -131,6 +131,9 @@ pub fn chips(keys: &str) -> Vec<String> {
 pub struct Row {
     pub title: String,
     pub combos: Vec<Vec<String>>,
+    /// Shown in both modes even in a canvas-only section: its niri action is
+    /// `if-canvas { …; … }` (e.g. Equal / Minus / 0 also act on strip workspaces).
+    pub both_modes: bool,
     /// Lower-case text the filter matches: the title, the raw key names and the chip text.
     haystack: String,
 }
@@ -146,7 +149,7 @@ impl Row {
             haystack.push(' ');
             haystack.push_str(&chip.to_lowercase());
         }
-        Row { title, combos, haystack }
+        Row { title, combos, both_modes: false, haystack }
     }
 }
 
@@ -229,6 +232,8 @@ fn group_rows(binds: &[&Bind]) -> Vec<Row> {
             },
         }
     }
+    // rice canvas: a row whose binds run `if-canvas { …; … }` acts in both modes.
+    let both = |raw: &[String]| raw.iter().any(|k| binds.iter().any(|b| &b.keys == k && b.action.trim_start().starts_with("if-canvas")));
     rows.into_iter()
         .enumerate()
         .map(|(ix, (title, raw))| match series_rows.iter().find(|(r, _)| *r == ix) {
@@ -237,11 +242,11 @@ fn group_rows(binds: &[&Bind]) -> Vec<Row> {
                 let (lo, hi) = (s.digits.iter().min().copied().unwrap_or(1), s.digits.iter().max().copied().unwrap_or(9));
                 let mut combo = chips(s.key_prefix.trim_end_matches('+'));
                 combo.push(format!("{lo}…{hi}"));
-                Row::new(title, &s.raw, vec![combo])
+                Row { both_modes: both(&s.raw), ..Row::new(title, &s.raw, vec![combo]) }
             }
             None => {
                 let combos = raw.iter().map(|k| chips(k)).collect();
-                Row::new(title, &raw, combos)
+                Row { both_modes: both(&raw), ..Row::new(title, &raw, combos) }
             }
         })
         .collect()
@@ -284,10 +289,14 @@ pub fn visible<'a>(sections: &'a [Section], mode: WindowMode, query: &str) -> Ve
     let words = tokens(query);
     sections
         .iter()
-        .filter(|s| mode == WindowMode::Canvas || !s.canvas_only)
         .filter_map(|s| {
-            let rows: Vec<&Row> =
-                s.rows.iter().filter(|r| words.iter().all(|w| r.haystack.contains(w.as_str()))).collect();
+            // A canvas-only section keeps its `if-canvas` rows in the Scroll mode.
+            let hide = mode != WindowMode::Canvas && s.canvas_only;
+            let rows: Vec<&Row> = s
+                .rows
+                .iter()
+                .filter(|r| (!hide || r.both_modes) && words.iter().all(|w| r.haystack.contains(w.as_str())))
+                .collect();
             (!rows.is_empty()).then_some((s, rows))
         })
         .collect()
@@ -413,6 +422,22 @@ mod tests {
         assert!(visible(&s, WindowMode::Scroll, "fit").is_empty());
         assert_eq!(visible(&s, WindowMode::Canvas, "fit").len(), 1);
         assert!(is_canvas_group("Canvas · planned") && !is_canvas_group("Apps"));
+    }
+
+    #[test]
+    fn if_canvas_binds_show_in_both_modes() {
+        let mut zoom = bind("Canvas", "Super+Equal", "Zoom in (strip: wider column)");
+        zoom.action = r#"if-canvas { canvas-zoom-in; set-column-width "+10%"; }"#.into();
+        let mut pan = bind("Canvas", "Super+Alt+Left", "Pan left");
+        pan.action = "if-canvas { canvas-pan-left; }".into();
+        let mut toggle = bind("Canvas", "Super+Ctrl+C", "Toggle strip / canvas");
+        toggle.action = "toggle-workspace-mode".into();
+        let s = sections(&[zoom, pan, toggle]);
+        let scroll = visible(&s, WindowMode::Scroll, "");
+        assert_eq!(scroll.len(), 1);
+        // Every `if-canvas` row shows (a strip-less one too: niri still accepts it there).
+        assert_eq!(scroll[0].1.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["Zoom in (strip: wider column)", "Pan left"]);
+        assert_eq!(visible(&s, WindowMode::Canvas, "")[0].1.len(), 3);
     }
 
     #[test]

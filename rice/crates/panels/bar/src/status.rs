@@ -11,6 +11,7 @@ use rice_ipc::{PanelOp, Request};
 use rice_niri::niri_ipc::{Action, LayoutSwitchTarget};
 use rice_shell_core::{Panel, PanelContext, PanelId, Placement, Slot};
 use rice_svc_sysinfo::{BatteryStatus, LinkKind, NetState};
+use rice_svc_network::barview::{Glyph, Tone, bar_net};
 use rice_ui::{Icon, icon, theme};
 
 use crate::{BoundsStore, caps, geom, ids, is_open, open_look, sep};
@@ -95,6 +96,7 @@ impl Panel for BarPanel {
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.audio.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.network.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.notifications.state, |this, _, cx| {
             this.mark_seen(cx);
             cx.notify();
@@ -203,12 +205,47 @@ impl Render for BarPanel {
             (NetState::NoCarrier, LinkKind::Wired) => (Icon::EthernetOff, muted, Some("off".to_string()), muted, false),
             (NetState::Unknown, _) => (Icon::GlobeOff, muted, None, muted, false),
         };
+        // With the network service up it decides (det-12 states, pulse, VPN shield); the
+        // sysinfo summary above is the fallback while it has not sampled.
+        let netsvc = self.ctx.services.network.state.read(cx).clone();
+        let (mut pulse, mut vpn) = (false, None);
+        let (net_icon, net_color, net_text, net_text_color, warn_dot) = if netsvc.available {
+            let b = bar_net(&netsvc);
+            let tone = |tn: Tone| match tn {
+                Tone::Normal => fg,
+                Tone::Muted => muted,
+                Tone::Accent => t.accent,
+                Tone::Warn => t.warn,
+            };
+            let ic = match b.glyph {
+                Glyph::Ethernet => Icon::Ethernet,
+                Glyph::EthernetOff => Icon::EthernetOff,
+                Glyph::Wifi(s) => Icon::wifi(Some(s)),
+                Glyph::WifiOff => Icon::WifiOff,
+                Glyph::GlobeOff => Icon::GlobeOff,
+            };
+            (pulse, vpn) = (b.pulse, b.vpn);
+            (ic, tone(b.tone), b.text, tone(b.text_tone), b.warn_dot)
+        } else {
+            (net_icon, net_color, net_text, net_text_color, warn_dot)
+        };
+        let net_glyph = icon(net_icon, geom::STATUS_ICON).text_color(net_color);
+        let net_glyph: gpui::AnyElement = if pulse {
+            use gpui::AnimationExt as _;
+            net_glyph
+                .with_animation("net-pulse", gpui::Animation::new(Duration::from_millis(1200)).repeat(), |g, p| {
+                    g.opacity(1.0 - 0.65 * (p * std::f32::consts::PI).sin())
+                })
+                .into_any_element()
+        } else {
+            net_glyph.into_any_element()
+        };
         let net_el = div()
             .flex()
             .items_center()
             .gap(px(geom::NET_GAP))
             .child(
-                div().relative().flex().child(icon(net_icon, geom::STATUS_ICON).text_color(net_color)).when(warn_dot, |d| {
+                div().relative().flex().child(net_glyph).when(warn_dot, |d| {
                     d.child(
                         div()
                             .absolute()
@@ -220,7 +257,15 @@ impl Render for BarPanel {
                     )
                 }),
             )
-            .children(net_text.map(|s| caps(s, geom::VALUE_SIZE, net_text_color, &t)));
+            .children(net_text.map(|s| caps(s, geom::VALUE_SIZE, net_text_color, &t)))
+            .children(vpn.map(|name| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(icon(Icon::Shield, 12.).text_color(t.accent))
+                    .child(caps(name, geom::CAPTION_SIZE, t.accent, &t))
+            }));
         let vol_el = sink.map(|d| {
             let pct = (d.volume * 100.0).round() as u32;
             let (ic, color) = if d.muted || pct == 0 {

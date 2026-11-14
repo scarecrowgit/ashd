@@ -216,6 +216,7 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
     // The watcher name: NOT `ReplaceExisting` (zbus' default flags would), and queued, so
     // when the current owner leaves the bus promotes us and `NameOwnerChanged` says so.
     let reply = conn.request_name_with_flags(WATCHER_NAME, Default::default()).await?;
+    eprintln!("DEBUG reply {reply:?}");
     let is_watcher = matches!(reply, RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner);
 
     let mut svc = Svc {

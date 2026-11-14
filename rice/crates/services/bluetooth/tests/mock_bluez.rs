@@ -353,7 +353,7 @@ fn rejected_pairing_reports_an_error() {
     let req = wait_for(&f.rx, "prompt", |s| s.pairing.is_some()).pairing.unwrap();
     f.handle.reply_pairing(req.seq, PairingReply::Reject);
     let s = wait_for(&f.rx, "error", |s| s.error.is_some() && s.device(MOUSE).is_some_and(|d| d.busy.is_none()));
-    assert!(s.error.unwrap().starts_with("pair:"));
+    assert!(s.error.as_ref().unwrap().starts_with("pair:"));
     assert!(!s.device(MOUSE).unwrap().paired);
     assert!(!logged(&f.log, "Trusted=true 11:22:33:44:55:03"));
     drop(f.server);
@@ -396,7 +396,7 @@ fn just_works_only_for_the_device_the_user_is_pairing() {
 #[test]
 fn nested_mode_logs_instead_of_sending() {
     let f = fixture(true);
-    wait_for(&f.rx, "ready", |s| s.devices.len() == 3);
+    let ready = wait_for(&f.rx, "ready", |s| s.devices.len() == 3);
     f.handle.set_powered(false);
     f.handle.start_discovery();
     f.handle.connect(KEYBOARD);
@@ -404,7 +404,8 @@ fn nested_mode_logs_instead_of_sending() {
     f.handle.remove(HEADPHONES);
     std::thread::sleep(Duration::from_millis(400));
     assert!(f.log.lock().unwrap().is_empty(), "nothing may reach BlueZ: {:?}", f.log.lock().unwrap());
-    let s = wait_for(&f.rx, "state still there", |s| s.available);
-    assert!(s.powered() && s.devices.len() == 3);
+    assert!(ready.powered() && ready.devices.len() == 3);
+    // And nothing changed afterwards: no new state was published.
+    assert!(f.rx.try_recv().is_err());
     drop(f.server);
 }

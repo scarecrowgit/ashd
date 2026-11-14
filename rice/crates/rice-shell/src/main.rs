@@ -68,6 +68,9 @@ fn main() -> anyhow::Result<()> {
             .register::<rice_panel_polkit_dialog::PolkitDialogPanel>()
             .register::<rice_panel_battery::BatteryPanel>()
             .register::<rice_panel_theme_switcher::ThemeSwitcherPanel>()
-            .register::<rice_panel_rail::RailRenamePanel>();
+            .register::<rice_panel_rail::RailRenamePanel>()
+            .register::<rice_panel_bar::TrayMenuPanel>()
+            .register::<rice_panel_bar::TrayOverflowPanel>()
+            .register::<rice_panel_bar::TrayTooltipPanel>();
     })
 }

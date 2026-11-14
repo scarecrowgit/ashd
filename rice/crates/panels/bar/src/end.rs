@@ -5,7 +5,7 @@ use gpui::{
     App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
 };
-use rice_ipc::{CanvasOp, PanelOp, Request};
+use rice_ipc::{PanelOp, Request};
 use rice_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, frame};
 use rice_tokens::{DockVariant, metrics};
 use rice_ui::{Icon, icon, theme};
@@ -22,16 +22,39 @@ pub struct BarEndPanel {
 }
 
 impl BarEndPanel {
-    /// (index, name) of the active workspace of this panel's output (focused one if the
-    /// output is unknown).
-    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>)> {
+    /// (number, name, is canvas, id) of the active workspace of this panel's output
+    /// (focused one if the output is unknown). The number counts the visible workspaces
+    /// (niri's `idx` also counts the hidden scratch workspace).
+    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>, bool, u64)> {
         let niri = self.ctx.niri.read(cx);
         let output = self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).and_then(|d| d.output);
         let ws = match output {
             Some(o) => niri.active_workspace(&o),
             None => niri.focused_workspace(),
         }?;
-        Some((ws.idx, ws.name.clone()))
+        let n = niri.visible_number(ws.id).map_or(ws.idx, |n| n.min(u8::MAX as usize) as u8);
+        Some((n, ws.name.clone(), niri.is_canvas(ws.id), ws.id))
+    }
+
+    /// Set this display's workspace to `mode` (`set-workspace-mode` acts on the focused
+    /// workspace: focus it first when it is not).
+    fn set_mode(&self, canvas: bool, cx: &mut App) {
+        use rice_niri::niri_ipc::{Action, WorkspaceMode, WorkspaceReferenceArg};
+        let Some((_, _, is_canvas, id)) = self.workspace(cx) else { return };
+        if is_canvas == canvas {
+            return;
+        }
+        let focused = self.ctx.niri.read(cx).workspaces.get(&id).is_some_and(|w| w.is_focused);
+        let mode = if canvas { WorkspaceMode::Canvas } else { WorkspaceMode::Strip };
+        let handle = self.ctx.niri_handle.clone();
+        cx.spawn(async move |_| {
+            if !focused && handle.action(Action::FocusWorkspace { reference: WorkspaceReferenceArg::Id(id) }).await.is_err() {
+                return;
+            }
+            // Fire-and-forget: rice-niri logs a failure.
+            handle.send_action(Action::SetWorkspaceMode { mode });
+        })
+        .detach();
     }
 }
 
@@ -64,18 +87,19 @@ impl Render for BarEndPanel {
         let t = theme(cx).clone();
         let (fg, muted, s2) = (t.fg, t.fg_muted, t.surface_2);
         let ws = self.workspace(cx);
+        let canvas = ws.as_ref().is_some_and(|w| w.2);
 
         let label = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(geom::END_LABEL_GAP))
-            .children(ws.as_ref().map(|(idx, _)| caps(format!("{idx:02}"), geom::END_INDEX_SIZE, fg, &t)))
-            .children(ws.and_then(|(_, n)| n).filter(|n| !n.is_empty()).map(|n| caps(n, metrics::type_scale::LABEL.0, muted, &t)))
-            .child(caps("scroll", metrics::type_scale::LABEL.0, muted, &t));
+            .children(ws.as_ref().map(|(idx, ..)| caps(format!("{idx:02}"), geom::END_INDEX_SIZE, fg, &t)))
+            .children(ws.and_then(|(_, n, ..)| n).filter(|n| !n.is_empty()).map(|n| caps(n, metrics::type_scale::LABEL.0, muted, &t)))
+            .child(caps(if canvas { "canvas" } else { "scroll" }, metrics::type_scale::LABEL.0, muted, &t));
 
-        // Scroll is the only mode the compositor has today. Canvas is offered (it sends
-        // `Request::Canvas(Toggle)` for whoever implements it) but never becomes selected.
+        // The selected segment is this display's workspace mode (rice fork; a stock niri
+        // always reports Strip). Clicking the other one sets it (`set-workspace-mode`).
         let segment = |id: &'static str, ic: Icon, text: &'static str, active: bool| {
             let color = if active { t.on_accent } else { muted };
             div()
@@ -103,10 +127,8 @@ impl Render for BarEndPanel {
             .border_1()
             .border_color(t.line)
             .rounded(t.radius_control)
-            .child(segment("bar-mode-scroll", Icon::Columns, "Scroll", true))
-            .child(segment("bar-mode-canvas", Icon::Canvas, "Canvas", false).on_click(cx.listener(|this, _, _, cx| {
-                this.ctx.shell.request(Request::Canvas(CanvasOp::Toggle), None, cx);
-            })));
+            .child(segment("bar-mode-scroll", Icon::Columns, "Scroll", !canvas).on_click(cx.listener(|this, _, _, cx| this.set_mode(false, cx))))
+            .child(segment("bar-mode-canvas", Icon::Canvas, "Canvas", canvas).on_click(cx.listener(|this, _, _, cx| this.set_mode(true, cx))));
 
         let session_open = is_open(ids::SESSION, &self.ctx, cx);
         let session = open_look(

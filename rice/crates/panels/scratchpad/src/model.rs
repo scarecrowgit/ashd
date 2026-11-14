@@ -524,6 +524,10 @@ mod tests {
         }
     }
 
+    fn p(op: ScratchOp, n: &NiriState, fb: Option<u64>) -> Result<String, String> {
+        plan_scratch_window(op, n, fb).map(|a| serde_json::to_string(&a).unwrap())
+    }
+
     #[test]
     fn hidden_windows_come_with_origin_and_age() {
         let n = niri(
@@ -567,13 +571,13 @@ mod tests {
             vec![ws(1, 1, None, false), ws(9, 2, Some("scratch"), true)],
             vec![win(1, 1, true, None, "a", "a"), win(2, 1, false, None, "b", "b"), win(3, 9, false, Some(1), "c", "c")],
         );
-        assert_eq!(plan_scratch_window(ScratchOp::Hide, &n, None), Ok(Action::HideWindow { id: Some(1) }));
-        assert_eq!(plan_scratch_window(ScratchOp::HideWindow(2), &n, None), Ok(Action::HideWindow { id: Some(2) }));
-        assert_eq!(plan_scratch_window(ScratchOp::Show, &n, None), Ok(Action::UnhideWindow { id: None }));
-        assert_eq!(plan_scratch_window(ScratchOp::ShowWindow(3), &n, None), Ok(Action::UnhideWindow { id: Some(3) }));
-        assert!(plan_scratch_window(ScratchOp::HideWindow(3), &n, None).unwrap_err().contains("already hidden"));
-        assert!(plan_scratch_window(ScratchOp::HideWindow(8), &n, None).unwrap_err().contains("no window"));
-        assert!(plan_scratch_window(ScratchOp::ShowWindow(2), &n, None).unwrap_err().contains("not hidden"));
+        assert_eq!(p(ScratchOp::Hide, &n, None), Ok(r#"{"HideWindow":{"id":1}}"#.to_string()));
+        assert_eq!(p(ScratchOp::HideWindow(2), &n, None), Ok(r#"{"HideWindow":{"id":2}}"#.to_string()));
+        assert_eq!(p(ScratchOp::Show, &n, None), Ok(r#"{"UnhideWindow":{"id":null}}"#.to_string()));
+        assert_eq!(p(ScratchOp::ShowWindow(3), &n, None), Ok(r#"{"UnhideWindow":{"id":3}}"#.to_string()));
+        assert!(p(ScratchOp::HideWindow(3), &n, None).unwrap_err().contains("already hidden"));
+        assert!(p(ScratchOp::HideWindow(8), &n, None).unwrap_err().contains("no window"));
+        assert!(p(ScratchOp::ShowWindow(2), &n, None).unwrap_err().contains("not hidden"));
     }
 
     #[test]
@@ -581,17 +585,17 @@ mod tests {
         // No hidden workspace: stock niri / missing config.
         let n = niri(vec![ws(1, 1, None, false)], vec![win(1, 1, true, None, "a", "a")]);
         for op in [ScratchOp::Hide, ScratchOp::Show, ScratchOp::HideWindow(1), ScratchOp::ShowWindow(1)] {
-            assert_eq!(plan_scratch_window(op, &n, None), Err(NO_HIDDEN_WORKSPACE.to_string()), "{op:?}");
+            assert_eq!(p(op, &n, None), Err(NO_HIDDEN_WORKSPACE.to_string()), "{op:?}");
         }
         // Nothing focused: the panel's remembered window is used if it still exists.
         let n = niri(vec![ws(1, 1, None, false), ws(9, 2, None, true)], vec![win(1, 1, false, None, "a", "a")]);
-        assert_eq!(plan_scratch_window(ScratchOp::Hide, &n, None), Err("no focused window to hide".into()));
-        assert_eq!(plan_scratch_window(ScratchOp::Hide, &n, Some(1)), Ok(Action::HideWindow { id: Some(1) }));
-        assert_eq!(plan_scratch_window(ScratchOp::Hide, &n, Some(55)), Err("no focused window to hide".into()));
-        assert_eq!(plan_scratch_window(ScratchOp::Show, &n, None), Err("no hidden windows".into()));
+        assert_eq!(p(ScratchOp::Hide, &n, None), Err("no focused window to hide".into()));
+        assert_eq!(p(ScratchOp::Hide, &n, Some(1)), Ok(r#"{"HideWindow":{"id":1}}"#.to_string()));
+        assert_eq!(p(ScratchOp::Hide, &n, Some(55)), Err("no focused window to hide".into()));
+        assert_eq!(p(ScratchOp::Show, &n, None), Err("no hidden windows".into()));
         let mut off = n.clone();
         off.connected = false;
-        assert_eq!(plan_scratch_window(ScratchOp::Show, &off, None), Err("niri is not connected".into()));
+        assert_eq!(p(ScratchOp::Show, &off, None), Err("niri is not connected".into()));
     }
 
     #[test]

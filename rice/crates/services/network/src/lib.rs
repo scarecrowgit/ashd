@@ -32,6 +32,7 @@
 //! Testing: `tests/mock_nm.rs` runs the NetworkManager backend against a mock NM served
 //! over a private peer-to-peer connection; nothing touches the real system bus.
 
+pub mod barview;
 mod engine;
 pub mod fmt;
 mod flap;

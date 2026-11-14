@@ -87,6 +87,10 @@ impl Render for RailFlyoutPanel {
         let niri = self.ctx.niri.read(cx);
         let Some(ws) = niri.workspaces.get(&ws_id).cloned() else { return root };
         let strip = niri.strip(ws_id);
+        let canvas = niri.is_canvas(ws_id);
+        let canvas_windows = niri.canvas_windows(ws_id);
+        let ws_number = niri.visible_number(ws_id).map_or(ws.idx, |n| n.min(u8::MAX as usize) as u8);
+        let ws_focused = ws.is_focused;
         let apps = self.ctx.services.apps.state.read(cx).apps.clone();
         let rows: Vec<Row> = niri
             .windows_on(ws_id)
@@ -114,8 +118,13 @@ impl Render for RailFlyoutPanel {
             .text_size(px(geom::FLYOUT_META_SIZE))
             .text_color(muted)
             .child({
-                let n = strip.columns.len();
-                t.label_text(&format!("scroll · {n} {}", if n == 1 { "col" } else { "cols" }))
+                if canvas {
+                    let n = canvas_windows.len();
+                    t.label_text(&format!("canvas · {n} {}", if n == 1 { "window" } else { "windows" }))
+                } else {
+                    let n = strip.columns.len();
+                    t.label_text(&format!("scroll · {n} {}", if n == 1 { "col" } else { "cols" }))
+                }
             });
         let header = div()
             .flex()
@@ -128,12 +137,16 @@ impl Render for RailFlyoutPanel {
                     .line_height(px(metrics::type_scale::TITLE.1))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(fg)
-                    .child(workspace_title(ws.idx, ws.name.as_deref())),
+                    .child(workspace_title(ws_number, ws.name.as_deref())),
             )
             .child(meta);
 
         let strip_el = div().flex().gap(px(geom::STRIP_GAP)).h(px(geom::STRIP_H)).children(
-            if strip.columns.is_empty() {
+            if canvas && !canvas_windows.is_empty() {
+                // Canvas: a tiny map of the window rects, full card width.
+                let w = geom::FLYOUT_W - 2.0 * geom::FLYOUT_PAD - 2.0;
+                vec![crate::canvas_map(&canvas_windows, w, geom::STRIP_H, true, &t)]
+            } else if strip.columns.is_empty() {
                 vec![div().flex_1().h_full().border_1().border_dashed().border_color(line).rounded(t.radius_control)]
             } else {
                 strip
@@ -225,7 +238,7 @@ impl Render for RailFlyoutPanel {
         let ws_ref = WorkspaceReferenceArg::Id(ws_id);
         let move_ref = ws_ref.clone();
         let current_name = ws.name.clone().unwrap_or_default();
-        let ws_idx = ws.idx;
+        let ws_idx = ws_number;
         let display = self.ctx.display.as_ref().map(|d| d.id);
         let actions = div()
             .flex()
@@ -249,8 +262,25 @@ impl Render for RailFlyoutPanel {
                 );
                 this.hover.update(cx, |h, cx| h.dismiss(cx));
             })))
-            // Canvas mode needs compositor support (later milestone): present, disabled.
-            .child(action("rail-flyout-canvas", "Canvas", false));
+            // Switch this workspace's mode (`set-workspace-mode` acts on the focused
+            // workspace: focus it first). On a canvas the button offers going back.
+            .child(action("rail-flyout-canvas", if canvas { "Scroll" } else { "Canvas" }, true).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    use rice_niri::niri_ipc::WorkspaceMode;
+                    let mode = if canvas { WorkspaceMode::Strip } else { WorkspaceMode::Canvas };
+                    let handle = this.ctx.niri_handle.clone();
+                    cx.spawn(async move |_, _| {
+                        if !ws_focused
+                            && handle.action(Action::FocusWorkspace { reference: WorkspaceReferenceArg::Id(ws_id) }).await.is_err()
+                        {
+                            return;
+                        }
+                        handle.send_action(Action::SetWorkspaceMode { mode });
+                    })
+                    .detach();
+                    this.hover.update(cx, |h, cx| h.dismiss(cx));
+                },
+            )));
 
         let card_el = div()
             .w(px(geom::FLYOUT_W))

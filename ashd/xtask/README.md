@@ -102,8 +102,9 @@ table; exit 1 on any FAIL, dead shell or panic.
 
 Does every surface really move? A nested session with a private bus; the shell runs with
 `ASHD_MOTION_SCALE` (every shell tween and spring takes N× as long), `ASHD_FRAME_LOG=1` and,
-unless `--env` says otherwise, `ASHD_BAR_FIXTURE=calm` (frozen, narrow bar readouts: a region
-of the bar only changes when a scenario changes it) and `ASHD_NET_MOCK=vpn`. It builds the two
+and, for the second batch only (the shell restarts for it), `ASHD_BAR_FIXTURE=calm` (frozen,
+narrow bar readouts: a region of the bar only changes when a scenario changes it) and
+`ASHD_NET_MOCK=vpn`, unless `--env` says otherwise. It builds the two
 mocks `mock_tray` / `mock_player` (examples of `ashd-svc-tray` / `ashd-svc-mpris`) too.
 
 First batch, per scenario (launcher, quick-settings, calendar, session, notifications,

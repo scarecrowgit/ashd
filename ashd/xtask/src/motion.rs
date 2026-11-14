@@ -298,7 +298,7 @@ fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> 
     println!("== toggle ==");
     let wlrctl = util::resolve_tool("WLRCTL", "wlrctl", "wlrctl")?;
     let click = |run: &Run<'_>| -> Result<()> {
-        pointer_to(run, 406, 826)?;
+        pointer_to(run, 497, 826)?;
         let mut cmd = run.h.session.command(&wlrctl);
         cmd.args(["pointer", "click", "left"]);
         let c = util::run_captured(cmd, Duration::from_secs(10))?;
@@ -309,7 +309,7 @@ fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> 
     };
     pointer_to(run, 1000, 300)?;
     let _ = run.h.ashd(&["notifications", "--open"])?;
-    let crop = |f: &RgbaImage| image::imageops::crop_imm(f, 380, 808, 64, 36).to_image();
+    let crop = |f: &RgbaImage| image::imageops::crop_imm(f, 465, 808, 64, 36).to_image();
     let before = crop(&run.settled(&run.path("toggle", "off", 0), settle)?);
     click(run)?;
     let mut frames = Vec::new();
@@ -424,6 +424,32 @@ fn dock(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
         format!("{mid} in-between frames; the row differs from the start by {} px", count_diff(&rb, &rg, 2)),
     );
     Ok(())
+}
+
+/// Two `kitty` windows, the second moved to workspace 2: the rail then shows two desks (an
+/// empty workspace is removed once it loses the focus, and an empty trailing one is not a
+/// button). `None` when kitty cannot start.
+fn second_desk(run: &Run<'_>) -> Result<Option<Vec<std::process::Child>>> {
+    let Some(kitty) = util::find_in_path("kitty") else { return Ok(None) };
+    let niri = util::resolve_tool("NIRI", "niri", "niri")?;
+    let mut children = Vec::new();
+    for _ in 0..2 {
+        let mut cmd = run.h.session.command(&kitty);
+        cmd.args(["--class", "motiondesk", "-o", "confirm_os_window_close=0"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        children.push(cmd.spawn().context("starting kitty")?);
+        util::sleep_ms(2500);
+    }
+    let mut mv = run.h.session.command(&niri);
+    mv.args(["msg", "action", "move-window-to-workspace", "2"]);
+    let c = util::run_captured(mv, Duration::from_secs(10))?;
+    if c.code != Some(0) {
+        bail!("niri msg move-window-to-workspace 2: {:?} {}", c.code, c.stderr.trim());
+    }
+    let mut back = run.h.session.command(&niri);
+    back.args(["msg", "action", "focus-workspace", "1"]);
+    let _ = util::run_captured(back, Duration::from_secs(10))?;
+    util::sleep_ms(800);
+    Ok(Some(children))
 }
 
 /// y of the top of the rail's active marker (accent pixels in the left column), if any.
@@ -617,9 +643,9 @@ fn run(args: &MotionArgs) -> Result<bool> {
             None => bail!("--env expects KEY=VALUE, got `{kv}`"),
         }
     }
-    // Frozen bar values (the clock aside) so a region of the bar only changes when a scenario
-    // changes it; `--env` overrides both.
-    for (k, v) in [("ASHD_BAR_FIXTURE", "calm"), ("ASHD_NET_MOCK", "vpn")] {
+    // Frozen bar values (`worst`: every readout at its widest) and the network mock: the popups
+    // anchored to bar icons, and the click points aimed at them, stand still; `--env` overrides.
+    for (k, v) in [("ASHD_BAR_FIXTURE", "worst"), ("ASHD_NET_MOCK", "vpn")] {
         if !env.iter().any(|(ek, _)| *ek == k) {
             env.push((k, v));
         }
@@ -726,16 +752,47 @@ fn run(args: &MotionArgs) -> Result<bool> {
     if args.only.is_empty() || args.only.iter().any(|o| o == "dock") {
         dock(&mut run, &mut table, settle)?;
     }
+    // The rail's second desk needs a window of its own (an empty trailing workspace is not a button).
+    let two_desks = if args.only.is_empty() || args.only.iter().any(|o| o == "rail" || o == "hover") {
+        second_desk(&run)?
+    } else {
+        None
+    };
     if args.only.is_empty() || args.only.iter().any(|o| o == "rail") {
         rail_marker(&mut run, &mut table, settle)?;
     }
     if args.only.is_empty() || args.only.iter().any(|o| o == "hover") {
         hovers(&mut run, &mut table, settle, &args.only)?;
     }
+    for mut k in two_desks.into_iter().flatten() {
+        let _ = k.kill();
+        let _ = k.wait();
+    }
     if args.only.is_empty() || args.only.iter().any(|o| o == "toasts") {
         toasts(&mut run, &mut table, settle)?;
     }
     let want = |name: &str| args.only.is_empty() || args.only.iter().any(|o| o == name);
+    // The second batch judges regions of the bar, so the shell restarts with frozen, narrow bar
+    // values (`calm`: the clock aside, a region of the bar only changes when a scenario changes
+    // it) and the network mock; `--env` overrides both. (The popups of the first batch are
+    // anchored to bar icons whose position follows the live readouts, so that batch runs without.)
+    if !reduced && ["bar", "launcher-ui", "osd", "mode", "shape"].iter().any(|n| want(n)) {
+        let mut second: Vec<(&str, &str)> = vec![("ASHD_MOTION_SCALE", scale.as_str()), ("ASHD_FRAME_LOG", "1")];
+        for kv in &args.env {
+            if let Some((k, v)) = kv.split_once('=') {
+                second.push((k, v));
+            }
+        }
+        for (k, v) in [("ASHD_BAR_FIXTURE", "calm"), ("ASHD_NET_MOCK", "vpn")] {
+            if !second.iter().any(|(ek, _)| *ek == k) {
+                second.push((k, v));
+            }
+        }
+        run.h.stop_shell();
+        run.h.start_shell_env(&[], &second)?;
+        run.h.wait_ping(Duration::from_secs(60)).context("restarting the shell for the second batch")?;
+        util::sleep_ms(1500);
+    }
     if want("bar") && !reduced {
         more::bar_items(&run, &mut table, settle)?;
     }

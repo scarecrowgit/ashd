@@ -392,7 +392,7 @@ impl QuickSettingsPanel {
             let sub = match (w.enabled, w.active()) {
                 (true, Some(a)) => format!("{} · {}", a.ssid, a.band()),
                 (true, None) => format!("{} networks", w.aps.len()),
-                (false, _) if net.status() == LinkStatus::Connected => "off · wired in use".to_string(),
+                (false, _) if net.status() == LinkStatus::Connected => "off · wired".to_string(),
                 (false, _) => "off".to_string(),
             };
             let ic = if w.enabled { Icon::wifi(w.active().map(|a| f32::from(a.strength) / 100.0).or(Some(1.0))) } else { Icon::WifiOff };

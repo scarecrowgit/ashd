@@ -281,7 +281,7 @@ impl Svc<'_> {
         *published = snapshot.clone();
         let _ = state.force_send(snapshot);
         *publishes += 1;
-        if *publishes % 32 == 0 {
+        if (*publishes).is_multiple_of(32) {
             prune_cache(cache, &self.snapshot());
         }
     }
@@ -310,7 +310,17 @@ impl Svc<'_> {
         {
             for name in names {
                 let name = name.to_string();
-                if ITEM_IFACES.iter().any(|i| name.starts_with(&format!("{i}-"))) {
+                if !ITEM_IFACES.iter().any(|i| name.starts_with(&format!("{i}-"))) {
+                    continue;
+                }
+                // already tracked under another spelling of its name (`:1.42` instead of the
+                // well-known name)?
+                let owner = match zbus::names::BusName::try_from(name.as_str()) {
+                    Ok(n) => dbus.get_name_owner(n).await.ok().map(|o| o.to_string()),
+                    Err(_) => None,
+                };
+                let known = owner.is_some_and(|o| self.entries.iter().any(|e| e.owner.as_deref() == Some(o.as_str()) && e.path == DEFAULT_ITEM_PATH));
+                if !known {
                     let _ = self.tx.send(Ev::Registered { key: format!("{name}{DEFAULT_ITEM_PATH}"), announce: true }).await;
                 }
             }

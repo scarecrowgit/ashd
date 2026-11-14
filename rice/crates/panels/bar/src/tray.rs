@@ -142,11 +142,12 @@ impl TrayUi {
         };
         let menu_modal_open = self.shell.modal(cx).is_some_and(|m| m.panel == ids::TRAY_MENU);
         if let Some(item) = menu_item {
-            if let Some(p) = self.pending.take_if(|p| p.id == item) {
-                if p.expires > Instant::now() && !menu_modal_open {
-                    self.tip = None;
-                    self.shell.open_modal(ids::TRAY_MENU, p.anchor, cx);
-                }
+            if let Some(p) = self.pending.take_if(|p| p.id == item)
+                && p.expires > Instant::now()
+                && !menu_modal_open
+            {
+                self.tip = None;
+                self.shell.open_modal(ids::TRAY_MENU, p.anchor, cx);
             }
         } else if menu_modal_open {
             // the item left, or the app dropped its menu

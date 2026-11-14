@@ -108,6 +108,10 @@ impl LauncherPanel {
                 .on_click(cx.listener(|this, _, _, cx| this.exit_mode(cx)))
                 .into_any_element(),
         };
+        // search glyph <-> mode chip: the lead dips and comes back when the mode changes
+        let lead = ashd_ui::swap("launcher-lead", self.mode.map(|m| m.prefix().to_string()), move |p| {
+            div().flex().flex_none().items_center().opacity(p).child(lead)
+        });
         let empty = self.input.read(cx).text().is_empty();
         let in_mode = self.mode.is_some();
         div()
@@ -210,8 +214,9 @@ impl LauncherPanel {
             .items_center()
             .gap(px(12.))
             .border_l_2()
-            .border_color(if selected { accent } else { hsla(0., 0., 0., 0.) })
-            .bg(if selected { s2 } else { hsla(0., 0., 0., 0.) })
+            .border_color(hsla(0., 0., 0., 0.))
+            // the selection (keys or pointer) moves from row to row by fading (120 ms)
+            .child(ashd_ui::select_plate(("launcher-plate", ix as u32), selected, s2, Some(accent)))
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if this.selected != ix {
@@ -371,6 +376,13 @@ impl LauncherPanel {
         if more > 0 {
             note.push_str(&format!("{more} more below · "));
         }
+        // The output area fades in when a command starts (140 ms; a run again restarts it).
+        let run_key = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            run.started.hash(&mut h);
+            h.finish()
+        };
         div()
             .flex()
             .flex_col()
@@ -440,6 +452,11 @@ impl LauncherPanel {
                             .text_color(t.fg_muted)
                             .child(SharedString::from(format!("{note}↵ again · ⌃↵ terminal · ⇧↵ background · ⌃C copy"))),
                     ),
+            )
+            .with_animation(
+                gpui::ElementId::NamedInteger("launcher-output-in".into(), run_key),
+                anim::tween(timing::PAGE, anim::EASE_STANDARD),
+                |el, p| el.opacity(p),
             )
             .into_any_element()
     }

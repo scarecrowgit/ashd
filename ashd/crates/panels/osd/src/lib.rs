@@ -15,20 +15,31 @@ mod model;
 use std::time::Duration;
 
 use gpui::{
-    AnimationExt as _, Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task,
-    Window, div, px, relative,
+    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px, relative,
 };
 use ashd_ipc::{OsdRequest, Request, Response, VolumeChange};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement};
 use ashd_svc_audio::{Device, Target};
 use ashd_tokens::{metrics, motion::timing};
-use ashd_ui::{Icon, anim, icon, theme};
+use ashd_ui::{
+    Icon, follow, icon,
+    presence::{Presence, Timing},
+    swap, theme,
+};
 
 use model::{Bar, Kind, brightness_bar, volume_bar};
 
 /// If the service has not reported the change this soon, show the OSD anyway (the step may
 /// have been a no-op at a limit, or the service may not be running).
 const REVEAL_FALLBACK: Duration = Duration::from_millis(150);
+
+fn osd_in() -> Timing {
+    Timing::new(timing::OSD_IN, ashd_tokens::motion::EASE_STANDARD)
+}
+
+fn osd_out() -> Timing {
+    Timing::new(timing::OSD_OUT, ashd_tokens::motion::EASE_STANDARD)
+}
 
 /// A request that is waiting for the audio service to report its effect.
 struct Pending {
@@ -44,10 +55,9 @@ pub struct OsdState {
     pub showing: Option<Kind>,
     /// Fading out (the hold is over).
     leaving: bool,
-    /// Bumped on every hidden -> shown transition: keys the animations.
-    epoch: u32,
-    /// The bar as last drawn, to animate changes (`from`, `to`, change counter).
-    bar: Option<(f32, f32, u32)>,
+    /// How far it has faded in (100 ms in, 200 ms out, standard curve). A reveal while it
+    /// leaves turns the fade around from where it is.
+    presence: Option<Presence>,
     hide: Option<Task<()>>,
     pending: Option<Pending>,
 }
@@ -107,9 +117,10 @@ impl OsdPanel {
     /// end of the hold back.
     fn reveal(&mut self, kind: Kind, cx: &mut Context<Self>) {
         let was_visible = self.state.showing.is_some();
-        if !was_visible {
-            self.state.epoch += 1;
-            self.state.bar = None;
+        let now = std::time::Instant::now();
+        match self.state.presence.as_mut() {
+            Some(p) if was_visible => p.set_present(true, now),
+            _ => self.state.presence = Some(Presence::entering(osd_in(), osd_out(), now)),
         }
         self.state.leaving = false;
         self.state.showing = Some(kind);
@@ -118,6 +129,9 @@ impl OsdPanel {
             cx.background_executor().timer(Duration::from_millis(timing::OSD_IN + timing::OSD_HOLD)).await;
             if this.update(cx, |this, cx| {
                 this.state.leaving = true;
+                if let Some(p) = this.state.presence.as_mut() {
+                    p.set_present(false, std::time::Instant::now());
+                }
                 cx.notify();
             })
             .is_err()
@@ -216,36 +230,28 @@ impl OsdPanel {
             Kind::Mic => {
                 let muted = audio.default_source().is_some_and(|d| d.muted);
                 let text = if muted { "Microphone muted" } else { "Microphone on" };
-                base.child(icon(Icon::Activity, 17.).text_color(if muted { t.fg } else { t.fg_muted }))
-                    .child(div().flex_1().text_size(px(13.)).child(text))
+                // on <-> muted: glyph and words dip and come back (120 ms)
+                let glyph_color = if muted { t.fg } else { t.fg_muted };
+                base.child(swap("osd-mic", muted, move |p| {
+                    div().flex().flex_1().items_center().gap(px(14.)).opacity(p).child(icon(Icon::Activity, 17.).text_color(glyph_color)).child(
+                        div().flex_1().text_size(px(13.)).child(text),
+                    )
+                }))
             }
         }
     }
 
     fn volume_card(&mut self, base: gpui::Div, bar: Bar, ic: Icon, cx: &mut Context<Self>) -> gpui::Div {
         let t = theme(cx).clone();
-        // Animate the fill when the value changes while the OSD is up (EASE_STANDARD).
-        let (from, to, change) = match self.state.bar {
-            Some((from, to, n)) if (to - bar.fill).abs() > 1e-4 => {
-                let _ = from;
-                (to, bar.fill, n + 1)
-            }
-            Some(b) => b,
-            None => (bar.fill, bar.fill, 0),
-        };
-        self.state.bar = Some((from, to, change));
+        // The fill follows the value while the OSD is up (200 ms standard), from wherever it
+        // is when the next step arrives (a held key keeps retargeting it).
         let fill_color = if bar.muted { t.fg_muted } else { t.accent };
-        let fill = div().absolute().left_0().top_0().bottom_0().bg(fill_color);
-        let fill = if from == to {
-            fill.w(relative(to)).into_any_element()
-        } else {
-            fill.with_animation(
-                SharedString::from(format!("osd-bar-{}-{change}", self.state.epoch)),
-                anim::tween(timing::OSD_IN * 2, ashd_tokens::motion::EASE_STANDARD),
-                move |el, p| el.w(relative(anim::lerp(from, to, p))),
-            )
-            .into_any_element()
-        };
+        let fill = follow(
+            "osd-fill",
+            bar.fill,
+            Timing::new(timing::OSD_IN * 2, ashd_tokens::motion::EASE_STANDARD),
+            move |v| div().absolute().left_0().top_0().bottom_0().w(relative(v)).bg(fill_color),
+        );
         let track = div()
             .relative()
             .flex_1()
@@ -257,8 +263,10 @@ impl OsdPanel {
             }));
         let value_color = if bar.boost { t.warn } else { t.fg };
         let tint = if bar.muted { t.fg_muted } else { t.fg };
+        // The glyph cross-fades when the variant (volume / brightness) or the muted state changes.
+        let glyph = swap("osd-glyph", (ic as u32, bar.muted), move |p| div().flex().flex_none().opacity(p).child(icon(ic, 17.).text_color(tint)));
         base.text_color(tint)
-            .child(icon(ic, 17.).text_color(tint))
+            .child(glyph)
             .child(track)
             .child(
                 div()
@@ -271,30 +279,21 @@ impl OsdPanel {
 }
 
 impl Render for OsdPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let Some(kind) = self.state.showing.clone() else { return div() };
         let margin = match t.layout {
             ashd_tokens::LayoutVariant::Floating => f32::from(t.gap),
             ashd_tokens::LayoutVariant::Attached => 0.0,
         };
-        let epoch = self.state.epoch;
+        let now = std::time::Instant::now();
+        let fade = self.state.presence.map_or(1.0, |p| p.value(now));
+        if self.state.presence.is_some_and(|p| p.is_animating(now)) {
+            window.request_animation_frame();
+        }
+        // switching variant (volume -> mic -> brightness) while it is up: the card dips and returns
         let card = self.card(&kind, cx);
-        let shown = if self.state.leaving {
-            card.with_animation(
-                SharedString::from(format!("osd-out-{epoch}")),
-                anim::tween(timing::OSD_OUT, ashd_tokens::motion::EASE_STANDARD),
-                |el, p| el.opacity(1.0 - p),
-            )
-            .into_any_element()
-        } else {
-            card.with_animation(
-                SharedString::from(format!("osd-in-{epoch}")),
-                anim::tween(timing::OSD_IN, ashd_tokens::motion::EASE_STANDARD),
-                |el, p| el.opacity(p),
-            )
-            .into_any_element()
-        };
+        let shown = swap("osd-card", std::mem::discriminant(&kind), move |p| card.opacity(fade * p));
         div()
             .size_full()
             .flex()

@@ -17,6 +17,17 @@
       workspace-switch { spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001; }
       config-notification-open-close { spring damping-ratio=1.0 stiffness=1000 epsilon=0.001; }
       overview-open-close { spring damping-ratio=1.0 stiffness=800 epsilon=0.0001; }
+      // Compositor dialogs follow the same rules (design: anything that appears is a short
+      // tween, exits a third faster, springs are critically damped) instead of niri's defaults.
+      exit-confirmation-open-close { spring damping-ratio=1.0 stiffness=1000 epsilon=0.001; }
+      screenshot-ui-open {
+          duration-ms 150
+          curve "ease-out-expo"
+      }
+      recent-windows-close {
+          duration-ms 100
+          curve "ease-out-quad"
+      }
       // The fork's canvas: pan / fly-to and zoom (design motion tokens, ashd/tokens/tokens.json).
       canvas-pan { spring damping-ratio=1.0 stiffness=500 epsilon=0.0001; }
       // Keyboard zoom; a held key retargets it and keeps its speed.

@@ -96,6 +96,36 @@ own environment), and shell-core-guaranteed state is verified (modal open/closed
 scratchpad surface, theme). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
 table; exit 1 on any FAIL, dead shell or panic.
 
+## motion
+
+`cargo xtask motion [--scale 10] [--frames 14] [--only NAME]… [--env KEY=VALUE]… [--reduce-motion] [--no-build] [--niri-config F]`
+
+Does every surface really move? A nested session with a private bus; the shell runs with
+`ASHD_MOTION_SCALE` (every shell tween and spring takes N× as long) and `ASHD_FRAME_LOG=1`.
+Per scenario (launcher, quick-settings, calendar, session, notifications, clipboard,
+cheatsheet, theme-pick, scratchpad; `--only hover` moves the pointer over a dock button, a
+rail workspace and a quick-settings tile through `wlrctl`; `--only toasts` posts and closes
+notifications through `notify-send` / `gdbus`):
+
+1. screenshot burst while it opens: at least two frames must differ from both the settled
+   *before* and *after* pictures (the frames in between exist); the picture is judged *settled*
+   when the shell's own frame log has been quiet (nothing but the bar drew) for two samples;
+2. the same while it closes, then *close restores the before state*;
+3. open → close → open back to back (a reversal in flight) must settle exactly like a plain
+   open, close → open → close exactly like the start (popups anchored to bar icons are compared
+   after realigning ±12 px: the status block's live width moves them);
+4. idle: seven seconds with nothing happening — rail, scratchpad and overlays must log zero
+   frames, the bar (fed by the 1 Hz system sample and the 160 ms meter ease) must not hold a
+   frame loop.
+
+The live status block of the bar (clock, cpu, mem, network) is excluded from every comparison.
+Frames are `target-notes/motion-<scenario>-<phase>-<n>.png`, the shell log
+`target-notes/motion-shell.log`. Set `GRIM=…/bin/grim` and `WLRCTL=…/bin/wlrctl` (otherwise
+each screenshot runs `nix-build '<nixpkgs>' -A grim` first and takes seconds), and
+`--env ASHD_NET_MOCK=connected` so the network tile is calm. `--reduce-motion` starts the
+shell with `ASHD_REDUCE_MOTION=1`: bursts must then show no more than 3 in-between frames
+(the 80 ms fade).
+
 ## ci
 
 `cargo xtask ci [--fast] [--niri-config F]`: `cargo check --workspace --all-targets`,

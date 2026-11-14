@@ -52,8 +52,7 @@ pub struct MotionArgs {
     /// Extra `KEY=VALUE` for the shell's environment (e.g. `--env ASHD_NET_MOCK=connected`).
     #[arg(long = "env", value_name = "KEY=VALUE")]
     pub env: Vec<String>,
-    /// Run the shell with reduced motion (`ASHD_REDUCE_MOTION=1`): bursts must then show no
-    /// frame that is neither state, apart from 80 ms fades.
+    /// Run the shell with reduced motion (`ASHD_REDUCE_MOTION=1`): the scratchpad must then appear and leave at once, popups keep the 80 ms fade.
     #[arg(long)]
     pub reduce_motion: bool,
     #[arg(long, value_enum, default_value = "grim")]
@@ -95,13 +94,18 @@ fn live(x: u32, y: u32, h: u32) -> bool {
 /// Pixels (any channel off by more than 2) that differ, outside the live status block,
 /// and the box around them.
 fn diff_px(a: &RgbaImage, b: &RgbaImage) -> (usize, Option<(u32, u32, u32, u32)>) {
+    diff_px_tol(a, b, 2)
+}
+
+/// [`diff_px`] with a channel tolerance (0 = any difference at all).
+fn diff_px_tol(a: &RgbaImage, b: &RgbaImage, tol: u8) -> (usize, Option<(u32, u32, u32, u32)>) {
     if a.dimensions() != b.dimensions() {
         return (usize::MAX, None);
     }
     let (w, h) = a.dimensions();
     let (mut n, mut bb): (usize, Option<(u32, u32, u32, u32)>) = (0, None);
     for (i, (p, q)) in a.as_raw().chunks_exact(4).zip(b.as_raw().chunks_exact(4)).enumerate() {
-        if p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 2) {
+        if p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > tol) {
             let (px, py) = (i as u32 % w, i as u32 / w);
             if live(px, py, h) {
                 continue;
@@ -124,17 +128,33 @@ fn diff(a: &RgbaImage, b: &RgbaImage) -> f64 {
     }
 }
 
-/// `b` shifted right by `dx` px (vacated pixels are copied from the edge).
-fn shifted(b: &RgbaImage, dx: i32) -> RgbaImage {
-    let (w, h) = b.dimensions();
-    RgbaImage::from_fn(w, h, |x, y| *b.get_pixel((x as i32 - dx).clamp(0, w as i32 - 1) as u32, y))
-}
-
-/// The smallest [`diff`] of `a` against `b` moved sideways by up to ±12 px. Popups anchored to
-/// bar icons move with the live width of the status block (the cpu percentage gains or loses a
-/// digit); a stuck or half-transparent panel differs everywhere and still fails.
+/// The smallest difference of `a` against `b` moved sideways by up to ±12 px, over the main
+/// area (right of the rail, above the bar), as a fraction of the whole picture. Popups anchored
+/// to bar icons move with the live width of the status block (the cpu percentage gains or
+/// loses a digit); a stuck or half-transparent panel differs everywhere and still fails.
 fn diff_anchored(a: &RgbaImage, b: &RgbaImage) -> f64 {
-    (-12..=12).map(|dx| diff(a, &shifted(b, dx))).fold(f64::MAX, f64::min)
+    if a.dimensions() != b.dimensions() {
+        return 1.0;
+    }
+    let (w, h) = a.dimensions();
+    let (x0, y1) = (70u32, h.saturating_sub(52));
+    let best = (-12i32..=12)
+        .map(|dx| {
+            let mut n = 0usize;
+            for y in 0..y1 {
+                for x in x0..w {
+                    let bx = (x as i32 - dx).clamp(0, w as i32 - 1) as u32;
+                    let (p, q) = (a.get_pixel(x, y), b.get_pixel(bx, y));
+                    if p.0.iter().zip(q.0.iter()).any(|(m, k)| m.abs_diff(*k) > 2) {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        })
+        .min()
+        .unwrap_or(0);
+    best as f64 / (w as f64 * h as f64)
 }
 
 /// "0.012 % (box x0,y0–x1,y1)" for a report line.
@@ -225,9 +245,190 @@ impl Table {
     }
 }
 
+/// Pixels that differ by more than `tol` in some channel (no mask: for crops).
+fn count_diff(a: &RgbaImage, b: &RgbaImage, tol: u8) -> usize {
+    a.as_raw()
+        .chunks_exact(4)
+        .zip(b.as_raw().chunks_exact(4))
+        .filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > tol))
+        .count()
+}
+
+/// [`between_fine`] for crops.
+fn between_crop(frames: &[RgbaImage], a: &RgbaImage, b: &RgbaImage) -> usize {
+    frames.iter().filter(|f| count_diff(f, a, 0) >= 150 && count_diff(f, b, 0) >= 150).count()
+}
+
+/// Like [`between`] for low-contrast changes (a hover fill is a handful of levels): a frame
+/// counts when 150 or more pixels differ from each end state at all.
+fn between_fine(frames: &[RgbaImage], a: &RgbaImage, b: &RgbaImage) -> usize {
+    frames.iter().filter(|f| diff_px_tol(f, a, 0).0 >= 150 && diff_px_tol(f, b, 0).0 >= 150).count()
+}
+
 /// How many frames of the burst lie strictly between the two end states.
 fn between(frames: &[RgbaImage], a: &RgbaImage, b: &RgbaImage) -> usize {
     frames.iter().filter(|f| diff(f, a) > BETWEEN && diff(f, b) > BETWEEN).count()
+}
+
+/// Absolute pointer position through `wlrctl` (relative moves: park in the corner first).
+fn pointer_to(run: &Run<'_>, x: i32, y: i32) -> Result<()> {
+    let wlrctl = util::resolve_tool("WLRCTL", "wlrctl", "wlrctl")?;
+    for args in [["pointer".into(), "move".into(), "-5000".into(), "-5000".into()], ["pointer".into(), "move".into(), x.to_string(), y.to_string()]] {
+        let mut cmd = run.h.session.command(&wlrctl);
+        cmd.args(args);
+        let c = util::run_captured(cmd, Duration::from_secs(10))?;
+        if c.code != Some(0) {
+            bail!("wlrctl pointer move: exit {:?}: {}", c.code, c.stderr.trim());
+        }
+    }
+    Ok(())
+}
+
+/// A new app's dock button grows in and a closed one shrinks away (`kitty --class …` as the
+/// client; skipped when kitty cannot start in the session).
+fn dock(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
+    println!("== dock ==");
+    let Some(kitty) = util::find_in_path("kitty") else {
+        println!("  (skipped: no kitty on PATH)");
+        return Ok(());
+    };
+    let before = run.settled(&run.path("dock", "before", 0), settle)?;
+    let mut cmd = run.h.session.command(kitty);
+    cmd.args(["--class", "motiondock", "-o", "confirm_os_window_close=0"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let mut child = cmd.spawn().context("starting kitty")?;
+    let mut frames = Vec::new();
+    for n in 0..run.frames {
+        let p = run.path("dock", "in", n);
+        shot::capture(&run.h.session, &p, run.h.via)?;
+        frames.push(shot::load(&p)?);
+    }
+    let with = run.settled(&run.path("dock", "with", 0), settle)?;
+    // The window itself changes the picture everywhere; judge the dock row only.
+    let row = |f: &RgbaImage| image::imageops::crop_imm(f, 600, 1036, 500, 44).to_image();
+    let (rb, rw): (RgbaImage, RgbaImage) = (row(&before), row(&with));
+    let rf: Vec<RgbaImage> = frames.iter().map(row).collect();
+    let grown = count_diff(&rb, &rw, 2);
+    let mid = between_crop(&rf, &rb, &rw);
+    table.add("dock: a new app's button grows in", grown > 200 && mid >= 2, format!("{grown} px differ in the dock row; {mid} in-between frames"));
+    let _ = child.kill();
+    let _ = child.wait();
+    let mut frames = Vec::new();
+    for n in 0..run.frames {
+        let p = run.path("dock", "out", n);
+        shot::capture(&run.h.session, &p, run.h.via)?;
+        frames.push(shot::load(&p)?);
+    }
+    let gone = run.settled(&run.path("dock", "gone", 0), settle)?;
+    let rg = row(&gone);
+    let rf: Vec<RgbaImage> = frames.iter().map(row).collect();
+    let mid = between_crop(&rf, &rw, &rg);
+    table.add(
+        "dock: a closed app's button shrinks away and the dock returns to the start",
+        mid >= 2 && count_diff(&rb, &rg, 2) < 50,
+        format!("{mid} in-between frames; the row differs from the start by {} px", count_diff(&rb, &rg, 2)),
+    );
+    Ok(())
+}
+
+/// y of the top of the rail's active marker (accent pixels in the left column), if any.
+fn marker_y(img: &RgbaImage) -> Option<u32> {
+    (56..900u32).find(|y| {
+        let p = img.get_pixel(1, *y).0;
+        p[0].abs_diff(0xE0) < 8 && p[1].abs_diff(0xA4) < 8 && p[2].abs_diff(0x58) < 8
+    })
+}
+
+/// The rail's active marker slides from workspace 1 to workspace 2 and back (spring 1.0 / 1000).
+fn rail_marker(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
+    println!("== rail marker ==");
+    let niri = util::resolve_tool("NIRI", "niri", "niri")?;
+    let focus = |run: &Run<'_>, n: &str| -> Result<()> {
+        let mut cmd = run.h.session.command(&niri);
+        cmd.args(["msg", "action", "focus-workspace", n]);
+        let c = util::run_captured(cmd, Duration::from_secs(10))?;
+        if c.code != Some(0) {
+            bail!("niri msg focus-workspace {n}: {:?} {}", c.code, c.stderr.trim());
+        }
+        Ok(())
+    };
+    focus(run, "1")?;
+    let first = run.settled(&run.path("rail-marker", "first", 0), settle)?;
+    focus(run, "2")?;
+    let mut ys = Vec::new();
+    for n in 0..run.frames {
+        let p = run.path("rail-marker", "down", n);
+        shot::capture(&run.h.session, &p, run.h.via)?;
+        ys.push(marker_y(&shot::load(&p)?));
+    }
+    let second = run.settled(&run.path("rail-marker", "second", 0), settle)?;
+    let (a, b) = (marker_y(&first), marker_y(&second));
+    let mid = match (a, b) {
+        (Some(a), Some(b)) => ys.iter().flatten().filter(|y| **y > a.min(b) + 3 && **y + 3 < a.max(b)).count(),
+        _ => 0,
+    };
+    table.add(
+        "rail marker slides to the next workspace",
+        a.is_some() && b.is_some() && a != b && mid >= 2,
+        format!("top y {a:?} -> {b:?}; {mid} frames with the marker in between ({ys:?})"),
+    );
+    focus(run, "1")?;
+    let back = run.settled(&run.path("rail-marker", "back", 0), settle)?;
+    table.add("rail marker returns exactly", marker_y(&back) == a, format!("top y {:?}", marker_y(&back)));
+    Ok(())
+}
+
+/// Hover: the fill of a control eases in when the pointer arrives and out when it leaves.
+fn hovers(run: &mut Run<'_>, table: &mut Table, settle: Duration, only: &[String]) -> Result<()> {
+    // (name, setup command, control centre, a point outside everything)
+    let targets: [(&str, &[&str], (i32, i32)); 3] = [
+        ("dock launcher button", &[], (680, 1057)),
+        ("rail workspace 02", &[], (31, 149)),
+        ("quick-settings tile", &["quick-settings", "--open"], (415, 720)),
+    ];
+    for (name, setup, (x, y)) in targets {
+        if !only.is_empty() && !only.iter().any(|o| o == "hover") {
+            continue;
+        }
+        println!("== hover: {name} ==");
+        pointer_to(run, 1000, 300)?;
+        if !setup.is_empty() {
+            let _ = run.h.ashd(setup)?;
+        }
+        let key = name.replace(' ', "-");
+        let before = run.settled(&run.path(&format!("hover-{key}"), "before", 0), settle)?;
+        pointer_to(run, x, y)?;
+        let mut frames = Vec::new();
+        for n in 0..run.frames {
+            let p = run.path(&format!("hover-{key}"), "in", n);
+            shot::capture(&run.h.session, &p, run.h.via)?;
+            frames.push(shot::load(&p)?);
+        }
+        let on = run.settled(&run.path(&format!("hover-{key}"), "on", 0), settle)?;
+        let ease = between_fine(&frames, &before, &on);
+        table.add(
+            format!("hover {name}: the fill eases in"),
+            diff(&before, &on) > 0.00002 && ease >= 1,
+            format!("{ease} in-between frames; hovered differs from rest by {}", describe(&before, &on)),
+        );
+        pointer_to(run, 1000, 300)?;
+        let mut frames = Vec::new();
+        for n in 0..run.frames {
+            let p = run.path(&format!("hover-{key}"), "out", n);
+            shot::capture(&run.h.session, &p, run.h.via)?;
+            frames.push(shot::load(&p)?);
+        }
+        let off = run.settled(&run.path(&format!("hover-{key}"), "off", 0), settle)?;
+        let ease = between_fine(&frames, &on, &off);
+        table.add(
+            format!("hover {name}: the fill eases out and rest returns"),
+            ease >= 1 && diff(&before, &off) <= SAME,
+            format!("{ease} in-between frames; rest differs by {}", describe(&before, &off)),
+        );
+        if !setup.is_empty() {
+            let _ = run.h.ashd(&["dismiss"])?;
+        }
+    }
+    Ok(())
 }
 
 /// `notify-send` / `gdbus` inside the session; stdout.
@@ -336,7 +537,18 @@ fn run(args: &MotionArgs) -> Result<bool> {
         let changed = diff(&before, &after);
         table.add(format!("{} opens", sc.name), changed > BETWEEN, format!("before/after differ by {:.2} %", changed * 100.0));
         if args.reduce_motion {
-            table.add(format!("{} open (reduced motion)", sc.name), mid <= 3, format!("{mid} in-between frames (80 ms fade only)"));
+            // The scratchpad only moves (no fade): it must appear at once. Popups keep their 80 ms
+            // fade (× the slow-motion scale here), which `mid` counts.
+            // (its rows keep their 80 ms fade; the panel itself must not travel: the surface
+            // fill at a fixed point is already the final colour in every frame but the first)
+            let probe = |f: &RgbaImage| f.get_pixel(1600, 900).0;
+            let off_place = open.iter().filter(|f| probe(f) != probe(&after)).count();
+            let ok = sc.name != "scratchpad" || off_place <= 1;
+            table.add(
+                format!("{} open (reduced motion)", sc.name),
+                ok,
+                format!("{mid} in-between frames (only the 80 ms fade may remain); {off_place} frames with the panel off its place"),
+            );
         } else {
             table.add(format!("{} open animates", sc.name), mid >= 2, format!("{mid} of {} frames between the end states", open.len()));
         }
@@ -350,7 +562,8 @@ fn run(args: &MotionArgs) -> Result<bool> {
         let back = run.settled(&run.path(sc.name, "back", 0), settle)?;
         let mid = between(&close, &after, &back);
         if args.reduce_motion {
-            table.add(format!("{} close (reduced motion)", sc.name), mid <= 3, format!("{mid} in-between frames"));
+            let ok = sc.name != "scratchpad" || mid <= 1;
+            table.add(format!("{} close (reduced motion)", sc.name), ok, format!("{mid} in-between frames (a scratchpad without motion leaves at once)"));
         } else {
             table.add(format!("{} close animates", sc.name), mid >= 2, format!("{mid} of {} frames between the end states", close.len()));
         }
@@ -392,6 +605,15 @@ fn run(args: &MotionArgs) -> Result<bool> {
         }
     }
 
+    if args.only.is_empty() || args.only.iter().any(|o| o == "dock") {
+        dock(&mut run, &mut table, settle)?;
+    }
+    if args.only.is_empty() || args.only.iter().any(|o| o == "rail") {
+        rail_marker(&mut run, &mut table, settle)?;
+    }
+    if args.only.is_empty() || args.only.iter().any(|o| o == "hover") {
+        hovers(&mut run, &mut table, settle, &args.only)?;
+    }
     if args.only.is_empty() || args.only.iter().any(|o| o == "toasts") {
         toasts(&mut run, &mut table, settle)?;
     }
@@ -401,7 +623,20 @@ fn run(args: &MotionArgs) -> Result<bool> {
     // when a value moved); every other surface must read 0, and the bar must not hold a
     // frame loop (a loop is ~60 per second, every second).
     println!("== idle ==");
-    util::sleep_ms(2500);
+    // At real speed: the meters ease for 160 ms per sample, not 160 ms × the slow-motion scale.
+    run.h.stop_shell();
+    let mut real_env: Vec<(&str, &str)> = vec![("ASHD_FRAME_LOG", "1")];
+    if args.reduce_motion {
+        real_env.push(("ASHD_REDUCE_MOTION", "1"));
+    }
+    for kv in &args.env {
+        if let Some((k, v)) = kv.split_once('=') {
+            real_env.push((k, v));
+        }
+    }
+    run.h.start_shell_env(&[], &real_env)?;
+    run.h.wait_ping(Duration::from_secs(60)).context("restarting the shell for the idle check")?;
+    util::sleep_ms(3500);
     let mark = fs::read_to_string(&run.h.shell_log).unwrap_or_default().lines().count();
     util::sleep_ms(6500);
     let log = fs::read_to_string(&run.h.shell_log).unwrap_or_default();

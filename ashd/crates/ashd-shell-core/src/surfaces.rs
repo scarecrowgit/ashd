@@ -32,9 +32,10 @@ use ashd_tokens::{DockVariant, LayoutVariant, metrics};
 use ashd_ui::{
     Theme,
     anim::{SPRING_SCRATCHPAD, SpringValue},
-    presence::Presence,
+    presence::{Presence, Timing},
     theme,
 };
+use ashd_tokens::motion::{EASE_OUT_EXPO, EASE_OUT_QUAD, EASE_STANDARD, timing};
 
 use crate::{
     PanelId, Placement, Shell, Slot, frame,
@@ -318,6 +319,15 @@ pub struct SurfaceRoot {
     pub(crate) slide: SpringValue,
     /// Scratchpad only: leaving; the surface goes when the slide is done.
     pub(crate) leaving: bool,
+    /// Frame surfaces: how far the content is shown. The bar's row fades out while a
+    /// fullscreen window covers its output and back in when it ends; surfaces recreated by a
+    /// theme switch that changes the frame shape (their windows cannot be resized in place)
+    /// fade in over the theme crossfade instead of popping.
+    pub(crate) appear: Presence,
+}
+
+fn appear_timings() -> (Timing, Timing) {
+    (Timing::new(timing::PAGE, EASE_OUT_EXPO), Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD))
 }
 
 impl SurfaceRoot {
@@ -331,9 +341,6 @@ impl SurfaceRoot {
 
     /// The bottom row for the theme's `DockVariant` (see [`crate::frame`]).
     fn render_bar(&self, t: &Theme, cx: &App) -> gpui::AnyElement {
-        if self.fullscreen {
-            return div().size_full().into_any_element();
-        }
         let floating = t.layout == LayoutVariant::Floating;
         let start = || self.slot(Slot::BarStart);
         let center = || self.slot(Slot::BarCenter).into_iter().map(|v| div().flex_none().h_full().child(v));
@@ -424,6 +431,14 @@ impl Render for SurfaceRoot {
                 .border_color(t.frame)
                 .when(floating, |d| d.border_1().rounded(t.radius_panel))
         };
+        let now = std::time::Instant::now();
+        if self.kind == SurfaceKind::Bar {
+            self.appear.set_present(!self.fullscreen, now);
+        }
+        if self.appear.is_animating(now) {
+            window.request_animation_frame();
+        }
+        let fade = self.appear.value(now);
         let el = match self.kind {
             SurfaceKind::Rail => frame(div()).when(!floating, |d| d.border_r_1()).flex().flex_col().children(self.slot(Slot::Rail)).into_any_element(),
             SurfaceKind::Scratchpad => {
@@ -443,6 +458,8 @@ impl Render for SurfaceRoot {
                     .children(self.slot(Slot::Scratchpad))
                     .into_any_element()
             }
+            // (a covered bar draws nothing at all: the dock's re-renders are saved)
+            SurfaceKind::Bar if self.appear.is_gone(now) => div().size_full().into_any_element(),
             SurfaceKind::Bar => self.render_bar(&t, cx),
             SurfaceKind::OverlayPassive => overlay::render_passive(self, window, cx).into_any_element(),
             SurfaceKind::OverlayModal => overlay::render_modal(self, window, cx).into_any_element(),
@@ -468,7 +485,7 @@ impl Render for SurfaceRoot {
             }
         };
         // Every surface: hover never outlives the pointer (see `pointer_exit_reset`).
-        div().size_full().relative().child(el).child(overlay::pointer_exit_reset())
+        div().size_full().relative().opacity(fade).child(el).child(overlay::pointer_exit_reset())
     }
 }
 
@@ -495,7 +512,7 @@ pub(crate) fn open_surface(
     kind: SurfaceKind,
     cx: &mut App,
 ) -> anyhow::Result<WindowHandle<SurfaceRoot>> {
-    open_surface_with(shell, display, kind, false, cx)
+    open_surface_with(shell, display, kind, false, false, cx)
 }
 
 /// [`open_surface`]; `animate` lets the scratchpad slide in.
@@ -504,6 +521,7 @@ pub(crate) fn open_surface_with(
     display: DisplayId,
     kind: SurfaceKind,
     animate: bool,
+    fade_in: bool,
     cx: &mut App,
 ) -> anyhow::Result<WindowHandle<SurfaceRoot>> {
     let (opts, slots) = {
@@ -559,6 +577,12 @@ pub(crate) fn open_surface_with(
                 region_closed: false,
                 slide: slide_start(kind, animate),
                 leaving: false,
+                appear: {
+                    let (enter, exit) = appear_timings();
+                    let enter = if fade_in { Timing::new(timing::THEME_CROSSFADE, EASE_STANDARD) } else { enter };
+                    let now = std::time::Instant::now();
+                    if fade_in { Presence::entering(enter, exit, now) } else { Presence::present(enter, exit, now) }
+                },
             }
         })
     })?;
@@ -694,7 +718,7 @@ pub(crate) fn sync_shape(shell: &Entity<Shell>, cx: &mut App) {
             close_surface(shell, id, kind, cx);
         }
         for kind in frame_kinds(scratch, theme(cx)) {
-            if let Err(e) = open_surface(shell, id, kind, cx) {
+            if let Err(e) = open_surface_with(shell, id, kind, false, true, cx) {
                 tracing::error!("cannot reopen {} on {id:?}: {e:#}", kind.name());
             }
         }
@@ -834,7 +858,7 @@ pub(crate) fn set_scratch_visible(shell: &Entity<Shell>, visible: bool, cx: &mut
                 if kind == SurfaceKind::Scratchpad && revive_leaving(shell, id, kind, cx) {
                     continue;
                 }
-                if let Err(e) = open_surface_with(shell, id, kind, true, cx) {
+                if let Err(e) = open_surface_with(shell, id, kind, true, false, cx) {
                     tracing::error!("cannot open {}: {e:#}", kind.name());
                 }
             }

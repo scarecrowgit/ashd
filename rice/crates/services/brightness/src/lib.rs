@@ -355,6 +355,43 @@ fn matches(target: &Target, id: &str) -> bool {
 mod tests {
     use std::sync::{Arc, Mutex};
 
+    /// The newest snapshot, kept between waits (the channel only carries changes).
+    struct Watch<S> {
+        rx: Receiver<S>,
+        latest: Option<S>,
+    }
+
+    impl<S: Clone + std::fmt::Debug> Watch<S> {
+        fn new(rx: Receiver<S>) -> Self {
+            Self { rx, latest: None }
+        }
+
+        /// Every snapshot that arrived since the last call (the newest is also remembered).
+        fn drain(&mut self) -> Vec<S> {
+            let mut out = Vec::new();
+            while let Ok(s) = self.rx.try_recv() {
+                self.latest = Some(s.clone());
+                out.push(s);
+            }
+            out
+        }
+
+        /// Wait (bounded) until the newest snapshot satisfies `pred`.
+        fn until(&mut self, what: &str, pred: impl Fn(&S) -> bool) -> S {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                self.drain();
+                if let Some(l) = self.latest.as_ref().filter(|l| pred(l)) {
+                    return l.clone();
+                }
+                if Instant::now() >= deadline {
+                    panic!("timed out waiting for {what}; last state {:?}", self.latest);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
     use super::*;
 
     #[derive(Default)]
@@ -505,7 +542,16 @@ mod tests {
         rx.until("listed", |s| s.available);
         log.lock().unwrap().fail_sets = true;
         h.set(Target::All, 0.9);
-        rx.until("reverted", |s| near(lvl(s, 0), 0.3) && log.lock().unwrap().reads > 0);
+        // The write fails, the service re-reads the hardware and keeps showing its value
+        // (the optimistic 0.9 is taken back within the same pass, so no snapshot differs).
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while log.lock().unwrap().reads == 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(log.lock().unwrap().reads > 0, "the display was read back after the failed write");
+        std::thread::sleep(Duration::from_millis(50));
+        rx.drain();
+        assert!(near(lvl(rx.latest.as_ref().unwrap(), 0), 0.3), "{:?}", rx.latest);
     }
 
     #[test]

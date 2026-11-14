@@ -332,6 +332,43 @@ async fn recheck_logind(machine: &mut Machine, env: &Env) -> Vec<Effect> {
 mod tests {
     use std::sync::Mutex;
 
+    /// The newest snapshot, kept between waits (the channel only carries changes).
+    struct Watch<S> {
+        rx: Receiver<S>,
+        latest: Option<S>,
+    }
+
+    impl<S: Clone + std::fmt::Debug> Watch<S> {
+        fn new(rx: Receiver<S>) -> Self {
+            Self { rx, latest: None }
+        }
+
+        /// Every snapshot that arrived since the last call (the newest is also remembered).
+        fn drain(&mut self) -> Vec<S> {
+            let mut out = Vec::new();
+            while let Ok(s) = self.rx.try_recv() {
+                self.latest = Some(s.clone());
+                out.push(s);
+            }
+            out
+        }
+
+        /// Wait (bounded) until the newest snapshot satisfies `pred`.
+        fn until(&mut self, what: &str, pred: impl Fn(&S) -> bool) -> S {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                self.drain();
+                if let Some(l) = self.latest.as_ref().filter(|l| pred(l)) {
+                    return l.clone();
+                }
+                if Instant::now() >= deadline {
+                    panic!("timed out waiting for {what}; last state {:?}", self.latest);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
     use super::*;
 
     #[derive(Default)]
@@ -423,7 +460,7 @@ mod tests {
         // An external release is not enough while logind still holds one.
         h.set_inhibited(false);
         std::thread::sleep(Duration::from_millis(100));
-        while let Ok(s) = rx.try_recv() {
+        for s in rx.drain() {
             assert_eq!(s.lock_seq, 0);
         }
         // The inhibitor goes away; the next stage notification (or the periodic re-check)

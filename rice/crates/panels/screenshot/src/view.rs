@@ -160,6 +160,7 @@ impl ScreenshotPanel {
         let prefs = self.prefs;
         let hint = match prefs.mode {
             CaptureMode::Region => "drag to select",
+            CaptureMode::Window if self.session.as_ref().is_some_and(|s| s.windows_unavailable) => "click: focused window",
             CaptureMode::Window => "click a window",
             CaptureMode::Output => "click to capture",
         };

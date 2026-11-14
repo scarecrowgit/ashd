@@ -69,6 +69,9 @@ pub(crate) struct Session {
     pub bounds: Dim,
     pub still: Still,
     pub windows: Vec<WinRect>,
+    /// Windows exist but niri did not report where they are (an upstream niri fills
+    /// `tile_pos_in_workspace_view` with nothing): Window mode captures the focused window.
+    pub windows_unavailable: bool,
     pub selection: Option<Rect>,
     pub drag: Option<Drag>,
     pub pointer: Option<Pt>,
@@ -88,6 +91,8 @@ struct Job {
     still: Still,
     kind: Kind,
     delay: Delay,
+    /// Capture the focused window through niri's `ScreenshotWindow` instead of cropping.
+    window_fallback: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -264,16 +269,16 @@ impl ScreenshotPanel {
                 || OutputGeom { name: label.clone(), x: 0, y: 0, w: bounds.w as u32, h: bounds.h as u32, scale: 1.0 },
                 |(x, y, w, h, scale)| OutputGeom { name: label.clone(), x, y, w, h, scale },
             );
-        let windows = niri
-            .active_workspace(&label)
-            .map(|ws| windows_in_view(niri.windows.values(), ws.id, geom.bounds()))
-            .unwrap_or_default();
+        let active_ws = niri.active_workspace(&label).map(|ws| ws.id);
+        let windows = active_ws.map(|ws| windows_in_view(niri.windows.values(), ws, geom.bounds())).unwrap_or_default();
+        let windows_unavailable =
+            windows.is_empty() && active_ws.is_some_and(|ws| niri.windows.values().any(|w| w.workspace_id == Some(ws)));
         self.clear_toast(cx);
         let handle = self.ctx.niri_handle.clone();
         let id = display.id;
         self.capturing = Some(cx.spawn(async move |this, cx| {
             let res = take_still(&handle, cx).await;
-            this.update(cx, |this, cx| this.still_ready(res, id, geom, windows, cx)).ok();
+            this.update(cx, |this, cx| this.still_ready(res, id, geom, windows, windows_unavailable, cx)).ok();
         }));
         Response::Ok
     }
@@ -284,6 +289,7 @@ impl ScreenshotPanel {
         display: DisplayId,
         out: OutputGeom,
         windows: Vec<WinRect>,
+        windows_unavailable: bool,
         cx: &mut Context<Self>,
     ) {
         self.capturing = None;
@@ -291,7 +297,7 @@ impl ScreenshotPanel {
             Err(e) => self.show_toast(out.name, failed("screenshot failed", &e), cx),
             Ok(still) => {
                 let bounds = out.bounds();
-                self.session = Some(Session { out, bounds, still, windows, selection: None, drag: None, pointer: None });
+                self.session = Some(Session { out, bounds, still, windows, windows_unavailable, selection: None, drag: None, pointer: None });
                 self.ctx.shell.open_modal_on(Self::ID, display, None, cx);
             }
         }
@@ -423,14 +429,21 @@ impl ScreenshotPanel {
         let rect = match self.prefs.mode {
             CaptureMode::Region => s.selection.filter(Rect::is_usable).unwrap_or(Rect::full(s.bounds)),
             CaptureMode::Output => Rect::full(s.bounds),
+            CaptureMode::Window if s.windows_unavailable => Rect::full(s.bounds),
             CaptureMode::Window => match s.hover_window().or_else(|| s.windows.iter().find(|w| w.focused)) {
                 Some(w) => w.rect,
                 None => return,
             },
         };
+        let window_fallback = self.prefs.mode == CaptureMode::Window && s.windows_unavailable;
         let Some(s) = self.session.take() else { return };
-        let job = Job { out: s.out, rect, still: s.still, kind: self.prefs.kind, delay: self.prefs.delay };
+        let job = Job { out: s.out, rect, still: s.still, kind: self.prefs.kind, delay: self.prefs.delay, window_fallback };
         self.ctx.shell.close_modal(cx);
+        if window_fallback && job.kind == Kind::Record {
+            let msg = "this niri does not report window positions; record a region or the output";
+            self.show_toast(job.out.name.clone(), failed("recording", msg), cx);
+            return;
+        }
         self.run(job, cx);
         cx.notify();
     }
@@ -453,10 +466,16 @@ impl ScreenshotPanel {
                     return;
                 }
             }
-            if secs > 0 || record {
+            if secs > 0 || record || job.window_fallback {
                 cx.background_executor().timer(SETTLE).await;
             }
-            let fresh = if !record && secs > 0 { Some(take_still(&handle, cx).await) } else { None };
+            let fresh = if job.window_fallback {
+                Some(take_window_still(&handle, cx).await)
+            } else if !record && secs > 0 {
+                Some(take_still(&handle, cx).await)
+            } else {
+                None
+            };
             this.update(cx, |this, cx| {
                 this.delayed = None;
                 this.fire(job, fresh, cx);
@@ -468,7 +487,12 @@ impl ScreenshotPanel {
     fn fire(&mut self, job: Job, fresh: Option<Result<Still, String>>, cx: &mut Context<Self>) {
         match job.kind {
             Kind::Shot => match fresh.unwrap_or(Ok(job.still.clone())) {
-                Ok(still) => self.save_shot(still, &job, cx),
+                Ok(still) if job.window_fallback => {
+                    // the window's own picture: its pixels are the whole selection
+                    let size = Dim::new(still.size.0 as f32, still.size.1 as f32);
+                    self.save_shot(still, size, Rect::full(size), job.out.name.clone(), cx)
+                }
+                Ok(still) => self.save_shot(still, job.out.bounds(), job.rect, job.out.name.clone(), cx),
                 Err(e) => self.show_toast(job.out.name.clone(), failed("screenshot failed", &e), cx),
             },
             Kind::Record => self.start_recording(&job, cx),
@@ -492,8 +516,7 @@ impl ScreenshotPanel {
 
     // ── shot ──────────────────────────────────────────────────────────────────
 
-    fn save_shot(&mut self, still: Still, job: &Job, cx: &mut Context<Self>) {
-        let (logical, rect, name) = (job.out.bounds(), job.rect, job.out.name.clone());
+    fn save_shot(&mut self, still: Still, logical: Dim, rect: Rect, name: String, cx: &mut Context<Self>) {
         let task = cx.background_spawn(async move {
             let dir = output::dirs().screenshots;
             output::save_shot(&still, logical, rect, &dir, Local::now().naive_local())
@@ -669,19 +692,27 @@ fn human_size(bytes: u64) -> String {
 
 /// Ask niri for a still of the focused output (no pointer) and wait for the file.
 async fn take_still(handle: &NiriHandle, cx: &AsyncApp) -> Result<Still, String> {
+    grab(handle, cx, |path| Action::ScreenshotScreen { write_to_disk: true, show_pointer: false, path: Some(path) }).await
+}
+
+/// The focused window on its own (niri renders just that window).
+async fn take_window_still(handle: &NiriHandle, cx: &AsyncApp) -> Result<Still, String> {
+    grab(handle, cx, |path| Action::ScreenshotWindow { id: None, write_to_disk: true, show_pointer: false, path: Some(path) })
+        .await
+}
+
+/// Run a niri screenshot action that writes to a fresh file under the runtime dir, and wait
+/// for the decoded result.
+async fn grab(handle: &NiriHandle, cx: &AsyncApp, action: impl FnOnce(String) -> Action) -> Result<Still, String> {
     let path = output::still_path();
     let dir = output::runtime_dir();
-    let p = path.clone();
     cx.background_executor()
         .spawn(async move {
             let _ = std::fs::create_dir_all(&dir);
             output::sweep_stale(&dir);
         })
         .await;
-    handle
-        .action(Action::ScreenshotScreen { write_to_disk: true, show_pointer: false, path: Some(p.to_string_lossy().into_owned()) })
-        .await
-        .map_err(|e| e.to_string())?;
+    handle.action(action(path.to_string_lossy().into_owned())).await.map_err(|e| e.to_string())?;
     cx.background_executor().spawn(async move { output::wait_for_still(&path, STILL_TIMEOUT) }).await
 }
 

@@ -27,6 +27,7 @@
 //! nested niri in the verification session.
 
 mod anim;
+mod fake;
 mod ramp;
 mod schedule;
 mod settings;
@@ -261,7 +262,19 @@ pub fn start() -> (Handle, Receiver<NightlightState>) {
 
 /// Like [`start`] with explicit settings (tests, the nested session).
 pub fn start_with_settings(settings: Settings, state_file: Option<PathBuf>) -> (Handle, Receiver<NightlightState>) {
-    start_env(Env { connect: Box::new(|tx| wl::WlGamma::connect(tx).map(|g| Box::new(g) as Box<dyn Gamma>)), settings, state_file })
+    // The nested niri has no gamma control: `RICE_FAKE_NIGHTLIGHT=1` (only honoured with
+    // `RICE_NESTED=1`) swaps in a logging stand-in so the UI and the glide can be exercised.
+    let fake = env_flag("RICE_NESTED") && env_flag("RICE_FAKE_NIGHTLIGHT");
+    let connect: Connect = if fake {
+        Box::new(|_tx| Ok(Box::new(fake::LogGamma::new()) as Box<dyn Gamma>))
+    } else {
+        Box::new(|tx| wl::WlGamma::connect(tx).map(|g| Box::new(g) as Box<dyn Gamma>))
+    };
+    start_env(Env { connect, settings, state_file })
+}
+
+fn env_flag(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|v| !v.is_empty() && v != "0")
 }
 
 pub(crate) fn start_env(env: Env) -> (Handle, Receiver<NightlightState>) {
@@ -459,6 +472,43 @@ fn snapshot<Tz: TimeZone>(core: &Core, eval: &Eval<Tz>, kelvin: f32, gamma: Opti
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
+
+    /// The newest snapshot, kept between waits (the channel only carries changes).
+    struct Watch<S> {
+        rx: Receiver<S>,
+        latest: Option<S>,
+    }
+
+    impl<S: Clone + std::fmt::Debug> Watch<S> {
+        fn new(rx: Receiver<S>) -> Self {
+            Self { rx, latest: None }
+        }
+
+        /// Every snapshot that arrived since the last call (the newest is also remembered).
+        fn drain(&mut self) -> Vec<S> {
+            let mut out = Vec::new();
+            while let Ok(s) = self.rx.try_recv() {
+                self.latest = Some(s.clone());
+                out.push(s);
+            }
+            out
+        }
+
+        /// Wait (bounded) until the newest snapshot satisfies `pred`.
+        fn until(&mut self, what: &str, pred: impl Fn(&S) -> bool) -> S {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                self.drain();
+                if let Some(l) = self.latest.as_ref().filter(|l| pred(l)) {
+                    return l.clone();
+                }
+                if Instant::now() >= deadline {
+                    panic!("timed out waiting for {what}; last state {:?}", self.latest);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
 
     use chrono::{FixedOffset, TimeZone as _};
 

@@ -119,9 +119,10 @@ impl Theme {
         }
     }
 
-    /// `text` as the label role writes it in this theme: caps, or as given.
+    /// `text` as the label role writes it in this theme: caps, or lower case (desk-07/09
+    /// labels are all lower case: "fri 13 nov", "scroll · 2 cols").
     pub fn label_text(&self, text: &str) -> SharedString {
-        if self.label_caps { text.to_uppercase().into() } else { SharedString::from(text.to_string()) }
+        if self.label_caps { text.to_uppercase().into() } else { text.to_lowercase().into() }
     }
 
     /// Built-in tokens, fonts as named in tokens.json.

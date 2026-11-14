@@ -60,7 +60,7 @@ let
       // greetd waits for this compositor to exit before it starts the user's session, so
       // quit it whenever the greeter ends (success: exit 0 after start_session; failure:
       // greetd then restarts the whole thing).
-      spawn-sh-at-startup "${greeterBin}; ${niriBin} msg action quit --skip-confirmation"
+      spawn-sh-at-startup "${pkgs.systemd}/bin/systemd-cat -t rice-greeter ${greeterBin}; ${niriBin} msg action quit --skip-confirmation"
     ''
   ];
 in
@@ -68,10 +68,15 @@ in
   options.rice.greeter = {
     kind = mkOption {
       type = types.enum [ "rice" "tuigreet" ];
-      default = "rice";
+      default = "tuigreet";
       description = ''
-        The login screen. "rice" is the graphical rice-greeter inside a minimal niri;
-        "tuigreet" the old text greeter (the fallback if the graphical one misbehaves).
+        The login screen. "tuigreet" is the text greeter and the default. "rice" is
+        the graphical rice-greeter inside a minimal niri: it has been exercised in demo
+        mode on a real GPU and, under real greetd in the VM test, it starts, finds
+        Vulkan and connects to its compositor, but the VM cannot show it (niri has no
+        output there), so it has never been seen working end to end. Opt in after the
+        first successful login; `journalctl -t rice-greeter` shows what it did, and if
+        it fails you can still log in on another console (Ctrl+Alt+F2).
       '';
     };
 

@@ -95,7 +95,7 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
 | --- | --- | --- |
 | `rice.shell.enable` | `false` (Ivant-main sets `true`) | `false`: no `rice-shell` service, no shell binds (the ones with a niri equivalent keep it), no `/etc/rice/keybinds.json`; niri and the static config still work |
 | `rice.polkitAgent` | `soteria` | `rice` selects the shell's built-in agent (needs the shell) |
-| `rice.greeter.kind` | `rice` | `tuigreet`: the old text greeter on greetd |
+| `rice.greeter.kind` | `tuigreet` | `rice` opts into the graphical rice-greeter; never seen working end to end yet (the VM test cannot show it), so enable it after a first successful login and keep Ctrl+Alt+F2 in mind |
 | `rice.scratchpad.enable` | `true` | `false`: no hidden workspace (Super+N is `focus-workspace N` either way, the fork skips hidden workspaces when counting) |
 | `rice.fm.enable` | `true` | `false` if `packages/fm` does not build |
 

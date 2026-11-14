@@ -71,6 +71,8 @@ pub fn suppressed(niri: &NiriState, output: Option<&str>) -> bool {
 /// "02 code" — number and name as in the mockups. The number counts the *visible*
 /// workspaces of the output (niri's `idx` also counts the hidden scratch workspace).
 pub fn workspace_label(niri: &NiriState, ws: &Workspace) -> String {
+    // a fullscreen workspace is labelled as its desk
+    let ws = niri.desk(ws.id).unwrap_or(ws);
     let n = niri.visible_number(ws.id).unwrap_or((ws.idx as usize).max(1));
     match ws.name.as_deref().filter(|n| !n.is_empty()) {
         Some(name) => format!("{n:02} {name}"),

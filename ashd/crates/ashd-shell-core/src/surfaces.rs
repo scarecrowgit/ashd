@@ -297,10 +297,6 @@ pub struct SurfaceRoot {
     pub(crate) hit: Rc<RefCell<HitState>>,
     /// Viewport size at the last render (reported by `ashd status`).
     pub size: Size<Pixels>,
-    /// Bar only: the active window of this display is fullscreen → the bottom row is not
-    /// drawn ("dock: hide on fullscreen"; niri also draws the top layer below fullscreen
-    /// windows, so this mostly saves the dock's re-renders).
-    pub(crate) fullscreen: bool,
     /// Modal overlay only: the root focus target (key-ups must reach the root).
     pub(crate) focus: Option<gpui::FocusHandle>,
     /// Modal overlay only: closed, kept until the keys pressed in it are released
@@ -319,10 +315,11 @@ pub struct SurfaceRoot {
     pub(crate) slide: SpringValue,
     /// Scratchpad only: leaving; the surface goes when the slide is done.
     pub(crate) leaving: bool,
-    /// Frame surfaces: how far the content is shown. The bar's row fades out while a
-    /// fullscreen window covers its output and back in when it ends; surfaces recreated by a
-    /// theme switch that changes the frame shape (their windows cannot be resized in place)
-    /// fade in over the theme crossfade instead of popping.
+    /// Frame surfaces: how far the content is shown. Surfaces recreated by a theme switch
+    /// that changes the frame shape (their windows cannot be resized in place) fade in over
+    /// the theme crossfade instead of popping. (Never tied to fullscreen: the compositor
+    /// covers the bar and the rail over a fullscreen window and slides them in on an edge
+    /// dwell, so they always render their real content.)
     pub(crate) appear: Presence,
 }
 
@@ -432,9 +429,6 @@ impl Render for SurfaceRoot {
                 .when(floating, |d| d.border_1().rounded(t.radius_panel))
         };
         let now = std::time::Instant::now();
-        if self.kind == SurfaceKind::Bar {
-            self.appear.set_present(!self.fullscreen, now);
-        }
         if self.appear.is_animating(now) {
             window.request_animation_frame();
         }
@@ -458,8 +452,6 @@ impl Render for SurfaceRoot {
                     .children(self.slot(Slot::Scratchpad))
                     .into_any_element()
             }
-            // (a covered bar draws nothing at all: the dock's re-renders are saved)
-            SurfaceKind::Bar if self.appear.is_gone(now) => div().size_full().into_any_element(),
             SurfaceKind::Bar => self.render_bar(&t, cx),
             SurfaceKind::OverlayPassive => overlay::render_passive(self, window, cx).into_any_element(),
             SurfaceKind::OverlayModal => overlay::render_modal(self, window, cx).into_any_element(),
@@ -543,23 +535,10 @@ pub(crate) fn open_surface_with(
         (opts, slots)
     };
     let weak = shell.downgrade();
-    let niri = shell.read(cx).services.niri.state.clone();
     let handle = cx.open_window(opts, move |_, cx| {
         cx.new(|cx| {
             if let Some(shell) = weak.upgrade() {
                 cx.observe(&shell, |_, _, cx| cx.notify()).detach();
-            }
-            if kind == SurfaceKind::Bar {
-                // Re-render only when this display's fullscreen state flips.
-                cx.observe(&niri, |root: &mut SurfaceRoot, niri, cx| {
-                    let output = root.shell.upgrade().and_then(|s| s.read(cx).displays.get(&root.display)?.info.output.clone());
-                    let full = output.is_some_and(|o| frame::is_fullscreen(niri.read(cx), &o));
-                    if full != root.fullscreen {
-                        root.fullscreen = full;
-                        cx.notify();
-                    }
-                })
-                .detach();
             }
             SurfaceRoot {
                 kind,
@@ -568,7 +547,6 @@ pub(crate) fn open_surface_with(
                 slots,
                 hit: Default::default(),
                 size: Size::default(),
-                fullscreen: false,
                 focus: (kind == SurfaceKind::OverlayModal).then(|| cx.focus_handle()),
                 lingering: false,
                 presence: overlay::initial_presence(),

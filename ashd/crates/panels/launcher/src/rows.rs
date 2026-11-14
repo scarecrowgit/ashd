@@ -59,7 +59,7 @@ impl LauncherPanel {
                     app: find_app_for_window(&apps, &app_id),
                     app_id,
                     // the number the user sees (hidden scratch workspaces skipped), not niri's idx
-                    ws: w.workspace_id.and_then(|id| niri.visible_number(id)).map(|n| n.min(u8::MAX as usize) as u8),
+                    ws: w.workspace_id.and_then(|id| niri.desk_number(id)).map(|n| n.min(u8::MAX as usize) as u8),
                     focus: w.focus_timestamp.map(|t| (t.secs, t.nanos)).unwrap_or_default(),
                 }
             })

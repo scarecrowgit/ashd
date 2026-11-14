@@ -32,8 +32,10 @@ impl BarEndPanel {
             Some(o) => niri.active_workspace(&o),
             None => niri.focused_workspace(),
         }?;
-        let n = niri.visible_number(ws.id).map_or(ws.idx.max(1), |n| n.min(u8::MAX as usize) as u8);
-        Some((n, ws.name.clone(), niri.is_canvas(ws.id), ws.id))
+        // a fullscreen workspace has no number or name of its own: it is labelled as its desk
+        let desk = niri.desk(ws.id).unwrap_or(ws);
+        let n = niri.visible_number(desk.id).map_or(desk.idx.max(1), |n| n.min(u8::MAX as usize) as u8);
+        Some((n, desk.name.clone(), niri.is_canvas(ws.id), ws.id))
     }
 
     /// Set this display's workspace to `mode` (`set-workspace-mode` acts on the focused

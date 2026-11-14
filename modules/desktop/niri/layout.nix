@@ -53,6 +53,10 @@ in
       center-focused-column "always"
       // Theme default; the generated fragment sets it per theme (Ink and Moss: canvas).
       default-workspace-mode "strip"
+      // Fork option: Super+N (`focus-workspace N`, `move-column-to-workspace N`) creates
+      // workspace N right away, and empty workspaces below a used one stay, so workspace
+      // numbers never shift; only trailing empty workspaces are removed.
+      create-workspaces-by-index
       background-color "${ash.bg}"
   ${lib.optionalString (cfg.layout.topStrut != 0) ''
       // ashd.layout.topStrut: space at the top of the working area for the strip header

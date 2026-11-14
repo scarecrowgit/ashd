@@ -18,7 +18,7 @@
 # Things that do not merge as one would expect, and the generator accounts for them:
 #   - `struts` merges per side across includes, but a side set in both parts takes the
 #     later value (the fragment's). The fragment writes `struts { top }` for every theme
-#     (30 px strip header, plus the theme gap under floating themes), so once it exists
+#     (39 px strip header and focus ring; 34 px + two theme gaps under the floating themes), so once it exists
 #     it decides the top strut and `ashd.layout.topStrut` below is only the value used
 #     before the first `ashd theme apply`.
 #   - `off` on border / focus-ring is sticky unless `on` is written later: both blocks

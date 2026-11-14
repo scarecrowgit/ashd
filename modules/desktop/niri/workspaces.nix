@@ -1,6 +1,6 @@
 # The scratchpad: exactly one named workspace with `hidden`, which the fork keeps out of
-# navigation, rendering, the overview and the window switcher (RICE-FORK.md "Hidden
-# workspaces"). `rice scratch hide|show|toggle` moves windows to and from it with the
+# navigation, rendering, the overview and the window switcher (ASHD-FORK.md "Hidden
+# workspaces"). `ashd scratch hide|show|toggle` moves windows to and from it with the
 # fork's hide-window / unhide-window actions; the shell finds it by its `is_hidden` flag,
 # so the name only has to be unique.
 #

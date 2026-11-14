@@ -1,8 +1,8 @@
-# rice-lock authenticates through PAM service "rice-lock".
+# ashd-lock authenticates through PAM service "ashd-lock".
 { config, lib, ... }:
 
 {
-  config = lib.mkIf config.rice.enable {
-    security.pam.services.rice-lock = { };
+  config = lib.mkIf config.ashd.enable {
+    security.pam.services.ashd-lock = { };
   };
 }

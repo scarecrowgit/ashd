@@ -1,15 +1,15 @@
 # Keybinds
 
 Source of truth: `modules/desktop/niri/binds.nix` (Nix data). It is rendered to the
-`binds { }` block of `/etc/niri/config.kdl` and, when `rice.shell.enable` is set, to
-`/etc/rice/keybinds.json` for the shell's cheatsheet (`Super+/`). This file mirrors that
-table; regenerate it from `/etc/rice/keybinds.json` (`nix eval --raw
-'.#nixosConfigurations.Ivant-main.config.environment.etc."rice/keybinds.json".text'`) when
+`binds { }` block of `/etc/niri/config.kdl` and, when `ashd.shell.enable` is set, to
+`/etc/ashd/keybinds.json` for the shell's cheatsheet (`Super+/`). This file mirrors that
+table; regenerate it from `/etc/ashd/keybinds.json` (`nix eval --raw
+'.#nixosConfigurations.Ivant-main.config.environment.etc."ashd/keybinds.json".text'`) when
 the Nix data changes. A Nix assertion fails the build if a key combination is bound twice
 (modifier order and key-name case do not matter).
 
 `Super` is niri's `Mod` (it is `Alt` when niri runs nested inside another compositor).
-Entries marked **shell** are only bound when `rice.shell.enable = true`; where a fallback
+Entries marked **shell** are only bound when `ashd.shell.enable = true`; where a fallback
 exists it is bound otherwise. niri's own recent-windows switcher (`Alt+Tab`, `Super+Tab`,
 with `Shift` reversed and `grave` for the same app) is built in and not listed.
 
@@ -18,7 +18,7 @@ it is a strip (`B` missing: nothing). Super+Ctrl+C switches the focused workspac
 the two; the theme decides the mode of new workspaces (Ink and Moss start as canvas).
 The cheatsheet shows the **Canvas** group only while the focused workspace is a canvas.
 
-The hidden scratchpad workspace (`rice.scratchpad`, default name `scratch`) does not count
+The hidden scratchpad workspace (`ashd.scratchpad`, default name `scratch`) does not count
 in workspace numbers: the fork's `focus-workspace N` and `move-column-to-workspace N` count
 visible workspaces only, so Super+1..9 are plain `focus-workspace 1..9` on every monitor.
 
@@ -32,17 +32,17 @@ and a pinch zooms it.
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| Super+Space | `rice launcher` | **shell** |
-| Super+Ctrl+Space | `rice launcher --mode emoji` | **shell** |
-| Super+Return | terminal (`rice.apps.terminal`, kitty) | |
-| Super+E | file manager (`rice.apps.fileManager`, fm) | |
-| Super+B | browser (`rice.apps.browser`, zen-twilight) | |
+| Super+Space | `ashd launcher` | **shell** |
+| Super+Ctrl+Space | `ashd launcher --mode emoji` | **shell** |
+| Super+Return | terminal (`ashd.apps.terminal`, kitty) | |
+| Super+E | file manager (`ashd.apps.fileManager`, fm) | |
+| Super+B | browser (`ashd.apps.browser`, zen-twilight) | |
 
 ## Windows
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| Super+Q | `rice app quit` | **shell**; fallback `close-window` |
+| Super+Q | `ashd app quit` | **shell**; fallback `close-window` |
 | Super+W | `close-window` | |
 | Super+Up | `focus-window-up` | |
 | Super+Down | `focus-window-down` | |
@@ -100,50 +100,50 @@ and a pinch zooms it.
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| Super+H, Super+M | `rice scratch hide` | **shell** |
-| Super+Shift+H | `rice scratch show` | **shell** |
-| Super+S | `rice scratch toggle` | **shell** |
+| Super+H, Super+M | `ashd scratch hide` | **shell** |
+| Super+Shift+H | `ashd scratch show` | **shell** |
+| Super+S | `ashd scratch toggle` | **shell** |
 
 ## Shell
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| Super+N | `rice notifications` | **shell** |
-| Super+Shift+V | `rice clipboard` | **shell** |
-| Super+Comma | `rice quick-settings` | **shell** |
-| Super+Shift+C | `rice calendar` | **shell** |
-| Super+Shift+M | `rice media` | **shell** |
-| Super+Shift+T | `rice theme pick` | **shell** |
-| Super+Slash | `rice cheatsheet` | **shell**; fallback `show-hotkey-overlay` |
+| Super+N | `ashd notifications` | **shell** |
+| Super+Shift+V | `ashd clipboard` | **shell** |
+| Super+Comma | `ashd quick-settings` | **shell** |
+| Super+Shift+C | `ashd calendar` | **shell** |
+| Super+Shift+M | `ashd media` | **shell** |
+| Super+Shift+T | `ashd theme pick` | **shell** |
+| Super+Slash | `ashd cheatsheet` | **shell**; fallback `show-hotkey-overlay` |
 
 ## Media
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| XF86AudioRaiseVolume | `rice osd volume +5` | **shell**; fallback `wpctl set-volume` |
-| XF86AudioLowerVolume | `rice osd volume -5` | **shell**; fallback `wpctl set-volume` |
-| XF86AudioMute | `rice osd volume mute` | **shell**; fallback `wpctl set-mute` |
-| XF86AudioMicMute | `rice osd mic-mute` | **shell**; fallback `wpctl set-mute` |
-| XF86MonBrightnessUp | `rice osd brightness +5` | **shell** |
-| XF86MonBrightnessDown | `rice osd brightness -5` | **shell** |
-| XF86AudioPlay | `rice media play-pause` | **shell** |
-| XF86AudioNext | `rice media next` | **shell** |
-| XF86AudioPrev | `rice media previous` | **shell** |
-| XF86AudioStop | `rice media stop` | **shell** |
+| XF86AudioRaiseVolume | `ashd osd volume +5` | **shell**; fallback `wpctl set-volume` |
+| XF86AudioLowerVolume | `ashd osd volume -5` | **shell**; fallback `wpctl set-volume` |
+| XF86AudioMute | `ashd osd volume mute` | **shell**; fallback `wpctl set-mute` |
+| XF86AudioMicMute | `ashd osd mic-mute` | **shell**; fallback `wpctl set-mute` |
+| XF86MonBrightnessUp | `ashd osd brightness +5` | **shell** |
+| XF86MonBrightnessDown | `ashd osd brightness -5` | **shell** |
+| XF86AudioPlay | `ashd media play-pause` | **shell** |
+| XF86AudioNext | `ashd media next` | **shell** |
+| XF86AudioPrev | `ashd media previous` | **shell** |
+| XF86AudioStop | `ashd media stop` | **shell** |
 
 ## Screenshots
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| Super+Shift+3 | `rice screenshot --output` | **shell**; fallback `screenshot-screen` |
-| Super+Shift+4 | `rice screenshot --region` | **shell**; fallback `screenshot` |
-| Super+Shift+5, Print | `rice screenshot` | **shell**; fallback `screenshot-window` |
-| Super+Shift+7 | `rice screenshot --window` | **shell** |
-| Super+Shift+6 | `rice record toggle` | **shell** |
+| Super+Shift+3 | `ashd screenshot --output` | **shell**; fallback `screenshot-screen` |
+| Super+Shift+4 | `ashd screenshot --region` | **shell**; fallback `screenshot` |
+| Super+Shift+5, Print | `ashd screenshot` | **shell**; fallback `screenshot-window` |
+| Super+Shift+7 | `ashd screenshot --window` | **shell** |
+| Super+Shift+6 | `ashd record toggle` | **shell** |
 
 ## Session
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| Super+Ctrl+Q | `rice lock` | **shell** |
-| Super+Alt+Escape | `rice session` | **shell** |
+| Super+Ctrl+Q | `ashd lock` | **shell** |
+| Super+Alt+Escape | `ashd session` | **shell** |

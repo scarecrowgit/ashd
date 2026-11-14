@@ -8,7 +8,7 @@
 { config, lib, pkgs, ... }:
 
 let
-  cfg = config.rice;
+  cfg = config.ashd;
   binds = import ./niri/binds.nix { inherit lib cfg; };
 
   configText = lib.concatStringsSep "\n" [
@@ -22,9 +22,9 @@ let
     ''
       hotkey-overlay { skip-at-startup; }
 
-      // `rice theme apply` writes this; until it exists the Ash values above apply.
+      // `ashd theme apply` writes this; until it exists the Ash values above apply.
       // `~` expands since niri 26.04. optional=true only silences a missing file.
-      include optional=true "~/.local/state/rice/generated/niri.kdl"
+      include optional=true "~/.local/state/ashd/generated/niri.kdl"
     ''
   ];
 in
@@ -38,12 +38,12 @@ in
     environment.systemPackages = [
       pkgs.xwayland-satellite # niri starts it on demand when it is on PATH
       pkgs.wl-clipboard # clipboard panel, screenshots to clipboard, `wl-copy` in scripts
-      pkgs.wf-recorder # `rice record` / the screenshot overlay's "Record" mode
+      pkgs.wf-recorder # `ashd record` / the screenshot overlay's "Record" mode
       pkgs.libnotify # notify-send, used by the shell's helpers and by scripts
       pkgs.xdg-utils # xdg-open: links and files opened from the launcher and panels
     ];
 
-    # `rice launcher` file search (`/`) uses plocate when it is on PATH and has a database;
+    # `ashd launcher` file search (`/`) uses plocate when it is on PATH and has a database;
     # services.locate installs the setgid wrapper and updates the database daily.
     services.locate = {
       enable = true;
@@ -52,7 +52,7 @@ in
 
     assertions = [{
       assertion = binds.duplicates == [ ];
-      message = "rice: key combinations bound more than once in modules/desktop/niri/binds.nix: ${lib.concatStringsSep ", " binds.duplicates}";
+      message = "ashd: key combinations bound more than once in modules/desktop/niri/binds.nix: ${lib.concatStringsSep ", " binds.duplicates}";
     }];
 
     environment.etc."niri/config.kdl".text = configText;

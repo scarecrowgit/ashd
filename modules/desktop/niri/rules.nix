@@ -3,7 +3,7 @@
 
 let
   # Apps that draw their own header look wrong with a second strip from the compositor:
-  # rice.windowRules.noTitleBar lists their app-id regexes (empty by default).
+  # ashd.windowRules.noTitleBar lists their app-id regexes (empty by default).
   # `prefer-no-csd` (layout.nix) already makes most apps drop their own decorations.
   noTitleBar = lib.optionalString (cfg.windowRules.noTitleBar != [ ]) ''
     window-rule {
@@ -34,7 +34,7 @@ let
         open-floating true
     }
 
-    // No layer rules yet: the rice shell's layer surfaces set their own namespaces and
+    // No layer rules yet: the ashd shell's layer surfaces set their own namespaces and
     // will get rules here once they exist.
 
     debug {

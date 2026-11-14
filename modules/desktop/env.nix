@@ -3,7 +3,7 @@
 { config, lib, ... }:
 
 {
-  config = lib.mkIf config.rice.enable {
+  config = lib.mkIf config.ashd.enable {
     environment.sessionVariables = {
       NIXOS_OZONE_WL = "1";
       ELECTRON_OZONE_PLATFORM_HINT = "auto";

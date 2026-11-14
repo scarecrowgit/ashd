@@ -1,4 +1,4 @@
-# The rice desktop: niri fork + custom Rust shell. Declares the `rice.*` options
+# The ashd desktop: niri fork + custom Rust shell. Declares the `ashd.*` options
 # that the host sets from hostVars; every other file in this directory reads them.
 { config, lib, pkgs, inputs, ... }:
 
@@ -18,31 +18,31 @@ in
     ./power.nix
   ];
 
-  config = lib.mkIf config.rice.enable {
+  config = lib.mkIf config.ashd.enable {
     assertions = [{
-      assertion = lib.all (id: lib.hasSuffix ".desktop" id) config.rice.dock.pinned;
-      message = "rice.dock.pinned entries are desktop file ids and must end in .desktop: ${lib.concatStringsSep ", " config.rice.dock.pinned}";
+      assertion = lib.all (id: lib.hasSuffix ".desktop" id) config.ashd.dock.pinned;
+      message = "ashd.dock.pinned entries are desktop file ids and must end in .desktop: ${lib.concatStringsSep ", " config.ashd.dock.pinned}";
     }];
   };
 
-  options.rice = {
-    enable = mkEnableOption "the rice desktop (niri fork and rice shell)";
+  options.ashd = {
+    enable = mkEnableOption "the ashd desktop (niri fork and ashd shell)";
 
     theme = mkOption {
       type = types.enum [ "ash" "ink" "midnight" "moss" "dusk" ];
       default = "ash";
-      description = "Colour theme; written to /etc/rice/theme for `rice theme apply`.";
+      description = "Colour theme; written to /etc/ashd/theme for `ashd theme apply`.";
     };
 
     shell = {
-      enable = mkEnableOption "the rice shell (rice-shell service, rice CLI binds, lock screen)";
+      enable = mkEnableOption "the ashd shell (ashd-shell service, ashd CLI binds, lock screen)";
     };
 
     package = mkOption {
       type = types.package;
-      default = pkgs.rice;
-      defaultText = lib.literalExpression "pkgs.rice";
-      description = "The rice workspace: bin/rice, bin/rice-shell, bin/rice-lock.";
+      default = pkgs.ashd;
+      defaultText = lib.literalExpression "pkgs.ashd";
+      description = "The ashd workspace: bin/ashd, bin/ashd-shell, bin/ashd-lock.";
     };
 
     niriPackage = mkOption {
@@ -123,8 +123,8 @@ in
       description = ''
         Space (logical px) reserved at the top of the working area for the shell's strip
         header. Written as `struts { top }` in the static niri config, which is what applies
-        until the first `rice theme apply` has written the generated theme fragment. Once a
-        fragment exists it decides the top strut: rice-tokens' `niri_kdl` writes
+        until the first `ashd theme apply` has written the generated theme fragment. Once a
+        fragment exists it decides the top strut: ashd-tokens' `niri_kdl` writes
         `struts { top }` for every theme (30 px for the header, plus the theme gap under the
         floating themes Ink, Midnight, Moss and Dusk, which start the main area one gap
         below the screen edge), and this option has no effect any more. Set it to 0 only
@@ -137,7 +137,7 @@ in
         type = types.bool;
         default = true;
         description = ''
-          Declare the hidden scratchpad workspace that `rice scratch` and Super+H use.
+          Declare the hidden scratchpad workspace that `ashd scratch` and Super+H use.
           The fork's workspace indices count visible workspaces only, so it does not
           shift the Super+1..9 binds (`focus-workspace 1..9`).
         '';
@@ -173,8 +173,8 @@ in
         example = [ "obsidian.desktop" "thunderbird.desktop" ];
         description = ''
           Desktop file ids pinned to the dock after the terminal, browser and file manager
-          (those three always come first, derived from `rice.apps`). Written to
-          /etc/rice/shell.json.
+          (those three always come first, derived from `ashd.apps`). Written to
+          /etc/ashd/shell.json.
         '';
       };
     };

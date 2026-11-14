@@ -1,7 +1,7 @@
 { config, lib, ... }:
 
 {
-  config = lib.mkIf config.rice.enable {
+  config = lib.mkIf config.ashd.enable {
     security.rtkit.enable = true;
     services.pipewire = {
       enable = true;

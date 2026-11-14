@@ -1,9 +1,9 @@
-# Fonts, GTK, cursor and the dark-mode switch. Colours of the rice theme itself are
-# applied at runtime by `rice theme apply` (shell.nix); this file is the static part.
+# Fonts, GTK, cursor and the dark-mode switch. Colours of the ashd theme itself are
+# applied at runtime by `ashd theme apply` (shell.nix); this file is the static part.
 { config, lib, pkgs, ... }:
 
 let
-  cfg = config.rice;
+  cfg = config.ashd;
 
   # Not in nixpkgs any more (manrope was removed upstream) or only inside the
   # 1.5 GB google-fonts tree: take the variable TTFs straight from google/fonts.
@@ -12,7 +12,7 @@ let
     inherit name hash;
     url = "https://raw.githubusercontent.com/google/fonts/${googleRev}/ofl/${family}/${file}";
   };
-  extraFonts = pkgs.runCommand "rice-google-fonts" { } ''
+  extraFonts = pkgs.runCommand "ashd-google-fonts" { } ''
     dest=$out/share/fonts/truetype
     mkdir -p $dest
     cp ${googleFont "InterTight.ttf" "intertight" "InterTight%5Bwght%5D.ttf" "sha256-uBtz3LZN88IwyrreffbFdzv4YyM/JMnuUQh1GfH4i28="} $dest/InterTight-Variable.ttf
@@ -62,10 +62,10 @@ in
           gtk4.theme = config.gtk.theme;
           gtk3.extraConfig.gtk-application-prefer-dark-theme = true;
           gtk4.extraConfig.gtk-application-prefer-dark-theme = true;
-          # `rice theme apply` writes this file (the activation hook runs before any
+          # `ashd theme apply` writes this file (the activation hook runs before any
           # GTK app starts); until then GTK just warns about the missing import.
-          gtk3.extraCss = ''@import url("file://${config.home.homeDirectory}/.local/state/rice/generated/gtk.css");'';
-          gtk4.extraCss = ''@import url("file://${config.home.homeDirectory}/.local/state/rice/generated/gtk.css");'';
+          gtk3.extraCss = ''@import url("file://${config.home.homeDirectory}/.local/state/ashd/generated/gtk.css");'';
+          gtk4.extraCss = ''@import url("file://${config.home.homeDirectory}/.local/state/ashd/generated/gtk.css");'';
         };
 
         # xdg-desktop-portal-gtk's Settings backend reports color-scheme from this

@@ -1,8 +1,8 @@
-# NixOS VM test of the rice session: greetd -> greeter -> login by typing ->
-# niri.service -> rice-shell.service -> `rice ping`.
+# NixOS VM test of the ashd session: greetd -> greeter -> login by typing ->
+# niri.service -> ashd-shell.service -> `ashd ping`.
 #
 #   checks.<system>.vm          greeterKind = "tuigreet" (the default login screen)
-#   checks.<system>.vm-greeter  greeterKind = "rice": the graphical rice-greeter inside the
+#   checks.<system>.vm-greeter  greeterKind = "ashd": the graphical ashd-greeter inside the
 #                               greeter niri. CANNOT PASS in this VM (see below).
 #
 # What this test can and cannot show: niri's TTY backend rejects software EGL renderers
@@ -17,7 +17,7 @@
 #
 #   nix build .#checks.x86_64-linux.vm --cores 6 -j 1   # needs KVM, ~2 GB of closure
 #
-# `pkgs` must already carry overlays/rice.nix (the flake's pkgs does): the test framework
+# `pkgs` must already carry overlays/ashd.nix (the flake's pkgs does): the test framework
 # makes nixpkgs.overlays read-only inside the nodes.
 #
 # The shell draws with wgpu on Vulkan; in the VM that is lavapipe (mesa's software
@@ -25,7 +25,7 @@
 { pkgs, inputs, greeterKind ? "tuigreet" }:
 
 pkgs.testers.runNixOSTest {
-  name = "rice-vm-${greeterKind}";
+  name = "ashd-vm-${greeterKind}";
 
   node.specialArgs = { inherit inputs; };
 
@@ -35,7 +35,7 @@ pkgs.testers.runNixOSTest {
       ../modules/desktop
     ];
 
-    rice = {
+    ashd = {
       enable = true;
       shell.enable = true;
       fm.enable = false; # the fm package is not part of this test
@@ -86,10 +86,10 @@ qemu.options = [ "-vga none" "-device virtio-gpu-pci" ];
         machine.send_chars("alice\n")
     else:
         # The graphical greeter: greetd runs niri (user greeter) with the greeter config, and
-        # that niri starts rice-greeter.
+        # that niri starts ashd-greeter.
         machine.wait_until_succeeds("pgrep -u greeter -x niri", timeout=120)
-        machine.wait_until_succeeds("pgrep -u greeter -x rice-greeter", timeout=120)
-        machine.succeed("test -s /etc/rice/greeter.json && test -s /etc/rice/greeter-niri.kdl")
+        machine.wait_until_succeeds("pgrep -u greeter -x ashd-greeter", timeout=120)
+        machine.succeed("test -s /etc/ashd/greeter.json && test -s /etc/ashd/greeter-niri.kdl")
         # The greeter logs "first frame presented" once the GPU path (vulkan -> layer
         # surface) works; only then are key presses certain to reach it.
         try:
@@ -101,7 +101,7 @@ qemu.options = [ "-vga none" "-device virtio-gpu-pci" ];
                 "loginctl list-sessions --no-legend; loginctl show-session 1 -p Seat -p VTNr -p Type -p Class -p Active -p State",
                 "ls -la /run/user/998/ /dev/dri/ 2>&1",
                 "for c in /sys/class/drm/*/status; do echo $c $(cat $c); done",
-                "journalctl -b --no-pager -t rice-greeter -n 60 2>&1",
+                "journalctl -b --no-pager -t ashd-greeter -n 60 2>&1",
                 "journalctl -b --no-pager -u greetd -n 60 2>&1",
                 "journalctl -b --no-pager _UID=998 -n 80 2>&1",
             ]:
@@ -126,35 +126,35 @@ qemu.options = [ "-vga none" "-device virtio-gpu-pci" ];
         machine.wait_until_succeeds("journalctl -b --no-pager | grep -q 'authenticated as alice'", timeout=60)
         machine.screenshot("greeter-authenticated")
         # The greeter exits 0 after start_session, its niri quits, greetd starts the session.
-        machine.wait_until_fails("pgrep -u greeter -x rice-greeter", timeout=60)
+        machine.wait_until_fails("pgrep -u greeter -x ashd-greeter", timeout=60)
         machine.wait_until_succeeds("journalctl -b --no-pager | grep -q 'session started by greetd'", timeout=60)
         # Next boot's greeter starts with this user.
-        machine.succeed("grep -q alice /var/cache/rice-greeter/state.json")
+        machine.succeed("grep -q alice /var/cache/ashd-greeter/state.json")
 
 
     # The user manager comes up after the PAM session opens; poll it through its bus.
     machine.wait_until_succeeds("systemctl is-active user@1000.service", timeout=120)
     user = "su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 {}'"
     machine.wait_until_succeeds(user.format("systemctl --user is-active niri.service"), timeout=120)
-    machine.wait_until_succeeds(user.format("systemctl --user is-active rice-shell.service"), timeout=120)
+    machine.wait_until_succeeds(user.format("systemctl --user is-active ashd-shell.service"), timeout=120)
 
     # The CLI finds the socket through XDG_RUNTIME_DIR.
-    machine.wait_until_succeeds(user.format("rice ping"), timeout=60)
-    machine.succeed(user.format("rice status"))
+    machine.wait_until_succeeds(user.format("ashd ping"), timeout=60)
+    machine.succeed(user.format("ashd status"))
 
-    # Activation ran `rice theme apply --quiet`.
-    machine.succeed("test -s /home/alice/.local/state/rice/generated/niri.kdl")
-    machine.succeed("test -s /home/alice/.local/state/rice/generated/kitty.conf")
+    # Activation ran `ashd theme apply --quiet`.
+    machine.succeed("test -s /home/alice/.local/state/ashd/generated/niri.kdl")
+    machine.succeed("test -s /home/alice/.local/state/ashd/generated/kitty.conf")
 
     # niri's own view of its outputs and layer surfaces (both empty in this VM, see the
-    # header), and QEMU's view of the scanout (rice-session.png).
+    # header), and QEMU's view of the scanout (ashd-session.png).
     machine.sleep(5)
     niri = "su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 NIRI_SOCKET=$(ls /run/user/1000/niri.*.sock | head -n1) niri msg {}'"
     print(machine.succeed(niri.format("outputs")))
     layers = machine.succeed(niri.format("layers"))
     print(layers)
     # Informational only: with no output (see the header) nothing can be mapped here.
-    print("shell frame surfaces mapped:", "rice-bar" in layers and "rice-rail" in layers)
-    machine.screenshot("rice-session")
+    print("shell frame surfaces mapped:", "ashd-bar" in layers and "ashd-rail" in layers)
+    machine.screenshot("ashd-session")
   '';
 }

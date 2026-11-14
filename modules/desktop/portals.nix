@@ -1,15 +1,15 @@
 # xdg-desktop-portal for niri: gnome (screencast, screenshots) + gtk, keyring secrets,
-# and fm as the file chooser through xdg-desktop-portal-termfilechooser once the rice
+# and fm as the file chooser through xdg-desktop-portal-termfilechooser once the ashd
 # CLI (which implements the chooser command) is part of the system.
 { config, lib, pkgs, ... }:
 
 let
-  cfg = config.rice;
+  cfg = config.ashd;
   # The CLI is what turns the portal's six arguments into an `fm --pick` command line.
   termFileChooser = cfg.shell.enable && cfg.fm.enable && cfg.apps.fileManager == "fm";
 
   chooserCmd = pkgs.writeShellScript "fm-file-chooser" ''
-    exec ${cfg.package}/bin/rice sys fm-pick "$@"
+    exec ${cfg.package}/bin/ashd sys fm-pick "$@"
   '';
 in
 {

@@ -3,9 +3,9 @@
 #
 # How this file and the generated theme fragment combine. niri.nix ends the config with
 #
-#     include optional=true "~/.local/state/rice/generated/niri.kdl"
+#     include optional=true "~/.local/state/ashd/generated/niri.kdl"
 #
-# (rewritten by `rice theme apply`, rice-tokens `niri_kdl`). niri parses an included file
+# (rewritten by `ashd theme apply`, ashd-tokens `niri_kdl`). niri parses an included file
 # into the SAME config object, in order, at the point of the `include` node, and every
 # section merges field by field with what came before: niri-config `Config::parse`
 # hands the include the shared config; `Layout::merge_with` merges focus-ring, border,
@@ -19,8 +19,8 @@
 #   - `struts` merges per side across includes, but a side set in both parts takes the
 #     later value (the fragment's). The fragment writes `struts { top }` for every theme
 #     (30 px strip header, plus the theme gap under floating themes), so once it exists
-#     it decides the top strut and `rice.layout.topStrut` below is only the value used
-#     before the first `rice theme apply`.
+#     it decides the top strut and `ashd.layout.topStrut` below is only the value used
+#     before the first `ashd theme apply`.
 #   - `off` on border / focus-ring is sticky unless `on` is written later: both blocks
 #     say `on` explicitly here and in the fragment.
 #   - `window-rule`s accumulate; for the same property the later rule wins, so the
@@ -29,7 +29,7 @@
 { lib, cfg }:
 
 let
-  # Ash tokens (docs/design/TOKENS.md, rice-tokens): the fallback until `rice theme
+  # Ash tokens (ashd/tokens/tokens.json, ashd-tokens): the fallback until `ashd theme
   # apply` has written the fragment.
   ash = {
     bg = "#111110";
@@ -55,7 +55,7 @@ in
       default-workspace-mode "strip"
       background-color "${ash.bg}"
   ${lib.optionalString (cfg.layout.topStrut != 0) ''
-      // rice.layout.topStrut: space at the top of the working area for the strip header
+      // ashd.layout.topStrut: space at the top of the working area for the strip header
       // (the theme fragment overrides it).
       struts { top ${toString cfg.layout.topStrut}; }
   ''}

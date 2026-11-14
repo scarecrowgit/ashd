@@ -1,6 +1,6 @@
 # The keybind table as data. One list drives three outputs:
 #   kdl        -> the `binds { }` block of /etc/niri/config.kdl
-#   json       -> /etc/rice/keybinds.json (the shell's cheatsheet)
+#   json       -> /etc/ashd/keybinds.json (the shell's cheatsheet)
 #   duplicates -> asserted empty in niri.nix (no key combination is bound twice)
 # docs/KEYBINDS.md is written by hand from the same table.
 #
@@ -20,8 +20,8 @@ let
 
   # Action constructors; each yields the KDL action text.
   spawn = args: "spawn ${lib.concatMapStringsSep " " q args}";
-  rice = args: spawn ([ "rice" ] ++ args);
-  # Run `shell` when the rice shell is enabled, `fallback` otherwise (null = omit bind).
+  ashd = args: spawn ([ "ashd" ] ++ args);
+  # Run `shell` when the ashd shell is enabled, `fallback` otherwise (null = omit bind).
   ifShell = shell: fallback: if shellOn then shell else fallback;
   # The fork's `if-canvas { <canvas action>; <strip action>; }`: first child on a canvas
   # workspace, second (optional) on a strip workspace.
@@ -41,16 +41,16 @@ let
   entries = lib.filter (e: e.action != null) (
     [
       # ---- apps ----
-      (b "Apps" "Mod+Space" "Launcher" (ifShell (rice [ "launcher" ]) null))
-      (b "Apps" "Mod+Ctrl+Space" "Emoji picker" (ifShell (rice [ "launcher" "--mode" "emoji" ]) null))
+      (b "Apps" "Mod+Space" "Launcher" (ifShell (ashd [ "launcher" ]) null))
+      (b "Apps" "Mod+Ctrl+Space" "Emoji picker" (ifShell (ashd [ "launcher" "--mode" "emoji" ]) null))
       (b "Apps" "Mod+Return" "Terminal" (spawn [ apps.terminal ]))
-      # `rice fm` starts fm in the current theme (fm has no generated theme file).
+      # `ashd fm` starts fm in the current theme (fm has no generated theme file).
       (b "Apps" "Mod+E" "File manager"
-        (if shellOn && apps.fileManager == "fm" then rice [ "fm" ] else spawn [ apps.fileManager ]))
+        (if shellOn && apps.fileManager == "fm" then ashd [ "fm" ] else spawn [ apps.fileManager ]))
       (b "Apps" "Mod+B" "Browser" (spawn [ apps.browser ]))
 
       # ---- windows ----
-      (b "Windows" "Mod+Q" "Quit app" (ifShell (rice [ "app" "quit" ]) "close-window"))
+      (b "Windows" "Mod+Q" "Quit app" (ifShell (ashd [ "app" "quit" ]) "close-window"))
       (b "Windows" "Mod+W" "Close window" "close-window")
       (b "Windows" "Mod+Up" "Focus window up" "focus-window-up")
       (b "Windows" "Mod+Down" "Focus window down" "focus-window-down")
@@ -102,48 +102,48 @@ let
       (bc 150 "Canvas" "Mod+WheelScrollDown" "Zoom out at pointer (strip: workspace down)"
         (ifCanvas "canvas-zoom-out at-cursor=true" "focus-workspace-down"))
 
-      # ---- scratchpad (the hidden workspace, rice.scratchpad.name) ----
-      (b "Scratchpad" "Mod+H" "Hide to scratchpad" (ifShell (rice [ "scratch" "hide" ]) null))
-      (b "Scratchpad" "Mod+M" "Hide to scratchpad" (ifShell (rice [ "scratch" "hide" ]) null))
-      (b "Scratchpad" "Mod+Shift+H" "Show last hidden window" (ifShell (rice [ "scratch" "show" ]) null))
-      (b "Scratchpad" "Mod+S" "Scratchpad panel" (ifShell (rice [ "scratch" "toggle" ]) null))
+      # ---- scratchpad (the hidden workspace, ashd.scratchpad.name) ----
+      (b "Scratchpad" "Mod+H" "Hide to scratchpad" (ifShell (ashd [ "scratch" "hide" ]) null))
+      (b "Scratchpad" "Mod+M" "Hide to scratchpad" (ifShell (ashd [ "scratch" "hide" ]) null))
+      (b "Scratchpad" "Mod+Shift+H" "Show last hidden window" (ifShell (ashd [ "scratch" "show" ]) null))
+      (b "Scratchpad" "Mod+S" "Scratchpad panel" (ifShell (ashd [ "scratch" "toggle" ]) null))
 
       # ---- shell panels ----
-      (b "Shell" "Mod+N" "Notifications" (ifShell (rice [ "notifications" ]) null))
-      (b "Shell" "Mod+Shift+V" "Clipboard history" (ifShell (rice [ "clipboard" ]) null))
-      (b "Shell" "Mod+Comma" "Quick settings" (ifShell (rice [ "quick-settings" ]) null))
-      (b "Shell" "Mod+Shift+C" "Calendar" (ifShell (rice [ "calendar" ]) null))
-      (b "Shell" "Mod+Shift+M" "Media player" (ifShell (rice [ "media" ]) null))
-      (b "Shell" "Mod+Shift+T" "Theme switcher" (ifShell (rice [ "theme" "pick" ]) null))
-      (b "Shell" "Mod+Slash" "Keybind cheatsheet" (ifShell (rice [ "cheatsheet" ]) "show-hotkey-overlay"))
+      (b "Shell" "Mod+N" "Notifications" (ifShell (ashd [ "notifications" ]) null))
+      (b "Shell" "Mod+Shift+V" "Clipboard history" (ifShell (ashd [ "clipboard" ]) null))
+      (b "Shell" "Mod+Comma" "Quick settings" (ifShell (ashd [ "quick-settings" ]) null))
+      (b "Shell" "Mod+Shift+C" "Calendar" (ifShell (ashd [ "calendar" ]) null))
+      (b "Shell" "Mod+Shift+M" "Media player" (ifShell (ashd [ "media" ]) null))
+      (b "Shell" "Mod+Shift+T" "Theme switcher" (ifShell (ashd [ "theme" "pick" ]) null))
+      (b "Shell" "Mod+Slash" "Keybind cheatsheet" (ifShell (ashd [ "cheatsheet" ]) "show-hotkey-overlay"))
 
       # ---- media and brightness keys ----
       (bl "Media" "XF86AudioRaiseVolume" "Volume up"
-        (ifShell (rice [ "osd" "volume" "+5" ]) (spawn [ "wpctl" "set-volume" "-l" "1" "@DEFAULT_AUDIO_SINK@" "5%+" ])))
+        (ifShell (ashd [ "osd" "volume" "+5" ]) (spawn [ "wpctl" "set-volume" "-l" "1" "@DEFAULT_AUDIO_SINK@" "5%+" ])))
       (bl "Media" "XF86AudioLowerVolume" "Volume down"
-        (ifShell (rice [ "osd" "volume" "-5" ]) (spawn [ "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-" ])))
+        (ifShell (ashd [ "osd" "volume" "-5" ]) (spawn [ "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-" ])))
       (bl "Media" "XF86AudioMute" "Mute"
-        (ifShell (rice [ "osd" "volume" "mute" ]) (spawn [ "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle" ])))
+        (ifShell (ashd [ "osd" "volume" "mute" ]) (spawn [ "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle" ])))
       (bl "Media" "XF86AudioMicMute" "Mute microphone"
-        (ifShell (rice [ "osd" "mic-mute" ]) (spawn [ "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle" ])))
-      (bl "Media" "XF86MonBrightnessUp" "Brightness up" (ifShell (rice [ "osd" "brightness" "+5" ]) null))
-      (bl "Media" "XF86MonBrightnessDown" "Brightness down" (ifShell (rice [ "osd" "brightness" "-5" ]) null))
-      (bl "Media" "XF86AudioPlay" "Play / pause" (ifShell (rice [ "media" "play-pause" ]) null))
-      (bl "Media" "XF86AudioNext" "Next track" (ifShell (rice [ "media" "next" ]) null))
-      (bl "Media" "XF86AudioPrev" "Previous track" (ifShell (rice [ "media" "previous" ]) null))
-      (bl "Media" "XF86AudioStop" "Stop playback" (ifShell (rice [ "media" "stop" ]) null))
+        (ifShell (ashd [ "osd" "mic-mute" ]) (spawn [ "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle" ])))
+      (bl "Media" "XF86MonBrightnessUp" "Brightness up" (ifShell (ashd [ "osd" "brightness" "+5" ]) null))
+      (bl "Media" "XF86MonBrightnessDown" "Brightness down" (ifShell (ashd [ "osd" "brightness" "-5" ]) null))
+      (bl "Media" "XF86AudioPlay" "Play / pause" (ifShell (ashd [ "media" "play-pause" ]) null))
+      (bl "Media" "XF86AudioNext" "Next track" (ifShell (ashd [ "media" "next" ]) null))
+      (bl "Media" "XF86AudioPrev" "Previous track" (ifShell (ashd [ "media" "previous" ]) null))
+      (bl "Media" "XF86AudioStop" "Stop playback" (ifShell (ashd [ "media" "stop" ]) null))
 
-      # ---- screenshots and recording (rice screenshot overlay; niri built-ins without the shell) ----
-      (b "Screenshots" "Mod+Shift+3" "Screenshot screen" (ifShell (rice [ "screenshot" "--output" ]) "screenshot-screen"))
-      (b "Screenshots" "Mod+Shift+4" "Screenshot region" (ifShell (rice [ "screenshot" "--region" ]) "screenshot"))
-      (b "Screenshots" "Mod+Shift+5" "Screenshot toolbar" (ifShell (rice [ "screenshot" ]) "screenshot-window"))
-      (b "Screenshots" "Mod+Shift+7" "Screenshot window" (ifShell (rice [ "screenshot" "--window" ]) null))
-      (b "Screenshots" "Mod+Shift+6" "Start / stop recording" (ifShell (rice [ "record" "toggle" ]) null))
-      (b "Screenshots" "Print" "Screenshot toolbar" (ifShell (rice [ "screenshot" ]) "screenshot"))
+      # ---- screenshots and recording (ashd screenshot overlay; niri built-ins without the shell) ----
+      (b "Screenshots" "Mod+Shift+3" "Screenshot screen" (ifShell (ashd [ "screenshot" "--output" ]) "screenshot-screen"))
+      (b "Screenshots" "Mod+Shift+4" "Screenshot region" (ifShell (ashd [ "screenshot" "--region" ]) "screenshot"))
+      (b "Screenshots" "Mod+Shift+5" "Screenshot toolbar" (ifShell (ashd [ "screenshot" ]) "screenshot-window"))
+      (b "Screenshots" "Mod+Shift+7" "Screenshot window" (ifShell (ashd [ "screenshot" "--window" ]) null))
+      (b "Screenshots" "Mod+Shift+6" "Start / stop recording" (ifShell (ashd [ "record" "toggle" ]) null))
+      (b "Screenshots" "Print" "Screenshot toolbar" (ifShell (ashd [ "screenshot" ]) "screenshot"))
 
       # ---- session ----
-      (b "Session" "Mod+Ctrl+Q" "Lock screen" (ifShell (rice [ "lock" ]) null))
-      (b "Session" "Mod+Alt+Escape" "Session menu" (ifShell (rice [ "session" ]) null))
+      (b "Session" "Mod+Ctrl+Q" "Lock screen" (ifShell (ashd [ "lock" ]) null))
+      (b "Session" "Mod+Alt+Escape" "Session menu" (ifShell (ashd [ "session" ]) null))
     ]
   );
 

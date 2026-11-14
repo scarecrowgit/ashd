@@ -1,4 +1,4 @@
-# Input, outputs and cursor, all driven by the rice.* options.
+# Input, outputs and cursor, all driven by the ashd.* options.
 { lib, cfg }:
 
 let

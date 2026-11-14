@@ -17,7 +17,7 @@
       workspace-switch { spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001; }
       config-notification-open-close { spring damping-ratio=1.0 stiffness=1000 epsilon=0.001; }
       overview-open-close { spring damping-ratio=1.0 stiffness=800 epsilon=0.0001; }
-      // The fork's canvas: pan / fly-to and zoom (docs/design/TOKENS.md section 9).
+      // The fork's canvas: pan / fly-to and zoom (design motion tokens, ashd/tokens/tokens.json).
       canvas-pan { spring damping-ratio=1.0 stiffness=500 epsilon=0.0001; }
       canvas-zoom { spring damping-ratio=1.0 stiffness=600 epsilon=0.0001; }
   }

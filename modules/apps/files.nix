@@ -4,7 +4,7 @@
 { config, lib, pkgs, ... }:
 
 let
-  cfg = config.rice;
+  cfg = config.ashd;
 in
 {
   config = lib.mkMerge [
@@ -25,7 +25,7 @@ in
     })
 
     # fm takes its theme from `--theme`; it has no generated theme file. With the
-    # shell enabled, a higher-priority fm.desktop launches it through `rice fm`,
+    # shell enabled, a higher-priority fm.desktop launches it through `ashd fm`,
     # which passes the theme currently set in the shell (the dock, the launcher
     # and "open folder" all go through this entry).
     (lib.mkIf (cfg.enable && cfg.fm.enable && cfg.shell.enable) {
@@ -34,7 +34,7 @@ in
           name = "fm";
           desktopName = "fm";
           genericName = "File Manager";
-          exec = "rice fm -- %U";
+          exec = "ashd fm -- %U";
           icon = "fm";
           categories = [ "System" "FileTools" "FileManager" ];
           mimeTypes = [ "inode/directory" ];

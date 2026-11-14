@@ -342,7 +342,7 @@ impl ScratchpadPanel {
     }
 
     /// Back to its workspace and focused (niri does both).
-    pub(crate) fn unhide(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(crate) fn unhide(&mut self, id: u64, _cx: &mut Context<Self>) {
         self.ctx.niri_handle.send_action(Action::UnhideWindow { id: Some(id) });
     }
 

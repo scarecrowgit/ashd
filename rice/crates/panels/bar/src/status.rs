@@ -60,7 +60,8 @@ pub struct BarState {
 pub struct BarPanel {
     pub ctx: PanelContext,
     pub state: BarState,
-    bounds: BoundsStore,
+    pub(crate) bounds: BoundsStore,
+    pub(crate) tray: crate::tray::TrayBar,
 }
 
 impl BarPanel {
@@ -120,7 +121,8 @@ impl Panel for BarPanel {
             .detach();
         }
         Self::schedule_clock(cx);
-        Self { ctx, state: BarState::default(), bounds: BoundsStore::default() }
+        let tray = crate::tray::TrayBar::new(&ctx, cx);
+        Self { ctx, state: BarState::default(), bounds: BoundsStore::default(), tray }
     }
 }
 
@@ -333,6 +335,9 @@ impl Render for BarPanel {
             &t,
         );
 
+        // ── tray (nothing at all while empty) ──
+        let tray = self.tray_section(&t, cx);
+
         let has_chip = chip.is_some();
         div()
             .id("bar-status")
@@ -351,6 +356,7 @@ impl Render for BarPanel {
             .children(battery)
             .when(has_chip, |d| d.child(sep(&t)))
             .children(chip)
+            .children(tray.map(|(separator, area)| [separator, area]).into_iter().flatten())
             .child(bell)
     }
 }

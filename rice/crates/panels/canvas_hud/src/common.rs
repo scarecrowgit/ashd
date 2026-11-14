@@ -95,9 +95,15 @@ pub fn focus_window<'a>(niri: &'a NiriState, ws: &Workspace) -> Option<&'a NiriW
 /// not the focused one: niri's canvas/column actions act on the focused workspace.
 pub fn run_on_workspace(handle: &NiriHandle, niri: &NiriState, ws: u64, actions: Vec<Action>, cx: &mut App) {
     let focus = !niri.workspaces.get(&ws).is_some_and(|w| w.is_focused);
+    run_actions(handle, focus.then_some(ws), actions, cx);
+}
+
+/// [`run_on_workspace`] with the decision made: focus `focus_first` (a workspace id)
+/// before running `actions`.
+pub fn run_actions(handle: &NiriHandle, focus_first: Option<u64>, actions: Vec<Action>, cx: &mut App) {
     let handle = handle.clone();
     cx.spawn(async move |_| {
-        if focus
+        if let Some(ws) = focus_first
             && let Err(e) = handle.action(Action::FocusWorkspace { reference: WorkspaceReferenceArg::Id(ws) }).await
         {
             tracing::warn!("niri focus workspace {ws}: {e}");

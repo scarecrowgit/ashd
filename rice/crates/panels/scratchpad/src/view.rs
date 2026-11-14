@@ -10,7 +10,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
     MouseButton, ObjectFit, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, div, hsla, img, px,
+    Styled as _, StyledImage as _, Window, div, img, px,
 };
 use rice_svc_clipboard::{Entry, Kind};
 use rice_tokens::{ScratchpadVariant, metrics, motion};
@@ -22,7 +22,7 @@ use rice_ui::{
 use crate::{
     FlashKind, ScratchpadPanel,
     model::{
-        self, HiddenWindow, ImageItem, ImageKey, ItemKey, Lists, Tab, age_label, age_secs, clip_meta, clip_text,
+        self, HiddenWindow, ImageItem, ItemKey, Lists, Tab, age_label, age_secs, clip_meta, clip_text,
         image_meta, looks_like_command,
     },
 };
@@ -36,10 +36,6 @@ const PREVIEW_H: f32 = 170.0;
 /// The first rows fade in one after the other (docs/design TOKENS.md §9: scratchpad stagger 60).
 const STAGGER_MS: u64 = 60;
 const STAGGER_ROWS: usize = 5;
-
-fn clear() -> gpui::Hsla {
-    hsla(0., 0., 0., 0.)
-}
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -194,7 +190,7 @@ fn section_divider(cx: &App) -> Div {
 /// 24 px ghost icon button (header actions).
 fn ghost_icon(id: impl Into<gpui::ElementId>, ic: Icon, tint: gpui::Hsla, cx: &App) -> Stateful<Div> {
     let t = theme(cx);
-    let (hover, fg) = (t.surface_2, t.fg);
+    let hover = t.surface_2;
     div()
         .id(id)
         .size(px(24.))
@@ -206,7 +202,6 @@ fn ghost_icon(id: impl Into<gpui::ElementId>, ic: Icon, tint: gpui::Hsla, cx: &A
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
         .child(icon(ic, 13.).text_color(tint))
-        .when(false, move |d| d.text_color(fg))
 }
 
 /// `Windows  4 hidden ········ [actions]` (24 high).
@@ -846,6 +841,3 @@ fn kind_icon(kind: Kind) -> Icon {
         Kind::Code => Icon::Code,
     }
 }
-
-#[allow(dead_code)]
-fn _unused(_: ImageKey, _: Tab) {}

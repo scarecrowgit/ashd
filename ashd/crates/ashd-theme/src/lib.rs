@@ -20,7 +20,7 @@
 //! |---|---|---|
 //! | Shell (always) | `niri.kdl` (+ the `theme` file) | niri `LoadConfigFile` |
 //! | kitty | `kitty.conf`, `starship-palette.toml`, `starship.toml` | `SIGUSR1` to kitty |
-//! | nvim | `nvim.lua` | none (next `:colorscheme` / start) |
+//! | nvim | `nvim.lua` | none: a running nvim watches the file and re-runs `:colorscheme ashd-<theme>` |
 //! | fm | none: `ashd fm` passes `--theme <current>` ([`fm_command`]) | none |
 //! | GTK apps | `gtk.css` | none (GTK re-reads on restart) |
 

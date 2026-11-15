@@ -27,7 +27,7 @@ NixOS, no global Rust: everything runs through the dev shell (nixpkgs from the r
 - Packaging: crane; the source filter keeps Cargo sources plus `tokens/`, `assets/`,
   `vendor/`, `fixtures/` and `*.lua`. **Every file embedded with `include_str!` /
   `include_bytes!` / rust-embed must live under one of those** (today: `tokens/tokens.json`,
-  `assets/**` (rust-embed in ashd-ui, icons in ashd-lockui), `ashd-tokens/src/nvim_apply.lua`,
+  `assets/**` (rust-embed in ashd-ui, icons in ashd-lockui),
   `xtask/assets/nested-niri.kdl`, test fixtures under `*/fixtures/` and `*/tests/assets/`).
   dlopen'ed libs (wayland, xkbcommon, vulkan-loader, fontconfig, libGL) go into RUNPATH, never
   an `LD_LIBRARY_PATH` wrapper.
@@ -235,10 +235,10 @@ shell, `Request::Theme(Set)` from the CLI. `<state>` = `$ASHD_STATE_DIR`, else
 | file | consumer | the NixOS side must |
 |---|---|---|
 | `theme` | ashd-shell | — (`/etc/ashd/theme` is the default before the first switch) |
-| `generated/kitty.conf` | kitty | `include ~/.local/state/ashd/generated/kitty.conf` |
+| `generated/kitty.conf` | kitty | `include ~/.local/state/ashd/generated/kitty.conf` (colours, cursor, selection, borders, flat tab bar on top, `color0..15`: board det-14; kitty.nix keeps no colours of its own) |
 | `generated/starship-palette.toml` | starship | palette table only (if you assemble the config yourself) |
 | `generated/starship.toml` | starship | `STARSHIP_CONFIG=~/.local/state/ashd/generated/starship.toml` (= `/etc/ashd/starship-base.toml` + `palette = "ashd"` + the table) |
-| `generated/nvim.lua` | nvim | `dofile(vim.fn.expand("~/.local/state/ashd/generated/nvim.lua")).apply()` |
+| `generated/nvim.lua` | nvim | nothing to wire: `modules/apps/neovim/config` (`lua/ashd`, `colors/ashd-*.lua`, `lua/lualine/themes/ashd.lua`) `dofile`s it. Data only: `return { current = "ash", themes = { ash = { bg = …, ansi = { … } }, … } }` with the palette of all five themes; a running nvim watches the file and recolours itself (`require("ashd").watch()`) |
 | `generated/gtk.css` | GTK 3/4 | `@import url("file://…/generated/gtk.css");` in `gtk-3.0/gtk.css`, `gtk-4.0/gtk.css` |
 | `generated/niri.kdl` | niri | `include "~/.local/state/ashd/generated/niri.kdl"` (focus ring, gaps, radius, canvas look) |
 | `apply-to.json` | ashd-theme | — |

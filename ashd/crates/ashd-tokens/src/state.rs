@@ -7,7 +7,7 @@
 //! $XDG_STATE_HOME/ashd/generated/kitty.conf     render::Target::Kitty
 //! $XDG_STATE_HOME/ashd/generated/starship-palette.toml
 //! $XDG_STATE_HOME/ashd/generated/starship.toml  base config (`/etc/ashd/starship-base.toml`) + palette
-//! $XDG_STATE_HOME/ashd/generated/nvim.lua
+//! $XDG_STATE_HOME/ashd/generated/nvim.lua      palettes of all five themes + `current` (data only)
 //! $XDG_STATE_HOME/ashd/generated/gtk.css
 //! $XDG_STATE_HOME/ashd/generated/niri.kdl
 //! ```

@@ -227,3 +227,37 @@ Also seen in desk-05 inline CSS (grep `transition:`): strip `transition: transfo
 4. Motion is physics - the strip glides, windows grow from a point, no bounce, no flicker; springs with damping 1.0.
 
 Counts printed: 5 themes, 17 colour tokens, 4 durations. System summary: "A system for a niri desktop: workspaces on the left, status bar bottom-left, dock, scratchpad on the right and two window modes - the strip and the infinite canvas."
+
+
+## 11. Terminal and editor colours (det-14)
+
+Source: `pages/det-14-terminal-and-lazyvim-themes-interactive.html` (script `D`). Stored in tokens.json as `themes.<t>.code`. The rest of the board palette is already a semantic token: `c_bg` = `--bg`, `c_bg1` = `--surface`, `c_bg2` = `--surface-2`, `c_mute` = `--fg-muted`, `c_comment` = `--syn-comment`, `c_red` = `--err`, `c_green` = `--ok`, `c_yellow` = `--warn` (`c_blue` equals `--info` in every theme except Midnight, where `--info` is the board's cyan). `ansi` is `a0..a15`, shared by kitty `color0..15`, Neovim `terminal_color_0..15` and starship.
+
+| token | role | Ash | Ink | Midnight | Moss | Dusk |
+|---|---|---|---|---|---|---|
+| `fg-2` | second text step: object keys, parameters | #C2BEB4 | #C9C5BC | #B7BDCB | #C3CABF | #CBC4D6 |
+| `blue` | types, diagnostics (info), ANSI 4 | #8DB0D6 | #8DB4E2 | #8DA0FF | #8EB8D2 | #8FB7F0 |
+| `magenta` | numbers, constants, booleans, ANSI 5 | #C99BC4 | #C9A0DC | #C49BF0 | #C9A3C6 | #D4A4E8 |
+| `cyan` | hints, ANSI 6 | #86C1B9 | #7FC9C4 | #7FC6E8 | #8FCCB8 | #8BD0D8 |
+| `string` | strings | #9DBF86 | #8FC48C | #8CCB9E | #D9C08A | #92CDA6 |
+| `type` | types | #8DB0D6 | #8DB4E2 | #8CCBC0 | #8EB8D2 | #8FB7F0 |
+| `selection` | kitty / Visual selection tint | #463927 | #4C2B26 | #2B3354 | #364336 | #3E3753 |
+| `search` | search match tint | #594429 | #622A1F | #2E3865 | #425241 | #4A4266 |
+| `ansi 0` | ANSI 0 | #2A2A27 | #2A2E34 | #252B38 | #262C26 | #2C2734 |
+| `ansi 1` | ANSI 1 | #E07A62 | #F2667A | #F07A7A | #E0806A | #F08A9A |
+| `ansi 2` | ANSI 2 | #9DBF86 | #8FC48C | #8CCB9E | #C2D98A | #92CDA6 |
+| `ansi 3` | ANSI 3 | #E6C25A | #E7C35E | #E7C46A | #E3C266 | #E9C878 |
+| `ansi 4` | ANSI 4 | #8DB0D6 | #8DB4E2 | #8DA0FF | #8EB8D2 | #8FB7F0 |
+| `ansi 5` | ANSI 5 | #C99BC4 | #C9A0DC | #C49BF0 | #C9A3C6 | #D4A4E8 |
+| `ansi 6` | ANSI 6 | #86C1B9 | #7FC9C4 | #7FC6E8 | #8FCCB8 | #8BD0D8 |
+| `ansi 7` | ANSI 7 | #C2BEB4 | #C9C5BC | #B7BDCB | #C3CABF | #CBC4D6 |
+| `ansi 8` | ANSI 8 | #8A877F | #8C8982 | #7D8496 | #7E887B | #8A8296 |
+| `ansi 9` | ANSI 9 | #E6927E | #F48292 | #F39292 | #E69785 | #F39FAC |
+| `ansi 10` | ANSI 10 | #AFCB9C | #A3CFA1 | #A1D4AF | #CDE09F | #A6D6B6 |
+| `ansi 11` | ANSI 11 | #EACD78 | #EBCE7B | #EBCF85 | #E8CD82 | #EDD290 |
+| `ansi 12` | ANSI 12 | #A2BEDD | #A2C2E7 | #A2B1FF | #A2C5DA | #A3C4F3 |
+| `ansi 13` | ANSI 13 | #D3ADCF | #D3B1E2 | #CFADF3 | #D3B4D0 | #DCB4EC |
+| `ansi 14` | ANSI 14 | #9CCCC6 | #96D3CF | #96D0EC | #A3D5C5 | #A0D8DF |
+| `ansi 15` | ANSI 15 | #E7E5E0 | #EFECE6 | #EDEFF4 | #E8ECE6 | #EFECF4 |
+
+ANSI 0..8 are `--line`, red, green, yellow, blue, magenta, cyan, `fg-2`, `--syn-comment`; the bright colours 9..15 are listed as drawn.

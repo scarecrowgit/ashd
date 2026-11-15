@@ -355,9 +355,13 @@ themes (Ash) have no margins. A theme switch that changes the frame `ShapeKey` (
 rail width, bar height) recreates bar/rail/scratchpad; everything else is a re-render
 (300 ms crossfade). The bar draws per `DockVariant`: `Bar` (Ash: one bar, status block with a
 border, dock centred on `DOCK_CENTER_X`), `Split` (Ink, Moss: status pill + three pills),
-`Pill` (Midnight, Dusk: status pill + one centred pill). The status block hugs its content, at
-most `STATUS_W` (560): shell-core puts it in a fixed `STATUS_W` wrapper, so the dock and the
-other pills never move when the set of indicators changes. In floating layouts the row ends at
+`Pill` (Midnight, Dusk: status pill + one centred pill). The status block hugs its content: the
+wrapper shell-core puts it in is at least `STATUS_W` (560) wide, so the dock and the other pills
+stay where the design puts them for every ordinary set of indicators, and the block may grow past
+that, up to `metrics::status_max_w(bar width)` (the bar less the end block's and the dock's
+reserves: 1320 px at 1920), when its tray needs room; the Ash dock then yields (it measures where
+its slot starts, is centred on `DOCK_CENTER_X` while it fits and sits `STATUS_CLEARANCE` after the
+block otherwise), the other themes' rows are flex and move on their own. In floating layouts the row ends at
 the main area's right edge while the scratchpad is shown. Every surface root also carries
 `pointer_exit_reset()` (sticky-hover fix, GPUI-NOTES G8). `layer_options(kind, &DisplayInfo,
 &Theme)` is public. Displays map to niri outputs by `output_uuid(name)` (GPUI's v5 uuid).
@@ -465,13 +469,16 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
 clock │ cpu, mem │ network + volume (opens quick settings; VPN name capped at
 `VPN_LABEL_MAX`) · battery │ layout chip · [tray area] · bell. Numeric readouts (cpu, mem,
 volume, battery) sit in right-aligned slots as wide as their widest value (`geom::slot_w`), so
-a digit change never moves a neighbour; `geom::row_width` / `row_gap` pick the widest gap at
-which the row fits the block's maximum (`geom::BLOCK_MAX_W`; the network control clips, a VPN
+a digit change never moves a neighbour; `geom::row_width` / `pick_rung` pick the loosest rung of
+the squeeze ladder at which the row fits the block's maximum (`geom::block_max_w`): VPN name
+(takes only what the tray leaves), gap 12 → 8, the network rate text, gap → 6, and only then Active
+tray icons go behind the chevron (priorities: `geom` module doc; the network control clips, a VPN
 shield that cannot fit is left out). The block is as wide as its content (the slots are fixed,
 so it changes only when an indicator appears or goes: VPN, tray, battery); the bell follows the
 layout chip (or the tray) at the row's gap and the block's border is that same gap behind it.
 `ASHD_BAR_FIXTURE=worst|worst-desktop|worst-read|calm` (nested session only; `worst-read` leaves the unread dot to real notifications, `calm` shows the narrowest readouts) forces the widest value of every
-readout for screenshots. The layout chip is the only keyboard-layout
+readout for screenshots; a comma-separated `tray=N`, `attention=N`, `passive=N` adds fake tray items
+(`calm,tray=4`, `worst,tray=4,passive=2`; no D-Bus needed, generic application glyphs). The layout chip is the only keyboard-layout
 indicator (the OSD has no layout popup). The tray area (as wide as what it draws; the bar computes its room
 with `geom::tray_avail`) holds the now-playing control (only while MPRIS has an active player: music glyph +
 title, accent while playing; click → `Request::Media` anchored there, middle click
@@ -519,7 +526,7 @@ niri on `Request::Lock` and on the power bridge's lock events.
 | `ASHD_BT_MOCK=<scenario>` | canned Bluetooth state |
 | `ASHD_FAKE_BRIGHTNESS=n`, `ASHD_FAKE_NIGHTLIGHT=1` | fake displays / gamma (with `ASHD_NESTED=1`) |
 | `ASHD_POLKIT_AGENT=ashd`, `ASHD_POLKIT_BUS`, `ASHD_POLKIT_HELPER` | polkit agent on / mock bus + helper (`polkit_mock` example) |
-| `ASHD_BAR_FIXTURE=worst\|worst-desktop\|worst-read\|calm` | the bar shows its widest value in every readout (needs `ASHD_NESTED=1`) |
+| `ASHD_BAR_FIXTURE=worst\|worst-desktop\|worst-read\|calm[,tray=N][,attention=N][,passive=N]` | the bar shows its widest value in every readout, and N fake tray items (needs `ASHD_NESTED=1`) |
 | `ASHD_FM_BIN`, `ASHD_LOCK_BIN`, `ASHD_TERMINAL`, `ASHD_KEYBINDS`, `ASHD_ICON_THEME`, `ASHD_SEARCH_URL`, `ASHD_CLIPBOARD_PRIMARY` | binaries / config overrides |
 | `ASHD_REDUCE_MOTION=1` | reduce motion (also `"reduceMotion": true` in `shell.json`; the variable wins) |
 | `ASHD_MOTION_SCALE=N` | test aid: every tween / spring N× slower (`cargo xtask motion`) |

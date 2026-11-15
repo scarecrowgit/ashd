@@ -153,7 +153,7 @@ impl Render for BarPanel {
         let notifications = self.ctx.services.notifications.state.read(cx);
         let mut unread = notifications.notifications.iter().any(|n| n.seq > self.state.seen_seq);
         // nested session only: force every readout to its widest value
-        if let Some(fx) = fixture::from_env() {
+        if let Some(fx) = fixture::from_env().readouts {
             let forced = fx.apply(&mut sys);
             sink = Some(forced.volume);
             unread |= forced.unread;
@@ -263,10 +263,11 @@ impl Render for BarPanel {
             net_glyph.into_any_element()
         };
         // ── how the row is laid out ──
-        // The block hugs its content (at most `STATUS_W`): the gap is the widest of the
-        // ladder at which the fixed parts fit, a VPN shield that cannot fit even at the
-        // tightest gap is left out, and the tray gets what the other items leave.
-        let net_chars = net_text.as_ref().map(|s| s.chars().count());
+        // The block hugs its content, at most `block_max_w` (the bar's free width). Short of
+        // that the row gives up optional parts in the order of the `geom` module doc: the
+        // VPN name (it only takes what the tray leaves), the gap, the network rate text, the
+        // tray's icons last. A VPN shield that cannot fit even at the tightest rung is left out.
+        let cap = geom::block_max_w(f32::from(window.viewport_size().width));
         let has_battery = sys.battery.is_some();
         let tray_present = self.tray_present(cx);
         if !tray_present {
@@ -274,16 +275,20 @@ impl Render for BarPanel {
         }
         let base = geom::Parts {
             battery: has_battery,
-            net_text: net_chars,
+            net_text: net_text.as_ref().map(|s| s.chars().count()),
             vpn_label: None,
             tray: tray_present.then_some(geom::TRAY_CHEVRON_W),
         };
-        let vpn = vpn.filter(|_| geom::vpn_fits(base, geom::BLOCK_MAX_W));
+        let vpn = vpn.filter(|_| geom::vpn_fits(base, cap));
         let has_vpn = vpn.is_some();
         let parts = geom::Parts { vpn_label: has_vpn.then_some(0.0), ..base };
-        let row_gap = geom::row_gap(parts, geom::BLOCK_MAX_W);
+        let rung = geom::pick_rung(parts, tray_present.then(|| self.tray_needed(cx).unwrap_or(geom::TRAY_CHEVRON_W)), cap);
+        let row_gap = rung.gap;
+        // the network text is the rung's to drop (the glyph stays)
+        let net_text = net_text.filter(|_| rung.net_text);
+        let parts = rung.apply(parts);
         // ── tray (nothing at all while empty) ──
-        let tray_room = geom::tray_avail(parts, row_gap);
+        let tray_room = geom::tray_avail(parts, row_gap, cap);
         // The VPN label takes what the tray leaves; with less than ~3 characters of room the
         // shield stands alone instead of next to a lone ellipsis.
         let label_room = (tray_room - if tray_present { self.tray_area_width(tray_room, cx) } else { 0.0 }).max(0.0);
@@ -459,7 +464,7 @@ impl Render for BarPanel {
         div()
             .id("bar-status")
             .h_full()
-            .max_w(px(geom::BLOCK_MAX_W))
+            .max_w(px(cap))
             .overflow_hidden()
             .pl(px(geom::PAD_LEFT))
             .pr(px(row_gap))

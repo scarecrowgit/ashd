@@ -2,9 +2,12 @@
 //! hidden while empty; Active and NeedsAttention items as 16px icons in 24px hit boxes
 //! (NeedsAttention with a warn dot), Passive ones — and whatever does not fit — behind a
 //! small chevron that opens the list of hidden items. The status block hugs its content up
-//! to `STATUS_W`: the bar computes the room the other items leave (`geom::tray_avail`), the
-//! plan fits the icons into it, and the area is as wide as what it draws (it clips, with
-//! `min-width: 0`, only if that estimate was short), so the bell is never pushed out.
+//! to `geom::block_max_w` (the bar's free width, not the design's 560 px): the bar first
+//! squeezes its optional parts if the tray's [`needed_width`] does not fit (`geom::pick_rung`,
+//! priorities in the `geom` module doc: Active icons outrank every optional text), computes
+//! the room the other items leave (`geom::tray_avail`), the plan fits the icons into it, and
+//! the area is as wide as what it draws (it clips, with `min-width: 0`, only if that estimate
+//! was short), so the bell is never pushed out.
 //!
 //! Mouse: left = `Activate` (or the menu when `ItemIsMenu`), middle = `SecondaryActivate`,
 //! right = the dbusmenu (else `ContextMenu`), wheel = `Scroll`. The menu itself is the
@@ -103,6 +106,15 @@ pub fn area_width(statuses: &[Status], avail: f32, media: bool) -> f32 {
         MediaFit::Title(w) => geom::NOW_PLAYING_GLYPH_W + geom::NOW_PLAYING_TITLE_GAP + w,
     };
     np + tray + if np > 0.0 && tray > 0.0 { geom::TRAY_GAP } else { 0.0 }
+}
+
+/// Width the tray area needs to show every Active / NeedsAttention icon, the chevron when
+/// something is Passive, and the now-playing glyph (without its title, which is the first to
+/// be cut): what the row must leave it before it may hide an icon.
+pub fn needed_width(statuses: &[Status], media: bool) -> f32 {
+    let tray = tray_used(&plan(statuses, f32::MAX / 4.0));
+    let glyph = if media { geom::NOW_PLAYING_GLYPH_W } else { 0.0 };
+    glyph + tray + if media && tray > 0.0 { geom::TRAY_GAP } else { 0.0 }
 }
 
 /// Width the tray's drawn icons (+ chevron) take for `plan`.
@@ -398,6 +410,13 @@ impl TrayBar {
     }
 }
 
+/// The tray items to show: the service's, or the fake ones the nested session's
+/// `ASHD_BAR_FIXTURE=…,tray=N` asks for (see [`crate::fixture`]).
+pub(crate) fn tray_items(ctx: &PanelContext, cx: &App) -> Vec<TrayItem> {
+    let fake = crate::fixture::from_env().tray;
+    if fake.is_empty() { ctx.services.tray.state.read(cx).items.clone() } else { fake.items() }
+}
+
 impl BarPanel {
     fn tray_display(&self) -> Option<DisplayId> {
         self.ctx.display.as_ref().map(|d| d.id)
@@ -418,7 +437,7 @@ impl BarPanel {
     }
 
     fn tray_item(&self, id: &str, cx: &App) -> Option<TrayItem> {
-        self.ctx.services.tray.state.read(cx).item(id).cloned()
+        tray_items(&self.ctx, cx).into_iter().find(|i| i.id == id)
     }
 
     fn tray_click(&mut self, id: &str, button: Button, cx: &mut Context<Self>) {
@@ -488,14 +507,22 @@ impl BarPanel {
 
     /// Room the tray area would take at `avail` (see [`area_width`]).
     pub(crate) fn tray_area_width(&self, avail: f32, cx: &App) -> f32 {
-        let statuses: Vec<Status> = self.ctx.services.tray.state.read(cx).items.iter().map(|i| i.status).collect();
+        let statuses: Vec<Status> = tray_items(&self.ctx, cx).iter().map(|i| i.status).collect();
         area_width(&statuses, avail, self.has_now_playing(cx))
+    }
+
+    /// What the tray area needs to show every icon (see [`needed_width`]); `None` while the
+    /// area has nothing to show.
+    pub(crate) fn tray_needed(&self, cx: &App) -> Option<f32> {
+        let statuses: Vec<Status> = tray_items(&self.ctx, cx).iter().map(|i| i.status).collect();
+        let media = self.has_now_playing(cx);
+        (!statuses.is_empty() || media).then(|| needed_width(&statuses, media))
     }
 
     /// Is there anything for the tray area to show (tray items or an active player)?
     pub(crate) fn tray_present(&self, cx: &gpui::App) -> bool {
         // (what is still fading out keeps the area, so it does not vanish under its exit)
-        !self.ctx.services.tray.state.read(cx).items.is_empty()
+        !tray_items(&self.ctx, cx).is_empty()
             || self.has_now_playing(cx)
             || !self.tray.presence.is_empty()
             || !self.tray.np.is_empty()
@@ -505,7 +532,7 @@ impl BarPanel {
     /// The tray area, or `None` while there is nothing to show. `avail` is the room the
     /// status row leaves it (`geom::tray_avail`); the area is as wide as what it draws.
     pub(crate) fn tray_section(&mut self, t: &Theme, avail: f32, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let items = self.ctx.services.tray.state.read(cx).items.clone();
+        let items = tray_items(&self.ctx, cx);
         // The now-playing control shares this area (and its width budget).
         let media = self.has_now_playing(cx);
         if items.is_empty() && !media && self.tray.presence.is_empty() && self.tray.np.is_empty() && self.tray.chev.is_empty() {
@@ -655,7 +682,7 @@ impl Render for TrayTooltipPanel {
         let root = div().size_full().relative();
         let mine = self.ctx.display.as_ref().map(|d| d.id);
         let Some(tip) = self.ui.read(cx).tip.clone().filter(|t| Some(t.display) == mine) else { return root };
-        let Some(item) = self.ctx.services.tray.state.read(cx).item(&tip.id).cloned() else { return root };
+        let Some(item) = tray_items(&self.ctx, cx).into_iter().find(|i| i.id == tip.id) else { return root };
         let label = item.label().to_string();
         if label.is_empty() {
             return root;
@@ -750,6 +777,63 @@ mod tests {
             let chevron = if p.hidden.is_empty() { 0.0 } else { geom::TRAY_CHEVRON_W + if p.shown.is_empty() { 0.0 } else { geom::TRAY_GAP } };
             assert!(p.shown.is_empty() || drawn + chevron <= w + 0.001, "width {w}: {drawn} + {chevron}");
         }
+    }
+
+    #[test]
+    fn four_active_items_show_with_the_width_they_need_and_hide_without_it() {
+        let four = [A, A, A, A];
+        let need = needed_width(&four, false);
+        assert_eq!(need, 4.0 * geom::TRAY_BOX + 3.0 * geom::TRAY_GAP);
+        // exactly that much room: every icon, no chevron
+        assert_eq!(plan(&four, need), Plan { shown: vec![0, 1, 2, 3], hidden: vec![] });
+        assert_eq!(area_width(&four, need, false), need);
+        // the budget the old 560 px block left (~40 px): everything behind the chevron
+        assert_eq!(plan(&four, 40.0), Plan { shown: vec![], hidden: vec![0, 1, 2, 3] });
+        // a pixel short of the need: the chevron takes room and an icon goes
+        let p = plan(&four, need - 1.0);
+        assert!(!p.hidden.is_empty() && p.shown.len() < 4, "{p:?}");
+        // more room than needed changes nothing
+        assert_eq!(plan(&four, 10_000.0), Plan { shown: vec![0, 1, 2, 3], hidden: vec![] });
+    }
+
+    #[test]
+    fn the_needed_width_counts_icons_the_chevron_and_the_players_glyph_not_its_title() {
+        assert_eq!(needed_width(&[], false), 0.0);
+        assert_eq!(needed_width(&[A], false), geom::TRAY_BOX);
+        // Passive items need the chevron, and nothing else
+        assert_eq!(needed_width(&[P, P], false), geom::TRAY_CHEVRON_W);
+        assert_eq!(needed_width(&[A, P], false), geom::TRAY_BOX + geom::TRAY_GAP + geom::TRAY_CHEVRON_W);
+        assert_eq!(needed_width(&[A, N], false), 2.0 * geom::TRAY_BOX + geom::TRAY_GAP);
+        // a player: its glyph, a gap, the icons; alone just the glyph
+        assert_eq!(needed_width(&[A, A], true), geom::NOW_PLAYING_GLYPH_W + geom::TRAY_GAP + 2.0 * geom::TRAY_BOX + geom::TRAY_GAP);
+        assert_eq!(needed_width(&[], true), geom::NOW_PLAYING_GLYPH_W);
+        // exactly the need: the plan hides nothing (and the title gets nothing)
+        for (statuses, media) in [(vec![A, A, A, A], true), (vec![A, P, N], false), (vec![A; 6], true)] {
+            let need = needed_width(&statuses, media);
+            let row = plan_row(&statuses, need, media);
+            let active = statuses.iter().filter(|s| **s != P).count();
+            assert_eq!(row.tray.shown.len(), active, "{statuses:?}");
+            assert_eq!(row.tray.hidden.iter().filter(|&&i| statuses[i] != P).count(), 0, "no Active icon hidden");
+            assert!(area_width(&statuses, need, media) <= need + 0.001, "the area stays inside what it asked for");
+        }
+    }
+
+    #[test]
+    fn four_icons_and_a_player_share_the_area_title_first() {
+        let four = [A, A, A, A];
+        let need = needed_width(&four, true);
+        // the need alone: glyph and all four icons, no title
+        let r = plan_row(&four, need, true);
+        assert_eq!(r.media, MediaFit::Glyph);
+        assert!(r.tray.hidden.is_empty());
+        // room for the title as well: title shown, still every icon
+        let r = plan_row(&four, need + geom::NOW_PLAYING_TITLE_GAP + geom::NOW_PLAYING_TITLE_MIN, true);
+        assert!(matches!(r.media, MediaFit::Title(_)));
+        assert!(r.tray.hidden.is_empty());
+        // short of the need: the icons go, the glyph stays
+        let r = plan_row(&four, need - geom::TRAY_BOX - geom::TRAY_GAP - 1.0, true);
+        assert_eq!(r.media, MediaFit::Glyph);
+        assert!(!r.tray.hidden.is_empty());
     }
 
     #[test]

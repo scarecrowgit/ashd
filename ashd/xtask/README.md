@@ -46,6 +46,20 @@ on normal exit, on error/panic (drop guard), and on SIGINT/SIGTERM/SIGHUP. Child
 `run`/`shot-check`/`smoke` also get `PR_SET_PDEATHSIG(SIGKILL)`, so they die even if xtask
 is SIGKILLed; `nested gc` cleans the leftover roots.
 
+## Bar fixtures
+
+`ASHD_BAR_FIXTURE` (honoured only with `ASHD_NESTED=1`, which every nested session sets) is a
+comma-separated list for the shell's bar: a readout set — `worst` (cpu 100 %, memory `99.9G`,
+battery, volume 150, unread dot), `worst-desktop` (no battery), `worst-read` (no forced unread
+dot), `calm` (the narrowest values) — and fake tray items, no D-Bus needed: `tray=N` Active,
+`attention=N` NeedsAttention, `passive=N` Passive (at most 24 of each; titles `Fixture 1` …,
+the bar's generic application glyph as icon). `calm,tray=4` is the ordinary desktop with four
+icons, `worst,tray=4,passive=2` the widest row with a chevron. `ASHD_NET_MOCK=vpn` adds the
+widest network readout. By hand (the bar with four tray items; `shot-check` does this itself):
+
+    ASHD_BAR_FIXTURE=calm,tray=4 cargo xtask nested run -- ashd-shell    # one terminal
+    cargo xtask shot --out /tmp/bar.png                                  # another one
+
 ## Screenshots
 
 `cargo xtask shot [--out png] [--root dir] [--via grim|niri]` — screenshot of the session
@@ -67,8 +81,12 @@ rewriting the nested niri background):
   floating themes inset by `gap`);
 - pixels (exact token colours): main area = `bg`, rail / bar / status / scratchpad fill =
   `surface`, 1px borders = `line` (or `frame`), accent pixels in the rail, plus *measured*
-  widths from the image (rail width, bar height, status width — content width, at most 560 — with its right border,
+  widths from the image (rail width, bar height, status width — content width, at most 560 without a tray — with its right border,
   scratchpad 340), with the scratchpad shown (`ashd scratch open`) and hidden (`ashd scratch close`);
+- tray (Ash only, after the theme loop; the shell restarts for each case with `ASHD_BAR_FIXTURE=…`
+  fake tray items): `calm,tray=4` and `worst,tray=4` (+ `ASHD_NET_MOCK=vpn`) must show 4 icons and no
+  chevron, `calm,tray=3,passive=2` 3 icons and the chevron; read from the screenshot between the layout
+  chip and the bell: icon count, 26 px pitch, a row gap after the chip and before the bell (`check-tray-*.png`);
 - the shell is still running and logged no panic.
 
 Prints PASS/FAIL per probe, exits non-zero on any failure. Saves

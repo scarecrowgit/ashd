@@ -559,9 +559,9 @@ fn fake_niri(env: &Env, windows: serde_json::Value) -> (PathBuf, Arc<Mutex<Vec<S
     (path, actions)
 }
 
-fn niri_window(id: u64, app: &str, focused: bool) -> serde_json::Value {
+fn niri_window(id: u64, app: &str, pid: Option<i32>, focused: bool) -> serde_json::Value {
     serde_json::json!({
-        "id": id, "title": format!("w{id}"), "app_id": app, "pid": null, "workspace_id": 1,
+        "id": id, "title": format!("w{id}"), "app_id": app, "pid": pid, "workspace_id": 1,
         "is_focused": focused, "is_floating": false, "is_urgent": false,
         "layout": {"pos_in_scrolling_layout": [id, 1], "tile_size": [500.0, 900.0], "window_size": [496, 896],
                    "tile_pos_in_workspace_view": null, "window_offset_in_tile": [0.0, 0.0]},
@@ -570,15 +570,16 @@ fn niri_window(id: u64, app: &str, focused: bool) -> serde_json::Value {
 }
 
 #[test]
-fn app_quit_closes_all_windows_of_the_focused_app() {
+fn app_quit_closes_all_windows_of_the_focused_process() {
     let env = Env::new();
     let (sock, actions) = fake_niri(
         &env,
         serde_json::json!([
-            niri_window(1, "kitty", false),
-            niri_window(2, "kitty", true),
-            niri_window(3, "zen", false),
-            niri_window(4, "kitty", false)
+            niri_window(1, "zen", Some(10), false),
+            niri_window(2, "zen", Some(10), true),
+            niri_window(3, "zen", Some(20), false),
+            niri_window(4, "zen", Some(10), false),
+            niri_window(5, "zen", None, false)
         ]),
     );
     let run = env.run_with(&["app", "quit"], |c| {
@@ -594,6 +595,24 @@ fn app_quit_closes_all_windows_of_the_focused_app() {
         c.env("NIRI_SOCKET", &sock);
     });
     assert_eq!(run.stdout().trim(), r#"{"closed":3}"#);
+}
+
+#[test]
+fn app_quit_leaves_other_processes_of_the_same_app_id_alone() {
+    let env = Env::new();
+    let (sock, actions) = fake_niri(
+        &env,
+        serde_json::json!([
+            niri_window(1, "kitty", Some(10), false),
+            niri_window(2, "kitty", Some(20), true),
+            niri_window(3, "kitty", Some(30), false)
+        ]),
+    );
+    let run = env.run_with(&["--json", "app", "quit"], |c| {
+        c.env("NIRI_SOCKET", &sock);
+    });
+    assert_eq!((run.code(), run.stdout().trim()), (0, r#"{"closed":1}"#), "{}", run.stderr());
+    assert_eq!(*actions.lock().unwrap(), vec![r#"{"CloseWindow":{"id":2}}"#]);
 }
 
 #[test]
@@ -962,7 +981,7 @@ fn niri_workspace(id: u64, hidden: bool) -> serde_json::Value {
 }
 
 fn niri_window_on(id: u64, workspace: u64, focused: bool) -> serde_json::Value {
-    let mut w = niri_window(id, "kitty", focused);
+    let mut w = niri_window(id, "kitty", None, focused);
     w["workspace_id"] = workspace.into();
     w
 }

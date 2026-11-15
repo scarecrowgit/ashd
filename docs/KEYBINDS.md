@@ -58,7 +58,7 @@ and a pinch zooms it.
 
 | Keys | Action | Notes |
 | --- | --- | --- |
-| Super+Q | `ashd app quit` | **shell**; fallback `close-window` |
+| Super+Q | `ashd app quit` | **shell**; closes the focused window and any other windows of the same process (one browser with three windows: all three; four separate terminals: only the focused one); fallback `close-window` |
 | Super+W | `close-window` | |
 | Super+Up | `focus-window-up` | |
 | Super+Down | `focus-window-down` | |

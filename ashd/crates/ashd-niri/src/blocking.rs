@@ -78,8 +78,10 @@ pub fn action(action: Action) -> Result<(), NiriError> {
     Connection::connect()?.action(action)
 }
 
-/// `ashd app quit`: close every window whose app id equals the focused window's.
-/// Returns the number of windows asked to close (0 if nothing is focused).
+/// `ashd app quit`: close every window of the focused window's process (niri's `Window.pid`).
+/// One process with several windows (a browser) closes together; separate processes of the same
+/// app id (four `kitty`) do not. The app id plays no part. Returns the number of windows asked
+/// to close (0 if nothing is focused).
 pub fn close_focused_app_windows() -> Result<usize, NiriError> {
     close_focused_app_windows_on(&mut Connection::connect()?)
 }
@@ -90,8 +92,8 @@ pub fn close_focused_app_windows_on(conn: &mut Connection) -> Result<usize, Niri
         return Err(NiriError::Niri("unexpected reply to FocusedWindow".into()));
     };
     let Some(focused) = focused else { return Ok(0) };
-    // A window without an app id only closes itself: "no app id" is not an app.
-    let Some(app_id) = focused.app_id.clone().filter(|a| !a.is_empty()) else {
+    // The pid is optional in the IPC: without one the window only closes itself.
+    let Some(pid) = focused.pid else {
         conn.action(Action::CloseWindow { id: Some(focused.id) })?;
         return Ok(1);
     };
@@ -99,7 +101,7 @@ pub fn close_focused_app_windows_on(conn: &mut Connection) -> Result<usize, Niri
         return Err(NiriError::Niri("unexpected reply to Windows".into()));
     };
     let mut ids: Vec<u64> =
-        windows.iter().filter(|w| w.app_id.as_deref() == Some(app_id.as_str())).map(|w| w.id).collect();
+        windows.iter().filter(|w| w.pid == Some(pid)).map(|w| w.id).collect();
     if !ids.contains(&focused.id) {
         ids.push(focused.id);
     }

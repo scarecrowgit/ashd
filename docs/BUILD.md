@@ -181,7 +181,11 @@ Things only real hardware can show:
   the bar over it. In a game that locks the pointer the edges must do nothing.
 - Canvas: Super+wheel zooms continuously at the pointer (`wheel-zoom-factor` in
   `modules/desktop/niri/layout.nix` sets the speed), text stays readable at zoom 0.4,
-  title labels appear below zoom 0.7.
+  title labels appear below zoom 0.7. About 120 ms after the zoom stops, the text of kitty,
+  GTK4 and Firefox/Zen windows is rendered natively (sharp, no resampling); Electron and
+  Chromium apps (`ashd.windowRules.noCanvasRescale`) stay at the output scale and look a
+  little softer. The pointer is a hand over empty canvas, a closed hand while panning and a
+  magnifier while Super is held.
 - Motion at the real refresh rate (the nested session runs at 60 Hz): overlays opening and
   closing, the strip ↔ canvas switch, the scratchpad slide. `ashd.shell.reduceMotion = true`
   leaves only short fades.

@@ -12,6 +12,18 @@ let
     }
   '';
 
+  # Chromium/Electron apps shrink their window when told a fractional scale below 1 (what
+  # crisp zoom sends on a zoomed canvas); `rescale-on-canvas false` makes them keep the
+  # output scale from the start. The regexes are compiled by the Rust `regex` crate, so a
+  # leading `(?i)` is valid. One `match` per entry: several matches in a rule are OR-ed.
+  noCanvasRescale = lib.optionalString (cfg.windowRules.noCanvasRescale != [ ]) ''
+    // Crisp zoom: Chromium/Electron apps keep the output scale on a zoomed canvas.
+    window-rule {
+    ${lib.concatMapStringsSep "\n" (re: "    match app-id=r#\"${re}\"#") cfg.windowRules.noCanvasRescale}
+        rescale-on-canvas false
+    }
+  '';
+
   static = ''
     // Picture-in-Picture (Firefox, Zen) floats instead of tiling.
     window-rule {
@@ -44,4 +56,4 @@ let
     }
   '';
 in
-noTitleBar + static
+noTitleBar + noCanvasRescale + static

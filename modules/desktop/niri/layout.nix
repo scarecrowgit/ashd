@@ -118,6 +118,12 @@ in
           wheel-zoom-factor 1.2
           // Supersampled window contents when zoomed out (false: plain bilinear, aliased).
           smooth-zoom-out true
+          // Crisp zoom (fork): windows are told to render at output scale x zoom once the
+          // zoom has rested for 120 ms, so text is native instead of resampled. Hard-coded
+          // like the keys around it (no option). Chromium/Electron apps are opted out by
+          // `ashd.windowRules.noCanvasRescale` (rules.nix); false here: all windows keep
+          // the output scale.
+          rescale-clients true
           // Window titles at a constant on-screen size above canvas windows once the zoom
           // drops below `title-labels-below` (they fade in over the next 0.1); size in px.
           title-labels true

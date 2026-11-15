@@ -197,6 +197,45 @@ in
       '';
     };
 
+    windowRules.noCanvasRescale = mkOption {
+      type = types.listOf types.str;
+      default = [
+        # Claude desktop reports com.anthropic.Claude (claude, claude-desktop in older builds).
+        "(?i)^(com\\.anthropic\\.claude|claude|claude-desktop)$"
+        "(?i)^(md\\.obsidian\\.obsidian|obsidian)$"
+        "(?i)^(com\\.discordapp\\.discord|discord|vesktop)$"
+        "(?i)^(com\\.spotify\\.client|spotify)$"
+        # VS Code family.
+        "(?i)^(code|code-oss|code-insiders|codium|vscodium|code-url-handler)$"
+        # Chromium-family browsers.
+        "(?i)^(org\\.chromium\\.chromium|chromium|chromium-browser|google-chrome(-stable|-beta|-unstable)?|brave-browser|microsoft-edge(-stable|-beta|-dev)?)$"
+        # Electron apps installed on Ivant-main (hosts/Ivant-main/packages.nix). Their window
+        # classes: Mattermost, Morgen, github-desktop, LM-Studio, Multica, learnharness,
+        # dolphin_anty and adspower_global (the .desktop StartupWMClass / Electron app name).
+        "(?i)^(mattermost|morgen|github-desktop|lm-studio|multica|learnharness|dolphin[_-]anty|adspower[_-]global)$"
+        # Octo Browser (Chromium-based; the id of its profile windows is not verified).
+        "(?i)^octo[_-]?browser$"
+      ];
+      example = [ "(?i)^(obsidian|code)$" ];
+      description = ''
+        app-id regexes of windows that keep the output scale on a zoomed canvas
+        (`window-rule { rescale-on-canvas false }`). On a canvas the fork otherwise tells
+        every window to render at `output scale x zoom`, once the zoom has been at rest for
+        120 ms, so that text is drawn natively and sharp (`rescale-clients` in `modules/desktop/niri/layout.nix`).
+        Chromium and Electron apps answer a fractional scale below 1 by shrinking their own
+        window for a frame or two, until the compositor notices and gives up on them. The
+        entries here are those apps (Claude desktop, Obsidian, Discord, Spotify, VS Code,
+        Chromium-family browsers and the other Electron apps of this machine): they are
+        opted out up front, keep the output scale and are drawn through a sharp resampling
+        kernel instead (a little softer when zoomed). Firefox/Zen, kitty and GTK4 apps follow
+        the scale correctly and do not belong here. The app-ids are regexes of the Rust
+        `regex` crate, so `(?i)` makes one case-insensitive. Remove an entry to let that app
+        try native rendering; if its window then shrinks for a moment while zooming, put it back
+        (the compositor also notices a window that resizes itself right after a scale
+        change, logs a warning and keeps the output scale for it from then on).
+      '';
+    };
+
     fm.enable = mkOption {
       type = types.bool;
       default = true;

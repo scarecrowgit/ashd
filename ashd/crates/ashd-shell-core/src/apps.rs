@@ -1,5 +1,8 @@
 //! Matching niri windows to desktop apps, and a monochrome glyph per app (rail flyout,
 //! dock fallback, later alt-tab). Plain functions over the apps service state.
+//!
+//! The dock draws the app glyphs of det-15-app-icons.html instead of the application's own
+//! icon for the apps in [`DOCK_GLYPHS`] (one table: glyph, ids it stands for).
 
 use ashd_svc_apps::App;
 use ashd_ui::Icon;
@@ -18,6 +21,43 @@ pub fn app_for_app_id<'a>(apps: &'a [App], app_id: &str) -> Option<&'a App> {
         a.exec.first().and_then(|e| e.rsplit('/').next()).is_some_and(|b| b.eq_ignore_ascii_case(app_id))
     };
     apps.iter().find(exact).or_else(|| apps.iter().find(suffix)).or_else(|| apps.iter().find(exec))
+}
+
+/// One row of the dock glyph table: the glyph and every app id it stands for. Ids are
+/// lower-case; they are compared case-insensitively with the desktop-file id, the window
+/// app id (`StartupWMClass`) and the dock pin (`.desktop` suffix ignored).
+#[derive(Clone, Copy, Debug)]
+pub struct GlyphRow {
+    pub glyph: Icon,
+    pub ids: &'static [&'static str],
+}
+
+/// App ids -> glyph for the dock (det-15-app-icons.html: the ids listed under each glyph,
+/// plus the variants of this machine: `zen-twilight`, `com.anthropic.Claude`). The file
+/// manager is not one of the nine glyphs but the board's dock row draws it with its own
+/// stroke folder (det-03), so it follows the same states. An app matching no row keeps its
+/// colour icon. Each id belongs to one row (tested).
+pub const DOCK_GLYPHS: &[GlyphRow] = &[
+    GlyphRow { glyph: Icon::Folder, ids: &["fm"] },
+    GlyphRow { glyph: Icon::AppKitty, ids: &["kitty"] },
+    GlyphRow { glyph: Icon::AppZen, ids: &["zen-browser", "zen", "app.zen_browser.zen", "zen-twilight", "zen-beta"] },
+    GlyphRow { glyph: Icon::AppObsidian, ids: &["obsidian", "md.obsidian.obsidian"] },
+    GlyphRow { glyph: Icon::AppMail, ids: &["mail", "thunderbird", "org.mozilla.thunderbird"] },
+    GlyphRow { glyph: Icon::AppDiscord, ids: &["discord", "com.discordapp.discord", "vesktop", "dev.vencord.vesktop"] },
+    GlyphRow { glyph: Icon::AppSpotify, ids: &["spotify", "spotify-client", "com.spotify.client"] },
+    GlyphRow { glyph: Icon::AppClaude, ids: &["claude", "claude-desktop", "com.anthropic.claude"] },
+    GlyphRow { glyph: Icon::AppAyugram, ids: &["ayugram", "ayugram-desktop", "com.ayugram.desktop"] },
+    GlyphRow { glyph: Icon::AppPlayer, ids: &["mpv", "io.mpv.mpv", "vlc", "org.videolan.vlc"] },
+];
+
+/// The dock glyph of a pinned / running app, if its ids match a row of [`DOCK_GLYPHS`]:
+/// `key` is the dock item key (desktop id or pin), `app_id` the window app id, `app` the
+/// installed app (its desktop id and `StartupWMClass` count too).
+pub fn dock_glyph(app: Option<&App>, app_id: &str, key: &str) -> Option<Icon> {
+    let ids = [Some(key), Some(app_id), app.map(|a| a.id.as_str()), app.and_then(|a| a.startup_wm_class.as_deref())];
+    // `com.ayugram.desktop` is a whole id that ends in `.desktop`: try it as written first.
+    let row = |id: &str| DOCK_GLYPHS.iter().find(|r| r.ids.iter().any(|x| x.eq_ignore_ascii_case(id))).map(|r| r.glyph);
+    ids.into_iter().flatten().find_map(|id| row(id).or_else(|| id.strip_suffix(".desktop").and_then(row)))
 }
 
 /// A stroke glyph for an app (by id / categories), [`Icon::Grid`] when nothing fits.
@@ -60,6 +100,74 @@ mod tests {
             categories: cats.iter().map(|c| c.to_string()).collect(),
             ..Default::default()
         }
+    }
+
+    /// One test per row of [`DOCK_GLYPHS`]: every id the board lists matches in any case, as a
+    /// window app id, as a desktop id and as a pin with the `.desktop` suffix; the ids of this
+    /// machine are named explicitly.
+    macro_rules! row_test {
+        ($name:ident, $glyph:expr, [$($mine:literal),*], [$($other:literal),*]) => {
+            #[test]
+            fn $name() {
+                let row = DOCK_GLYPHS.iter().find(|r| r.glyph == $glyph).expect("row");
+                for id in row.ids {
+                    let upper = id.to_ascii_uppercase();
+                    assert_eq!(dock_glyph(None, id, id), Some($glyph), "{id}");
+                    assert_eq!(dock_glyph(None, &upper, "x-unrelated"), Some($glyph), "{upper} as window app id");
+                    assert_eq!(dock_glyph(None, "x-unrelated", &format!("{id}.desktop")), Some($glyph), "{id}.desktop as pin");
+                    let installed = app(id, None, "x-unrelated-exec", &[]);
+                    assert_eq!(dock_glyph(Some(&installed), "x-unrelated", "x-unrelated"), Some($glyph), "{id} as desktop id");
+                }
+                for id in [$($mine),*] {
+                    assert_eq!(dock_glyph(None, id, id), Some($glyph), "this machine: {id}");
+                }
+                // the window class of the installed app counts too
+                let wm = app("x-unrelated", Some(row.ids[0]), "x-unrelated-exec", &[]);
+                assert_eq!(dock_glyph(Some(&wm), "x-unrelated", "x-unrelated"), Some($glyph));
+                for id in [$($other),*] {
+                    assert_eq!(dock_glyph(None, id, id), None, "{id} must not match {:?}", $glyph);
+                }
+            }
+        };
+    }
+
+    row_test!(glyph_fm, Icon::Folder, ["fm"], ["fm-extra", "nautilus"]);
+    row_test!(glyph_kitty, Icon::AppKitty, ["kitty"], ["foot", "kitty-extra"]);
+    row_test!(glyph_zen, Icon::AppZen, ["zen-twilight", "zen-browser", "app.zen_browser.zen"], ["firefox", "zen-twilight-extra"]);
+    row_test!(glyph_obsidian, Icon::AppObsidian, ["obsidian", "md.obsidian.Obsidian"], ["obsidian-extra"]);
+    row_test!(glyph_mail, Icon::AppMail, ["thunderbird", "org.mozilla.Thunderbird"], ["evolution"]);
+    row_test!(glyph_discord, Icon::AppDiscord, ["discord", "com.discordapp.Discord", "vesktop"], ["telegram"]);
+    row_test!(glyph_spotify, Icon::AppSpotify, ["spotify", "com.spotify.Client"], ["spotube"]);
+    row_test!(glyph_claude, Icon::AppClaude, ["com.anthropic.Claude", "claude-desktop"], ["claude-code"]);
+    row_test!(glyph_ayugram, Icon::AppAyugram, ["ayugram-desktop", "com.ayugram.desktop"], ["telegram-desktop"]);
+    row_test!(glyph_player, Icon::AppPlayer, ["mpv", "io.mpv.Mpv", "vlc"], ["imv"]);
+
+    #[test]
+    fn glyph_table_is_unambiguous_and_matches_the_machine() {
+        let mut seen = std::collections::HashSet::new();
+        for row in DOCK_GLYPHS {
+            for id in row.ids {
+                assert_eq!(*id, id.to_ascii_lowercase(), "ids are lower-case");
+                assert!(seen.insert(*id), "{id} appears twice");
+            }
+        }
+        // the dock of /etc/ashd/shell.json and the windows it reports, matched as the dock does
+        for (key, app_id, glyph) in [
+            ("kitty", "kitty", Icon::AppKitty),
+            ("zen-twilight", "zen-twilight", Icon::AppZen),
+            ("fm", "fm", Icon::Folder),
+            ("obsidian", "obsidian", Icon::AppObsidian),
+            ("thunderbird", "thunderbird", Icon::AppMail),
+            ("discord", "discord", Icon::AppDiscord),
+            ("spotify", "spotify", Icon::AppSpotify),
+            ("com.anthropic.Claude", "com.anthropic.Claude", Icon::AppClaude),
+        ] {
+            assert_eq!(dock_glyph(None, app_id, key), Some(glyph), "{key}");
+        }
+        assert_eq!(DOCK_GLYPHS.len(), 10);
+        // unmatched apps keep their own icon
+        assert_eq!(dock_glyph(None, "gimp", "gimp"), None);
+        assert_eq!(dock_glyph(None, "", ""), None);
     }
 
     #[test]

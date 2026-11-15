@@ -1,5 +1,6 @@
 //! Stroke icons (24 grid, 1.6 stroke, round caps) from `ashd/assets/icons/*.svg`
-//! (fm's set + the glyphs of docs/design/pages/sys-07-icons.html).
+//! (fm's set + the glyphs of docs/design/pages/sys-07-icons.html, and the nine app glyphs of
+//! det-15-app-icons.html: `App*`, mapped to app ids by `ashd_shell_core::apps::dock_glyph`).
 //! Tinted with the element's text colour: `icon(Icon::Wifi, 16.).text_color(t.fg)`.
 //!
 //! Adding an icon (additive edit, list it in your report): drop `name.svg` into
@@ -67,6 +68,10 @@ icons! {
     ArrowRight => "arrow_right", External => "external", Spinner => "spinner", Star => "star", CheckBold => "check_bold",
     // quick settings (theme row)
     Contrast => "contrast",
+    // app glyphs (det-15): what the app does, not the vendor's logo; the dock draws them
+    AppKitty => "app_kitty", AppZen => "app_zen", AppObsidian => "app_obsidian", AppMail => "app_mail",
+    AppDiscord => "app_discord", AppSpotify => "app_spotify", AppClaude => "app_claude",
+    AppAyugram => "app_ayugram", AppPlayer => "app_player",
 }
 
 impl Icon {

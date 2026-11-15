@@ -69,6 +69,17 @@ rewriting the nested niri background):
   `surface`, 1px borders = `line` (or `frame`), accent pixels in the rail, plus *measured*
   widths from the image (rail width, bar height, status width — content width, at most 560 — with its right border,
   scratchpad 340), with the scratchpad shown (`ashd scratch open`) and hidden (`ashd scratch close`);
+- the dock (`xtask/src/dock.rs`): the session's dock is a fixture written before the shell
+  starts (`$root/home/.config/ashd/shell.json` pinning fm, the nine det-15 apps — kitty,
+  zen-twilight, obsidian, thunderbird, discord, ayugram-desktop, spotify, mpv, claude-desktop —
+  and `gimp`, plus a desktop entry for each in `$root/home/.local/share/applications` whose
+  `Icon=` is one four-colour PNG). With every app idle, each matched app must show a
+  monochrome glyph (every pixel on the line plate -> fg, brightest pixel reaching it; det-15 draws
+  every glyph in fg whatever the state)
+  and `gimp` must keep its colour icon. A last phase starts `kitty --class zen-twilight` and
+  `kitty`, gives kitty the focus (`niri msg action focus-window`) and checks running (fg
+  glyph, indicator) and focused (surface-2 plate, fg glyph) per theme; skipped when `kitty` is not on
+  `PATH`, needs `$NIRI`. Screenshots: `check-dock-<theme>.png`;
 - the shell is still running and logged no panic.
 
 Prints PASS/FAIL per probe, exits non-zero on any failure. Saves

@@ -2,8 +2,11 @@
 //! separator, then the app buttons — pinned apps (`shell.json` `dock`) followed by other
 //! running apps (niri windows matched to desktop entries).
 //!
-//! App button 34×34, 18px icon (`App::icon_path`, else a stroke glyph). States: idle
-//! (fg-muted glyph, no indicator), running (4×2 fg-muted indicator), focused (surface-2
+//! App button 34×34, 18px icon (`App::icon_path`, else a stroke glyph). The apps of the
+//! det-15 table (`ashd_shell_core::apps::DOCK_GLYPHS`: nine app glyphs and fm) draw their
+//! glyph instead, 19px in `fg` whatever the state (det-15 "In the dock": only the indicator
+//! and the plate tell the state). Other apps' states: idle
+//! (fg-muted glyph / 55 % icon, no indicator), running (4×2 fg-muted indicator), focused (surface-2
 //! background, 14×2 accent indicator, 160 ms standard transition), hover (surface-2).
 //! Click: focus the app's most recent window, or launch it. Middle click: new instance.
 //! Wheel: cycle the app's windows. Centred on `DOCK_CENTER_X` of the output.
@@ -21,7 +24,7 @@ use ashd_ipc::{PanelOp, Request};
 use ashd_niri::{NiriState, niri_ipc::Action};
 use ashd_shell_core::{
     ModalAnchor, Panel, PanelContext, PanelId, Placement, Slot,
-    apps::{app_for_app_id, app_glyph},
+    apps::{app_for_app_id, app_glyph, dock_glyph},
     frame,
 };
 use ashd_svc_apps::App as DesktopApp;
@@ -57,6 +60,8 @@ pub mod geom {
     pub const IND_BOTTOM: f32 = 2.0;
     pub const IND_RUNNING: f32 = 4.0;
     pub const IND_FOCUSED: f32 = 14.0;
+    /// The det-15 app glyphs in the dock row (`width="19"` in 40 px buttons).
+    pub const GLYPH: f32 = 19.0;
     /// Opacity of a pinned, not running app's (colour) icon: reads as fg-muted.
     pub const IDLE_OPACITY: f32 = 0.55;
     /// Touchpad pixels per window step (GPUI scales Wayland axis values ×3).
@@ -313,13 +318,18 @@ impl Render for DockPanel {
             let running = !item.windows.is_empty();
             let generation = self.state.indicator.get(&item.key).map(|e| e.1).unwrap_or(0);
             let glyph = app_glyph(item.app.as_ref(), &item.app_id);
-            let icon_el = match item.app.as_ref().and_then(|a| a.icon_path.clone()) {
-                Some(path) => img(path)
+            // the generic fallback glyph keeps dimming when idle; the det-15 glyphs never do
+            let tint = if running { fg } else { muted };
+            // The det-15 glyph for the apps of the table (any colour icon is ignored), else
+            // the application's own icon, else the generic stroke glyph.
+            let icon_el = match (dock_glyph(item.app.as_ref(), &item.app_id, &item.key), item.app.as_ref().and_then(|a| a.icon_path.clone())) {
+                (Some(g), _) => icon(g, geom::GLYPH).text_color(fg).into_any_element(),
+                (None, Some(path)) => img(path)
                     .size(px(metrics::icon_size::DOCK))
                     .flex_none()
                     .when(!running, |i| i.opacity(geom::IDLE_OPACITY))
                     .into_any_element(),
-                None => icon(glyph, metrics::icon_size::DOCK).text_color(if running { fg } else { muted }).into_any_element(),
+                (None, None) => icon(glyph, metrics::icon_size::DOCK).text_color(tint).into_any_element(),
             };
             let indicator = running.then(|| {
                 let (from, to, c_from, c_to): (f32, f32, Hsla, Hsla) = if item.focused {

@@ -11,6 +11,7 @@
 
 mod check;
 mod ci;
+mod dock;
 mod fullscreen;
 mod harness;
 mod motion;

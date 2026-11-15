@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::{
-    Bezier, Colors, Durations, Easings, FontSizes, FontWeights, Fonts, Radii, Rgba, Scrims, Shadow,
+    Bezier, CodeColors, Colors, Durations, Easings, FontSizes, FontWeights, Fonts, Radii, Rgba, Scrims, Shadow,
     Shadows, Shape, Shared, Spring, Springs, ThemeName, TokenError, TokenSet, Tokens,
 };
 
@@ -46,9 +46,24 @@ struct RawSpring {
 #[derive(Deserialize)]
 struct RawTheme {
     color: BTreeMap<String, String>,
+    code: RawCode,
     font: RawFont,
     radius: BTreeMap<String, String>,
     shape: RawShape,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+struct RawCode {
+    fg_2: String,
+    blue: String,
+    magenta: String,
+    cyan: String,
+    string: String,
+    r#type: String,
+    selection: String,
+    search: String,
+    ansi: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -212,6 +227,24 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
         }
         let rpath = format!("{path}.radius");
         let r = |k: &str| get(&t.radius, &rpath, k).and_then(|v| px(v));
+        let code = {
+            let k = &t.code;
+            let ansi: Vec<Rgba> = k.ansi.iter().map(|v| Rgba::parse(v)).collect::<Result<_, _>>()?;
+            let ansi: [Rgba; 16] = ansi
+                .try_into()
+                .map_err(|v: Vec<Rgba>| TokenError::Value(format!("{path}.code.ansi: expected 16 colours, found {}", v.len())))?;
+            CodeColors {
+                fg_2: Rgba::parse(&k.fg_2)?,
+                blue: Rgba::parse(&k.blue)?,
+                magenta: Rgba::parse(&k.magenta)?,
+                cyan: Rgba::parse(&k.cyan)?,
+                string: Rgba::parse(&k.string)?,
+                ty: Rgba::parse(&k.r#type)?,
+                selection: Rgba::parse(&k.selection)?,
+                search: Rgba::parse(&k.search)?,
+                ansi,
+            }
+        };
         Ok(Tokens {
             name,
             colors: Colors {
@@ -233,6 +266,7 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
                 syn_number: c("syn-number")?,
                 syn_comment: c("syn-comment")?,
             },
+            code,
             fonts: Fonts { sans: t.font.sans.clone(), mono: t.font.mono.clone() },
             radius: Radii { panel: r("panel")?, window: r("window")?, control: r("control")? },
             shape: Shape {

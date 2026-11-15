@@ -22,7 +22,7 @@
 //! |---|---|---|
 //! | Shell (always) | `niri.kdl` (+ the `theme` file; with the cursor following the theme it ends in `cursor { xcursor-theme "ashd-<theme>" }`) | niri `LoadConfigFile` |
 //! | kitty | `kitty.conf`, `starship-palette.toml`, `starship.toml` | `SIGUSR1` to kitty |
-//! | nvim | `nvim.lua` | none (next `:colorscheme` / start) |
+//! | nvim | `nvim.lua` | none: a running nvim watches the file and re-runs `:colorscheme ashd-<theme>` |
 //! | fm | none: `ashd fm` passes `--theme <current>` ([`fm_command`]) | none |
 //! | GTK apps | `gtk.css`; the cursor theme (`dconf write /org/gnome/desktop/interface/cursor-theme`) when it follows | none for the css (GTK re-reads on restart); running apps pick the cursor theme up from dconf |
 

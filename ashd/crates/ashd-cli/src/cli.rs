@@ -263,7 +263,7 @@ pub enum ScratchArg {
 
 #[derive(Subcommand, Debug)]
 pub enum AppCmd {
-    /// Close every window of the focused window's app id (niri).
+    /// Close every window of the focused window's process (niri); other processes of the same app stay.
     Quit,
 }
 

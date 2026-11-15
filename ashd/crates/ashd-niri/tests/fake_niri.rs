@@ -456,17 +456,21 @@ fn closed_ids(fake: &FakeNiri) -> Vec<u64> {
         .collect()
 }
 
+fn window_pid(id: u64, app: Option<&str>, pid: Option<i32>, focused: bool) -> Window {
+    Window { pid, ..window(id, app, focused) }
+}
+
 #[test]
-fn app_quit_closes_every_window_of_the_focused_app_focused_one_last() {
+fn app_quit_closes_every_window_of_the_focused_process_focused_one_last() {
     let (_dir, fake) = setup();
     fake.with(|g| {
         g.windows = vec![
-            window(1, Some("kitty"), false),
-            window(2, Some("kitty"), true),
-            window(3, Some("zen"), false),
-            window(4, Some("kitty"), false),
-            window(5, None, false),
-            window(6, Some("Kitty"), false),
+            window_pid(1, Some("zen"), Some(100), false),
+            window_pid(2, Some("zen"), Some(100), true),
+            window_pid(3, Some("zen"), Some(200), false),
+            window_pid(4, Some("zen"), Some(100), false),
+            window_pid(5, None, None, false),
+            window_pid(6, Some("zen"), None, false),
         ];
     });
     let mut conn = blocking::Connection::connect_to(&fake.path).unwrap();
@@ -475,36 +479,71 @@ fn app_quit_closes_every_window_of_the_focused_app_focused_one_last() {
 }
 
 #[test]
+fn app_quit_keeps_other_processes_of_the_same_app_id() {
+    let (_dir, fake) = setup();
+    fake.with(|g| {
+        g.windows = vec![
+            window_pid(1, Some("kitty"), Some(101), false),
+            window_pid(2, Some("kitty"), Some(102), true),
+            window_pid(3, Some("kitty"), Some(103), false),
+            window_pid(4, Some("kitty"), Some(104), false),
+        ];
+    });
+    let mut conn = blocking::Connection::connect_to(&fake.path).unwrap();
+    assert_eq!(blocking::close_focused_app_windows_on(&mut conn).unwrap(), 1);
+    assert_eq!(closed_ids(&fake), vec![2]);
+}
+
+#[test]
+fn app_quit_matches_the_pid_not_the_app_id() {
+    let (_dir, fake) = setup();
+    fake.with(|g| {
+        g.windows = vec![
+            window_pid(1, Some("main"), Some(100), false),
+            window_pid(2, Some("splash"), Some(100), true),
+            window_pid(3, None, Some(100), false),
+            window_pid(4, Some("splash"), Some(200), false),
+        ];
+    });
+    let mut conn = blocking::Connection::connect_to(&fake.path).unwrap();
+    assert_eq!(blocking::close_focused_app_windows_on(&mut conn).unwrap(), 3);
+    assert_eq!(closed_ids(&fake), vec![1, 3, 2]);
+}
+
+#[test]
 fn app_quit_with_nothing_focused_does_nothing() {
     let (_dir, fake) = setup();
-    fake.with(|g| g.windows = vec![window(1, Some("kitty"), false)]);
+    fake.with(|g| g.windows = vec![window_pid(1, Some("kitty"), Some(100), false)]);
     let mut conn = blocking::Connection::connect_to(&fake.path).unwrap();
     assert_eq!(blocking::close_focused_app_windows_on(&mut conn).unwrap(), 0);
     assert!(fake.actions().is_empty());
 }
 
 #[test]
-fn app_quit_on_a_window_without_app_id_closes_only_that_window() {
+fn app_quit_on_a_window_without_pid_closes_only_that_window() {
     let (_dir, fake) = setup();
-    fake.with(|g| g.windows = vec![window(1, None, true), window(2, None, false), window(3, Some(""), false)]);
+    fake.with(|g| {
+        g.windows = vec![
+            window_pid(1, Some("kitty"), None, true),
+            window_pid(2, Some("kitty"), None, false),
+            window_pid(3, Some("kitty"), Some(100), false),
+            window_pid(4, None, None, false),
+        ];
+    });
     let mut conn = blocking::Connection::connect_to(&fake.path).unwrap();
     assert_eq!(blocking::close_focused_app_windows_on(&mut conn).unwrap(), 1);
     assert_eq!(closed_ids(&fake), vec![1]);
-
-    // Empty app id counts as "no app id" too.
-    fake.with(|g| {
-        g.actions.clear();
-        g.windows = vec![window(3, Some(""), true), window(4, Some(""), false)];
-    });
-    assert_eq!(blocking::close_focused_app_windows_on(&mut conn).unwrap(), 1);
-    assert_eq!(closed_ids(&fake), vec![3]);
 }
 
 #[test]
 fn app_quit_skips_windows_that_vanished() {
     let (_dir, fake) = setup();
     fake.with(|g| {
-        g.windows = vec![window(1, Some("kitty"), true), window(2, Some("kitty"), false), window(3, Some("kitty"), false)];
+        g.windows = vec![
+            window_pid(1, Some("zen"), Some(100), true),
+            window_pid(2, Some("zen"), Some(100), false),
+            window_pid(3, Some("zen"), Some(100), false),
+        ];
         g.close_fails = vec![2];
     });
     let mut conn = blocking::Connection::connect_to(&fake.path).unwrap();

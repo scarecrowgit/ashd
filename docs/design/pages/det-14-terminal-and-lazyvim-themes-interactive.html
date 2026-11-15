@@ -1,0 +1,526 @@
+<!-- reference extract: Linux rice — UI-updated.html | page 15 | board "Terminal and LazyVim themes (interactive)" 1840x1200 | source uuid a2401e4f-1d2b-41a0-9cb4-7f5f7418fa32 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terminal and LazyVim</title>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+</style>
+<style>
+body{margin:0}
+a{color:#DAD7CF}a:hover{color:#96938B}
+input::placeholder{color:#96938B}
+button:focus-visible{outline:1px solid #DAD7CF;outline-offset:2px}
+@keyframes fadein{0%{opacity:0}100%{opacity:1}}
+@media (prefers-reduced-motion: reduce){*{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+</style>
+</helmet>
+<div style="width: 1840px; min-height: 1200px; box-sizing: border-box; padding: 56px; background: #111110; color: #DAD7CF; font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; gap: 32px; position: relative; overflow: hidden">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; color: #DAD7CF">Terminal and LazyVim</h1>
+<p style="margin: 0; font-size: 13px; line-height: 1.55; color: #96938B; max-width: 720px">kitty and Neovim themes generated from the same tokens. Switch the theme — both windows recolour.</p>
+</div>
+<div style="display: flex; gap: 16px; align-items: center">
+<div role="tablist" aria-label="Theme" style="display: flex; gap: 2px; padding: 3px; border: 1px solid #2A2A27; width: max-content">
+<button sc-camel-on-click="{{p0}}" style="height: 32px; padding: 0 16px; border: 0; cursor: pointer; font: 500 12.5px 'Inter', sans-serif; background: {{sb0}}; color: {{sf0}}">Ash</button>
+<button sc-camel-on-click="{{p1}}" style="height: 32px; padding: 0 16px; border: 0; cursor: pointer; font: 500 12.5px 'Inter', sans-serif; background: {{sb1}}; color: {{sf1}}">Ink</button>
+<button sc-camel-on-click="{{p2}}" style="height: 32px; padding: 0 16px; border: 0; cursor: pointer; font: 500 12.5px 'Inter', sans-serif; background: {{sb2}}; color: {{sf2}}">Midnight</button>
+<button sc-camel-on-click="{{p3}}" style="height: 32px; padding: 0 16px; border: 0; cursor: pointer; font: 500 12.5px 'Inter', sans-serif; background: {{sb3}}; color: {{sf3}}">Moss</button>
+<button sc-camel-on-click="{{p4}}" style="height: 32px; padding: 0 16px; border: 0; cursor: pointer; font: 500 12.5px 'Inter', sans-serif; background: {{sb4}}; color: {{sf4}}">Dusk</button>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">{{themeFonts}}</span>
+</div>
+<div style="--bg: {{c_bg}}; --bg1: {{c_bg1}}; --bg2: {{c_bg2}}; --line: {{c_line}}; --frame: {{c_frame}}; --fg: {{c_fg}}; --fg2: {{c_fg2}}; --mute: {{c_mute}}; --comment: {{c_comment}}; --accent: {{c_accent}}; --on-accent: {{c_on_accent}}; --red: {{c_red}}; --green: {{c_green}}; --yellow: {{c_yellow}}; --blue: {{c_blue}}; --magenta: {{c_magenta}}; --cyan: {{c_cyan}}; --string: {{c_string}}; --type: {{c_type}}; --sel: {{c_sel}}; --search: {{c_search}}; --a0: {{a0}}; --a1: {{a1}}; --a2: {{a2}}; --a3: {{a3}}; --a4: {{a4}}; --a5: {{a5}}; --a6: {{a6}}; --a7: {{a7}}; --a8: {{a8}}; --a9: {{a9}}; --a10: {{a10}}; --a11: {{a11}}; --a12: {{a12}}; --a13: {{a13}}; --a14: {{a14}}; --a15: {{a15}}; --mono: {{monoF}}; --sans: {{sansF}}; display: flex; gap: 20px; align-items: flex-start; padding: 24px; background: {{deskBg}}; border: 1px solid #2A2A27">
+<div style="width: 760px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--frame)">
+<div style="height: 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--bg2); font: 400 11px var(--mono); color: var(--fg)">
+<span>kitty</span>
+<span style="color: var(--mute)">zsh · 104×26</span>
+</div>
+<div style="display: flex; height: 26px; background: var(--bg1); font: 400 12px var(--mono)">
+<span style="padding: 0 12px; display: flex; align-items: center; background: var(--accent); color: var(--on-accent)">&nbsp;1 ~/dots&nbsp;</span>
+<span style="padding: 0 12px; display: flex; align-items: center; background: var(--bg1); color: var(--mute)">&nbsp;2 nvim&nbsp;</span>
+<span style="padding: 0 12px; display: flex; align-items: center; background: var(--bg1); color: var(--mute)">&nbsp;3 btop&nbsp;</span>
+</div>
+<div style="padding: 12px 14px; font: 400 13px/1.6 var(--mono); color: var(--fg); flex: 1">
+<div style="white-space: nowrap">
+<span style="color: var(--accent); ">~/dots</span>
+<span style="color: var(--mute); ">main</span>
+<span style="color: var(--green); ">❯</span> ls -la</div>
+<div style="white-space: nowrap">
+<span style="color: var(--mute); ">drwxr-xr-x</span>
+<span style="color: var(--blue); font-weight: 600">ags/</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color: var(--mute); ">drwxr-xr-x</span>
+<span style="color: var(--blue); font-weight: 600">niri/</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color: var(--mute); ">-rwxr-xr-x</span>
+<span style="color: var(--green); font-weight: 600">install.sh</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color: var(--mute); ">lrwxrwxrwx</span>
+<span style="color: var(--cyan); ">theme</span>
+<span style="color: var(--mute); "> → </span>rice/ash</div>
+<div style="white-space: nowrap">
+<span style="color: var(--mute); ">-rw-r--r--</span>  README.md</div>
+<div style="white-space: nowrap">
+<span style="color: var(--accent); ">~/dots</span>
+<span style="color: var(--mute); ">main</span>
+<span style="color: var(--green); ">❯</span> git log --oneline --graph -3</div>
+<div style="white-space: nowrap">
+<span style="color: var(--red); ">*</span>
+<span style="color: var(--yellow); ">a1f3e09</span>
+<span style="color: var(--yellow); ">(</span>
+<span style="color: var(--cyan); font-weight: 600">HEAD → </span>
+<span style="color: var(--green); font-weight: 600">main</span>
+<span style="color: var(--yellow); ">)</span> gaps 12, center column</div>
+<div style="white-space: nowrap">
+<span style="color: var(--red); ">*</span>
+<span style="color: var(--yellow); ">7c22b4d</span> canvas toggle bind</div>
+<div style="white-space: nowrap">
+<span style="color: var(--red); ">*</span>
+<span style="color: var(--yellow); ">3e0b9d1</span> rice: themes for kitty + nvim</div>
+<div style="white-space: nowrap">
+<span style="color: var(--accent); ">~/dots</span>
+<span style="color: var(--mute); ">main</span>
+<span style="color: var(--green); ">❯</span> git status -s</div>
+<div style="white-space: nowrap">&nbsp;<span style="color: var(--red); ">M</span> niri/config.kdl</div>
+<div style="white-space: nowrap">
+<span style="color: var(--red); ">??</span> themes/</div>
+<div style="white-space: nowrap">
+<span style="color: var(--accent); ">~/dots</span>
+<span style="color: var(--mute); ">main</span>
+<span style="color: var(--green); ">❯</span> cargo build</div>
+<div style="white-space: nowrap">
+<span style="color: var(--yellow); font-weight: 600">warning</span>: unused variable: <span style="color: var(--fg); font-weight: 600">`opts`</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color: var(--red); font-weight: 600">error[E0425]</span>: cannot find value <span style="color: var(--fg); font-weight: 600">`theme`</span>
+</div>
+<div style="white-space: nowrap">
+<span style="color: var(--blue); ">  --&gt; </span>src/main.rs:14:9</div>
+<div style="white-space: nowrap">
+<span style="color: var(--accent); ">~/dots</span>
+<span style="color: var(--mute); ">main</span>
+<span style="color: var(--green); ">❯</span>
+<span style="display: inline-block; width: 8px; height: 15px; vertical-align: -3px; background: var(--accent)">
+</span>
+</div>
+</div>
+<div style="display: flex; gap: 3px; padding: 10px 14px 12px; border-top: 1px solid var(--line)">
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a0)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">0</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a1)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">1</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a2)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">2</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a3)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">3</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a4)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">4</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a5)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">5</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a6)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">6</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a7)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">7</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a8)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">8</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a9)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">9</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a10)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">10</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a11)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">11</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a12)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">12</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a13)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">13</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a14)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">14</span>
+</div>
+<div style="flex: 1; display: flex; flex-direction: column; gap: 4px">
+<span style="height: 22px; background: var(--a15)">
+</span>
+<span style="font: 400 10px var(--mono); color: var(--mute); text-align: center">15</span>
+</div>
+</div>
+</div>
+<div style="width: 980px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--accent)">
+<div style="height: 28px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--bg2); font: 400 11px var(--mono); color: var(--fg)">
+<span>nvim</span>
+<span style="color: var(--mute)">~/.config/nvim</span>
+</div>
+<div style="display: flex; height: 470px">
+<div style="width: 210px; flex-shrink: 0; background: var(--bg1); border-right: 1px solid var(--line); font: 400 12.5px var(--mono); padding-top: 6px">
+<div style="padding: 0 12px 6px; color: var(--accent); font-weight: 600">~/.config/nvim</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 10px; white-space: nowrap; border-left: 2px solid transparent;">
+<span style="color: var(--fg); font-weight: 600;">▾ nvim</span>
+</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 24px; white-space: nowrap; border-left: 2px solid transparent;">
+<span style="color: var(--fg); font-weight: 600;">▾ lua</span>
+</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 38px; white-space: nowrap; border-left: 2px solid transparent;">
+<span style="color: var(--fg); font-weight: 600;">▸ config</span>
+</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 38px; white-space: nowrap; border-left: 2px solid transparent;">
+<span style="color: var(--fg); font-weight: 600;">▾ plugins</span>
+</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 52px; white-space: nowrap; border-left: 2px solid transparent;">
+<span style="color: var(--fg); ">editor.lua</span>
+</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 52px; white-space: nowrap; background: var(--bg2); border-left: 2px solid var(--accent);">
+<span style="color: var(--yellow); ">rice.lua</span>
+<span style="margin-left: auto; padding-right: 10px; color: var(--yellow)">M</span>
+</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 52px; white-space: nowrap; border-left: 2px solid transparent;">
+<span style="color: var(--fg); ">ui.lua</span>
+</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 24px; white-space: nowrap; border-left: 2px solid transparent;">
+<span style="color: var(--fg); ">init.lua</span>
+</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 24px; white-space: nowrap; border-left: 2px solid transparent;">
+<span style="color: var(--fg); ">lazy-lock.json</span>
+</div>
+<div style="height: 21px; display: flex; align-items: center; padding-left: 24px; white-space: nowrap; border-left: 2px solid transparent;">
+<span style="color: var(--mute); ">stylua.toml</span>
+</div>
+</div>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
+<div style="display: flex; height: 26px; background: var(--bg1); font: 400 12px var(--mono)">
+<span style="display: flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--bg1); color: var(--mute); ">init.lua</span>
+<span style="display: flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--bg); color: var(--fg); box-shadow: inset 2px 0 0 var(--accent); font-weight: 600;">rice.lua<span style="color: var(--accent); "> ●</span>
+</span>
+<span style="display: flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--bg1); color: var(--mute); ">config.kdl</span>
+</div>
+<div style="position: relative; flex: 1; padding-top: 6px; font: 400 13px var(--mono); color: var(--fg); overflow: hidden">
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">1</span>
+<span>
+<span style="color: var(--comment); font-style: italic">-- lua/plugins/rice.lua</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">2</span>
+<span>
+<span style="color: var(--accent); ">return</span>
+<span style="color: var(--mute); ">{</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">3</span>
+<span>&nbsp;&nbsp;<span style="color: var(--mute); ">{</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+<span style="width: 2px; height: 100%; background: var(--green)">
+</span>
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">4</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: var(--fg2); ">dir</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--string); ">"~/.config/rice/nvim"</span>
+<span style="color: var(--mute); ">,</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">5</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: var(--fg2); ">name</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--string); ">"rice"</span>
+<span style="color: var(--mute); ">,</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">6</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: var(--fg2); ">lazy</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--magenta); ">false</span>
+<span style="color: var(--mute); ">,</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+<span style="width: 2px; height: 100%; background: var(--blue)">
+</span>
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">7</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: var(--fg2); ">priority</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--magenta); ">1000</span>
+<span style="color: var(--mute); ">,</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">8</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: var(--fg2); ">opts</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--mute); ">{</span>
+<span style="color: var(--fg2); ">theme</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--string); ">"ash"</span>
+<span style="color: var(--mute); ">,</span>
+<span style="color: var(--fg2); ">transparent</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--magenta); ">false</span>
+<span style="color: var(--mute); ">},</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">9</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: var(--fg2); ">config</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--accent); ">function</span>
+<span style="color: var(--mute); ">(</span>
+<span style="color: var(--fg2); font-style: italic">_</span>
+<span style="color: var(--mute); ">,</span>
+<span style="color: var(--fg2); font-style: italic">opts</span>
+<span style="color: var(--mute); ">)</span>
+</span>
+<span style="margin-left: 18px; padding: 0 6px; background: var(--bg1); color: var(--cyan)">■ unused: `_`</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">10</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: var(--fg); font-weight: 600">require</span>
+<span style="color: var(--mute); ">(</span>
+<span style="color: var(--string); ">"rice"</span>
+<span style="color: var(--mute); ">).</span>
+<span style="color: var(--fg); font-weight: 600">setup</span>
+<span style="color: var(--mute); ">(</span>opts<span style="color: var(--mute); ">)</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">11</span>
+<span>&nbsp;&nbsp;&nbsp;&nbsp;<span style="color: var(--accent); ">end</span>
+<span style="color: var(--mute); ">,</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">12</span>
+<span>&nbsp;&nbsp;<span style="color: var(--mute); ">},</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; background: var(--bg1);">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+<span style="width: 2px; height: 100%; background: var(--green)">
+</span>
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--accent); font-weight: 600;">13</span>
+<span>&nbsp;&nbsp;<span style="color: var(--mute); ">{</span>
+<span style="color: var(--string); ">"LazyVim/LazyVim"</span>
+<span style="color: var(--mute); ">,</span>
+<span style="color: var(--fg2); ">opts</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--mute); ">{</span>
+<span style="color: var(--fg2); ">colorschem</span>
+<span style="display: inline-block; width: 2px; height: 15px; vertical-align: -3px; background: var(--accent)">
+</span>
+</span>
+<span style="margin-left: 18px; padding: 0 6px; background: var(--bg1); color: var(--yellow)">■ undefined field `colorschem`</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">14</span>
+<span>&nbsp;&nbsp;<span style="color: var(--mute); ">{</span>
+<span style="color: var(--string); ">"nvim-lualine/lualine.nvim"</span>
+<span style="color: var(--mute); ">,</span>
+<span style="color: var(--fg2); ">opts</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--mute); ">{</span>
+<span style="color: var(--fg2); ">options</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--mute); ">{</span>
+<span style="color: var(--fg2); ">theme</span>
+<span style="color: var(--mute); ">=</span>
+<span style="color: var(--string); ">"rice"</span>
+<span style="color: var(--mute); ">} } },</span>
+</span>
+</div>
+<div style="display: flex; height: 21px; align-items: center; white-space: nowrap; ">
+<span style="width: 6px; height: 21px; display: flex; justify-content: center">
+</span>
+<span style="width: 30px; text-align: right; padding-right: 14px; color: var(--comment); ">15</span>
+<span>
+<span style="color: var(--mute); ">}</span>
+</span>
+</div>
+<div style="position: absolute; left: 352px; top: 277px; width: 300px; background: var(--bg1); border: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0,0,0,.4)">
+<div style="display: flex; align-items: center; gap: 10px; height: 24px; padding: 0 10px; background: var(--bg2);">
+<span style="color: var(--mute); width: 14px">▪</span>
+<span style="flex: 1">
+<span style="color: var(--accent); font-weight: 600">color</span>scheme</span>
+<span style="color: var(--mute); font-size: 11px">Field</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 24px; padding: 0 10px; ">
+<span style="color: var(--mute); width: 14px">▪</span>
+<span style="flex: 1">
+<span style="color: var(--accent); font-weight: 600">color</span>s_name</span>
+<span style="color: var(--mute); font-size: 11px">Variable</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 24px; padding: 0 10px; ">
+<span style="color: var(--mute); width: 14px">▪</span>
+<span style="flex: 1">
+<span style="color: var(--accent); font-weight: 600">color</span>_column</span>
+<span style="color: var(--mute); font-size: 11px">Option</span>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; height: 24px; padding: 0 10px; ">
+<span style="color: var(--mute); width: 14px">▪</span>
+<span style="flex: 1">
+<span style="color: var(--accent); font-weight: 600">color</span>
+</span>
+<span style="color: var(--mute); font-size: 11px">Field</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div style="display: flex; height: 24px; font: 500 12px var(--mono); background: var(--bg1)">
+<span style="padding: 0 12px; display: flex; align-items: center; background: var(--accent); color: var(--on-accent); font-weight: 700">NORMAL</span>
+<span style="padding: 0 12px; display: flex; align-items: center; background: var(--bg2); color: var(--fg)">main</span>
+<span style="padding: 0 12px; display: flex; align-items: center; color: var(--fg)">lua/plugins/rice.lua <span style="color: var(--accent); ">●</span>
+</span>
+<span style="padding: 0 6px; display: flex; align-items: center; gap: 8px">
+<span style="color: var(--yellow); ">▲ 1</span>
+<span style="color: var(--cyan); ">● 1</span>
+</span>
+<span style="flex: 1">
+</span>
+<span style="padding: 0 12px; display: flex; align-items: center; color: var(--mute)">lua · utf-8 · 61%</span>
+<span style="padding: 0 12px; display: flex; align-items: center; background: var(--bg2); color: var(--fg)">13:28</span>
+<span style="padding: 0 12px; display: flex; align-items: center; background: var(--accent); color: var(--on-accent); font-weight: 700">Bot</span>
+</div>
+<div style="height: 22px; display: flex; align-items: center; padding: 0 10px; font: 400 12px var(--mono); color: var(--fg)">:colorscheme rice-{{themeKey}}</div>
+</div>
+</div>
+<div style="display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 40px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Files</h2>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #96938B; ">handoff/rice-themes/</span>
+</div>
+<div>
+<div style="display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">kitty/rice-{ash…dusk}.conf</span>
+<span style="font-size: 12.5px; color: #96938B">colours, cursor, selection, tabs, borders, 16 ANSI · include from kitty.conf</span>
+</div>
+<div style="display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">nvim/colors/rice-*.lua</span>
+<span style="font-size: 12.5px; color: #96938B">:colorscheme rice-ash … rice-dusk</span>
+</div>
+<div style="display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">nvim/lua/rice/init.lua</span>
+<span style="font-size: 12.5px; color: #96938B">261 groups: UI, syntax, treesitter, LSP, diagnostics, snacks, blink.cmp, which-key, bufferline, gitsigns, flash, noice, lazy, mini.icons</span>
+</div>
+<div style="display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">nvim/lua/lualine/themes/rice.lua</span>
+<span style="font-size: 12.5px; color: #96938B">mode colours: normal accent · insert green · visual magenta · replace red · command blue</span>
+</div>
+<div style="display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 12px; padding: 7px 0; border-bottom: 1px solid #2A2A27">
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #E0A458; ">README.md</span>
+<span style="font-size: 12.5px; color: #96938B">install + LazyVim plugin spec</span>
+</div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid #2A2A27">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; color: #DAD7CF">Rules</h2>
+</div>
+<ul style="margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: #96938B">
+<li style="margin-bottom: 6px">Accent only for keywords, the cursor, the current line number, matches and the active tab — the same rule as the shell.</li>
+<li style="margin-bottom: 6px">Strings green, numbers and constants magenta, types blue, functions bold fg; punctuation and operators muted.</li>
+<li style="margin-bottom: 6px">Diagnostics use the status tokens: error red, warn yellow, info blue, hint cyan — virtual text on a surface chip.</li>
+<li style="margin-bottom: 6px">nvim :terminal and kitty share the same 16 ANSI colours.</li>
+</ul>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script="" data-props="{&quot;$preview&quot;: {&quot;width&quot;: 1840, &quot;height&quot;: 1200}}">
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = {"t": 0}; }
+  renderVals() {
+    const s = this.state;
+    const v = { accent: '#E0A458' };
+
+    const D = {"ash": {"c_bg": "#111110", "c_bg1": "#161615", "c_bg2": "#1B1B19", "c_line": "#2A2A27", "c_frame": "#2A2A27", "c_fg": "#DAD7CF", "c_fg2": "#C2BEB4", "c_mute": "#96938B", "c_comment": "#8A877F", "c_accent": "#E0A458", "c_on_accent": "#161615", "c_red": "#E07A62", "c_green": "#9DBF86", "c_yellow": "#E6C25A", "c_blue": "#8DB0D6", "c_magenta": "#C99BC4", "c_cyan": "#86C1B9", "c_string": "#9DBF86", "c_type": "#8DB0D6", "c_sel": "#463927", "c_search": "#594429", "a0": "#2A2A27", "a1": "#E07A62", "a2": "#9DBF86", "a3": "#E6C25A", "a4": "#8DB0D6", "a5": "#C99BC4", "a6": "#86C1B9", "a7": "#C2BEB4", "a8": "#8A877F", "a9": "#E6927E", "a10": "#AFCB9C", "a11": "#EACD78", "a12": "#A2BEDD", "a13": "#D3ADCF", "a14": "#9CCCC6", "a15": "#E7E5E0", "monoF": "'JetBrains Mono', monospace", "sansF": "'Inter', sans-serif", "themeFonts": "Inter \u00b7 JetBrains Mono", "themeKey": "ash", "deskBg": "#0B0B0A"}, "ink": {"c_bg": "#0E0F11", "c_bg1": "#15171A", "c_bg2": "#1A1D21", "c_line": "#2A2E34", "c_frame": "#4A4F57", "c_fg": "#E6E2D9", "c_fg2": "#C9C5BC", "c_mute": "#9C998F", "c_comment": "#8C8982", "c_accent": "#FF5B3A", "c_on_accent": "#0E0F11", "c_red": "#F2667A", "c_green": "#8FC48C", "c_yellow": "#E7C35E", "c_blue": "#8DB4E2", "c_magenta": "#C9A0DC", "c_cyan": "#7FC9C4", "c_string": "#8FC48C", "c_type": "#8DB4E2", "c_sel": "#4C2B26", "c_search": "#622A1F", "a0": "#2A2E34", "a1": "#F2667A", "a2": "#8FC48C", "a3": "#E7C35E", "a4": "#8DB4E2", "a5": "#C9A0DC", "a6": "#7FC9C4", "a7": "#C9C5BC", "a8": "#8C8982", "a9": "#F48292", "a10": "#A3CFA1", "a11": "#EBCE7B", "a12": "#A2C2E7", "a13": "#D3B1E2", "a14": "#96D3CF", "a15": "#EFECE6", "monoF": "'IBM Plex Mono', monospace", "sansF": "'IBM Plex Sans', sans-serif", "themeFonts": "IBM Plex Sans \u00b7 IBM Plex Mono", "themeKey": "ink", "deskBg": "#090A0B"}, "midnight": {"c_bg": "#0B0D12", "c_bg1": "#12151C", "c_bg2": "#171B24", "c_line": "#252B38", "c_frame": "#252B38", "c_fg": "#E3E6EE", "c_fg2": "#B7BDCB", "c_mute": "#9098A9", "c_comment": "#7D8496", "c_accent": "#7088FF", "c_on_accent": "#0B0D12", "c_red": "#F07A7A", "c_green": "#8CCB9E", "c_yellow": "#E7C46A", "c_blue": "#8DA0FF", "c_magenta": "#C49BF0", "c_cyan": "#7FC6E8", "c_string": "#8CCB9E", "c_type": "#8CCBC0", "c_sel": "#2B3354", "c_search": "#2E3865", "a0": "#252B38", "a1": "#F07A7A", "a2": "#8CCB9E", "a3": "#E7C46A", "a4": "#8DA0FF", "a5": "#C49BF0", "a6": "#7FC6E8", "a7": "#B7BDCB", "a8": "#7D8496", "a9": "#F39292", "a10": "#A1D4AF", "a11": "#EBCF85", "a12": "#A2B1FF", "a13": "#CFADF3", "a14": "#96D0EC", "a15": "#EDEFF4", "monoF": "'Geist Mono', monospace", "sansF": "'Inter Tight', sans-serif", "themeFonts": "Inter Tight \u00b7 Geist Mono", "themeKey": "midnight", "deskBg": "#07080C"}, "moss": {"c_bg": "#0C0E0C", "c_bg1": "#121512", "c_bg2": "#171B17", "c_line": "#262C26", "c_frame": "#2E352E", "c_fg": "#DCE2D8", "c_fg2": "#C3CABF", "c_mute": "#8F998C", "c_comment": "#7E887B", "c_accent": "#A6D1A4", "c_on_accent": "#0C0E0C", "c_red": "#E0806A", "c_green": "#C2D98A", "c_yellow": "#E3C266", "c_blue": "#8EB8D2", "c_magenta": "#C9A3C6", "c_cyan": "#8FCCB8", "c_string": "#D9C08A", "c_type": "#8EB8D2", "c_sel": "#364336", "c_search": "#425241", "a0": "#262C26", "a1": "#E0806A", "a2": "#C2D98A", "a3": "#E3C266", "a4": "#8EB8D2", "a5": "#C9A3C6", "a6": "#8FCCB8", "a7": "#C3CABF", "a8": "#7E887B", "a9": "#E69785", "a10": "#CDE09F", "a11": "#E8CD82", "a12": "#A2C5DA", "a13": "#D3B4D0", "a14": "#A3D5C5", "a15": "#E8ECE6", "monoF": "'Geist Mono', monospace", "sansF": "'Geist', sans-serif", "themeFonts": "Geist \u00b7 Geist Mono", "themeKey": "moss", "deskBg": "#080908"}, "dusk": {"c_bg": "#0F0D13", "c_bg1": "#16131B", "c_bg2": "#1C1822", "c_line": "#2C2734", "c_frame": "#2C2734", "c_fg": "#E7E2EE", "c_fg2": "#CBC4D6", "c_mute": "#A098AB", "c_comment": "#8A8296", "c_accent": "#B7A4FF", "c_on_accent": "#120F18", "c_red": "#F08A9A", "c_green": "#92CDA6", "c_yellow": "#E9C878", "c_blue": "#8FB7F0", "c_magenta": "#D4A4E8", "c_cyan": "#8BD0D8", "c_string": "#92CDA6", "c_type": "#8FB7F0", "c_sel": "#3E3753", "c_search": "#4A4266", "a0": "#2C2734", "a1": "#F08A9A", "a2": "#92CDA6", "a3": "#E9C878", "a4": "#8FB7F0", "a5": "#D4A4E8", "a6": "#8BD0D8", "a7": "#CBC4D6", "a8": "#8A8296", "a9": "#F39FAC", "a10": "#A6D6B6", "a11": "#EDD290", "a12": "#A3C4F3", "a13": "#DCB4EC", "a14": "#A0D8DF", "a15": "#EFECF4", "monoF": "'JetBrains Mono', monospace", "sansF": "'Manrope', sans-serif", "themeFonts": "Manrope \u00b7 JetBrains Mono", "themeKey": "dusk", "deskBg": "#0A080C"}}; const K = ["ash", "ink", "midnight", "moss", "dusk"];
+    const ti = s.t ?? 0;
+    Object.assign(v, D[K[ti]]);
+    K.forEach((k, i) => { v['p' + i] = () => this.setState({ t: i }); v['sb' + i] = i === ti ? '#E0A458' : 'transparent'; v['sf' + i] = i === ti ? '#161615' : '#96938B'; });
+
+    return v;
+  }
+}
+</script>
+</body>
+</html>

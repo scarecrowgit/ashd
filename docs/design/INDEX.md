@@ -102,3 +102,13 @@ Sizes are the board (iframe) size in px; bytes are the size of the extracted fil
 | `pages/det-11-calendar-media-alt-tab-cheatsheet.html` | Calendar, media, alt-tab, cheatsheet | 1840x1280 | 50299 | Popups and overlays: calendar popup, media popup with queue, alt-tab switcher, keybinding cheatsheet overlay. |
 | `pages/det-12-ethernet-interactive.html` | Ethernet (interactive) | 1840x1360 | 101396 | Ethernet (interactive): four states (Connected / Connecting / No internet / Unplugged) x VPN toggle across status bar, quick settings and toast. |
 | `pages/det-13-session-buttons-and-theme-switcher-interactive.html` | Session buttons and theme switcher (interactive) | 1840x1340 | 66672 | Session buttons and theme switcher (interactive): quick-settings footer, session menu, reboot/shutdown countdown with hold-to-skip, lock overlay, live theme switcher for 5 themes, button states. |
+
+### Additions (`UI-updated.html`, 2026-11-16)
+
+`Linux rice — UI-updated.html` is the details bundle plus three new boards (its page index is shifted by one stray empty board, "Artboard 1", which is not extracted). The fourteen older boards are unchanged apart from three stray "done" annotations on the Ethernet board. The mockups still say `rice` (`rice-ash`, `~/.config/rice`, `handoff/rice-themes/`): the project is called **ashd**, so every such name becomes `ashd-…`. The `handoff/rice-themes/` files the LazyVim board lists were not delivered; the board and its script (per-theme palettes `D = {ash, ink, midnight, moss, dusk}`) are the specification.
+
+| file | board title | board size | bytes | contents |
+|---|---|---|---|---|
+| `pages/det-14-terminal-and-lazyvim-themes-interactive.html` | Terminal and LazyVim themes (interactive) | 1840x1200 | 35503 | kitty window (tabs, prompt, ls / git / cargo output, the 16 ANSI swatches) and a LazyVim window (neo-tree, bufferline, code with diagnostics, completion menu, lualine, cmdline) in each of the 5 themes; file list of the theme package; colour rules. Palettes per theme in the script at the end (`c_bg … c_search`, `a0 … a15`). |
+| `pages/det-15-app-icons.html` | App icons | 1600x1700 | 70441 | Nine dock glyphs on the 24 px grid (1.6 stroke, round caps and joins, currentColor): kitty, Zen, Obsidian, Mail, Discord, Spotify, Claude, AyuGram, media player, each with the app ids it stands for; the dock in all five themes. |
+| `pages/det-16-cursors-hover-to-try.html` | Cursors (hover to try) | 1600x1900 | 158650 | 27 cursors as inline SVG with hotspots, five accent variants (one per theme), animated wait / progress (12 frames, 50 ms), sizes 24/32/48/64, where each cursor is used (canvas grab / grabbing / zoom), the niri `cursor {}` block, drawing rules. |

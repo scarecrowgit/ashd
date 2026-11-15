@@ -6,9 +6,7 @@
 //! (fg-muted glyph, no indicator), running (4×2 fg-muted indicator), focused (surface-2
 //! background, 14×2 accent indicator, 160 ms standard transition), hover (surface-2).
 //! Click: focus the app's most recent window, or launch it. Middle click: new instance.
-//! Wheel: cycle the app's windows. Centred on `DOCK_CENTER_X` of the output (Ash); the status
-//! block grows past its design width when its tray needs room, and then the dock yields: it
-//! keeps [`STATUS_CLEARANCE`] from the block and is pushed right only as far as it must.
+//! Wheel: cycle the app's windows. Centred on `DOCK_CENTER_X` of the output.
 //!
 //! Owner: shell frame.
 
@@ -172,21 +170,6 @@ pub struct DockPanel {
     pub ctx: PanelContext,
     pub state: DockState,
     launcher_bounds: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
-    /// Left edge of this view in the bar surface (where the status block ends), as painted
-    /// last: the Ash dock is centred relative to it.
-    slot_left: std::rc::Rc<std::cell::Cell<f32>>,
-}
-
-/// Room the dock keeps from the status block when the block pushes it aside.
-pub const STATUS_CLEARANCE: f32 = 12.0;
-
-/// The box the Ash dock is centred in, as (left, width) relative to its slot, for a slot that
-/// starts `slot_left` px from the bar's left edge: symmetric around [`metrics::DOCK_CENTER_X`],
-/// starting [`STATUS_CLEARANCE`] after the slot. A dock that is wider than the box starts at its
-/// left edge (auto margins), so it moves right, never into the status block.
-pub fn centre_box(slot_left: f32) -> (f32, f32) {
-    let left = slot_left + STATUS_CLEARANCE;
-    (STATUS_CLEARANCE, ((metrics::DOCK_CENTER_X - left) * 2.0).max(0.0))
 }
 
 impl DockPanel {
@@ -269,7 +252,7 @@ impl Panel for DockPanel {
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |_, _, cx| cx.notify()).detach();
         }
-        Self { ctx, state: DockState::default(), launcher_bounds: Default::default(), slot_left: std::rc::Rc::new(std::cell::Cell::new(metrics::STATUS_W)) }
+        Self { ctx, state: DockState::default(), launcher_bounds: Default::default() }
     }
 }
 
@@ -429,52 +412,30 @@ impl Render for DockPanel {
         let sep = || div().flex_none().w(px(1.)).h(px(geom::SEP_H)).bg(t.line);
         match t.dock {
             DockVariant::Bar => {
-                // The centre slot starts after the status block (at least STATUS_W in, more when
-                // the block has grown): centre the row on DOCK_CENTER_X of the output by giving
-                // it a box symmetric around that point, and let it sit at the box's left edge
-                // when it is wider than the box (the auto margins are zero then).
-                let (box_left, box_w) = centre_box(self.slot_left.get());
-                let slot_left = self.slot_left.clone();
-                div()
-                    .size_full()
-                    .relative()
-                    .child(
-                        gpui::canvas(
-                            move |b, window, _| {
-                                let x = f32::from(b.origin.x);
-                                if (slot_left.get() - x).abs() > 0.5 {
-                                    slot_left.set(x);
-                                    window.refresh();
-                                }
-                            },
-                            |_, _, _, _| {},
-                        )
+                // The centre slot starts after the status block: centre the row on
+                // DOCK_CENTER_X of the output by giving it a box symmetric around that point.
+                let half = px(metrics::DOCK_CENTER_X - metrics::STATUS_W);
+                div().size_full().relative().child(
+                    div()
                         .absolute()
                         .top_0()
+                        .bottom_0()
                         .left_0()
-                        .size_full(),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .bottom_0()
-                            .left(px(box_left))
-                            .w(px(box_w))
-                            .flex()
-                            .items_center()
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_none()
-                                    .items_center()
-                                    .mx_auto()
-                                    .gap(px(geom::GAP))
-                                    .child(launcher)
-                                    .when(has_apps, |d| d.child(sep()))
-                                    .child(apps),
-                            ),
-                    )
+                        .w(half * 2.)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap(px(geom::GAP))
+                                .child(launcher)
+                                .when(has_apps, |d| d.child(sep()))
+                                .child(apps),
+                        ),
+                )
             }
             // Ink / Moss (desk-06 l.1664): launcher pill (launcher + "02 code scroll") and
             // the apps pill, spread like CSS `space-between` together with the mode pill
@@ -572,20 +533,6 @@ mod tests {
 
     fn app(id: &str) -> DesktopApp {
         DesktopApp { id: id.into(), name: id.into(), exec: vec![id.into()], ..Default::default() }
-    }
-
-    #[test]
-    fn the_dock_is_centred_on_the_design_point_and_yields_to_a_wider_status_block() {
-        // the block at its design width: the box is symmetric around DOCK_CENTER_X
-        let (left, w) = centre_box(metrics::STATUS_W);
-        assert_eq!(metrics::STATUS_W + left + w / 2.0, metrics::DOCK_CENTER_X);
-        // a grown block: the box shrinks from the left, its centre stays
-        let (left, w) = centre_box(700.0);
-        assert_eq!(700.0 + left + w / 2.0, metrics::DOCK_CENTER_X);
-        assert!(w < 2.0 * (metrics::DOCK_CENTER_X - metrics::STATUS_W - STATUS_CLEARANCE));
-        // a block reaching the centre: no box, the dock starts right behind the block
-        assert_eq!(centre_box(metrics::DOCK_CENTER_X).1, 0.0);
-        assert_eq!(centre_box(1300.0), (STATUS_CLEARANCE, 0.0));
     }
 
     #[test]

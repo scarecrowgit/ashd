@@ -340,10 +340,6 @@ impl SurfaceRoot {
     fn render_bar(&self, t: &Theme, cx: &App) -> gpui::AnyElement {
         let floating = t.layout == LayoutVariant::Floating;
         let start = || self.slot(Slot::BarStart);
-        // The status block hugs its content: at least the design's width (the wrapper keeps the
-        // dock where the design puts it), at most what the bar can spare (a tray that needs
-        // more makes it grow; the dock yields, see `metrics::status_max_w`).
-        let status_max = px(metrics::status_max_w(f32::from(self.size.width)));
         let center = || self.slot(Slot::BarCenter).into_iter().map(|v| div().flex_none().h_full().child(v));
         let end = || self.slot(Slot::BarEnd).into_iter().map(|v| div().flex_none().h_full().child(v));
         let base = div().size_full().text_color(t.fg).font_family(t.font_sans.clone());
@@ -356,12 +352,12 @@ impl SurfaceRoot {
                 .when(!floating, |d| d.border_t_1())
                 .flex()
                 .flex_row()
-                // The status block hugs its content; the wrapper is at least STATUS_W wide, so
-                // the dock stays where the design puts it unless the block outgrows it.
-                .child(div().flex_none().h_full().min_w(px(metrics::STATUS_W)).flex().flex_row().child(
+                // The status block hugs its content (at most STATUS_W); the fixed-width
+                // wrapper keeps the dock where the design puts it.
+                .child(div().flex_none().h_full().w(px(metrics::STATUS_W)).flex().flex_row().child(
                     div()
                         .h_full()
-                        .max_w(status_max)
+                        .max_w(px(metrics::STATUS_W))
                         .border_r_1()
                         .border_color(t.line)
                         .flex()
@@ -374,10 +370,10 @@ impl SurfaceRoot {
             // Split / Pill: transparent surface; status pill, gap, then the row that ends
             // at the main area's right edge.
             DockVariant::Split | DockVariant::Pill => {
-                // The pill hugs its content; the wrapper is at least STATUS_W wide, so the dock
-                // pills stay where the design puts them unless the pill outgrows it.
-                let status = div().flex_none().h_full().min_w(px(metrics::STATUS_W)).flex().flex_row().child(
-                    frame::frame_box(t).h_full().max_w(status_max).flex().flex_row().children(start()),
+                // The pill hugs its content (at most STATUS_W); the fixed-width wrapper keeps
+                // the dock pills where the design puts them.
+                let status = div().flex_none().h_full().w(px(metrics::STATUS_W)).flex().flex_row().child(
+                    frame::frame_box(t).h_full().max_w(px(metrics::STATUS_W)).flex().flex_row().children(start()),
                 );
                 let row = if t.dock == DockVariant::Split {
                     // The dock view spreads its two pills; the end view is the third pill.

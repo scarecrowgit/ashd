@@ -29,8 +29,8 @@ pub struct TrayOverflowPanel {
 impl TrayOverflowPanel {
     /// The hidden items that still exist, in the order the bar hid them.
     fn items(&self, cx: &gpui::App) -> Vec<TrayItem> {
-        let items = crate::tray::tray_items(&self.ctx, cx);
-        self.ui.read(cx).hidden.iter().filter_map(|id| items.iter().find(|i| &i.id == id).cloned()).collect()
+        let state = self.ctx.services.tray.state.read(cx);
+        self.ui.read(cx).hidden.iter().filter_map(|id| state.item(id).cloned()).collect()
     }
 
     fn click(&mut self, item: &TrayItem, button: Button, cx: &mut Context<Self>) {

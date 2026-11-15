@@ -6,8 +6,7 @@
 //! full-width bar); floating themes inset every surface by `gap`, the rail loses
 //! `bar_h + 3*gap` of height (it ends `gap` above the bottom row), the scratchpad is full
 //! height (`h - 2*gap`, desk-06 `340 × 1060`), and the bottom row is a status pill
-//! (content width, at most 560 without a tray) followed by the dock pill(s), not one bordered bar.
-//! Ash's tray is probed too ([`tray_probes`]).
+//! (content width, at most 560) followed by the dock pill(s), not one bordered bar.
 
 use std::{process::ExitCode, time::Duration};
 
@@ -18,7 +17,6 @@ use ashd_ipc::ShellStatus;
 use ashd_tokens::{LayoutVariant, ThemeName, Tokens, metrics};
 
 use crate::{
-    bartray,
     harness::{self, Harness},
     nested::{StartOpts, parse_size},
     shot::Via,
@@ -401,45 +399,6 @@ fn wait_layout(h: &mut Harness, lay: &Layout, theme: ThemeName, scratch: bool) -
     }
 }
 
-/// What the bar's tray must show for a fixture: (name, `ASHD_BAR_FIXTURE`, `ASHD_NET_MOCK`, Active icons, chevron).
-/// Four Active items with ordinary content and with the widest content: all four shown and no
-/// chevron (the bug: the block's old 560 px left no room, and every icon went behind the
-/// chevron); a Passive item: the chevron, and only it; more items than any bar holds: a chevron.
-const TRAY_CASES: [(&str, &str, Option<&str>, usize, bool); 3] = [
-    ("calm", "calm,tray=4", None, 4, false),
-    ("worst", "worst,tray=4", Some("vpn"), 4, false),
-    ("passive", "calm,tray=3,passive=2", None, 3, true),
-];
-
-fn tray_probes(hs: &mut Harness, (w, h): (i32, i32), notes: &std::path::Path, switch_to_ash: bool) -> Result<Report> {
-    let t = ashd_tokens::tokens(ThemeName::Ash);
-    let lay = layout_for(t, w, h);
-    let (surface, line, accent) = (rgb(t.colors.surface), rgb(t.colors.line), rgb(t.colors.accent));
-    if switch_to_ash {
-        let o = hs.ashd(&["theme", "set", "ash", "--no-reload"])?;
-        if o.code != Some(0) {
-            bail!("ashd theme set ash --no-reload failed: {}", o.stderr.trim());
-        }
-        hs.session.set_niri_theme(ThemeName::Ash)?;
-    }
-    let mut rep = Report::default();
-    for (name, fixture, net, icons, chevron) in TRAY_CASES {
-        hs.stop_shell();
-        let mut env = vec![("ASHD_BAR_FIXTURE", fixture)];
-        env.extend(net.map(|n| ("ASHD_NET_MOCK", n)));
-        hs.start_shell_env(&[], &env)?;
-        hs.wait_ping(Duration::from_secs(90)).context("waiting for ashd ping")?;
-        util::sleep_ms(900);
-        let img = hs.screenshot_settled(&notes.join(format!("check-tray-{name}.png")))?;
-        let edge = (lay.status.x + 1..lay.bar.x + lay.bar.w).find(|&x| px(&img, x, lay.probe_y) == Some(line));
-        let read = edge.and_then(|e| bartray::read(&img, lay.bar, e, surface, accent));
-        for (probe, ok, want, got) in bartray::check(read.as_ref(), icons, chevron) {
-            rep.push(format!("{probe} [{fixture}]"), ok, want, got);
-        }
-    }
-    Ok(rep)
-}
-
 /// Runs the check; returns true when every probe passed.
 pub fn run(args: &CheckArgs) -> Result<bool> {
     let themes = parse_themes(&args.theme)?;
@@ -513,13 +472,6 @@ pub fn run(args: &CheckArgs) -> Result<bool> {
         let _ = hs.ashd(&["scratch", "open"]);
 
         print_report("probes", &rep);
-        total.extend(rep);
-    }
-
-    // The tray, in the Ash bar: fake items through `ASHD_BAR_FIXTURE` (the shell restarts for each).
-    if themes.contains(&ThemeName::Ash) {
-        let rep = tray_probes(&mut hs, (w as i32, h as i32), &notes, themes.last() != Some(&ThemeName::Ash))?;
-        print_report("tray", &rep);
         total.extend(rep);
     }
 

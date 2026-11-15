@@ -110,9 +110,7 @@ cargo xtask ci --niri-config $SCRATCH                       # check, clippy, tes
 `WLRCTL` to store paths of `grim` and `wlrctl` or every shot spends seconds in `nix-build`.
 `ASHD_MOTION_SCALE=N` slows every shell animation N times, `ASHD_FRAME_LOG=1` logs frames
 per second per surface (an idle shell must log 0 for everything but the bar's 1 Hz data),
-`ASHD_BAR_FIXTURE=worst` forces the widest status values (`calm` the narrowest; `…,tray=4`
-adds four fake Active tray items, `passive=M` / `attention=K` Passive / NeedsAttention ones, e.g.
-`worst,tray=4,passive=2`; `ASHD_NET_MOCK=vpn` the widest network readout).
+`ASHD_BAR_FIXTURE=worst` forces the widest status values.
 
 Inside the nested session power actions, theme reloads and audio are faked
 (`ASHD_FAKE_POWER=1`, `ASHD_NO_RELOAD=1`, a dead `PULSE_SERVER`), and D-Bus is a private

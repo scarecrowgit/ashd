@@ -9,7 +9,6 @@
 //! - `fullscreen`: fullscreen workspaces and edge reveal against the ashd niri fork
 //! - `ci`: check, clippy, test, shot-check, smoke, fullscreen
 
-mod bartray;
 mod check;
 mod ci;
 mod fullscreen;

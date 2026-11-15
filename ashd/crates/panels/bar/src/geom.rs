@@ -1,27 +1,5 @@
 //! Bar geometry measured on desk-05 (bottom bar, l.1589–1772), det-12 (network button
 //! states) and det-13 (session button). Theme-dependent sizes come from the theme.
-//!
-//! # The status block's width and what gives when it is short
-//!
-//! The block hugs its content. Its limit is [`block_max_w`] (the bar's width less what the
-//! dock and the right end of the bar keep, `ashd_tokens::metrics::status_max_w`: 1320 px on a
-//! 1920 px bar), not the design's 560 px: a tray with four icons next to a laptop's full row
-//! needs about 700. The dock is centred on `DOCK_CENTER_X` while it fits and yields to the
-//! block (pushed right, never overlapped), the workspace label and the mode switch sit at the
-//! other end behind their own reserve. So at ordinary content nothing is ever squeezed.
-//!
-//! When the content still does not fit, the row gives up, in this order (decided by
-//! [`pick_rung`], [`LADDER`]):
-//!
-//! 1. the VPN name: it only takes what the tray leaves (down to the shield alone);
-//! 2. the gap between the items, 12 px, to 8 px;
-//! 3. the network rate text (`1G`, `no net`), the glyph stays;
-//! 4. the gap to 6 px;
-//! 5. tray icons, last: only now Active ones go behind the chevron (NeedsAttention first to
-//!    stay), and the now-playing title goes before that ([`crate::tray::plan_row`]);
-//! 6. the VPN shield itself, only if the row does not fit even then ([`vpn_fits`]).
-//!
-//! Tray icons outrank every optional text; Passive items are behind the chevron by design.
 
 /// Status block: `padding: 0 14px; gap: 12px` (l.1591).
 pub const PAD_X: f32 = 14.0;
@@ -94,9 +72,10 @@ pub const TRAY_SCROLL_PIXELS: f32 = 40.0;
 pub const MENU_SEPARATOR_H: f32 = 9.0;
 /// Leading slot (check / radio / icon) of a tray menu row.
 pub const MENU_LEAD: f32 = 14.0;
-/// The gaps of the squeeze ladder below the design's [`GAP`] (12).
-pub const GAP_TIGHT: f32 = 8.0;
-pub const GAP_TIGHTEST: f32 = 6.0;
+/// Gap of the status row while the tray is shown. The Ash status block is 560 px with
+/// only ~10 px to spare (a VPN label in the network control eats the rest), so the row
+/// tightens from `GAP` (12) to make room for at least the chevron.
+pub const TRAY_ROW_GAP: f32 = 8.0;
 /// A tooltip hides itself after this long even if the pointer never "left" (GPUI keeps the
 /// last position when the pointer exits a layer surface quickly).
 pub const TRAY_TOOLTIP_TTL_MS: u64 = 5000;
@@ -141,7 +120,7 @@ pub fn slot_w(chars: usize, size: f32) -> f32 {
 }
 
 /// What a status row can contain, for [`row_width`] / [`row_gap`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub struct Parts {
     pub battery: bool,
     /// Characters of the network text (`2.5G`, `no net`) next to the glyph, if any.
@@ -151,6 +130,9 @@ pub struct Parts {
     /// The tray area, at least the width given (the chevron); `None`: no tray.
     pub tray: Option<f32>,
 }
+
+/// The gaps a row may use, widest first; with a tray the widest is [`TRAY_ROW_GAP`].
+const GAPS: [f32; 3] = [GAP, TRAY_ROW_GAP, 6.0];
 
 /// Left padding of the row: the clock text sits at `PAD_X` (mockup l.1591) counting its own
 /// 4 px. The right side is the row's own gap: the bell's box is as far from the block's
@@ -185,55 +167,32 @@ pub fn row_width(parts: Parts, gap: f32) -> f32 {
     PAD_LEFT + gap + items.iter().sum::<f32>() + gap * (items.len() as f32 - 1.0)
 }
 
-/// Room the tray area can take in a block `cap` wide: what is left once everything else (and
+/// Room the tray area can take: what is left of [`BLOCK_MAX_W`] once everything else (and
 /// the gap the tray adds) is placed at `gap`. `parts.tray` is ignored.
-pub fn tray_avail(parts: Parts, gap: f32, cap: f32) -> f32 {
-    (cap - row_width(Parts { tray: Some(0.0), ..parts }, gap)).max(0.0)
+pub fn tray_avail(parts: Parts, gap: f32) -> f32 {
+    (BLOCK_MAX_W - row_width(Parts { tray: Some(0.0), ..parts }, gap)).max(0.0)
 }
 
-/// One step of the squeeze: the gap between the items, and whether the network rate text
-/// stays.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rung {
-    pub gap: f32,
-    pub net_text: bool,
-}
-
-impl Rung {
-    /// `parts` as this rung draws them.
-    pub fn apply(self, parts: Parts) -> Parts {
-        Parts { net_text: parts.net_text.filter(|_| self.net_text), ..parts }
-    }
-}
-
-/// The ladder, loosest first (see the module doc for why this order).
-pub const LADDER: [Rung; 4] = [
-    Rung { gap: GAP, net_text: true },
-    Rung { gap: GAP_TIGHT, net_text: true },
-    Rung { gap: GAP_TIGHT, net_text: false },
-    Rung { gap: GAP_TIGHTEST, net_text: false },
-];
-
-/// Does the row still fit `cap` at the tightest rung with the VPN shield (and no label)?
+/// Does the row still fit `budget` at the tightest gap with the VPN shield (and no label)?
 /// When not, the VPN indicator is left out rather than drawn cut in half.
-pub fn vpn_fits(parts: Parts, cap: f32) -> bool {
-    let rung = LADDER[LADDER.len() - 1];
-    row_width(rung.apply(Parts { vpn_label: Some(0.0), ..parts }), rung.gap) <= cap
+pub fn vpn_fits(parts: Parts, budget: f32) -> bool {
+    row_width(Parts { vpn_label: Some(0.0), ..parts }, GAPS[GAPS.len() - 1]) <= budget
 }
 
-/// The loosest rung at which `parts` fit `cap`, the tray taking `tray_needed` (what it needs
-/// to show every Active icon, see [`crate::tray::needed_width`]; `parts.tray` is ignored).
-/// With a tray that never fits, the tightest rung: the tray's own plan then hides icons.
-pub fn pick_rung(parts: Parts, tray_needed: Option<f32>, cap: f32) -> Rung {
-    let parts = Parts { tray: tray_needed, ..parts };
-    LADDER.into_iter().find(|r| row_width(r.apply(parts), r.gap) <= cap).unwrap_or(LADDER[LADDER.len() - 1])
+/// The widest gap between the items of the row at which `parts` still fit `budget` (the
+/// status block's width); 6 px at the very least. A tray caps it at [`TRAY_ROW_GAP`], so
+/// the icons get room.
+pub fn row_gap(parts: Parts, budget: f32) -> f32 {
+    GAPS.into_iter()
+        .filter(|g| parts.tray.is_none() || *g <= TRAY_ROW_GAP)
+        .find(|g| row_width(parts, *g) <= budget)
+        .unwrap_or(GAPS[GAPS.len() - 1])
 }
 
-/// Width of the status block at most on a bar `bar_w` wide, less its own frame (1 px border):
-/// the block hugs its content and only above this do the squeeze rules apply.
-pub fn block_max_w(bar_w: f32) -> f32 {
-    ashd_tokens::metrics::status_max_w(bar_w) - 2.0
-}
+/// Width of the status block at most (`metrics::STATUS_W`) minus its own frame: the block
+/// hugs its content and only above this do the shrink rules (gap ladder, network control,
+/// VPN shield) apply.
+pub const BLOCK_MAX_W: f32 = ashd_tokens::metrics::STATUS_W - 2.0;
 
 /// The VPN shield glyph and its gap to the label.
 pub const VPN_ICON: f32 = 12.0;
@@ -254,107 +213,41 @@ mod tests {
         }
     }
 
-    /// What four Active tray icons need (a 24 px box each, 2 px apart).
-    const FOUR_ICONS: f32 = 4.0 * TRAY_BOX + 3.0 * TRAY_GAP;
-    const BAR_W: f32 = 1920.0;
-
-    /// The ordinary desktop (`calm`: wired speed text, no battery) and the worst case
-    /// (`worst`: laptop battery, the longest network text, a VPN shield).
-    fn calm() -> Parts {
-        Parts { battery: false, net_text: Some(2), vpn_label: None, tray: None }
-    }
-    fn worst() -> Parts {
-        Parts { battery: true, net_text: Some(4), vpn_label: Some(0.0), tray: None }
-    }
-
     #[test]
     fn the_worst_rows_fit_the_status_block() {
-        let cap = block_max_w(BAR_W);
+        let budget = BLOCK_MAX_W;
         // a desktop on a wire with a VPN: speed text, shield (the label takes what is left)
         let desktop = Parts { battery: false, net_text: Some(4), vpn_label: Some(0.0), tray: Some(TRAY_CHEVRON_W) };
         // a laptop on Wi-Fi: battery, no network text
         let laptop = Parts { battery: true, net_text: None, vpn_label: None, tray: Some(TRAY_CHEVRON_W) };
-        for (name, parts) in [("desktop", desktop), ("laptop", laptop), ("worst", Parts { tray: Some(FOUR_ICONS), ..worst() })] {
-            let rung = pick_rung(parts, parts.tray, cap);
-            let w = row_width(rung.apply(parts), rung.gap);
-            assert!(w <= cap, "{name}: {w} px does not fit {cap} px");
+        for (name, parts) in [("desktop", desktop), ("laptop", laptop)] {
+            let gap = row_gap(parts, budget);
+            assert!(gap >= 6.0, "{name}: gap {gap}");
+            let w = row_width(parts, gap);
+            assert!(w <= budget, "{name}: {w} px does not fit {budget} px");
         }
     }
-
-    #[test]
-    fn four_active_icons_fit_next_to_the_ordinary_and_the_worst_status_content() {
-        let cap = block_max_w(BAR_W);
-        assert_eq!(cap, 1318.0);
-        for (name, parts) in [("calm", calm()), ("worst", worst())] {
-            // the design gap, no squeeze: every readout stays, the tray gets all it needs
-            let rung = pick_rung(parts, Some(FOUR_ICONS), cap);
-            assert_eq!(rung, LADDER[0], "{name}");
-            let room = tray_avail(rung.apply(parts), rung.gap, cap);
-            assert!(room >= FOUR_ICONS, "{name}: room {room}");
-            // the block is as wide as its content: well under the limit, over the old 560
-            let w = row_width(Parts { tray: Some(FOUR_ICONS), ..parts }, rung.gap);
-            assert!(w <= cap, "{name}: {w}");
-            assert!(w > ashd_tokens::metrics::STATUS_W - 2.0, "{name}: {w} (the point of growing the block)");
-            // the bell follows the last icon at the row's gap, like it follows the chip: the
-            // tray adds exactly one item and one gap
-            let without = row_width(parts, rung.gap);
-            assert_eq!(w - without, FOUR_ICONS + rung.gap, "{name}");
-        }
-        // and the old 560 px block could not: this is what hid every icon
-        let old_cap = ashd_tokens::metrics::STATUS_W - 2.0;
-        assert!(tray_avail(calm(), TRAY_ROW_GAP_OLD, old_cap) < FOUR_ICONS);
-        assert!(tray_avail(worst(), GAP_TIGHTEST, old_cap) < TRAY_BOX);
-    }
-
-    /// The tight gap the 560 px block used with a tray (the gap that did not fit four icons).
-    const TRAY_ROW_GAP_OLD: f32 = GAP_TIGHT;
 
     #[test]
     fn the_block_hugs_a_typical_row_and_the_tray_gets_the_rest() {
         // a desktop on a wire, no battery, no VPN, no tray: under the maximum at the full gap
-        let desktop = calm();
-        let cap = ashd_tokens::metrics::STATUS_W - 2.0; // the design's width
+        let desktop = Parts { battery: false, net_text: Some(2), vpn_label: None, tray: None };
         let w = row_width(desktop, GAP);
-        assert!(w < cap, "{w}");
-        // a laptop on Wi-Fi (battery) needs the next gap of the ladder at that width
-        assert_eq!(pick_rung(Parts { battery: true, net_text: None, ..desktop }, None, cap).gap, GAP_TIGHT);
+        assert!(w < BLOCK_MAX_W, "{w}");
+        // a laptop on Wi-Fi (battery) needs the next gap of the ladder
+        assert_eq!(row_gap(Parts { battery: true, net_text: None, ..desktop }, BLOCK_MAX_W), TRAY_ROW_GAP);
         // the bell follows the chip: no spacer item between them (chip 29 + gap + bell 26)
         let with_bell = row_width(desktop, GAP);
         let without = row_width(Parts { tray: Some(0.0), ..desktop }, GAP);
         assert_eq!(without - with_bell, GAP, "a tray adds one item and one gap, nothing else");
         // the tray's room: everything the other items leave, never negative
-        let room = tray_avail(desktop, GAP_TIGHT, cap);
+        let room = tray_avail(desktop, TRAY_ROW_GAP);
         assert!(room >= TRAY_BOX, "{room}");
         let all = Parts { battery: true, net_text: Some(4), vpn_label: Some(0.0), tray: None };
-        assert_eq!(tray_avail(all, GAP_TIGHTEST, cap), 0.0);
+        assert_eq!(tray_avail(all, 6.0), 0.0);
         // filling the room exactly lands on the maximum
         let full = Parts { tray: Some(room), ..desktop };
-        assert!((row_width(full, GAP_TIGHT) - cap).abs() < 0.01);
-    }
-
-    #[test]
-    fn the_row_gives_up_its_optional_parts_in_a_fixed_order() {
-        let parts = Parts { tray: Some(FOUR_ICONS), ..worst() };
-        // exactly as wide as each rung needs: that rung; a hair less: the next one
-        for pair in LADDER.windows(2) {
-            let (loose, tight) = (pair[0], pair[1]);
-            let w = row_width(loose.apply(parts), loose.gap);
-            assert_eq!(pick_rung(parts, parts.tray, w), loose);
-            assert_eq!(pick_rung(parts, parts.tray, w - 0.5), tight, "{loose:?} -> {tight:?}");
-            assert!(row_width(tight.apply(parts), tight.gap) < w, "each rung is narrower than the one before");
-        }
-        // the order: the gap to 8 first, then the network text, then the gap to 6
-        assert_eq!(LADDER.map(|r| (r.gap, r.net_text)), [(12.0, true), (8.0, true), (8.0, false), (6.0, false)]);
-        // nothing fits: the tightest rung (the tray's own plan then hides icons)
-        assert_eq!(pick_rung(parts, parts.tray, 100.0), LADDER[3]);
-        // the tray is not given up while a squeeze of text helps: with room for the icons only
-        // after the network text goes, the text goes and the icons stay
-        let at_rung_2 = row_width(LADDER[2].apply(parts), LADDER[2].gap);
-        let rung = pick_rung(parts, parts.tray, at_rung_2);
-        assert!(!rung.net_text && rung.gap == GAP_TIGHT);
-        // a row without the network text has nothing to give at that rung
-        let wired_off = Parts { net_text: None, ..parts };
-        assert_eq!(LADDER[2].apply(wired_off), wired_off);
+        assert!((row_width(full, TRAY_ROW_GAP) - BLOCK_MAX_W).abs() < 0.01);
     }
 
     #[test]
@@ -368,27 +261,25 @@ mod tests {
 
     #[test]
     fn roomy_rows_keep_the_design_gap_and_full_rows_tighten() {
-        let cap = ashd_tokens::metrics::STATUS_W - 2.0;
+        let budget = BLOCK_MAX_W;
         let bare = Parts { battery: false, net_text: None, vpn_label: None, tray: None };
-        assert_eq!(pick_rung(bare, None, cap).gap, GAP);
-        assert!(row_width(bare, GAP) <= cap);
-        // everything at once (laptop + wire + VPN + now-playing glyph) in the design's 560: the
-        // network text is the first thing to go, the gap goes to the floor, and the rest is the
-        // network control's to clip, never the bell
+        assert_eq!(row_gap(bare, budget), GAP);
+        assert!(row_width(bare, GAP) <= budget);
+        // a tray never gets more than TRAY_ROW_GAP between items
+        assert_eq!(row_gap(Parts { tray: Some(TRAY_CHEVRON_W), ..bare }, budget), TRAY_ROW_GAP);
+        // everything at once (laptop + wire + VPN + now-playing glyph): the gap goes to the
+        // floor and the rest is the network control's to clip, never the bell
         let all = Parts {
             battery: true,
             net_text: Some(4),
             vpn_label: Some(0.0),
             tray: Some(NOW_PLAYING_GLYPH_W + TRAY_GAP + TRAY_CHEVRON_W),
         };
-        assert_eq!(pick_rung(all, all.tray, cap), LADDER[3]);
-        assert!(row_width(LADDER[3].apply(all), GAP_TIGHTEST) > cap);
+        assert_eq!(row_gap(all, budget), 6.0);
+        assert!(row_width(all, 6.0) > budget);
         // ... and then the VPN indicator is dropped instead of drawn cut in half
-        assert!(!vpn_fits(all, cap));
-        assert!(vpn_fits(Parts { battery: false, net_text: Some(4), vpn_label: None, tray: Some(TRAY_CHEVRON_W) }, cap));
-        // on a bar with room the same row is not squeezed at all
-        assert_eq!(pick_rung(all, all.tray, block_max_w(BAR_W)), LADDER[0]);
-        assert!(vpn_fits(all, block_max_w(BAR_W)));
+        assert!(!vpn_fits(all, budget));
+        assert!(vpn_fits(Parts { battery: false, net_text: Some(4), vpn_label: None, tray: Some(TRAY_CHEVRON_W) }, budget));
         // widths are monotonic in the gap
         assert!(row_width(bare, 12.0) > row_width(bare, 8.0));
     }

@@ -25,23 +25,8 @@ pub const RAIL_FLYOUT_W: f32 = 268.0;
 
 /// Bottom bar height (Ash `bar` dock). Anchored left|right|bottom, exclusive zone = height.
 pub const BAR_H: f32 = 46.0;
-/// Status bar block at the bottom-left (clock, meters, network, volume, battery, layout, bell):
-/// the design's width, and the least room the bar keeps for it (the block hugs its content
-/// below this, the dock stays where the design puts it). Only a block that needs more (a tray
-/// with several icons) grows past it, up to [`status_max_w`].
+/// Status bar block at the bottom-left (clock, meters, network, volume, battery, layout, bell).
 pub const STATUS_W: f32 = 560.0;
-/// Bar room kept free at the right end for the workspace label, the Scroll | Canvas switch and
-/// the session button (about 330 px with a short workspace name, plus room for a long one).
-pub const BAR_END_RESERVE: f32 = 400.0;
-/// Bar room kept for the dock between the status block and the right end: the launcher and
-/// a few apps (the dock is centred on [`DOCK_CENTER_X`] and yields to the block, see
-/// `ashd-panel-dock`, so this is the least it is left with).
-pub const DOCK_RESERVE: f32 = 200.0;
-/// The widest the status block may grow on a bar `bar_w` wide: everything but the end and
-/// the dock's reserves (1320 px at 1920), never less than [`STATUS_W`].
-pub fn status_max_w(bar_w: f32) -> f32 {
-    (bar_w - BAR_END_RESERVE - DOCK_RESERVE).max(STATUS_W)
-}
 /// Dock centre x (desk-05: `left 822px; transform: translateX(-50%)`), from the left edge.
 pub const DOCK_CENTER_X: f32 = 822.0;
 /// Dock launcher button and app buttons.
@@ -163,20 +148,3 @@ pub const TOAST_CARD_W: f32 = 360.0;
 /// Keyboard focus ring: 1px outline, 2px offset.
 pub const FOCUS_RING_W: f32 = 1.0;
 pub const FOCUS_RING_OFFSET: f32 = 2.0;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_status_block_grows_with_the_bar_but_never_below_its_design_width() {
-        assert_eq!(status_max_w(1920.0), 1320.0);
-        assert_eq!(status_max_w(2560.0), 1960.0);
-        assert_eq!(status_max_w(1280.0), 680.0);
-        assert_eq!(status_max_w(1100.0), STATUS_W, "a small bar keeps the design width");
-        assert_eq!(status_max_w(0.0), STATUS_W);
-        // the dock stays clear of the block at its widest, and the end clear of the dock
-        let w = 1920.0;
-        assert_eq!(status_max_w(w) + DOCK_RESERVE + BAR_END_RESERVE, w);
-    }
-}

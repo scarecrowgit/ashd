@@ -161,8 +161,7 @@ Things only real hardware can show:
   to `"tuigreet"`.
 - `ashd.polkitAgent = "ashd"`: `pkexec true` must show the built-in dialog; the default
   stays on the third-party agent until that works.
-- Night light, DDC brightness (`ashd.brightness.ddc.enable`), Bluetooth pairing, tray icons
-  of the applications you use.
+- Night light, DDC brightness (`ashd.brightness.ddc.enable`), Bluetooth pairing.
 - Fullscreen: Super+Ctrl+F puts the window on its own workspace (an app entry in the rail)
   and back; holding the pointer at the left or bottom edge for 150 ms slides the rail or
   the bar over it. In a game that locks the pointer the edges must do nothing.

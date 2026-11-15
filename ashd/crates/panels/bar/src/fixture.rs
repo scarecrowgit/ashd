@@ -17,8 +17,8 @@ pub enum Fixture {
     /// motion harness watches the dot pop in).
     WorstRead,
     /// The opposite: the narrowest readouts (`0%`, `1.2G`, volume 50, no battery, nothing
-    /// unread), so the status block has room for tray items and the motion harness can watch
-    /// them come and go.
+    /// unread), so the status block has room for the now-playing control and the motion harness
+    /// can watch it come and go.
     Calm,
 }
 

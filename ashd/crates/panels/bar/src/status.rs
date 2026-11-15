@@ -75,7 +75,7 @@ pub struct BarPanel {
     pub ctx: PanelContext,
     pub state: BarState,
     pub(crate) bounds: BoundsStore,
-    pub(crate) tray: crate::tray::TrayBar,
+    pub(crate) np: crate::nowplaying::NowPlayingBar,
 }
 
 impl BarPanel {
@@ -137,9 +137,8 @@ impl Panel for BarPanel {
             .detach();
         }
         Self::schedule_clock(cx);
-        let tray = crate::tray::TrayBar::new(&ctx, cx);
         let bounds = BoundsStore::new(&ctx);
-        Self { ctx, state: BarState::default(), bounds, tray }
+        Self { ctx, state: BarState::default(), bounds, np: crate::nowplaying::NowPlayingBar::new() }
     }
 }
 
@@ -265,31 +264,32 @@ impl Render for BarPanel {
         // ── how the row is laid out ──
         // The block hugs its content (at most `STATUS_W`): the gap is the widest of the
         // ladder at which the fixed parts fit, a VPN shield that cannot fit even at the
-        // tightest gap is left out, and the tray gets what the other items leave.
+        // tightest gap is left out, and the now-playing control gets what the other items
+        // leave.
         let net_chars = net_text.as_ref().map(|s| s.chars().count());
         let has_battery = sys.battery.is_some();
-        let tray_present = self.tray_present(cx);
-        if !tray_present {
-            self.tray.animating = false;
+        let media_present = self.media_present(cx);
+        if !media_present {
+            self.np.animating = false;
         }
         let base = geom::Parts {
             battery: has_battery,
             net_text: net_chars,
             vpn_label: None,
-            tray: tray_present.then_some(geom::TRAY_CHEVRON_W),
+            media: media_present.then_some(geom::NOW_PLAYING_BOX),
         };
         let vpn = vpn.filter(|_| geom::vpn_fits(base, geom::BLOCK_MAX_W));
         let has_vpn = vpn.is_some();
         let parts = geom::Parts { vpn_label: has_vpn.then_some(0.0), ..base };
         let row_gap = geom::row_gap(parts, geom::BLOCK_MAX_W);
-        // ── tray (nothing at all while empty) ──
-        let tray_room = geom::tray_avail(parts, row_gap);
-        // The VPN label takes what the tray leaves; with less than ~3 characters of room the
-        // shield stands alone instead of next to a lone ellipsis.
-        let label_room = (tray_room - if tray_present { self.tray_area_width(tray_room, cx) } else { 0.0 }).max(0.0);
+        // ── now playing (nothing at all without a player) ──
+        let media_room = geom::media_avail(parts, row_gap);
+        // The VPN label takes what the control leaves; with less than ~3 characters of room
+        // the shield stands alone instead of next to a lone ellipsis.
+        let label_room = (media_room - self.media_width(media_room, cx)).max(0.0);
         let vpn_label_w = geom::vpn_label_width(label_room);
-        let tray = if tray_present { self.tray_section(&t, tray_room, cx) } else { None };
-        if self.tray.animating {
+        let media = if media_present { self.media_section(&t, media_room, cx) } else { None };
+        if self.np.animating {
             window.request_animation_frame();
         }
         let net_el = div()
@@ -475,9 +475,9 @@ impl Render for BarPanel {
             .children(battery)
             .when(has_chip, |d| d.child(sep(&t)))
             .children(chip)
-            // the bell follows the chip (or the tray) at the row's gap; the block ends
-            // one gap after it
-            .children(tray)
+            // the bell follows the chip (or the now-playing control) at the row's gap; the
+            // block ends one gap after it
+            .children(media)
             .child(bell)
     }
 }

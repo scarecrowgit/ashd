@@ -105,7 +105,7 @@ Does every surface really move? A nested session with a private bus; the shell r
 and, for the second batch only (the shell restarts for it), `ASHD_BAR_FIXTURE=calm` (frozen,
 narrow bar readouts: a region of the bar only changes when a scenario changes it) and
 `ASHD_NET_MOCK=vpn`, unless `--env` says otherwise. It builds the two
-mocks `mock_tray` / `mock_player` (examples of `ashd-svc-tray` / `ashd-svc-mpris`) too.
+mock `mock_player` (an example of `ashd-svc-mpris`) too.
 
 First batch, per scenario (launcher, quick-settings, calendar, session, notifications,
 clipboard, cheatsheet, theme-pick, scratchpad, canvas (the Scroll/Canvas toggle); `--only
@@ -130,7 +130,7 @@ Second batch (shell crates; each judges a *region* of the screenshot, same in-be
 
 | `--only` | what |
 |---|---|
-| `bar` | tray items arrive / leave (`mock_tray`), now-playing fades in / out (`mock_player`), the unread dot pops in and shrinks away (`notify-send`, `CloseNotification`; fixture `calm` has no forced dot) |
+| `bar` | now-playing fades in / out (`mock_player`), the unread dot pops in and shrinks away (`notify-send`, `CloseNotification`; fixture `calm` has no forced dot) |
 | `launcher-ui` | the selection plate glides to the hovered row and back, the mode chip swaps (click on it), an inline `>` command's output enters (`wlrctl keyboard type`), closing the card while `sleep` runs still animates and leaves the shell alive and the process cleaned up |
 | `osd` | fade in, fade out, the volume to brightness cross-fade, two requests 300 ms apart settle to nothing |
 | `mode` | with a `kitty` window: Scroll to Canvas (strip header leaves, minimap card shows around the switch and is hidden when idle), a settled Canvas desktop draws no frames, the minimap card collapses into its chip and expands again, back to Scroll |

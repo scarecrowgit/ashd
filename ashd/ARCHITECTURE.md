@@ -68,7 +68,7 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 | `crates/ashd-shell` | ashd-shell | `main.rs` registers 28 panels; `examples/spike.rs` (M0 gate) |
 | `crates/ashd-cli` | ashd-cli (bin `ashd`) | clap CLI (§7) |
 | `crates/services/<x>` | ashd-svc-<x> | §10 |
-| `crates/panels/<x>` | ashd-panel-<x> | rail, bar (+ tray, now-playing), dock, launcher, toasts, osd, quick_settings, session, scratchpad, strip_header, canvas_hud, minimap, calendar, media, clipboard, cheatsheet, notification_center, screenshot, polkit_dialog, battery, theme_switcher |
+| `crates/panels/<x>` | ashd-panel-<x> | rail, bar (+ now-playing), dock, launcher, toasts, osd, quick_settings, session, scratchpad, strip_header, canvas_hud, minimap, calendar, media, clipboard, cheatsheet, notification_center, screenshot, polkit_dialog, battery, theme_switcher |
 | `crates/ashd-gfx`, `ashd-lockui`, `ashd-lock`, `ashd-greeter` | | lock screen and greetd greeter (no GPUI: ext-session-lock surfaces cannot be GPUI windows) |
 | `vendor/niri-ipc` | niri-ipc | vendored copy of the fork's IPC crate (§9) |
 | `xtask` | xtask | the test harness (§13) |
@@ -327,7 +327,6 @@ counters in the state (`lock_seq`, `last_event.seq`). Unavailability is state
 | nightlight | enabled, temperature, mode | `toggle`, `set_temperature`, `set_mode` |
 | brightness (backlight / DDC) | displays | `set`, `step` |
 | polkit (built-in agent) | `pending` request (phase, identities), queue | `respond_to`, `cancel_request`, `select_identity_for`, `retry` |
-| tray (StatusNotifierWatcher + dbusmenu) | `items`, open `menu` | activate, scroll, menus |
 | upower | doc-only stub (battery comes from sysinfo) | |
 
 `LocalNotification { app_name, summary, body, icon /* theme name, path or "ashd:<glyph>" */,
@@ -392,7 +391,7 @@ display's panels; first `Some` wins; nothing → `Error("no panel handles `x` ye
 
 ```rust
 pub struct Services { niri, sysinfo, audio, apps, notifications, logind, clipboard, mpris, idle, nightlight,
-                      brightness, polkit, tray, network, bluetooth: Service<State, Handle> }   // Service { state: Entity<S>, handle: H }
+                      brightness, polkit, network, bluetooth: Service<State, Handle> }   // Service { state: Entity<S>, handle: H }
 impl ShellHandle {
     // deferred to the end of the effect cycle (safe inside your own update, GPUI-NOTES G3):
     open_modal(PanelId, Option<ModalAnchor>, cx); open_modal_on(PanelId, DisplayId, Option<ModalAnchor>, cx);
@@ -432,8 +431,8 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   (1.0 / 700); on hide it keeps the surface until the spring is done, with no exclusive zone (windows
   re-flow at once) and no input; showing again reverses the spring.
 
-- **Passive** (toasts, OSD, rail flyout, strip header, canvas HUD, minimap, screenshot HUD,
-  tray tooltip): each passive panel draws over the whole output; pointer input only inside
+- **Passive** (toasts, OSD, rail flyout, strip header, canvas HUD, minimap, screenshot HUD):
+  each passive panel draws over the whole output; pointer input only inside
   `hit_area(..)`s (union applied every frame with `set_input_region`), click-through
   elsewhere. The surface exists while any passive panel of the display is live; call
   `refresh_overlays` when that flips outside an IPC request. Both overlays are on the Overlay
@@ -463,21 +462,21 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
 ### Status area (bar)
 
 clock │ cpu, mem │ network + volume (opens quick settings; VPN name capped at
-`VPN_LABEL_MAX`) · battery │ layout chip · [tray area] · bell. Numeric readouts (cpu, mem,
+`VPN_LABEL_MAX`) · battery │ layout chip · [now-playing control] · bell. Numeric readouts (cpu, mem,
 volume, battery) sit in right-aligned slots as wide as their widest value (`geom::slot_w`), so
 a digit change never moves a neighbour; `geom::row_width` / `row_gap` pick the widest gap at
 which the row fits the block's maximum (`geom::BLOCK_MAX_W`; the network control clips, a VPN
 shield that cannot fit is left out). The block is as wide as its content (the slots are fixed,
-so it changes only when an indicator appears or goes: VPN, tray, battery); the bell follows the
-layout chip (or the tray) at the row's gap and the block's border is that same gap behind it.
+so it changes only when an indicator appears or goes: VPN, now-playing, battery); the bell follows the
+layout chip (or the now-playing control) at the row's gap and the block's border is that same gap behind it.
 `ASHD_BAR_FIXTURE=worst|worst-desktop|worst-read|calm` (nested session only; `worst-read` leaves the unread dot to real notifications, `calm` shows the narrowest readouts) forces the widest value of every
 readout for screenshots. The layout chip is the only keyboard-layout
-indicator (the OSD has no layout popup). The tray area (as wide as what it draws; the bar computes its room
-with `geom::tray_avail`) holds the now-playing control (only while MPRIS has an active player: music glyph +
+indicator (the OSD has no layout popup). There is no system tray: the shell owns no
+`org.kde.StatusNotifierWatcher` or host name, so applications see no tray and keep their windows
+instead of hiding them "to the tray". The now-playing control (only while MPRIS has an active player: music glyph +
 title, accent while playing; click → `Request::Media` anchored there, middle click
-play/pause, wheel next/previous) followed by the tray icons; one width budget
-(`tray::plan_row`): the title shrinks, then disappears, before tray icons move behind the
-chevron.
+play/pause, wheel next/previous) takes what the rest of the row leaves (`geom::media_avail`,
+`nowplaying::fit`): the title shrinks, then disappears, down to the glyph.
 
 ## 12. Lock stack (no GPUI)
 

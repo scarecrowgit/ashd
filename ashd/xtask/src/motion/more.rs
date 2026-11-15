@@ -30,7 +30,7 @@ const BIG: (usize, usize) = (2, 150);
 const ONE: (usize, usize) = (1, 150);
 /// A dot of 6 px: a handful of pixels is a frame.
 const SMALL: (usize, usize) = (1, 12);
-/// Icon-sized changes (a tray icon, the chevron, the now-playing glyph): two frames of a dozen pixels.
+/// Icon-sized changes (the now-playing glyph): two frames of a dozen pixels.
 const TWO_SMALL: (usize, usize) = (2, 12);
 
 /// The status block of the bar without the clock (whose minute ticks).
@@ -152,21 +152,10 @@ fn say(child: &mut Child, line: &str) -> Result<()> {
     Ok(())
 }
 
-/// Tray items, now-playing and the unread dot come and go in the bar's status block.
+/// Now-playing and the unread dot come and go in the bar's status block.
 pub(super) fn bar_items(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== bar items ==");
     let before = run.settled(&run.path("bar-items", "before", 0), settle)?;
-
-    if let Some(bin) = example(run, "mock_tray") {
-        let mut child = spawn_mock(run, &bin)?;
-        let (with, _) = step(run, table, settle, "bar", "tray items arrive", STATUS, &before, TWO_SMALL, &mut |_| Ok(()))?;
-        say(&mut child, "quit")?;
-        let (gone, _) = step(run, table, settle, "bar", "tray items leave", STATUS, &with, TWO_SMALL, &mut |_| Ok(()))?;
-        let _ = child.wait();
-        restored(table, "bar: the status block returns to the start after the tray items left", &before, &gone, STATUS);
-    } else {
-        println!("  (skipped: the mock_tray example is not built)");
-    }
 
     if let Some(bin) = example(run, "mock_player") {
         let mut child = spawn_mock(run, &bin)?;

@@ -89,9 +89,6 @@ fn main() -> anyhow::Result<()> {
             .register::<ashd_panel_polkit_dialog::PolkitDialogPanel>()
             .register::<ashd_panel_battery::BatteryPanel>()
             .register::<ashd_panel_theme_switcher::ThemeSwitcherPanel>()
-            .register::<ashd_panel_rail::RailRenamePanel>()
-            .register::<ashd_panel_bar::TrayMenuPanel>()
-            .register::<ashd_panel_bar::TrayOverflowPanel>()
-            .register::<ashd_panel_bar::TrayTooltipPanel>();
+            .register::<ashd_panel_rail::RailRenamePanel>();
     })
 }

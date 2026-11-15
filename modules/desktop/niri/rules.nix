@@ -39,7 +39,7 @@ let
 
     debug {
         // Discord, Telegram and friends request focus with fresh xdg-activation tokens
-        // whose serial is invalid; honour them so tray icons and notifications focus.
+        // whose serial is invalid; honour them so notification clicks focus.
         honor-xdg-activation-with-invalid-serial
     }
   '';

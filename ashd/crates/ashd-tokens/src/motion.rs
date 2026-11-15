@@ -46,8 +46,7 @@ pub mod timing {
     pub const MODAL_IN: u64 = 140;
     /// ... and leaving: out-quad.
     pub const MODAL_OUT: u64 = 100;
-    /// A popup growing out of the bar (quick settings, calendar, media, session, tray
-    /// menu): the rail-submenu timings, 120 in / 100 out.
+    /// A popup growing out of the bar (quick settings, calendar, media, session): the rail-submenu timings, 120 in / 100 out.
     pub const POPUP_IN: u64 = SUBMENU_IN;
     pub const POPUP_OUT: u64 = SUBMENU_OUT;
     /// Distance (px) a popup travels while it appears or leaves (the flyout's 4 px).

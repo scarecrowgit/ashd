@@ -392,7 +392,6 @@ dependencies = [
  "ashd-svc-mpris",
  "ashd-svc-network",
  "ashd-svc-sysinfo",
- "ashd-svc-tray",
  "ashd-tokens",
  "ashd-ui",
  "chrono",
@@ -775,7 +774,6 @@ dependencies = [
  "ashd-svc-notifications",
  "ashd-svc-polkit",
  "ashd-svc-sysinfo",
- "ashd-svc-tray",
  "ashd-tokens",
  "ashd-ui",
  "async-channel",
@@ -982,25 +980,6 @@ dependencies = [
  "smol",
  "sysinfo",
  "tracing",
-]
-
-[[package]]
-name = "ashd-svc-tray"
-version = "0.1.0"
-dependencies = [
- "ashd-svc-apps",
- "async-channel",
- "freedesktop-icons",
- "futures-lite",
- "image",
- "rustix",
- "serde",
- "smol",
- "tempfile",
- "tracing",
- "walkdir",
- "zbus 5.19.0",
- "zvariant",
 ]
 
 [[package]]

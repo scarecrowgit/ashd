@@ -39,7 +39,6 @@ pub struct Services {
     pub nightlight: Service<ashd_svc_nightlight::NightlightState, ashd_svc_nightlight::Handle>,
     pub brightness: Service<ashd_svc_brightness::BrightnessState, ashd_svc_brightness::Handle>,
     pub polkit: Service<ashd_svc_polkit::PolkitState, ashd_svc_polkit::Handle>,
-    pub tray: Service<ashd_svc_tray::TrayState, ashd_svc_tray::Handle>,
     pub network: Service<ashd_svc_network::NetworkState, ashd_svc_network::Handle>,
     pub bluetooth: Service<ashd_svc_bluetooth::BluetoothState, ashd_svc_bluetooth::Handle>,
 }

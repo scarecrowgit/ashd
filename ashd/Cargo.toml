@@ -35,7 +35,6 @@ members = [
     "crates/services/nightlight",
     "crates/services/brightness",
     "crates/services/polkit",
-    "crates/services/tray",
     # panels (GPUI)
     "crates/panels/rail",
     "crates/panels/bar",
@@ -107,7 +106,6 @@ ashd-svc-idle = { path = "crates/services/idle" }
 ashd-svc-nightlight = { path = "crates/services/nightlight" }
 ashd-svc-brightness = { path = "crates/services/brightness" }
 ashd-svc-polkit = { path = "crates/services/polkit" }
-ashd-svc-tray = { path = "crates/services/tray" }
 ashd-panel-rail = { path = "crates/panels/rail" }
 ashd-panel-bar = { path = "crates/panels/bar" }
 ashd-panel-dock = { path = "crates/panels/dock" }
@@ -168,7 +166,6 @@ bitflags = "2.9"
 unicode-segmentation = "1.12"
 rust-embed = { version = "8.7", features = ["include-exclude"] }
 tempfile = "3.20"
-walkdir = "2.5"
 ignore = "0.4"
 
 # ── D-Bus / system services ───────────────────────────────────────────────────

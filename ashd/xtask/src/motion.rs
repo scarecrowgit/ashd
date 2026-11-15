@@ -292,13 +292,18 @@ fn pointer_to(run: &Run<'_>, x: i32, y: i32) -> Result<()> {
     Ok(())
 }
 
+/// x of the do-not-disturb toggle: the notification centre grows from the bell, which sits at the
+/// end of the status block; with the `worst` fixture (this batch) the block keeps the design gap
+/// of 12 px (it grew past the old 560 px limit when the tray got room), the bell is at x ~ 640.
+const TOGGLE_X: i32 = 609;
+
 /// A switch flips: the do-not-disturb toggle of the notification centre (knob, track and
 /// border glide for 120 ms).
 fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== toggle ==");
     let wlrctl = util::resolve_tool("WLRCTL", "wlrctl", "wlrctl")?;
     let click = |run: &Run<'_>| -> Result<()> {
-        pointer_to(run, 497, 826)?;
+        pointer_to(run, TOGGLE_X, 826)?;
         let mut cmd = run.h.session.command(&wlrctl);
         cmd.args(["pointer", "click", "left"]);
         let c = util::run_captured(cmd, Duration::from_secs(10))?;
@@ -309,7 +314,7 @@ fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> 
     };
     pointer_to(run, 1000, 300)?;
     let _ = run.h.ashd(&["notifications", "--open"])?;
-    let crop = |f: &RgbaImage| image::imageops::crop_imm(f, 465, 808, 64, 36).to_image();
+    let crop = |f: &RgbaImage| image::imageops::crop_imm(f, TOGGLE_X as u32 - 32, 808, 64, 36).to_image();
     let before = crop(&run.settled(&run.path("toggle", "off", 0), settle)?);
     click(run)?;
     let mut frames = Vec::new();

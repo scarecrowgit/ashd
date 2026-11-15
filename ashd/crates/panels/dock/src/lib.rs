@@ -4,8 +4,9 @@
 //!
 //! App button 34×34, 18px icon (`App::icon_path`, else a stroke glyph). The apps of the
 //! det-15 table (`ashd_shell_core::apps::DOCK_GLYPHS`: nine app glyphs and fm) draw their
-//! glyph instead, 19px in `currentColor`. States: idle
-//! (fg-muted glyph, no indicator), running (4×2 fg-muted indicator), focused (surface-2
+//! glyph instead, 19px in `fg` whatever the state (det-15 "In the dock": only the indicator
+//! and the plate tell the state). Other apps' states: idle
+//! (fg-muted glyph / 55 % icon, no indicator), running (4×2 fg-muted indicator), focused (surface-2
 //! background, 14×2 accent indicator, 160 ms standard transition), hover (surface-2).
 //! Click: focus the app's most recent window, or launch it. Middle click: new instance.
 //! Wheel: cycle the app's windows. Centred on `DOCK_CENTER_X` of the output.
@@ -317,11 +318,12 @@ impl Render for DockPanel {
             let running = !item.windows.is_empty();
             let generation = self.state.indicator.get(&item.key).map(|e| e.1).unwrap_or(0);
             let glyph = app_glyph(item.app.as_ref(), &item.app_id);
+            // the generic fallback glyph keeps dimming when idle; the det-15 glyphs never do
             let tint = if running { fg } else { muted };
             // The det-15 glyph for the apps of the table (any colour icon is ignored), else
             // the application's own icon, else the generic stroke glyph.
             let icon_el = match (dock_glyph(item.app.as_ref(), &item.app_id, &item.key), item.app.as_ref().and_then(|a| a.icon_path.clone())) {
-                (Some(g), _) => icon(g, geom::GLYPH).text_color(tint).into_any_element(),
+                (Some(g), _) => icon(g, geom::GLYPH).text_color(fg).into_any_element(),
                 (None, Some(path)) => img(path)
                     .size(px(metrics::icon_size::DOCK))
                     .flex_none()

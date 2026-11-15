@@ -10,7 +10,7 @@
 //! row (a run of blobs one button pitch apart), then per button
 //! - matched: every pixel of the glyph box lies on the line background -> state colour (the
 //!   glyph is monochrome, anti-aliased only against its own background), the brightest pixel
-//!   reaches that colour (fg when running, fg-muted when idle), the plate behind it is
+//!   reaches fg (det-15 draws every glyph in fg; the state is the indicator and the plate), the plate behind it is
 //!   surface-2 when focused;
 //! - unmatched: the box has colours that are on no such line (the application's icon).
 
@@ -169,8 +169,8 @@ pub fn box_stats(img: &RgbaImage, cx: i32, cy: i32, plate: [u8; 3], tint: [u8; 3
 pub fn check_dock(img: &RgbaImage, lay: &Layout, t: &Tokens, ex: &Expect) -> Report {
     let mut r = Report::default();
     let c = &t.colors;
-    let (bg, surface, surface_2, line, frame, fg, muted) =
-        (rgb(c.bg), rgb(c.surface), rgb(c.surface_2), rgb(c.line), rgb(c.frame), rgb(c.fg), rgb(c.fg_muted));
+    let (bg, surface, surface_2, line, frame, fg, _) =
+        (rgb(c.bg), rgb(c.surface), rgb(c.surface_2), rgb(c.line), rgb(c.frame), rgb(c.fg), 0);
     let cy = lay.bar.y + lay.bar.h / 2;
     let found = button_centres(&blobs(img, cy - 11, cy + 12, &[bg, surface, surface_2, line, frame]), PINS.len(), pitch(t));
     let Some(centres) = found else {
@@ -183,7 +183,7 @@ pub fn check_dock(img: &RgbaImage, lay: &Layout, t: &Tokens, ex: &Expect) -> Rep
         let focused = ex.focused == Some(i);
         let plate_want = if focused { surface_2 } else { surface };
         let plate = px(img, cx - 15, cy).unwrap_or([0, 0, 0]);
-        let tint = if running { fg } else { muted };
+        let tint = fg;
         let state = if focused { "focused" } else if running { "running" } else { "idle" };
         let name = format!("dock: {} ({state})", pin.id);
         let plate_ok = plate == plate_want;
@@ -193,7 +193,7 @@ pub fn check_dock(img: &RgbaImage, lay: &Layout, t: &Tokens, ex: &Expect) -> Rep
             let tint_ok = (0.75..=1.04).contains(&s.tmax);
             let ok = plate_ok && s.ink >= 25 && s.resid <= 3 && tint_ok;
             r.push(
-                format!("{name}: monochrome glyph in {}", if running { "fg" } else { "fg-muted" }),
+                format!("{name}: monochrome glyph in fg"),
                 ok,
                 format!("plate {}, >= 25 px on the line to {}, brightest 0.75..1.04, off-line <= 3", hex(plate_want), hex(tint)),
                 format!("plate {}, {} px, brightest {:.2}, off-line {}", hex(plate), s.ink, s.tmax, s.resid),
@@ -262,7 +262,7 @@ mod tests {
     fn glyphs_and_colour_icons_are_told_apart_in_every_theme() {
         for theme in ThemeName::ALL {
             let t = ashd_tokens::tokens(theme);
-            let tint = |_, running| if running { rgb(t.colors.fg) } else { rgb(t.colors.fg_muted) };
+            let tint = |_, _| rgb(t.colors.fg);
             for ex in [Expect::IDLE, Expect::STATES] {
                 let (img, lay) = synth(theme, &ex, 0.6, tint);
                 let r = check_dock(&img, &lay, t, &ex);
@@ -281,28 +281,31 @@ mod tests {
         let (img, lay) = synth(theme, &Expect::STATES, 0.6, |_, _| muted);
         let f = failed(&check_dock(&img, &lay, t, &Expect::STATES));
         assert!(f.iter().any(|m| m.contains("kitty (focused)")) && f.iter().any(|m| m.contains("zen-twilight (running)")), "{f:?}");
-        // idle apps drawn in fg
-        let (img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| fg);
+        // idle apps drawn muted (dimmed) are wrong too: every glyph is fg
+        let (img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| muted);
         let f = failed(&check_dock(&img, &lay, t, &Expect::IDLE));
         assert!(f.iter().any(|m| m.contains("obsidian (idle)")), "{f:?}");
+        // ... and fg passes in every state
+        let (img, lay) = synth(theme, &Expect::STATES, 0.6, |_, _| fg);
+        assert!(failed(&check_dock(&img, &lay, t, &Expect::STATES)).is_empty());
         // a colour icon where a glyph belongs
-        let (mut img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| muted);
+        let (mut img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| fg);
         let cy = lay.bar.y + lay.bar.h / 2;
         img.put_pixel(700 + 4 * 38 + 3, (cy + 2) as u32, Rgba([230, 40, 40, 255]));
         let f = failed(&check_dock(&img, &lay, t, &Expect::IDLE));
         assert!(f.iter().any(|m| m.contains("thunderbird")), "{f:?}");
         // the glyph where the colour icon belongs: the gimp button turned monochrome
-        let (mut img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| muted);
+        let (mut img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| fg);
         let cx = 700 + 10 * 38;
         for y in cy - 8..cy + 8 {
             for x in cx - 8..cx + 8 {
-                img.put_pixel(x as u32, y as u32, Rgba([muted[0], muted[1], muted[2], 255]));
+                img.put_pixel(x as u32, y as u32, Rgba([fg[0], fg[1], fg[2], 255]));
             }
         }
         let f = failed(&check_dock(&img, &lay, t, &Expect::IDLE));
         assert!(f.iter().any(|m| m.contains("gimp")), "{f:?}");
         // no dock at all
-        let (img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| muted);
+        let (img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| fg);
         let blank = RgbaImage::from_pixel(img.width(), img.height(), Rgba([0x16, 0x16, 0x15, 255]));
         assert!(!failed(&check_dock(&blank, &lay, t, &Expect::IDLE)).is_empty());
     }

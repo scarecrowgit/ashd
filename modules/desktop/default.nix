@@ -31,7 +31,10 @@ in
     theme = mkOption {
       type = types.enum [ "ash" "ink" "midnight" "moss" "dusk" ];
       default = "ash";
-      description = "Colour theme; written to /etc/ashd/theme for `ashd theme apply`.";
+      description = ''
+        Colour theme; written to /etc/ashd/theme for `ashd theme apply`. Also the initial
+        cursor theme (`ashd-<theme>`) unless `ashd.cursor.name` is set.
+      '';
     };
 
     shell = {
@@ -115,14 +118,36 @@ in
 
     cursor = {
       name = mkOption {
-        type = types.str;
-        default = "Bibata-Modern-Ice";
-        description = "XCursor theme name (package: bibata-cursors).";
+        type = types.nullOr types.str;
+        default = null;
+        example = "Bibata-Modern-Ice";
+        description = ''
+          XCursor theme name. `null` (the default) follows the colour theme: the cursor is
+          `ashd-<theme>` (`ashd-ash`, `ashd-ink`, ... from the ashd-cursors package), the
+          initial one is `ashd.theme`'s, and `ashd theme set <name>` / the theme switcher
+          change it together with the colours (niri's `cursor { xcursor-theme }` in the
+          generated fragment, and the GTK `cursor-theme` setting of running apps).
+          A name set here is used as it is and no theme switch touches it; install the
+          package that provides it with `ashd.cursor.package`.
+        '';
+      };
+      package = mkOption {
+        type = types.package;
+        default = pkgs.ashd-cursors;
+        defaultText = lib.literalExpression "pkgs.ashd-cursors";
+        description = "The package that provides the cursor theme (all five ashd-* themes by default).";
       };
       size = mkOption {
         type = types.int;
         default = 24;
         description = "XCursor size.";
+      };
+      resolvedName = mkOption {
+        type = types.str;
+        readOnly = true;
+        internal = true;
+        default = if config.ashd.cursor.name == null then "ashd-${config.ashd.theme}" else config.ashd.cursor.name;
+        description = "The cursor theme the static configuration uses: `name`, or `ashd-<theme>` when `name` is null.";
       };
     };
 

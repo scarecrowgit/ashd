@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation=".9"/>
+      <feOffset dy=".9" result="b"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".35"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="8" y="14" width="16" height="13.5" rx="4.5" fill="#0B0B0A" stroke="#0B0B0A" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="8.6" y="8.4" width="3.4" height="9" rx="1.7" fill="#0B0B0A" stroke="#0B0B0A" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="12.4" y="6.6" width="3.4" height="10" rx="1.7" fill="#0B0B0A" stroke="#0B0B0A" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="16.2" y="7" width="3.4" height="10" rx="1.7" fill="#0B0B0A" stroke="#0B0B0A" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="20" y="9" width="3.4" height="8.5" rx="1.7" fill="#0B0B0A" stroke="#0B0B0A" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="4.2" y="16" width="7" height="4.4" rx="2.2" fill="#0B0B0A" stroke="#0B0B0A" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="8" y="14" width="16" height="13.5" rx="4.5" fill="#EBE9E5"/>
+    <rect x="8.6" y="8.4" width="3.4" height="9" rx="1.7" fill="#EBE9E5"/>
+    <rect x="12.4" y="6.6" width="3.4" height="10" rx="1.7" fill="#EBE9E5"/>
+    <rect x="16.2" y="7" width="3.4" height="10" rx="1.7" fill="#EBE9E5"/>
+    <rect x="20" y="9" width="3.4" height="8.5" rx="1.7" fill="#EBE9E5"/>
+    <rect x="4.2" y="16" width="7" height="4.4" rx="2.2" fill="#EBE9E5"/>
+  </g>
+</svg>

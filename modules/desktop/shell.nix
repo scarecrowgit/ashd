@@ -47,6 +47,10 @@ in
       security.polkit.enable = true;
 
       environment.etc."ashd/theme".text = cfg.theme + "\n";
+      # What `ashd theme apply` does with the cursor: "follow" = `ashd-<theme>` in the generated
+      # niri fragment and the GTK cursor-theme setting; any other content is the name set in
+      # ashd.cursor.name, which the theme switch leaves alone.
+      environment.etc."ashd/cursor".text = (if cfg.cursor.name == null then "follow" else cfg.cursor.name) + "\n";
     }
 
     (lib.mkIf cfg.shell.enable {

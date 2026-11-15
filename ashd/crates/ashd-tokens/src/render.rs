@@ -9,9 +9,9 @@
 //! | [`starship`] | `[palettes.ashd]` table | tests (TOML shape) |
 //! | [`nvim_lua`] | `dofile(..).apply()` | `luac`/nvim in the dev environment, tests (balanced) |
 //! | [`gtk_css`] | `@import` from gtk.css (adw-gtk3, libadwaita) | tests (declaration shape) |
-//! | [`niri_kdl`] | `include` in niri's config | `niri validate` (ignored test, `NIRI_BIN`) |
+//! | [`niri_kdl`] (+ [`niri_cursor_kdl`]) | `include` in niri's config | `niri validate` (ignored test, `NIRI_BIN`) |
 
-use crate::{Colors, LayoutVariant, Rgba, Tokens, WindowMode, metrics};
+use crate::{Colors, LayoutVariant, Rgba, ThemeName, Tokens, WindowMode, metrics};
 
 /// One generated theme file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -570,6 +570,20 @@ window-rule {{
     s
 }
 
+/// Xcursor theme of a colour theme: `ashd-<theme>` (package `ashd-cursors`).
+pub fn cursor_theme_name(name: ThemeName) -> String {
+    format!("ashd-{name}")
+}
+
+/// The cursor part of the niri fragment, appended to [`niri_kdl`] when the NixOS config lets the
+/// cursor follow the theme (`ashd.cursor.name = null`, [`crate::state::cursor_follows_theme`]).
+/// niri merges `cursor` sections field by field (niri-config `Cursor::merge_with`), so this
+/// replaces only `xcursor-theme` of the static block (size, hide-when-typing and
+/// hide-after-inactive-ms stay), and `LoadConfigFile` makes niri reload the theme.
+pub fn niri_cursor_kdl(name: ThemeName) -> String {
+    format!("\ncursor {{\n    xcursor-theme \"{}\"\n}}\n", cursor_theme_name(name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -940,7 +954,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for name in ThemeName::ALL {
             let path = dir.path().join(format!("{name}.kdl"));
-            std::fs::write(&path, niri_kdl(tokens(name))).unwrap();
+            std::fs::write(&path, niri_kdl(tokens(name)) + &niri_cursor_kdl(name)).unwrap();
             let out = std::process::Command::new(&bin)
                 .args(["validate", "-c"])
                 .arg(&path)

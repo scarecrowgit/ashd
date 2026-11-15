@@ -225,7 +225,17 @@ theme switcher: `ashd_theme::apply(name, &ApplyTo, reload)` =
    switcher's "apply to" checkboxes in `<state>/apply-to.json`, all on by default);
    unchecked consumers keep their previous files;
 3. reload niri (`LoadConfigFile`) and kitty (`SIGUSR1` to the user's kitty processes, only if
-   kitty is selected) — **skipped when `ASHD_NO_RELOAD` or `ASHD_FAKE_POWER` is set**.
+   kitty is selected), and set the GTK cursor theme of running apps (`dconf write
+   /org/gnome/desktop/interface/cursor-theme 'ashd-<theme>'`, only if GTK apps are selected, the
+   cursor follows the theme and a session bus exists) — **skipped when `ASHD_NO_RELOAD` or
+   `ASHD_FAKE_POWER` is set**.
+
+The cursor follows the theme when `<etc>/cursor` (`/etc/ashd/cursor`, written from
+`ashd.cursor.name`) says `follow`: then `niri.kdl` ends in `cursor { xcursor-theme
+"ashd-<theme>" }` (niri merges `cursor` field by field; size and `hide-when-typing` stay with the
+static block) and the dconf key above is written. Any other content is a cursor theme the user
+chose, which a theme switch never touches; without the file nothing about the cursor is touched.
+The themes are the `ashd-cursors` package (`packages/ashd-cursors`).
 
 `ashd_theme::set(name, reload)` uses the persisted selection; `reapply_current(reload)` is
 `ashd theme apply`. The shell part (crossfade) is the caller's: `ashd_ui::set_theme` in the
@@ -240,7 +250,7 @@ shell, `Request::Theme(Set)` from the CLI. `<state>` = `$ASHD_STATE_DIR`, else
 | `generated/starship.toml` | starship | `STARSHIP_CONFIG=~/.local/state/ashd/generated/starship.toml` (= `/etc/ashd/starship-base.toml` + `palette = "ashd"` + the table) |
 | `generated/nvim.lua` | nvim | `dofile(vim.fn.expand("~/.local/state/ashd/generated/nvim.lua")).apply()` |
 | `generated/gtk.css` | GTK 3/4 | `@import url("file://…/generated/gtk.css");` in `gtk-3.0/gtk.css`, `gtk-4.0/gtk.css` |
-| `generated/niri.kdl` | niri | `include "~/.local/state/ashd/generated/niri.kdl"` (focus ring, gaps, radius, canvas look) |
+| `generated/niri.kdl` | niri | `include "~/.local/state/ashd/generated/niri.kdl"` (focus ring, gaps, radius, canvas look, the cursor theme) |
 | `apply-to.json` | ashd-theme | — |
 | (fm) | fm | use **`ashd fm`** as the file-manager command (it passes `--theme`) |
 

@@ -27,7 +27,21 @@ subcommand of `ashd` or `cargo xtask`.
 nix build .#niri      # the compositor fork at the revision pinned in flake.lock
 nix build .#ashd      # bin/{ashd,ashd-shell,ashd-lock,ashd-greeter} + shell completions
 nix build .#fm        # the file manager (github:scarecrowgit/fm)
+nix build .#ashd-cursors   # share/icons/ashd-{ash,ink,midnight,moss,dusk}: the 27 cursors of the design board
 ```
+
+`.#ashd-cursors` is small (rsvg-convert + xcursorgen, a few seconds, no network) and is the one
+package to build on a machine short of disk. `packages/ashd-cursors/svg/` holds the shapes in the
+Ash colours (extracted from `docs/design/pages/det-16-cursors-hover-to-try.html` by
+`tools/extract-board.py`, which also re-checks them and the hotspots against the board),
+`manifest.json` the hotspots (in the board's 32 px grid, scaled and rounded per size), the legacy
+X11 and hash alias names, the 12-frame / 50 ms spinner timing and the colours of the five themes.
+`build.py` recolours, rasterises at 24/32/48/64 px and runs `xcursorgen`; `check.py` parses the
+Xcursor files back (sizes, hotspots, frames and delays, aliases, accent only where the shapes use
+it) and runs as the package's install check. `tools/contact-sheet.py <out> <dir>` draws a sheet per
+theme from the built files. The cursor follows the colour theme: `ashd.cursor.name = null` (the
+default) means `ashd-<theme>`, and `ashd theme set` rewrites niri's `cursor { xcursor-theme }` and
+the GTK `cursor-theme` (ARCHITECTURE.md §8); setting a name pins it.
 
 `.#ashd` is two derivations: the dependencies (GPUI from the Zed repository at a pinned
 revision, wgpu, vello, zbus, …; slow, cached) and the workspace itself. The first

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation=".9"/>
+      <feOffset dy=".9" result="b"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".35"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <path d="M6 4 L6 25.5 L11.6 20.6 L20.5 20.2 Z" fill="#0B0B0A" stroke="#0B0B0A" stroke-width="3" stroke-linejoin="round"/>
+    <g class="spin"><circle cx="23.5" cy="24" r="4.6" fill="none" stroke="#0B0B0A" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g class="spin"><path d="M23.50 19.40 A4.6 4.6 0 0 1 28.10 24.00" fill="none" stroke="#0B0B0A" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <path d="M6 4 L6 25.5 L11.6 20.6 L20.5 20.2 Z" fill="#EBE9E5"/>
+    <g class="spin"><circle cx="23.5" cy="24" r="4.6" fill="none" stroke="#EBE9E5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+    <g class="spin"><path d="M23.50 19.40 A4.6 4.6 0 0 1 28.10 24.00" fill="none" stroke="#E0A458" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>
+  </g>
+</svg>

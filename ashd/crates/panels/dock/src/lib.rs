@@ -18,7 +18,7 @@ use std::{collections::HashMap, sync::Arc, time::Instant};
 
 use gpui::{
     AnimationExt as _, App, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div, img, prelude::*,
+    Render, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*,
     px,
 };
 use ashd_ipc::{PanelOp, Request};
@@ -325,9 +325,7 @@ impl Render for DockPanel {
             // the application's own icon, else the generic stroke glyph.
             let icon_el = match (dock_glyph(item.app.as_ref(), &item.app_id, &item.key), item.app.as_ref().and_then(|a| a.icon_path.clone())) {
                 (Some(g), _) => icon(g, geom::GLYPH).text_color(fg).into_any_element(),
-                (None, Some(path)) => img(path)
-                    .size(px(metrics::icon_size::DOCK))
-                    .flex_none()
+                (None, Some(path)) => ashd_ui::theme_icon(path, metrics::icon_size::DOCK)
                     .when(!running, |i| i.opacity(geom::IDLE_OPACITY))
                     .into_any_element(),
                 (None, None) => icon(glyph, metrics::icon_size::DOCK).text_color(tint).into_any_element(),

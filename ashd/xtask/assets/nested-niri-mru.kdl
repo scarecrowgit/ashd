@@ -1,0 +1,68 @@
+// niri config for `cargo xtask mru` (ashd fork only): the parts of the generated config
+// (modules/desktop/niri) that the recent-windows switcher meets: its binds, fullscreen
+// workspaces, workspaces created by index, the hidden scratch workspace. Mod is Super also in
+// the nested (winit) niri, like on the desktop.
+input {
+    keyboard {
+        xkb {
+            layout "us,ru"
+            options "grp:ctrl_space_toggle"
+        }
+    }
+    focus-follows-mouse max-scroll-amount="0%"
+    mod-key-nested "Super"
+}
+
+layout {
+    gaps 12
+    center-focused-column "always"
+    default-workspace-mode "strip"
+    create-workspaces-by-index
+    fullscreen-workspaces
+    background-color "#111110"
+    default-column-width { proportion 0.5; }
+    focus-ring {
+        width 1
+        active-color "#E0A458"
+        inactive-color "#2A2A27"
+    }
+}
+
+prefer-no-csd
+
+hotkey-overlay {
+    skip-at-startup
+}
+
+// The test driver parks the pointer at (0,0): no overview hot corner.
+gestures {
+    hot-corners {
+        off
+    }
+}
+
+screenshot-path null
+
+workspace "scratch" {
+    hidden
+}
+
+binds {
+    Mod+Ctrl+Down { focus-workspace-down; }
+    Mod+Ctrl+Up { focus-workspace-up; }
+}
+
+// As in the generated config: the switcher binds replace niri's defaults.
+recent-windows {
+    binds {
+        Mod+Tab { next-window scope="all"; }
+        Mod+Shift+Tab { previous-window scope="all"; }
+        Mod+grave { next-window scope="all" filter="app-id"; }
+        Mod+Shift+grave { previous-window scope="all" filter="app-id"; }
+    }
+}
+
+// As in the generated config: Discord and Telegram activate themselves with invalid serials.
+debug {
+    honor-xdg-activation-with-invalid-serial
+}

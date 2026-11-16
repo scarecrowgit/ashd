@@ -7806,6 +7806,8 @@ dependencies = [
  "nix",
  "serde_json",
  "tempfile",
+ "wayland-client",
+ "wayland-protocols-misc",
 ]
 
 [[package]]

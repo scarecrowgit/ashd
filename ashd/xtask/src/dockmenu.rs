@@ -337,7 +337,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     let entry_y = rect.map(|m| m.1 + 1 + 4 + 15).unwrap_or(cy - 80);
     r.left_click_at(run_b, entry_y)?;
     r.check("choosing closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
-    let want = names(&["pinned-a", "pinned-c", "run-b"]);
+    let want = names(&["pinned-a.desktop", "pinned-c.desktop", "run-b"]);
     let got = util::wait_until(Duration::from_secs(3), Duration::from_millis(100), || (r.pins().as_ref() == Some(&want)).then_some(()));
     r.check("the state file is the Nix list plus run-b", got.is_some(), format!("{:?}", r.pins()));
     let (_, c) = r.wait_buttons(4, "03-after-pin")?;
@@ -367,7 +367,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     let entry_y = r.menu_rect(&img, c[0]).map(|m| m.1 + 20).unwrap_or(cy - 80);
     r.left_click_at(c[0], entry_y)?;
     r.check("choosing closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
-    let want = names(&["pinned-c", "run-b"]);
+    let want = names(&["pinned-c.desktop", "run-b"]);
     let got = util::wait_until(Duration::from_secs(3), Duration::from_millis(100), || (r.pins().as_ref() == Some(&want)).then_some(()));
     r.check("unpinned pinned-a: the state file lost it", got.is_some(), format!("{:?}", r.pins()));
     let (_, c) = r.wait_buttons(3, "07-after-unpin")?;
@@ -381,7 +381,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     let img = r.shot("08-menu-pin-ghost")?;
     let entry_y = r.menu_rect(&img, c[2]).map(|m| m.1 + 20).unwrap_or(cy - 80);
     r.left_click_at(c[2], entry_y)?;
-    let want = names(&["pinned-c", "run-b", "ghost"]);
+    let want = names(&["pinned-c.desktop", "run-b", "ghost"]);
     let got = util::wait_until(Duration::from_secs(3), Duration::from_millis(100), || (r.pins().as_ref() == Some(&want)).then_some(()));
     r.check("ghost is stored by its window app id", got.is_some(), format!("{:?}", r.pins()));
     r.close_window("ghost")?;
@@ -407,7 +407,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.ashd(&["dock", "pin", "pinned-a.desktop"])?;
     let (_, c) = r.wait_buttons(3, "11-cli-pin")?;
     r.check("`ashd dock pin pinned-a.desktop`: a button comes", c.len() == 3, format!("{c:?}"));
-    r.check("the state file says so", r.pins().as_ref() == Some(&names(&["pinned-c", "run-b", "pinned-a"])), format!("{:?}", r.pins()));
+    r.check("the state file says so", r.pins().as_ref() == Some(&names(&["pinned-c.desktop", "run-b", "pinned-a.desktop"])), format!("{:?}", r.pins()));
     fs::write(r.state_file(), "{ corrupt")?;
     let (_, c) = r.wait_buttons(2, "12-corrupt")?;
     r.check("a corrupt state file: the Nix list (pinned-a, pinned-c)", c.len() == 2, format!("{c:?}"));

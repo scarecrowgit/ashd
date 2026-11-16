@@ -288,9 +288,8 @@ impl ShellHandle {
             tracing::warn!("launch `{id_or_command}`: nothing to run");
             return false;
         };
-        let id = crate::config::normalize_id(id_or_command);
-        if state.apps.iter().any(|a| a.id == id) {
-            apps.handle.record_launch(&id);
+        if let Some(app) = crate::apps::pin_app(&state.apps, id_or_command) {
+            apps.handle.record_launch(&app.id);
         }
         tracing::info!("launch {id_or_command}: {argv:?}");
         self.spawn(argv, cx);

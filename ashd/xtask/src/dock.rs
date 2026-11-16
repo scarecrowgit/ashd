@@ -39,7 +39,7 @@ pub const PINS: [Pin; 12] = [
     Pin { id: "obsidian", class: "obsidian", glyph: true },
     Pin { id: "thunderbird", class: "thunderbird", glyph: true },
     Pin { id: "discord", class: "discord", glyph: true },
-    Pin { id: "ayugram-desktop", class: "com.ayugram.desktop", glyph: true },
+    Pin { id: "com.ayugram.desktop", class: "com.ayugram.desktop", glyph: true },
     Pin { id: "spotify", class: "spotify", glyph: true },
     Pin { id: "mpv", class: "mpv", glyph: true },
     Pin { id: "claude-desktop", class: "com.anthropic.Claude", glyph: true },

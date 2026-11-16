@@ -1103,20 +1103,20 @@ fn dock_pin_unpin_list_reset_on_the_state_file() {
     let state_file = env.state_dir().join("dock.json");
 
     let r = dock(&env, &["list"]);
-    assert_eq!((r.code(), r.stdout()), (0, "kitty\nfirefox\n".to_string()), "{}", r.stderr());
+    assert_eq!((r.code(), r.stdout()), (0, "kitty.desktop\nfirefox\n".to_string()), "{}", r.stderr());
     assert!(!state_file.exists(), "reading never creates the user list");
 
     // the first edit copies the Nix list; the id is normalised
-    let r = dock(&env, &["pin", "org.gnome.Nautilus.desktop"]);
+    let r = dock(&env, &["pin", "org.gnome.Nautilus"]);
     assert_eq!((r.code(), r.stdout()), (0, "pinned org.gnome.Nautilus\n".to_string()), "{}", r.stderr());
-    assert_eq!(dock(&env, &["list"]).stdout(), "kitty\nfirefox\norg.gnome.Nautilus\n");
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty.desktop\nfirefox\norg.gnome.Nautilus\n");
     let on_disk: serde_json::Value = serde_json::from_str(&fs::read_to_string(&state_file).unwrap()).unwrap();
-    assert_eq!(on_disk, serde_json::json!({"pins": ["kitty", "firefox", "org.gnome.Nautilus"]}));
+    assert_eq!(on_disk, serde_json::json!({"pins": ["kitty.desktop", "firefox", "org.gnome.Nautilus"]}));
 
     // idempotent
-    assert_eq!(dock(&env, &["pin", "org.gnome.Nautilus"]).stdout(), "org.gnome.Nautilus is already pinned\n");
-    assert_eq!(dock(&env, &["unpin", "kitty.desktop"]).stdout(), "unpinned kitty\n");
-    assert_eq!(dock(&env, &["unpin", "kitty"]).stdout(), "kitty is not pinned\n");
+    assert_eq!(dock(&env, &["pin", "org.gnome.Nautilus.desktop"]).stdout(), "org.gnome.Nautilus.desktop is already pinned\n");
+    assert_eq!(dock(&env, &["unpin", "kitty"]).stdout(), "unpinned kitty\n");
+    assert_eq!(dock(&env, &["unpin", "kitty.desktop"]).stdout(), "kitty.desktop is not pinned\n");
     assert_eq!(dock(&env, &["list"]).stdout(), "firefox\norg.gnome.Nautilus\n");
 
     // --json
@@ -1127,7 +1127,7 @@ fn dock_pin_unpin_list_reset_on_the_state_file() {
     // reset deletes the user list: the Nix list applies again
     assert_eq!(dock(&env, &["reset"]).code(), 0);
     assert!(!state_file.exists());
-    assert_eq!(dock(&env, &["list"]).stdout(), "kitty\nfirefox\n");
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty.desktop\nfirefox\n");
     assert_eq!(dock(&env, &["reset"]).stdout(), "dock: already the default list\n");
 }
 
@@ -1151,5 +1151,18 @@ fn dock_survives_a_corrupt_state_file_and_bad_arguments() {
     fs::create_dir_all(env.path("home/.config/ashd")).unwrap();
     fs::write(env.path("home/.config/ashd/shell.json"), r#"{"dock":["foot.desktop"]}"#).unwrap();
     assert_eq!(dock(&env, &["reset"]).code(), 0);
-    assert_eq!(dock(&env, &["list"]).stdout(), "foot\n");
+    assert_eq!(dock(&env, &["list"]).stdout(), "foot.desktop\n");
+}
+
+#[test]
+fn dock_keeps_an_id_that_ends_in_dot_desktop_whole() {
+    let env = Env::new();
+    fs::create_dir_all(env.path("etc")).unwrap();
+    fs::write(env.path("etc/shell.json"), r#"{"dock":["kitty.desktop"]}"#).unwrap();
+    assert_eq!(dock(&env, &["pin", "com.ayugram.desktop"]).stdout(), "pinned com.ayugram.desktop\n");
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty.desktop\ncom.ayugram.desktop\n");
+    assert_eq!(dock(&env, &["unpin", "com.ayugram.desktop.desktop"]).stdout(), "unpinned com.ayugram.desktop.desktop\n");
+    assert_eq!(dock(&env, &["pin", "com.ayugram.desktop"]).code(), 0);
+    assert_eq!(dock(&env, &["unpin", "com.ayugram.desktop"]).stdout(), "unpinned com.ayugram.desktop\n");
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty.desktop\n");
 }

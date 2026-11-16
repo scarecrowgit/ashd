@@ -26,6 +26,14 @@ pub fn app_for_app_id<'a>(apps: &'a [App], app_id: &str) -> Option<&'a App> {
     apps.iter().find(exact).or_else(|| apps.iter().find(suffix)).or_else(|| apps.iter().find(exec))
 }
 
+/// The installed app a dock pin / CLI argument / `apps` value names: the app whose desktop id is
+/// the string as written, else the one with one `.desktop` removed from the string, else the
+/// one with `.desktop` added (`ashd_tokens::dock_pins::resolve`). Never rewrites the string:
+/// `com.ayugram.desktop` is a whole id.
+pub fn pin_app<'a>(apps: &'a [App], pin: &str) -> Option<&'a App> {
+    ashd_tokens::dock_pins::resolve(pin, apps, |a| a.id.as_str())
+}
+
 /// One row of the dock glyph table: the glyph and every app id it stands for. Ids are
 /// lower-case; they are compared case-insensitively with the desktop-file id, the window
 /// app id (`StartupWMClass`) and the dock pin (`.desktop` suffix ignored).

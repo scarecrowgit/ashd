@@ -2,12 +2,15 @@
 //! shell (right-click menu, file watcher) and `ashd dock …` share this module.
 //!
 //! ```json
-//! { "pins": ["kitty", "firefox", "org.gnome.Nautilus"] }
+//! { "pins": ["kitty", "firefox", "com.ayugram.desktop"] }
 //! ```
 //!
-//! Entries are desktop-file ids without the `.desktop` suffix, the same identity the dock
-//! matches on (`ashd_svc_apps::App::id`); an app without a desktop entry is pinned by the
-//! app id of its windows.
+//! Entries are desktop-file ids, the identity the dock matches on (`ashd_svc_apps::App::id`,
+//! the file name without its one `.desktop`); an app without a desktop entry is pinned by the
+//! app id of its windows. An id is **never rewritten**: `com.ayugram.desktop` is a whole id
+//! (the file is `com.ayugram.desktop.desktop`) and stays that. The menu stores `App::id`; the
+//! CLI and `shell.json` may spell an id with a trailing `.desktop` (`kitty.desktop`), which is
+//! stored as written and matched as the same pin as `kitty` ([`same_pin`], [`resolve`]).
 //!
 //! The list the Nix configuration generates (`dock` of `/etc/ashd/shell.json`) is the
 //! *default*. While no user file exists it applies; the first edit (pin / unpin) writes
@@ -64,18 +67,47 @@ pub fn config_pins(paths: &[impl AsRef<Path>]) -> Vec<String> {
     out
 }
 
-/// `kitty.desktop` → `kitty`; surrounding whitespace dropped.
-pub fn normalize_id(id: &str) -> String {
+/// The id as written, without surrounding whitespace (nothing else is ever changed). A bare
+/// `.desktop` names nothing and is empty.
+pub fn clean_id(id: &str) -> String {
     let id = id.trim();
-    id.strip_suffix(".desktop").unwrap_or(id).trim_end().to_string()
+    if id == ".desktop" { String::new() } else { id.to_string() }
 }
 
-/// Normalised, non-empty, first occurrence kept.
+/// `a` and `b` name the same pin: equal (ASCII case aside, like window app ids), or one is the
+/// other plus `.desktop` (`kitty` / `kitty.desktop`, `com.ayugram.desktop` /
+/// `com.ayugram.desktop.desktop`).
+pub fn same_pin(a: &str, b: &str) -> bool {
+    let with = |x: &str, y: &str| {
+        x.len() == y.len() + ".desktop".len()
+            && x.as_bytes()[..y.len()].eq_ignore_ascii_case(y.as_bytes())
+            && x.as_bytes()[y.len()..].eq_ignore_ascii_case(b".desktop")
+    };
+    a.eq_ignore_ascii_case(b) || with(a, b) || with(b, a)
+}
+
+/// The item of `items` (by `id`) a pin or CLI argument stands for: the one whose id is the
+/// string as written, else the string with one `.desktop` removed, else the string plus
+/// `.desktop` (what older versions stored for such an id). `None` when nothing matches.
+pub fn resolve<'a, T>(pin: &str, items: &'a [T], id: impl Fn(&T) -> &str) -> Option<&'a T> {
+    let pin = pin.trim();
+    let find = |want: &str| items.iter().find(|i| id(i) == want);
+    find(pin)
+        .or_else(|| pin.strip_suffix(".desktop").filter(|s| !s.is_empty()).and_then(find))
+        .or_else(|| find(&format!("{pin}.desktop")))
+}
+
+/// [`clean`] for a list read from `shell.json`.
+pub fn clean_list(ids: impl IntoIterator<Item = String>) -> Vec<String> {
+    clean(ids)
+}
+
+/// Trimmed, non-empty, without a repeat of an earlier pin ([`same_pin`]); the written forms are kept.
 fn clean(ids: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for id in ids {
-        let id = normalize_id(&id);
-        if !id.is_empty() && !out.contains(&id) {
+        let id = clean_id(&id);
+        if !id.is_empty() && !out.iter().any(|p| same_pin(p, &id)) {
             out.push(id);
         }
     }
@@ -131,11 +163,10 @@ pub fn effective(user: Option<&[String]>, nix: &[String]) -> Vec<String> {
     }
 }
 
-/// `pins` with `id` appended; `None` when it is already there (case-insensitively: window
-/// app ids, which the dock matches that way, are not always cased like the desktop file).
+/// `pins` with `id` appended as written; `None` when the pin is already there ([`same_pin`]).
 pub fn with_pin(pins: &[String], id: &str) -> Option<Vec<String>> {
-    let id = normalize_id(id);
-    if id.is_empty() || pins.iter().any(|p| p.eq_ignore_ascii_case(&id)) {
+    let id = clean_id(id);
+    if id.is_empty() || pins.iter().any(|p| same_pin(p, &id)) {
         return None;
     }
     let mut out = pins.to_vec();
@@ -143,13 +174,13 @@ pub fn with_pin(pins: &[String], id: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// `pins` without `id`; `None` when it is not there.
+/// `pins` without `id` ([`same_pin`]); `None` when it is not there.
 pub fn without_pin(pins: &[String], id: &str) -> Option<Vec<String>> {
-    let id = normalize_id(id);
-    if !pins.iter().any(|p| p.eq_ignore_ascii_case(&id)) {
+    let id = clean_id(id);
+    if id.is_empty() || !pins.iter().any(|p| same_pin(p, &id)) {
         return None;
     }
-    Some(pins.iter().filter(|p| !p.eq_ignore_ascii_case(&id)).cloned().collect())
+    Some(pins.iter().filter(|p| !same_pin(p, &id)).cloned().collect())
 }
 
 /// What an edit did.
@@ -199,21 +230,55 @@ mod tests {
     }
 
     #[test]
-    fn ids_are_normalised() {
-        assert_eq!(normalize_id("kitty.desktop"), "kitty");
-        assert_eq!(normalize_id("  kitty "), "kitty");
-        assert_eq!(normalize_id("org.gnome.Nautilus.desktop"), "org.gnome.Nautilus");
-        assert_eq!(normalize_id("org.gnome.Nautilus"), "org.gnome.Nautilus");
-        assert_eq!(normalize_id(".desktop"), "");
-        assert_eq!(normalize_id(""), "");
+    fn ids_are_trimmed_and_never_rewritten() {
+        assert_eq!(clean_id("kitty.desktop"), "kitty.desktop");
+        assert_eq!(clean_id("  kitty "), "kitty");
+        assert_eq!(clean_id("com.ayugram.desktop"), "com.ayugram.desktop");
+        assert_eq!(clean_id(""), "");
+        assert_eq!(clean_id(" .desktop "), "");
+    }
+
+    #[test]
+    fn x_and_x_dot_desktop_are_the_same_pin() {
+        for (a, b) in [
+            ("kitty", "kitty.desktop"),
+            ("kitty", "kitty"),
+            ("Gimp", "gimp"),
+            ("com.ayugram.desktop", "com.ayugram.desktop.desktop"),
+            ("com.ayugram.desktop", "com.ayugram.desktop"),
+            ("com.ayugram", "com.ayugram.desktop"),
+        ] {
+            assert!(same_pin(a, b) && same_pin(b, a), "{a} / {b}");
+        }
+        for (a, b) in [("kitty", "foot"), ("kitty", "kitty.desktop.desktop"), ("a.desktop", "b"), ("", "x")] {
+            assert!(!same_pin(a, b) && !same_pin(b, a), "{a} / {b}");
+        }
+    }
+
+    #[test]
+    fn resolve_prefers_the_id_as_written() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let find = |pin: &str, items: &[&str]| resolve(pin, &ids(items), |s| s.as_str()).cloned();
+        // a whole id that ends in .desktop
+        assert_eq!(find("com.ayugram.desktop", &["com.ayugram.desktop"]), Some("com.ayugram.desktop".into()));
+        assert_eq!(find("com.ayugram.desktop.desktop", &["com.ayugram.desktop"]), Some("com.ayugram.desktop".into()));
+        // as written wins over the stripped form
+        assert_eq!(find("com.ayugram.desktop", &["com.ayugram", "com.ayugram.desktop"]), Some("com.ayugram.desktop".into()));
+        assert_eq!(find("kitty", &["kitty"]), Some("kitty".into()));
+        assert_eq!(find("kitty.desktop", &["kitty"]), Some("kitty".into()));
+        // what older versions stored for com.ayugram.desktop still finds it
+        assert_eq!(find("com.ayugram", &["com.ayugram.desktop"]), Some("com.ayugram.desktop".into()));
+        assert_eq!(find("foot", &["kitty"]), None);
+        assert_eq!(find(".desktop", &["kitty"]), None);
     }
 
     #[test]
     fn round_trip_cleans_and_keeps_order() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("sub/dock.json");
-        write(&p, &v(&["kitty.desktop", "firefox", "kitty", "", "org.gnome.Nautilus"])).unwrap();
-        assert_eq!(read(&p).unwrap(), Some(v(&["kitty", "firefox", "org.gnome.Nautilus"])));
+        write(&p, &v(&["kitty.desktop", "firefox", "kitty", "", "org.gnome.Nautilus", " com.ayugram.desktop "])).unwrap();
+        // written as given, trimmed; `kitty` is the pin `kitty.desktop` already is
+        assert_eq!(read(&p).unwrap(), Some(v(&["kitty.desktop", "firefox", "org.gnome.Nautilus", "com.ayugram.desktop"])));
         let text = fs::read_to_string(&p).unwrap();
         assert!(text.contains("\"pins\""), "{text}");
         // no temp file left behind
@@ -246,7 +311,7 @@ mod tests {
     #[test]
     fn effective_prefers_the_user_list_even_when_empty() {
         let nix = v(&["kitty.desktop", "firefox"]);
-        assert_eq!(effective(None, &nix), v(&["kitty", "firefox"]));
+        assert_eq!(effective(None, &nix), v(&["kitty.desktop", "firefox"]));
         assert_eq!(effective(Some(&v(&["zen"])), &nix), v(&["zen"]));
         assert_eq!(effective(Some(&[]), &nix), Vec::<String>::new());
     }
@@ -257,7 +322,7 @@ mod tests {
         let p = dir.path().join("dock.json");
         let nix = v(&["kitty.desktop", "firefox"]);
         assert_eq!(pin(&p, &nix, "zen.desktop").unwrap(), Edit::Changed);
-        assert_eq!(read(&p).unwrap(), Some(v(&["kitty", "firefox", "zen"])));
+        assert_eq!(read(&p).unwrap(), Some(v(&["kitty.desktop", "firefox", "zen.desktop"])));
 
         let p2 = dir.path().join("dock2.json");
         assert_eq!(unpin(&p2, &nix, "kitty").unwrap(), Edit::Changed);
@@ -312,11 +377,11 @@ mod tests {
         let (sys, user, none) = (dir.path().join("sys.json"), dir.path().join("user.json"), dir.path().join("none.json"));
         fs::write(&sys, r#"{"dock":["kitty.desktop","firefox"],"apps":{"terminal":"kitty"}}"#).unwrap();
         fs::write(&user, r#"{"reduceMotion":true}"#).unwrap();
-        assert_eq!(config_pins(&[&sys, &user, &none]), v(&["kitty", "firefox"]));
+        assert_eq!(config_pins(&[&sys, &user, &none]), v(&["kitty.desktop", "firefox"]));
         fs::write(&user, r#"{"dock":["zen.desktop"]}"#).unwrap();
-        assert_eq!(config_pins(&[&sys, &user]), v(&["zen"]));
+        assert_eq!(config_pins(&[&sys, &user]), v(&["zen.desktop"]));
         fs::write(&user, "{ not json").unwrap();
-        assert_eq!(config_pins(&[&sys, &user]), v(&["kitty", "firefox"]));
+        assert_eq!(config_pins(&[&sys, &user]), v(&["kitty.desktop", "firefox"]));
         assert_eq!(config_pins(&[&none]), Vec::<String>::new());
     }
 

@@ -53,7 +53,7 @@ fn run_in(cmd: DockCmd, json: bool, state: &Path, default: &[String], out: &mut 
 }
 
 fn change(pin: bool, app: &str, json: bool, state: &Path, default: &[String], out: &mut impl Write) -> anyhow::Result<u8> {
-    let id = dock_pins::normalize_id(app);
+    let id = dock_pins::clean_id(app);
     if id.is_empty() {
         eprintln!("ashd: `{app}` is not an app id (a desktop id such as `kitty` or `kitty.desktop`)");
         return Ok(EXIT_ERROR);
@@ -103,19 +103,37 @@ mod tests {
         let state = dir.path().join("dock.json");
         let nix = v(&["kitty.desktop", "firefox"]);
 
-        assert_eq!(go(DockCmd::List, false, &state, &nix), (0, "kitty\nfirefox\n".into()));
-        assert_eq!(go(pin("zen.desktop"), false, &state, &nix), (0, "pinned zen\n".into()));
-        assert_eq!(go(DockCmd::List, false, &state, &nix), (0, "kitty\nfirefox\nzen\n".into()));
+        // the stored form is printed: the Nix list is shown as written
+        assert_eq!(go(DockCmd::List, false, &state, &nix), (0, "kitty.desktop\nfirefox\n".into()));
+        assert_eq!(go(pin("zen.desktop"), false, &state, &nix), (0, "pinned zen.desktop\n".into()));
+        assert_eq!(go(DockCmd::List, false, &state, &nix), (0, "kitty.desktop\nfirefox\nzen.desktop\n".into()));
+        // `X` and `X.desktop` are the same pin
         assert_eq!(go(pin("zen"), false, &state, &nix), (0, "zen is already pinned\n".into()));
+        assert_eq!(go(pin("kitty"), false, &state, &nix), (0, "kitty is already pinned\n".into()));
         assert_eq!(go(unpin("kitty"), false, &state, &nix), (0, "unpinned kitty\n".into()));
-        assert_eq!(go(unpin("kitty.desktop"), false, &state, &nix), (0, "kitty is not pinned\n".into()));
-        assert_eq!(go(DockCmd::List, false, &state, &nix).1, "firefox\nzen\n");
+        assert_eq!(go(unpin("kitty.desktop"), false, &state, &nix), (0, "kitty.desktop is not pinned\n".into()));
+        assert_eq!(go(DockCmd::List, false, &state, &nix).1, "firefox\nzen.desktop\n");
         // the Nix list changing later does not matter once the user has a list
-        assert_eq!(go(DockCmd::List, false, &state, &v(&["other"])).1, "firefox\nzen\n");
+        assert_eq!(go(DockCmd::List, false, &state, &v(&["other"])).1, "firefox\nzen.desktop\n");
 
         assert_eq!(go(DockCmd::Reset, false, &state, &nix), (0, "dock: back to the default list\n".into()));
         assert_eq!(go(DockCmd::Reset, false, &state, &nix), (0, "dock: already the default list\n".into()));
-        assert_eq!(go(DockCmd::List, false, &state, &nix).1, "kitty\nfirefox\n");
+        assert_eq!(go(DockCmd::List, false, &state, &nix).1, "kitty.desktop\nfirefox\n");
+    }
+
+    #[test]
+    fn an_id_that_ends_in_dot_desktop_is_kept_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("dock.json");
+        let nix = v(&["kitty"]);
+        assert_eq!(go(pin("com.ayugram.desktop"), false, &state, &nix), (0, "pinned com.ayugram.desktop\n".into()));
+        assert_eq!(go(DockCmd::List, false, &state, &nix).1, "kitty\ncom.ayugram.desktop\n");
+        assert_eq!(go(pin("com.ayugram.desktop.desktop"), false, &state, &nix).1, "com.ayugram.desktop.desktop is already pinned\n");
+        // both spellings remove it
+        assert_eq!(go(unpin("com.ayugram.desktop"), false, &state, &nix).1, "unpinned com.ayugram.desktop\n");
+        assert_eq!(go(pin("com.ayugram.desktop"), false, &state, &nix).0, 0);
+        assert_eq!(go(unpin("com.ayugram.desktop.desktop"), false, &state, &nix).1, "unpinned com.ayugram.desktop.desktop\n");
+        assert_eq!(go(DockCmd::List, false, &state, &nix).1, "kitty\n");
     }
 
     #[test]

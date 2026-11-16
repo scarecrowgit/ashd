@@ -32,11 +32,11 @@ use ashd_ipc::{PanelOp, Request};
 use ashd_niri::{NiriState, niri_ipc::Action};
 use ashd_shell_core::{
     ModalAnchor, Panel, PanelContext, PanelId, Placement, Slot,
-    apps::{app_for_app_id, app_glyph, dock_glyph},
+    apps::{app_for_app_id, app_glyph, dock_glyph, pin_app},
     dock_pins, frame,
 };
 use ashd_svc_apps::App as DesktopApp;
-use ashd_tokens::{DockVariant, metrics};
+use ashd_tokens::{DockVariant, dock_pins::same_pin, metrics};
 use ashd_ui::{
     Icon,
     anim::{EASE_OUT_EXPO, EASE_OUT_QUAD, EASE_STANDARD, timing, tween},
@@ -111,12 +111,15 @@ pub fn dock_items(pins: &[String], apps: &[DesktopApp], niri: &NiriState) -> Vec
     let focused_app = niri.focused_window().and_then(|w| w.app_id.clone());
     let mut items: Vec<DockItem> = Vec::new();
     for pin in pins {
-        let app = apps.iter().find(|a| &a.id == pin).cloned();
+        // A pin is an id as written (`kitty`, `kitty.desktop`, `com.ayugram.desktop`), or a
+        // window app id: the installed app it names (as written first), else the pin itself.
+        let app = pin_app(apps, pin).cloned();
+        let key = app.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| pin.clone());
         let app_id = app.as_ref().map(|a| a.window_app_id().to_string()).unwrap_or_else(|| pin.clone());
-        if items.iter().any(|i| i.key == *pin) {
+        if items.iter().any(|i| same_pin(&i.key, &key)) {
             continue;
         }
-        items.push(DockItem { key: pin.clone(), app, app_id, pinned: true, windows: Vec::new(), focused: false });
+        items.push(DockItem { key, app, app_id, pinned: true, windows: Vec::new(), focused: false });
     }
     // Running app ids in order of their oldest window.
     let mut running: Vec<(u64, String)> = Vec::new();
@@ -132,7 +135,7 @@ pub fn dock_items(pins: &[String], apps: &[DesktopApp], niri: &NiriState) -> Vec
         let app = app_for_app_id(apps, &app_id);
         // A pinned item owns the windows of its app.
         let slot = items.iter().position(|i| {
-            i.app_id.eq_ignore_ascii_case(&app_id) || app.is_some_and(|a| a.id == i.key)
+            same_pin(&i.app_id, &app_id) || app.is_some_and(|a| a.id == i.key)
         });
         let ix = match slot {
             Some(ix) => ix,
@@ -643,5 +646,66 @@ mod tests {
         assert_eq!((items.len(), items[0].pinned, items[0].windows.len()), (1, true, 0));
         // unpinned and not running: gone
         assert!(dock_items(&[], &[], &NiriState::default()).is_empty());
+    }
+
+    /// `com.ayugram.desktop` is a whole desktop id (the file is `com.ayugram.desktop.desktop`):
+    /// no pin spelling may turn it into `com.ayugram`.
+    #[test]
+    fn an_id_that_ends_in_dot_desktop_is_kept_whole() {
+        use ashd_tokens::dock_pins::{with_pin, without_pin};
+        let ayu = app("com.ayugram.desktop");
+        let apps = vec![app("kitty"), ayu.clone()];
+        let mut n = NiriState::default();
+        n.apply(Event::WindowsChanged { windows: vec![win(1, "com.ayugram.desktop", false)] });
+        let glyph = |i: &DockItem| dock_glyph(i.app.as_ref(), &i.app_id, &i.key);
+
+        // from the UI: the running app's key is `App::id`, stored as is, and it matches the app
+        let before = dock_items(&[], &apps, &n);
+        assert_eq!((before[0].key.as_str(), before[0].pinned), ("com.ayugram.desktop", false));
+        let pins = with_pin(&[], &before[0].key).unwrap();
+        assert_eq!(pins, vec!["com.ayugram.desktop".to_string()]);
+        let after = dock_items(&pins, &apps, &n);
+        assert_eq!(after.len(), 1);
+        assert!(after[0].pinned && after[0].app.as_ref() == Some(&ayu) && after[0].windows == vec![1]);
+        assert_eq!(glyph(&after[0]), Some(Icon::AppAyugram), "the Telegram mark");
+        // survives a round trip through the file
+        let file = std::env::temp_dir().join(format!("ashd-dock-ayugram-{}.json", std::process::id()));
+        ashd_tokens::dock_pins::write(&file, &pins).unwrap();
+        assert_eq!(ashd_tokens::dock_pins::read(&file).unwrap(), Some(pins.clone()));
+        let _ = std::fs::remove_file(&file);
+        // either spelling unpins it; the running app stays as a running button
+        for spelling in ["com.ayugram.desktop", "com.ayugram.desktop.desktop"] {
+            let left = without_pin(&pins, spelling).unwrap();
+            assert!(left.is_empty(), "{spelling}");
+            assert_eq!(dock_items(&left, &apps, &n), before);
+        }
+
+        // the Nix list may spell it with or without the extra `.desktop`; a dock.json an older
+        // version wrote (`com.ayugram`) still finds the app
+        for pin in ["com.ayugram.desktop.desktop", "com.ayugram.desktop", "com.ayugram"] {
+            let items = dock_items(&[pin.to_string()], &apps, &NiriState::default());
+            assert_eq!(items.len(), 1, "{pin}");
+            assert_eq!((items[0].key.as_str(), items[0].pinned), ("com.ayugram.desktop", true), "{pin}");
+            assert_eq!(items[0].app.as_ref(), Some(&ayu), "{pin}");
+            assert_eq!(glyph(&items[0]), Some(Icon::AppAyugram), "{pin}");
+            // and it owns the app's windows
+            let items = dock_items(&[pin.to_string()], &apps, &n);
+            assert_eq!((items.len(), items[0].windows.clone()), (1, vec![1]), "{pin}");
+        }
+        // one button even when both spellings are in a list
+        let both = dock_items(&["com.ayugram.desktop".into(), "com.ayugram.desktop.desktop".into()], &apps, &n);
+        assert_eq!(both.len(), 1);
+    }
+
+    #[test]
+    fn x_and_x_dot_desktop_match_the_same_app() {
+        let apps = vec![app("kitty"), app("firefox")];
+        for pin in ["kitty", "kitty.desktop"] {
+            let items = dock_items(&[pin.to_string()], &apps, &NiriState::default());
+            assert_eq!((items.len(), items[0].key.as_str(), items[0].pinned), (1, "kitty", true), "{pin}");
+            assert_eq!(items[0].app.as_ref().map(|a| a.id.as_str()), Some("kitty"));
+        }
+        let items = dock_items(&["kitty".into(), "kitty.desktop".into(), "firefox".into()], &apps, &NiriState::default());
+        assert_eq!(items.len(), 2);
     }
 }

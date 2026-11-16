@@ -1,8 +1,11 @@
 //! Matching niri windows to desktop apps, and a monochrome glyph per app (rail flyout,
 //! dock fallback, later alt-tab). Plain functions over the apps service state.
 //!
-//! The dock draws the app glyphs of det-15-app-icons.html instead of the application's own
-//! icon for the apps in [`DOCK_GLYPHS`] (one table: glyph, ids it stands for).
+//! The dock draws a monochrome glyph instead of the application's own icon for the apps in
+//! [`DOCK_GLYPHS`] (one table: glyph, ids it stands for). The glyphs are those of
+//! det-15-app-icons.html, except that the six logo marks (Zen, Obsidian, Discord, Spotify,
+//! Claude, Telegram/AyuGram) and the task monitor come from the user's `rice-icons` pack and
+//! supersede the det-15 functional glyphs for those apps.
 
 use ashd_svc_apps::App;
 use ashd_ui::Icon;
@@ -33,12 +36,15 @@ pub struct GlyphRow {
 }
 
 /// App ids -> glyph for the dock (det-15-app-icons.html: the ids listed under each glyph,
-/// plus the variants of this machine: `zen-twilight`, `com.anthropic.Claude`). The file
-/// manager is not one of the nine glyphs but the board's dock row draws it with its own
-/// stroke folder (det-03), so it follows the same states. An app matching no row keeps its
-/// colour icon. Each id belongs to one row (tested).
+/// plus the variants of this machine: `zen-twilight`, `com.anthropic.Claude`). Zen, Obsidian,
+/// Discord, Spotify, Claude and AyuGram (with the Telegram ids) draw the logo marks of the
+/// `rice-icons` pack instead of the det-15 functional glyphs, and the task monitors (`btop`,
+/// `htop`, GNOME / KDE / Mission Center / Resources) its task-monitor glyph; kitty, mail and
+/// the media player keep their det-15 glyph. The file manager is not an app glyph but the
+/// board's dock row draws it with its own stroke folder (det-03), so it follows the same
+/// states. An app matching no row keeps its colour icon. Each id belongs to one row (tested).
 pub const DOCK_GLYPHS: &[GlyphRow] = &[
-    GlyphRow { glyph: Icon::Folder, ids: &["fm"] },
+    GlyphRow { glyph: Icon::Folder, ids: &["fm", "ashd-fm"] },
     GlyphRow { glyph: Icon::AppKitty, ids: &["kitty"] },
     GlyphRow { glyph: Icon::AppZen, ids: &["zen-browser", "zen", "app.zen_browser.zen", "zen-twilight", "zen-beta"] },
     GlyphRow { glyph: Icon::AppObsidian, ids: &["obsidian", "md.obsidian.obsidian"] },
@@ -46,8 +52,21 @@ pub const DOCK_GLYPHS: &[GlyphRow] = &[
     GlyphRow { glyph: Icon::AppDiscord, ids: &["discord", "com.discordapp.discord", "vesktop", "dev.vencord.vesktop"] },
     GlyphRow { glyph: Icon::AppSpotify, ids: &["spotify", "spotify-client", "com.spotify.client"] },
     GlyphRow { glyph: Icon::AppClaude, ids: &["claude", "claude-desktop", "com.anthropic.claude"] },
-    GlyphRow { glyph: Icon::AppAyugram, ids: &["ayugram", "ayugram-desktop", "com.ayugram.desktop"] },
+    GlyphRow { glyph: Icon::AppAyugram, ids: &["ayugram", "ayugram-desktop", "com.ayugram.desktop", "telegram", "telegram-desktop", "org.telegram.desktop"] },
     GlyphRow { glyph: Icon::AppPlayer, ids: &["mpv", "io.mpv.mpv", "vlc", "org.videolan.vlc"] },
+    GlyphRow {
+        glyph: Icon::AppTaskMonitor,
+        ids: &[
+            "btop",
+            "htop",
+            "gnome-system-monitor",
+            "org.gnome.systemmonitor",
+            "io.missioncenter.missioncenter",
+            "net.nokyan.resources",
+            "plasma-systemmonitor",
+            "org.kde.plasma-systemmonitor",
+        ],
+    },
 ];
 
 /// The dock glyph of a pinned / running app, if its ids match a row of [`DOCK_GLYPHS`]:
@@ -131,16 +150,22 @@ mod tests {
         };
     }
 
-    row_test!(glyph_fm, Icon::Folder, ["fm"], ["fm-extra", "nautilus"]);
+    row_test!(glyph_fm, Icon::Folder, ["fm", "ashd-fm"], ["fm-extra", "ashd-fm-extra", "nautilus"]);
     row_test!(glyph_kitty, Icon::AppKitty, ["kitty"], ["foot", "kitty-extra"]);
     row_test!(glyph_zen, Icon::AppZen, ["zen-twilight", "zen-browser", "app.zen_browser.zen"], ["firefox", "zen-twilight-extra"]);
     row_test!(glyph_obsidian, Icon::AppObsidian, ["obsidian", "md.obsidian.Obsidian"], ["obsidian-extra"]);
     row_test!(glyph_mail, Icon::AppMail, ["thunderbird", "org.mozilla.Thunderbird"], ["evolution"]);
-    row_test!(glyph_discord, Icon::AppDiscord, ["discord", "com.discordapp.Discord", "vesktop"], ["telegram"]);
+    row_test!(glyph_discord, Icon::AppDiscord, ["discord", "com.discordapp.Discord", "vesktop"], ["element"]);
     row_test!(glyph_spotify, Icon::AppSpotify, ["spotify", "com.spotify.Client"], ["spotube"]);
     row_test!(glyph_claude, Icon::AppClaude, ["com.anthropic.Claude", "claude-desktop"], ["claude-code"]);
-    row_test!(glyph_ayugram, Icon::AppAyugram, ["ayugram-desktop", "com.ayugram.desktop"], ["telegram-desktop"]);
+    row_test!(glyph_ayugram, Icon::AppAyugram, ["ayugram-desktop", "com.ayugram.desktop", "telegram-desktop", "org.telegram.desktop"], ["telegram-extra", "signal"]);
     row_test!(glyph_player, Icon::AppPlayer, ["mpv", "io.mpv.Mpv", "vlc"], ["imv"]);
+    row_test!(
+        glyph_task_monitor,
+        Icon::AppTaskMonitor,
+        ["btop", "htop", "org.gnome.SystemMonitor", "io.missioncenter.MissionCenter", "net.nokyan.Resources", "org.kde.plasma-systemmonitor"],
+        ["btop-extra", "bottom", "nvtop"]
+    );
 
     #[test]
     fn glyph_table_is_unambiguous_and_matches_the_machine() {
@@ -156,15 +181,17 @@ mod tests {
             ("kitty", "kitty", Icon::AppKitty),
             ("zen-twilight", "zen-twilight", Icon::AppZen),
             ("fm", "fm", Icon::Folder),
+            ("ashd-fm.desktop", "ashd-fm", Icon::Folder),
             ("obsidian", "obsidian", Icon::AppObsidian),
             ("thunderbird", "thunderbird", Icon::AppMail),
             ("discord", "discord", Icon::AppDiscord),
             ("spotify", "spotify", Icon::AppSpotify),
             ("com.anthropic.Claude", "com.anthropic.Claude", Icon::AppClaude),
+            ("btop.desktop", "btop", Icon::AppTaskMonitor),
         ] {
             assert_eq!(dock_glyph(None, app_id, key), Some(glyph), "{key}");
         }
-        assert_eq!(DOCK_GLYPHS.len(), 10);
+        assert_eq!(DOCK_GLYPHS.len(), 11);
         // unmatched apps keep their own icon
         assert_eq!(dock_glyph(None, "gimp", "gimp"), None);
         assert_eq!(dock_glyph(None, "", ""), None);

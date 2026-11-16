@@ -1,7 +1,7 @@
-//! The dock fixture and its pixel checks (det-15 app glyphs).
+//! The dock fixture and its pixel checks (the app glyphs: det-15 and the `rice-icons` marks).
 //!
-//! Fixture (`install`): a user `shell.json` pinning the nine apps of the board, fm and one
-//! app that matches nothing (`gimp`), and a desktop entry for each (in the session's
+//! Fixture (`install`): a user `shell.json` pinning the nine apps of the board, the task
+//! monitor `btop`, fm and one app that matches nothing (`gimp`), and a desktop entry for each (in the session's
 //! `XDG_DATA_HOME`) whose `Icon=` is the same four-colour PNG. A matched app must draw its
 //! stroke glyph and ignore that icon; `gimp` must keep it. `kitty` and `zen-twilight` are
 //! then started as windows (`--class`): kitty is focused, zen running, the rest idle.
@@ -31,9 +31,9 @@ pub struct Pin {
 }
 
 /// The dock of the fixture, in the order of the board's dock row (fm first), the Claude
-/// desktop app and an app without a glyph last.
-pub const PINS: [Pin; 11] = [
-    Pin { id: "fm", class: "fm", glyph: true },
+/// desktop app, the task monitor and an app without a glyph last.
+pub const PINS: [Pin; 12] = [
+    Pin { id: "ashd-fm", class: "ashd-fm", glyph: true },
     Pin { id: "kitty", class: "kitty", glyph: true },
     Pin { id: "zen-twilight", class: "zen-twilight", glyph: true },
     Pin { id: "obsidian", class: "obsidian", glyph: true },
@@ -43,6 +43,7 @@ pub const PINS: [Pin; 11] = [
     Pin { id: "spotify", class: "spotify", glyph: true },
     Pin { id: "mpv", class: "mpv", glyph: true },
     Pin { id: "claude-desktop", class: "com.anthropic.Claude", glyph: true },
+    Pin { id: "btop", class: "btop", glyph: true },
     Pin { id: "gimp", class: "gimp", glyph: false },
 ];
 
@@ -296,7 +297,7 @@ mod tests {
         assert!(f.iter().any(|m| m.contains("thunderbird")), "{f:?}");
         // the glyph where the colour icon belongs: the gimp button turned monochrome
         let (mut img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| fg);
-        let cx = 700 + 10 * 38;
+        let cx = 700 + (PINS.len() as i32 - 1) * 38;
         for y in cy - 8..cy + 8 {
             for x in cx - 8..cx + 8 {
                 img.put_pixel(x as u32, y as u32, Rgba([fg[0], fg[1], fg[2], 255]));

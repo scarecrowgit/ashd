@@ -8,8 +8,8 @@
 //! height (`h - 2*gap`, desk-06 `340 × 1060`), and the bottom row is a status pill
 //! (content width, at most 560) followed by the dock pill(s), not one bordered bar.
 //!
-//! The session's dock is the fixture of `dock.rs` (nine app glyphs, fm, one app without a
-//! glyph): with every app idle the glyph buttons must be monochrome and the unmatched one
+//! The session's dock is the fixture of `dock.rs` (nine app glyphs, the task monitor, fm, one
+//! app without a glyph): with every app idle the glyph buttons must be monochrome and the unmatched one
 //! must keep its colour icon; a last phase starts two windows (kitty focused, zen-twilight
 //! running) and checks the running and focused states in every theme.
 

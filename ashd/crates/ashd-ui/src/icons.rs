@@ -1,6 +1,9 @@
 //! Stroke icons (24 grid, 1.6 stroke, round caps) from `ashd/assets/icons/*.svg`
-//! (fm's set + the glyphs of docs/design/pages/sys-07-icons.html, and the nine app glyphs of
-//! det-15-app-icons.html: `App*`, mapped to app ids by `ashd_shell_core::apps::dock_glyph`).
+//! (fm's set + the glyphs of docs/design/pages/sys-07-icons.html, and the app glyphs of the
+//! dock: `App*`, mapped to app ids by `ashd_shell_core::apps::dock_glyph`. Kitty, mail and the
+//! media player are det-15-app-icons.html's; Zen, Obsidian, Discord, Spotify, Claude, AyuGram
+//! (Telegram) and the task monitor are marks from the user's `rice-icons` pack, which
+//! supersede the det-15 functional glyphs for those apps).
 //! Tinted with the element's text colour: `icon(Icon::Wifi, 16.).text_color(t.fg)`.
 //!
 //! Adding an icon (additive edit, list it in your report): drop `name.svg` into
@@ -68,10 +71,11 @@ icons! {
     ArrowRight => "arrow_right", External => "external", Spinner => "spinner", Star => "star", CheckBold => "check_bold",
     // quick settings (theme row)
     Contrast => "contrast",
-    // app glyphs (det-15): what the app does, not the vendor's logo; the dock draws them
+    // app glyphs: det-15 functional ones (kitty, mail, player) and the `rice-icons` logo marks
+    // (zen, obsidian, discord, spotify, claude, ayugram/telegram, task monitor); the dock draws them
     AppKitty => "app_kitty", AppZen => "app_zen", AppObsidian => "app_obsidian", AppMail => "app_mail",
     AppDiscord => "app_discord", AppSpotify => "app_spotify", AppClaude => "app_claude",
-    AppAyugram => "app_ayugram", AppPlayer => "app_player",
+    AppAyugram => "app_ayugram", AppPlayer => "app_player", AppTaskMonitor => "app_task_monitor",
 }
 
 impl Icon {

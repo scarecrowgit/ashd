@@ -70,9 +70,9 @@ rewriting the nested niri background):
   widths from the image (rail width, bar height, status width — content width, at most 560 — with its right border,
   scratchpad 340), with the scratchpad shown (`ashd scratch open`) and hidden (`ashd scratch close`);
 - the dock (`xtask/src/dock.rs`): the session's dock is a fixture written before the shell
-  starts (`$root/home/.config/ashd/shell.json` pinning fm, the nine det-15 apps — kitty,
+  starts (`$root/home/.config/ashd/shell.json` pinning ashd-fm, the nine det-15 apps — kitty,
   zen-twilight, obsidian, thunderbird, discord, ayugram-desktop, spotify, mpv, claude-desktop —
-  and `gimp`, plus a desktop entry for each in `$root/home/.local/share/applications` whose
+  (six of them drawn with the `rice-icons` logo marks), the task monitor `btop` and `gimp`, plus a desktop entry for each in `$root/home/.local/share/applications` whose
   `Icon=` is one four-colour PNG). With every app idle, each matched app must show a
   monochrome glyph (every pixel on the line plate -> fg, brightest pixel reaching it; det-15 draws
   every glyph in fg whatever the state)

@@ -3,8 +3,9 @@
 //! running apps (niri windows matched to desktop entries).
 //!
 //! App button 34×34, 18px icon (`App::icon_path`, else a stroke glyph). The apps of the
-//! det-15 table (`ashd_shell_core::apps::DOCK_GLYPHS`: nine app glyphs and fm) draw their
-//! glyph instead, 19px in `fg` whatever the state (det-15 "In the dock": only the indicator
+//! glyph table (`ashd_shell_core::apps::DOCK_GLYPHS`: the det-15 kitty / mail / player glyphs,
+//! the `rice-icons` marks of Zen, Obsidian, Discord, Spotify, Claude, AyuGram / Telegram and
+//! the task monitors, and fm) draw their glyph instead, 19px in `fg` whatever the state (det-15 "In the dock": only the indicator
 //! and the plate tell the state). Other apps' states: idle
 //! (fg-muted glyph / 55 % icon, no indicator), running (4×2 fg-muted indicator), focused (surface-2
 //! background, 14×2 accent indicator, 160 ms standard transition), hover (surface-2).
@@ -60,7 +61,7 @@ pub mod geom {
     pub const IND_BOTTOM: f32 = 2.0;
     pub const IND_RUNNING: f32 = 4.0;
     pub const IND_FOCUSED: f32 = 14.0;
-    /// The det-15 app glyphs in the dock row (`width="19"` in 40 px buttons).
+    /// The app glyphs in the dock row (`width="19"` in 40 px buttons).
     pub const GLYPH: f32 = 19.0;
     /// Opacity of a pinned, not running app's (colour) icon: reads as fg-muted.
     pub const IDLE_OPACITY: f32 = 0.55;

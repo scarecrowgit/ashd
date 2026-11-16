@@ -56,7 +56,7 @@ docs/screenshots/     the pictures above
 - `niri`: the fork, [scarecrowgit/niri](https://github.com/scarecrowgit/niri), branch `ashd`.
   After pushing there run `nix flake update niri` and commit the new `flake.lock`.
   `ASHD-FORK.md` in that repo documents every option and action the config uses.
-- `fm-src`: the file manager, [scarecrowgit/fm](https://github.com/scarecrowgit/fm)
+- `fm-src`: the file manager, [scarecrowgit/ashd-fm](https://github.com/scarecrowgit/ashd-fm)
   (`flake = false`), built by `packages/fm`.
 - `crane`: builds the `ashd` workspace.
 

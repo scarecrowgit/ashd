@@ -51,9 +51,9 @@ let
       (b "Apps" "Mod+Space" "Launcher" (ifShell (ashd [ "launcher" ]) null))
       (b "Apps" "Mod+Ctrl+Space" "Emoji picker" (ifShell (ashd [ "launcher" "--mode" "emoji" ]) null))
       (b "Apps" "Mod+Return" "Terminal" (spawn [ apps.terminal ]))
-      # `ashd fm` starts fm in the current theme (fm has no generated theme file).
+      # `ashd fm` starts ashd-fm in the current theme (ashd-fm has no generated theme file).
       (b "Apps" "Mod+E" "File manager"
-        (if shellOn && apps.fileManager == "fm" then ashd [ "fm" ] else spawn [ apps.fileManager ]))
+        (if shellOn && apps.fileManager == "ashd-fm" then ashd [ "fm" ] else spawn [ apps.fileManager ]))
       (b "Apps" "Mod+B" "Browser" (spawn [ apps.browser ]))
 
       # ---- windows ----

@@ -239,7 +239,7 @@ in
     fm.enable = mkOption {
       type = types.bool;
       default = true;
-      description = "Install fm and register it as folder handler and FileManager1 service. Turn off if packages/fm does not build.";
+      description = "Install ashd-fm (pkgs.fm) and register it as folder handler and FileManager1 service. Turn off if packages/fm does not build.";
     };
 
     dock = {
@@ -268,7 +268,7 @@ in
       };
       fileManager = mkOption {
         type = types.str;
-        default = "fm";
+        default = "ashd-fm";
         description = "File manager command (Super+E); `<command>.desktop` is its dock entry.";
       };
     };

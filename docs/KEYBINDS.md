@@ -51,7 +51,7 @@ and a pinch zooms it.
 | Super+Space | `ashd launcher` | **shell** |
 | Super+Ctrl+Space | `ashd launcher --mode emoji` | **shell** |
 | Super+Return | terminal (`ashd.apps.terminal`, kitty) | |
-| Super+E | file manager (`ashd.apps.fileManager`, fm) | |
+| Super+E | file manager (`ashd.apps.fileManager`, ashd-fm) | |
 | Super+B | browser (`ashd.apps.browser`, zen-twilight) | |
 
 ## Windows

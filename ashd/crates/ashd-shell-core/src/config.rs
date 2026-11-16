@@ -1,5 +1,5 @@
 //! Optional shell configuration: `/etc/ashd/shell.json` (system, e.g. from the NixOS
-//! module), then `$XDG_CONFIG_HOME/ashd/shell.json` (user) overriding it field by field.
+//! module; `$ASHD_ETC_DIR` replaces `/etc/ashd`), then `$XDG_CONFIG_HOME/ashd/shell.json` (user) overriding it field by field.
 //!
 //! ```json
 //! { "dock": ["kitty", "firefox", "org.gnome.Nautilus"],
@@ -7,7 +7,9 @@
 //!   "reduceMotion": false }
 //! ```
 //!
-//! `dock` entries are desktop-file ids (`kitty` or `kitty.desktop`). `apps` values are a
+//! `dock` entries are desktop-file ids (`kitty` or `kitty.desktop`); they are the *default* list:
+//! once the user pins or unpins an app (dock menu, `ashd dock`), the list in `<state>/dock.json`
+//! applies instead (see [`crate::dock_pins`]). `apps` values are a
 //! desktop id or, if no installed app has that id, a command line (`"foot -e btop"`).
 //! `reduceMotion: true` is the shell's one motion switch: movement happens at once and only
 //! 80 ms fades remain (TOKENS.md §9); `ASHD_REDUCE_MOTION=1` in the environment does the
@@ -56,14 +58,7 @@ struct RawConfig {
 impl ShellConfig {
     /// System then user file. Missing files are fine; malformed ones are logged and skipped.
     pub fn load() -> Self {
-        let user = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .map(|d| d.join("ashd/shell.json"));
-        let mut paths = vec![PathBuf::from("/etc/ashd/shell.json")];
-        paths.extend(user);
-        Self::load_from(&paths)
+        Self::load_from(&ashd_tokens::dock_pins::config_paths())
     }
 
     /// Merge `paths` in order (later files override earlier ones per field).

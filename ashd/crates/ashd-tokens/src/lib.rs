@@ -4,7 +4,8 @@
 //! Source of truth: `ashd/tokens/tokens.json` (embedded at compile time), whose values
 //! come from `docs/design/TOKENS.md`. Layout constants live in [`metrics`], motion in
 //! [`motion`], theme-file renderers (kitty, starship, nvim, GTK, niri) in [`render`],
-//! the persisted current theme + `theme apply` file writer in [`state`].
+//! the persisted current theme + `theme apply` file writer in [`state`], the user's edited
+//! dock pins in [`dock_pins`].
 //!
 //! ```
 //! use ashd_tokens::{ThemeName, tokens};
@@ -13,6 +14,7 @@
 //! ```
 
 mod color;
+pub mod dock_pins;
 pub mod metrics;
 pub mod motion;
 mod parse;

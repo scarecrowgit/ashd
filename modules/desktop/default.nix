@@ -251,6 +251,12 @@ in
           Desktop file ids pinned to the dock after the terminal, browser and file manager
           (those three always come first, derived from `ashd.apps`). Written to
           /etc/ashd/shell.json.
+
+          This list is the default, not a lock: right-click an app in the dock to pin or
+          unpin it, or run `ashd dock pin|unpin <app>`. The first such change copies this
+          list to ~/.local/state/ashd/dock.json and from then on that file decides what is
+          pinned (a later change of this option no longer shows until `ashd dock reset`
+          deletes the file).
         '';
       };
     };

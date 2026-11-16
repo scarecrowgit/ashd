@@ -59,7 +59,7 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 
 | path | package | what |
 |---|---|---|
-| `crates/ashd-tokens` | ashd-tokens | tokens.json → `Tokens`; `metrics`, `motion`, `render` (generated theme files), `state` (theme persistence, `apply_selected`) |
+| `crates/ashd-tokens` | ashd-tokens | tokens.json → `Tokens`; `metrics`, `motion`, `render` (generated theme files), `state` (theme persistence, `apply_selected`), `dock_pins` (the user's dock pins, `dock.json`) |
 | `crates/ashd-ui` | ashd-ui | GPUI kit: `Theme` global + crossfade, components, `TextInput`, `icons`, `anim`, `Assets` |
 | `crates/ashd-ipc` | ashd-ipc | CLI ↔ shell protocol (§7), `Client`, `Server` |
 | `crates/ashd-niri` | ashd-niri | niri event-stream reducer `NiriState`, `NiriHandle`, strip / canvas helpers, live views, blocking helpers (§9) |
@@ -211,6 +211,7 @@ pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, I
 | `ashd theme get` / `set <name>` / `cycle` / `apply [--quiet]` [`--no-reload`] | `ashd_theme::set` / `reapply_current` (§8), then `Theme(Set)` to the shell |
 | `ashd theme pick [--open\|--close]` | `ThemeSwitcher` |
 | `ashd fm [-- ARGS…]` | exec `ashd-fm --theme <current> ARGS…` (`$ASHD_FM_BIN` or `ashd-fm` from PATH; no `--theme` when "fm" is unchecked in the switcher) |
+| `ashd dock list \| pin <app> \| unpin <app> \| reset` | `ashd_tokens::dock_pins` (local: edits `<state>/dock.json`, which the shell watches; works without a shell; `<app>` = desktop id with or without `.desktop`) |
 | `ashd app quit` | niri: close every window of the focused window's process, by niri's `Window.pid` (local) |
 | `ashd status` / `ping` / `dismiss` / `quit-shell` / `completions <shell>` | introspection & control |
 | `ashd sys generate-hardware-config <host>` · `sys flclashx-sync` · `sys fm-pick …` · `ashd claude-rc` | NixOS helpers (fm-pick = xdg-desktop-portal-termfilechooser backend, themed like `ashd fm`) |
@@ -487,6 +488,23 @@ instead of hiding them "to the tray". The now-playing control (only while MPRIS 
 title, accent while playing; click → `Request::Media` anchored there, middle click
 play/pause, wheel next/previous) takes what the rest of the row leaves (`geom::media_avail`,
 `nowplaying::fit`): the title shrinks, then disappears, down to the glyph.
+
+### Dock pins
+
+The dock's pinned apps are the `dock` list of `shell.json` (NixOS: `ashd.dock.pinned`) until the user
+edits them; then `<state>/dock.json` (`{ "pins": ["kitty", "firefox"] }`, desktop ids without
+`.desktop`, a window app id for an app without a desktop entry) is the list, even when it is empty.
+The first edit (dock menu or `ashd dock pin|unpin`) writes it as a copy of the Nix list plus the
+change; `ashd dock reset` deletes it. Missing or corrupt file = the Nix list, never an error. Writes
+are atomic (`state::write_atomic`). `ashd_tokens::dock_pins` is the file logic (shell and CLI);
+`ashd_shell_core::dock_pins` holds the user list as a global, watches the state directory with
+inotify (an `ashd dock` run or a hand edit shows in the dock at once, no signal, no restart) and
+offers `pins(cx)` / `pin` / `unpin`. The dock panel (`ashd-panel-dock`) draws `dock_items(pins(cx), …)`
+and opens `DockMenuPanel` (a `Modal`, no scrim, id `dock-menu`) on a right click of an app button:
+one entry, "Pin to dock" (running, unpinned app) or "Unpin from dock" (pinned app), in the shared
+`ashd_ui::menu` / `MenuItem` (sys-04 menu), centred above the button at the popups' `bar_h + POPUP_GAP`.
+Unpinning a running app leaves it in the dock as a running app (`dock_items` order); the launcher
+button and the mode switch have no menu.
 
 ## 12. Lock stack (no GPUI)
 

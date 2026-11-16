@@ -10,11 +10,18 @@
 //! (fg-muted glyph / 55 % icon, no indicator), running (4×2 fg-muted indicator), focused (surface-2
 //! background, 14×2 accent indicator, 160 ms standard transition), hover (surface-2).
 //! Click: focus the app's most recent window, or launch it. Middle click: new instance.
-//! Wheel: cycle the app's windows. Centred on `DOCK_CENTER_X` of the output.
+//! Wheel: cycle the app's windows. Right click: the menu ([`menu`]) that pins / unpins the app.
+//! Centred on `DOCK_CENTER_X` of the output.
+//!
+//! The pins are `ashd_shell_core::dock_pins::pins`: the Nix list of `shell.json` until the user
+//! edits it (menu, `ashd dock`), then `<state>/dock.json`.
 //!
 //! Owner: shell frame.
 
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc, time::Instant};
+
+pub mod menu;
+pub use menu::DockMenuPanel;
 
 use gpui::{
     AnimationExt as _, App, ClickEvent, Context, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -26,7 +33,7 @@ use ashd_niri::{NiriState, niri_ipc::Action};
 use ashd_shell_core::{
     ModalAnchor, Panel, PanelContext, PanelId, Placement, Slot,
     apps::{app_for_app_id, app_glyph, dock_glyph},
-    frame,
+    dock_pins, frame,
 };
 use ashd_svc_apps::App as DesktopApp;
 use ashd_tokens::{DockVariant, metrics};
@@ -176,6 +183,8 @@ pub struct DockPanel {
     pub ctx: PanelContext,
     pub state: DockState,
     launcher_bounds: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    /// Where each app button was painted (bar-local), for the menu's anchor.
+    button_bounds: Rc<RefCell<HashMap<String, gpui::Bounds<gpui::Pixels>>>>,
 }
 
 impl DockPanel {
@@ -229,6 +238,19 @@ impl DockPanel {
         let info = self.ctx.shell.display(self.ctx.display.as_ref()?.id, cx)?;
         Some(info.bar_to_output(b, theme(cx)))
     }
+
+    /// Right click: the pin / unpin menu above the button.
+    fn open_menu(&self, item: &DockItem, cx: &mut App) {
+        let bounds = self.button_bounds.borrow().get(&item.key).copied();
+        let info = self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx));
+        let anchor = bounds.zip(info).map(|(b, info)| info.bar_to_output(b, theme(cx)));
+        let target = menu::MenuTarget {
+            key: item.key.clone(),
+            pinned: item.pinned,
+            display: self.ctx.display.as_ref().map(|d| d.id),
+        };
+        menu::begin(target, anchor, &self.ctx.shell, cx);
+    }
 }
 
 impl Panel for DockPanel {
@@ -255,10 +277,12 @@ impl Panel for DockPanel {
         })
         .detach();
         cx.observe(&ctx.services.apps.state, |_, _, cx| cx.notify()).detach();
+        // The user's pins changed (menu, `ashd dock`, an edit of dock.json).
+        cx.observe_global::<dock_pins::DockPins>(|_, cx| cx.notify()).detach();
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |_, _, cx| cx.notify()).detach();
         }
-        Self { ctx, state: DockState::default(), launcher_bounds: Default::default() }
+        Self { ctx, state: DockState::default(), launcher_bounds: Default::default(), button_bounds: Default::default() }
     }
 }
 
@@ -266,7 +290,7 @@ impl Render for DockPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let apps: Arc<Vec<DesktopApp>> = self.ctx.services.apps.state.read(cx).apps.clone();
-        let pins = ashd_shell_core::config(cx).dock.clone();
+        let pins = dock_pins::pins(cx);
         let items = dock_items(&pins, &apps, self.ctx.niri.read(cx));
         let (fg, muted, s2, accent) = (t.fg, t.fg_muted, t.surface_2, t.accent);
 
@@ -353,7 +377,9 @@ impl Render for DockPanel {
                 }
             });
             let focused = item.focused;
-            let (click, middle, wheel) = (item.clone(), item.clone(), item.clone());
+            let (click, aux, wheel) = (item.clone(), item.clone(), item.clone());
+            let bounds = self.button_bounds.clone();
+            let bounds_key = item.key.clone();
             let radius = t.radius_control;
             let key = item.key.clone();
             // The focused app's plate fades in / out with the indicator (160 ms standard).
@@ -378,14 +404,31 @@ impl Render for DockPanel {
                 .child(hover_wash(s2, None, radius))
                 .child(icon_el)
                 .children(indicator)
+                .child(
+                    gpui::canvas(
+                        move |b, _, _| {
+                            bounds.borrow_mut().insert(bounds_key.clone(), b);
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
                 .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                     if alive && ev.standard_click() {
                         this.activate(&click, cx);
                     }
                 }))
                 .on_aux_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-                    if alive && ev.is_middle_click() {
-                        this.launch(&middle, cx);
+                    if !alive {
+                        return;
+                    }
+                    if ev.is_middle_click() {
+                        this.launch(&aux, cx);
+                    } else if ev.is_right_click() {
+                        this.open_menu(&aux, cx);
                     }
                 }))
                 .on_scroll(cx.listener(move |this, ev: &ScrollEvent, _, cx| {
@@ -558,5 +601,49 @@ mod tests {
         assert_eq!(keys, vec![("kitty", true, 0, false), ("firefox", true, 2, true), ("foot", false, 1, false)]);
         // Most recent first: the focused one.
         assert_eq!(items[1].windows.first(), Some(&3));
+    }
+
+    /// What the menu stores is `DockItem::key`; feeding it back through `dock_items` must pin
+    /// exactly that button, with its windows, whether or not a desktop entry is known.
+    #[test]
+    fn a_pinned_key_comes_back_as_the_same_button() {
+        let mut n = NiriState::default();
+        n.apply(Event::WindowsChanged {
+            windows: vec![win(2, "kitty", true), win(4, "Mystery-App", false), win(6, "firefox", false)],
+        });
+        let apps = vec![app("kitty"), app("firefox")];
+        // nothing pinned: running apps in window order; the desktop id when known, else the window app id
+        let before = dock_items(&[], &apps, &n);
+        let keys: Vec<_> = before.iter().map(|i| (i.key.as_str(), i.pinned)).collect();
+        assert_eq!(keys, vec![("kitty", false), ("Mystery-App", false), ("firefox", false)]);
+        for item in &before {
+            // pin it (the menu's "Pin to dock") ...
+            let pins = ashd_tokens::dock_pins::with_pin(&[], &item.key).unwrap();
+            let after = dock_items(&pins, &apps, &n);
+            assert_eq!(after.len(), before.len(), "{}: no second button", item.key);
+            let pinned = after.iter().find(|i| i.key == item.key).unwrap();
+            assert!(pinned.pinned, "{}", item.key);
+            assert_eq!(pinned.windows, item.windows, "{}: keeps its windows", item.key);
+            assert_eq!(after.iter().filter(|i| i.pinned).count(), 1);
+            // ... and unpin it again: a running app stays as a running button
+            let pins = ashd_tokens::dock_pins::without_pin(&pins, &item.key).unwrap();
+            assert_eq!(dock_items(&pins, &apps, &n), before, "{}", item.key);
+        }
+    }
+
+    #[test]
+    fn an_app_without_a_desktop_entry_is_pinned_by_its_window_app_id() {
+        let mut n = NiriState::default();
+        n.apply(Event::WindowsChanged { windows: vec![win(3, "mystery-app", true)] });
+        // pinned, running: one button that owns the window (the match ignores case)
+        let items = dock_items(&["Mystery-App".into()], &[], &n);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].pinned && items[0].app.is_none() && items[0].focused);
+        assert_eq!(items[0].windows, vec![3]);
+        // pinned, not running: still there, launched by its id
+        let items = dock_items(&["mystery-app".into()], &[], &NiriState::default());
+        assert_eq!((items.len(), items[0].pinned, items[0].windows.len()), (1, true, 0));
+        // unpinned and not running: gone
+        assert!(dock_items(&[], &[], &NiriState::default()).is_empty());
     }
 }

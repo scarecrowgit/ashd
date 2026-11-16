@@ -153,6 +153,11 @@ pub enum Cmd {
         #[command(subcommand)]
         cmd: ThemeCmd,
     },
+    /// The dock's pinned apps (the shell picks a change up at once, no restart).
+    Dock {
+        #[command(subcommand)]
+        cmd: DockCmd,
+    },
     /// Launch fm, the file manager, in the current theme: `fm --theme <theme> ARGS…` (binary
     /// from $ASHD_FM_BIN or PATH; no `--theme` when fm is unchecked in `ashd theme pick`).
     Fm {
@@ -313,6 +318,26 @@ pub enum ThemeCmd {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum DockCmd {
+    /// Print the pinned apps in dock order, one desktop id per line (`--json`: also says
+    /// whether the list is the user's or the Nix default).
+    List,
+    /// Pin an app (desktop id with or without `.desktop`, or a window app id). The first
+    /// change copies the Nix list into `<state>/dock.json`.
+    Pin {
+        /// Desktop id (`kitty`, `kitty.desktop`) or, for an app without a desktop entry, its window app id.
+        app: String,
+    },
+    /// Unpin an app. A running app stays in the dock until it is closed.
+    Unpin {
+        /// Same as for `pin`.
+        app: String,
+    },
+    /// Delete the user's list: the Nix list applies again.
+    Reset,
+}
+
+#[derive(Subcommand, Debug)]
 pub enum SysCmd {
     /// Write hosts/<host>/hardware-configuration.nix from nixos-generate-config.
     GenerateHardwareConfig {
@@ -412,7 +437,7 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
         Cmd::Ping => Request::Ping,
         Cmd::Dismiss => Request::Dismiss,
         Cmd::QuitShell => Request::Quit,
-        Cmd::App { .. } | Cmd::Theme { .. } | Cmd::Fm { .. } | Cmd::Sys { .. } | Cmd::ClaudeRc | Cmd::Completions { .. } => {
+        Cmd::App { .. } | Cmd::Theme { .. } | Cmd::Dock { .. } | Cmd::Fm { .. } | Cmd::Sys { .. } | Cmd::ClaudeRc | Cmd::Completions { .. } => {
             return Ok(None);
         }
     }))
@@ -553,6 +578,10 @@ mod tests {
             &["theme", "cycle"],
             &["theme", "apply"],
             &["app", "quit"],
+            &["dock", "list"],
+            &["dock", "pin", "kitty"],
+            &["dock", "unpin", "kitty.desktop"],
+            &["dock", "reset"],
             &["claude-rc"],
             &["sys", "generate-hardware-config", "h"],
             &["completions", "zsh"],
@@ -578,6 +607,11 @@ mod tests {
             &["record", "pause"],
             &["theme", "set"],
             &["theme", "set", "neon"],
+            &["dock"],
+            &["dock", "pin"],
+            &["dock", "unpin"],
+            &["dock", "reset", "kitty"],
+            &["dock", "list", "kitty"],
             &["completions", "tcsh"],
             &["sys", "flclashx-sync"],
             &["sys", "flclashx-sync", "--src", "/a"],

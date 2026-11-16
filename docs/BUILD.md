@@ -74,6 +74,12 @@ or `nixos-generate-config --show-hardware-config`, edit `vars.nix`). Hosts are d
 from the directory names. The desktop is switched on by `ashd.enable` and
 `ashd.shell.enable` (`hosts/Ivant-main/desktop.nix` shows every option in use).
 
+The dock's pinned apps (`ashd.dock.pinned`) are only the default. Right-click an app in the dock
+("Pin to dock" / "Unpin from dock") or run `ashd dock list | pin <app> | unpin <app> | reset`
+(`<app>` = desktop id with or without `.desktop`): the first change copies the Nix list to
+`~/.local/state/ashd/dock.json`, which then decides; the running shell follows it at once.
+`ashd dock reset` deletes the file, so a `nixos-rebuild` that changes the option shows again.
+
 Check the generated niri config without starting anything:
 
 ```sh

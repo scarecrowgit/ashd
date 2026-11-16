@@ -1080,3 +1080,76 @@ fn scratch_outside_niri_and_panel_ops_without_the_shell() {
         assert!(run.stderr().contains("ashd-shell is not running"), "{}", run.stderr());
     }
 }
+
+// ── dock ──────────────────────────────────────────────────────────────────────
+
+/// `ashd dock …` on a private state dir and a private `/etc/ashd` whose `shell.json` is the
+/// Nix list; it never needs a shell.
+fn dock(env: &Env, args: &[&str]) -> Run {
+    let etc = env.path("etc");
+    fs::create_dir_all(&etc).unwrap();
+    let mut full = vec!["dock"];
+    full.extend_from_slice(args);
+    env.run_with(&full, |c| {
+        c.env("ASHD_ETC_DIR", &etc);
+    })
+}
+
+#[test]
+fn dock_pin_unpin_list_reset_on_the_state_file() {
+    let env = Env::new();
+    fs::create_dir_all(env.path("etc")).unwrap();
+    fs::write(env.path("etc/shell.json"), r#"{"dock":["kitty.desktop","firefox"]}"#).unwrap();
+    let state_file = env.state_dir().join("dock.json");
+
+    let r = dock(&env, &["list"]);
+    assert_eq!((r.code(), r.stdout()), (0, "kitty\nfirefox\n".to_string()), "{}", r.stderr());
+    assert!(!state_file.exists(), "reading never creates the user list");
+
+    // the first edit copies the Nix list; the id is normalised
+    let r = dock(&env, &["pin", "org.gnome.Nautilus.desktop"]);
+    assert_eq!((r.code(), r.stdout()), (0, "pinned org.gnome.Nautilus\n".to_string()), "{}", r.stderr());
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty\nfirefox\norg.gnome.Nautilus\n");
+    let on_disk: serde_json::Value = serde_json::from_str(&fs::read_to_string(&state_file).unwrap()).unwrap();
+    assert_eq!(on_disk, serde_json::json!({"pins": ["kitty", "firefox", "org.gnome.Nautilus"]}));
+
+    // idempotent
+    assert_eq!(dock(&env, &["pin", "org.gnome.Nautilus"]).stdout(), "org.gnome.Nautilus is already pinned\n");
+    assert_eq!(dock(&env, &["unpin", "kitty.desktop"]).stdout(), "unpinned kitty\n");
+    assert_eq!(dock(&env, &["unpin", "kitty"]).stdout(), "kitty is not pinned\n");
+    assert_eq!(dock(&env, &["list"]).stdout(), "firefox\norg.gnome.Nautilus\n");
+
+    // --json
+    let r = dock(&env, &["--json", "list"]);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout()).unwrap();
+    assert_eq!(v, serde_json::json!({"pins": ["firefox", "org.gnome.Nautilus"], "source": "user"}));
+
+    // reset deletes the user list: the Nix list applies again
+    assert_eq!(dock(&env, &["reset"]).code(), 0);
+    assert!(!state_file.exists());
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty\nfirefox\n");
+    assert_eq!(dock(&env, &["reset"]).stdout(), "dock: already the default list\n");
+}
+
+#[test]
+fn dock_survives_a_corrupt_state_file_and_bad_arguments() {
+    let env = Env::new();
+    fs::create_dir_all(env.path("etc")).unwrap();
+    fs::write(env.path("etc/shell.json"), r#"{"dock":["kitty"]}"#).unwrap();
+    fs::write(env.state_dir().join("dock.json"), "{ not json").unwrap();
+    let r = dock(&env, &["list"]);
+    assert_eq!((r.code(), r.stdout()), (0, "kitty\n".to_string()));
+    assert!(r.stderr().contains("dock.json"), "{}", r.stderr());
+    // an edit replaces it, starting from the Nix list
+    assert_eq!(dock(&env, &["pin", "zen"]).code(), 0);
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty\nzen\n");
+
+    assert_eq!(dock(&env, &["pin", ".desktop"]).code(), 1);
+    assert_eq!(dock(&env, &["pin"]).code(), 1);
+    assert_eq!(dock(&env, &["frobnicate"]).code(), 1);
+    // the user's own shell.json (under HOME) overrides the system one
+    fs::create_dir_all(env.path("home/.config/ashd")).unwrap();
+    fs::write(env.path("home/.config/ashd/shell.json"), r#"{"dock":["foot.desktop"]}"#).unwrap();
+    assert_eq!(dock(&env, &["reset"]).code(), 0);
+    assert_eq!(dock(&env, &["list"]).stdout(), "foot\n");
+}

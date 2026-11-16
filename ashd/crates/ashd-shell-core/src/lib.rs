@@ -14,6 +14,7 @@
 pub mod anchors;
 pub mod apps;
 pub mod config;
+pub mod dock_pins;
 pub mod frame;
 mod framelog;
 mod ipc;
@@ -89,6 +90,7 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
             framelog::start_from_env();
             cx.set_global(shell_config);
             config::apply_motion(cx);
+            dock_pins::start(cx);
             overlay::bind_keys(cx);
             let services = start_services(options.services, cx);
             let shell = cx.new(|_| Shell {

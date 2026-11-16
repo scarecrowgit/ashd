@@ -1,4 +1,4 @@
-# Adds the ashd workspace, the ashd cursor themes and the fm file manager (built from flake
+# Adds the ashd workspace, the ashd cursor themes and the ashd-fm file manager, attribute `fm` (built from flake
 # inputs) to pkgs.
 # Usage: nixpkgs.overlays = [ (import ../../overlays/ashd.nix inputs) ];
 inputs: final: prev: {

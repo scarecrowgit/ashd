@@ -17,7 +17,7 @@ pub fn mode(multiple: &str, directory: &str, save: &str) -> Option<&'static str>
     }
 }
 
-/// Arguments of `fm`: `--pick [mode] --out <outfile> <path or home>`.
+/// Arguments of `ashd-fm`: `--pick [mode] --out <outfile> <path or home>`.
 pub fn fm_args(multiple: &str, directory: &str, save: &str, path: &str, outfile: &str, home: &str) -> Vec<String> {
     let mut args = vec!["--pick".to_owned()];
     args.extend(mode(multiple, directory, save).map(str::to_owned));
@@ -27,7 +27,7 @@ pub fn fm_args(multiple: &str, directory: &str, save: &str, path: &str, outfile:
     args
 }
 
-/// Replace this process with fm (like `ashd fm`: `$ASHD_FM_BIN` or `fm`, `--theme
+/// Replace this process with fm (like `ashd fm`: `$ASHD_FM_BIN` or `ashd-fm`, `--theme
 /// <current>` unless fm is unchecked in the theme switcher). Only returns on failure.
 pub fn exec(args: &[String], debug: bool) -> anyhow::Error {
     let (bin, argv) = ashd_theme::fm_command(args);
@@ -36,7 +36,7 @@ pub fn exec(args: &[String], debug: bool) -> anyhow::Error {
     }
     let err = Command::new(&bin).args(&argv).exec();
     if err.kind() == std::io::ErrorKind::NotFound {
-        anyhow::anyhow!("`{}` not found (set $ASHD_FM_BIN or put fm in PATH)", bin.to_string_lossy())
+        anyhow::anyhow!("`{}` not found (set $ASHD_FM_BIN or put ashd-fm in PATH)", bin.to_string_lossy())
     } else {
         anyhow::Error::new(err).context("running fm")
     }

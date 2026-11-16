@@ -1,4 +1,4 @@
-# Files: the fm file manager (packages/fm) as folder handler and
+# Files: the ashd-fm file manager (packages/fm, attribute pkgs.fm) as folder handler and
 # org.freedesktop.FileManager1 service, plus the gvfs/tumbler/xarchiver plumbing.
 # The termfilechooser file-dialog wiring is in modules/desktop/portals.nix.
 { config, lib, pkgs, ... }:
@@ -21,24 +21,24 @@ in
       services.dbus.packages = [ pkgs.fm ];
 
       # System-wide default; a user-level mimeapps.list still wins.
-      xdg.mime.defaultApplications."inode/directory" = "fm.desktop";
+      xdg.mime.defaultApplications."inode/directory" = "ashd-fm.desktop";
     })
 
-    # fm takes its theme from `--theme`; it has no generated theme file. With the
-    # shell enabled, a higher-priority fm.desktop launches it through `ashd fm`,
+    # ashd-fm takes its theme from `--theme`; it has no generated theme file. With the
+    # shell enabled, a higher-priority ashd-fm.desktop launches it through `ashd fm`,
     # which passes the theme currently set in the shell (the dock, the launcher
     # and "open folder" all go through this entry).
     (lib.mkIf (cfg.enable && cfg.fm.enable && cfg.shell.enable) {
       environment.systemPackages = [
         (lib.hiPrio (pkgs.makeDesktopItem {
-          name = "fm";
-          desktopName = "fm";
+          name = "ashd-fm";
+          desktopName = "ashd-fm";
           genericName = "File Manager";
           exec = "ashd fm -- %U";
-          icon = "fm";
+          icon = "ashd-fm";
           categories = [ "System" "FileTools" "FileManager" ];
           mimeTypes = [ "inode/directory" ];
-          startupWMClass = "fm";
+          startupWMClass = "ashd-fm";
           startupNotify = true;
         }))
       ];

@@ -313,9 +313,9 @@ pub fn write_files_in(name: ThemeName, state_dir: &Path, etc: &Path, sel: &Apply
 
 // ── fm ─────────────────────────────────────────────────────────────────────────
 
-/// The fm binary: `$ASHD_FM_BIN`, else `fm` (looked up in `PATH`).
+/// The file manager binary: `$ASHD_FM_BIN`, else `ashd-fm` (looked up in `PATH`).
 pub fn fm_bin() -> OsString {
-    std::env::var_os("ASHD_FM_BIN").filter(|s| !s.is_empty()).unwrap_or_else(|| "fm".into())
+    std::env::var_os("ASHD_FM_BIN").filter(|s| !s.is_empty()).unwrap_or_else(|| "ashd-fm".into())
 }
 
 /// fm's argv after the binary: `--theme <theme>` when fm follows the theme (`fm` checked
@@ -477,7 +477,7 @@ mod tests {
             std::env::set_var("ASHD_FM_BIN", "/opt/fm");
             assert_eq!(fm_bin(), "/opt/fm");
             std::env::set_var("ASHD_FM_BIN", "");
-            assert_eq!(fm_bin(), "fm");
+            assert_eq!(fm_bin(), "ashd-fm");
             std::env::remove_var("ASHD_FM_BIN");
         }
     }

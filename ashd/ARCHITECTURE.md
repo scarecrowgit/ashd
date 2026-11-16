@@ -210,7 +210,7 @@ pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, I
 | `ashd lock` | `Lock` (shell spawns `ashd-lock` via niri); without a shell execs `ashd-lock` |
 | `ashd theme get` / `set <name>` / `cycle` / `apply [--quiet]` [`--no-reload`] | `ashd_theme::set` / `reapply_current` (§8), then `Theme(Set)` to the shell |
 | `ashd theme pick [--open\|--close]` | `ThemeSwitcher` |
-| `ashd fm [-- ARGS…]` | exec `fm --theme <current> ARGS…` (`$ASHD_FM_BIN` or `fm` from PATH; no `--theme` when "fm" is unchecked in the switcher) |
+| `ashd fm [-- ARGS…]` | exec `ashd-fm --theme <current> ARGS…` (`$ASHD_FM_BIN` or `ashd-fm` from PATH; no `--theme` when "fm" is unchecked in the switcher) |
 | `ashd app quit` | niri: close every window of the focused window's process, by niri's `Window.pid` (local) |
 | `ashd status` / `ping` / `dismiss` / `quit-shell` / `completions <shell>` | introspection & control |
 | `ashd sys generate-hardware-config <host>` · `sys flclashx-sync` · `sys fm-pick …` · `ashd claude-rc` | NixOS helpers (fm-pick = xdg-desktop-portal-termfilechooser backend, themed like `ashd fm`) |

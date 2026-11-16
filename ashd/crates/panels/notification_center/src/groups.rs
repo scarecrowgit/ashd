@@ -72,7 +72,7 @@ pub fn group_icon(n: &Notification) -> Icon {
         Icon::Camera
     } else if has(&["system", "update", "upgrade", "settings", "power", "nix", "pacman", "apt"]) {
         Icon::Sliders
-    } else if n.app_name.eq_ignore_ascii_case("fm") || has(&["file", "nautilus", "thunar", "dolphin", "folder", "device", "storage", "udisks"]) {
+    } else if ["fm", "ashd-fm"].iter().any(|name| n.app_name.eq_ignore_ascii_case(name)) || has(&["file", "nautilus", "thunar", "dolphin", "folder", "device", "storage", "udisks"]) {
         Icon::Folder
     } else if has(&["mail", "calendar", "reminder"]) {
         Icon::Clock
@@ -156,6 +156,7 @@ mod tests {
     fn icons_follow_the_app() {
         assert_eq!(group_icon(&n(1, 1, "matrix")), Icon::Chat);
         assert_eq!(group_icon(&n(1, 1, "fm")), Icon::Folder);
+        assert_eq!(group_icon(&n(1, 1, "ashd-fm")), Icon::Folder);
         assert_eq!(group_icon(&n(1, 1, "system")), Icon::Sliders);
         assert_eq!(group_icon(&n(1, 1, "upower")), Icon::Battery);
         let mut x = n(1, 1, "x");

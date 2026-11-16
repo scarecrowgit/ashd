@@ -330,7 +330,7 @@ pub enum SysCmd {
         #[arg(long)]
         dst: PathBuf,
     },
-    /// File picker backend for xdg-desktop-portal-termfilechooser (runs `fm --pick`).
+    /// File picker backend for xdg-desktop-portal-termfilechooser (runs `ashd-fm --pick`).
     FmPick {
         /// 1 = multiple selection.
         multiple: String,

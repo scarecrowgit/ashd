@@ -1,5 +1,5 @@
 //! End-to-end tests of the `ashd` binary against a fake ashd-shell (real ashd-ipc wire
-//! protocol), a fake niri and fake helper programs (`wpctl`, `tmux`, `git`, `fm`,
+//! protocol), a fake niri and fake helper programs (`wpctl`, `tmux`, `git`, `ashd-fm`,
 //! `nixos-generate-config`, `ashd-lock`).
 //!
 //! Hygiene: every run gets a scrubbed environment (own HOME, `ASHD_STATE_DIR`,
@@ -787,15 +787,15 @@ fn flclashx_sync_is_idempotent_and_installs_setuid_core() {
 #[test]
 fn fm_pick_execs_fm() {
     let env = Env::new();
-    env.tool("fm", "echo \"fm $*\"\nexit 3");
+    env.tool("ashd-fm", "echo \"ashd-fm $*\"\nexit 3");
     // fm follows the theme (the persisted one; Ash in a fresh state dir), like `ashd fm`.
     let cases: [(&[&str], &str); 4] = [
-        (&["0", "0", "0", "/data", "/tmp/out"], "fm --theme ash --pick --out /tmp/out /data"),
-        (&["1", "0", "0", "/data", "/tmp/out"], "fm --theme ash --pick --multiple --out /tmp/out /data"),
-        (&["1", "1", "0", "/data", "/tmp/out"], "fm --theme ash --pick --directory --out /tmp/out /data"),
+        (&["0", "0", "0", "/data", "/tmp/out"], "ashd-fm --theme ash --pick --out /tmp/out /data"),
+        (&["1", "0", "0", "/data", "/tmp/out"], "ashd-fm --theme ash --pick --multiple --out /tmp/out /data"),
+        (&["1", "1", "0", "/data", "/tmp/out"], "ashd-fm --theme ash --pick --directory --out /tmp/out /data"),
         (
             &["0", "0", "1", "", "/tmp/out"],
-            &format!("fm --theme ash --pick --save --out /tmp/out {}", env.path("home").display()),
+            &format!("ashd-fm --theme ash --pick --save --out /tmp/out {}", env.path("home").display()),
         ),
     ];
     for (args, want) in cases {
@@ -807,7 +807,7 @@ fn fm_pick_execs_fm() {
         assert_eq!(run.stderr(), "", "no debug output unless asked");
     }
     let run = env.run(&["sys", "fm-pick", "0", "0", "1", "/a b", "/tmp/o", "1"]);
-    assert_eq!(run.stderr().trim(), "fm --theme ash --pick --save --out /tmp/o '/a b'", "debug=1 prints the command");
+    assert_eq!(run.stderr().trim(), "ashd-fm --theme ash --pick --save --out /tmp/o '/a b'", "debug=1 prints the command");
     let run = env.run(&["sys", "fm-pick", "0", "0", "0", "/x", "/tmp/o", "0"]);
     assert_eq!(run.stderr(), "");
 }
@@ -815,14 +815,14 @@ fn fm_pick_execs_fm() {
 #[test]
 fn fm_follows_the_theme_unless_unchecked() {
     let env = Env::new();
-    let fm = env.script(&env.path("my-fm"), "echo \"fm $*\"\nexit 4");
+    let fm = env.script(&env.path("my-fm"), "echo \"ashd-fm $*\"\nexit 4");
     fs::write(env.state_dir().join("theme"), "moss\n").unwrap();
     let run = env.run_with(&["fm", "--", "--pick", "/x y"], |c| {
         c.env("ASHD_FM_BIN", &fm);
     });
-    assert_eq!((run.code(), run.stdout().trim()), (4, "fm --theme moss --pick /x y"), "{}", run.stderr());
+    assert_eq!((run.code(), run.stdout().trim()), (4, "ashd-fm --theme moss --pick /x y"), "{}", run.stderr());
     // plain `ashd fm`, fm from PATH
-    env.tool("fm", "echo \"path-fm $*\"");
+    env.tool("ashd-fm", "echo \"path-fm $*\"");
     assert_eq!(env.run(&["fm"]).stdout().trim(), "path-fm --theme moss");
     // "apply to" without fm: no theme
     fs::write(env.state_dir().join("apply-to.json"), r#"{"fm": false}"#).unwrap();

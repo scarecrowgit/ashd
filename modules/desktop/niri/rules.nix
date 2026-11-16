@@ -31,10 +31,10 @@ let
         open-floating true
     }
 
-    // fm in file-chooser mode (xdg-desktop-portal-termfilechooser -> fm --pick),
-    // app-id set by fm itself.
+    // ashd-fm in file-chooser mode (xdg-desktop-portal-termfilechooser -> ashd-fm --pick),
+    // app-id set by ashd-fm itself (src/main.rs).
     window-rule {
-        match app-id="^fm-picker$"
+        match app-id="^ashd-fm-picker$"
         open-floating true
     }
 

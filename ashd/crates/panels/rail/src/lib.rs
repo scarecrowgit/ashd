@@ -20,8 +20,8 @@ mod rename;
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render,
-    ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
+    AnyElement, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, px,
 };
 pub use flyout::RailFlyoutPanel;
 use hover::RailHover;
@@ -449,10 +449,7 @@ impl RailPanel {
             move |p| {
                 let tie = if active { accent } else { mix(line, muted, p) };
                 let icon_el: AnyElement = match &icon_path {
-                    Some(path) => img(path.clone())
-                        .size(px(geom::FS_ICON))
-                        .flex_none()
-                        .object_fit(ObjectFit::Contain)
+                    Some(path) => ashd_ui::theme_icon(path, geom::FS_ICON)
                         .opacity(0.6 + 0.4 * p)
                         .with_fallback(move || icon(glyph, geom::FS_ICON).text_color(mix(muted, fg, p)).into_any_element())
                         .into_any_element(),

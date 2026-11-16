@@ -161,8 +161,15 @@ input.focus_handle(cx).focus(window, cx);
   module must install the same families (`fonts.packages`). Embedding is possible if ever
   needed: `cx.text_system().add_fonts(vec![Cow::Borrowed(include_bytes!(…))])`.
 - **SVG icons**: `ashd_ui::Assets` (rust-embed of `ashd/assets/**`) registered with
-  `.with_assets(..)`; `icon(Icon::Wifi, 16.).text_color(t.fg)` = `svg().path("icons/wifi.svg")`,
-  recoloured from the element's text colour (stroke `#000` in the files).
+  `.with_assets(..)`; `icon(Icon::Wifi, 16.).text_color(t.fg)` is an `IconElement`: the glyph is
+  grid-fitted to the device box it lands on (`ashd-ui/src/hint.rs`) and drawn with
+  `Window::paint_svg` (a tinted alpha mask, recoloured from the element's text colour; stroke `#000`
+  in the files). `paint_svg` rasterises at 2× the device size and the GPU averages it 2:1 on a
+  device-pixel origin, i.e. an accurate area coverage: softness at 1× comes from geometry between
+  pixel centres, which is what the hinting fixes. Colour icon files go through
+  `ashd_ui::theme_icon` instead of `img(path)`: GPUI's loader draws an SVG at intrinsic size × 2
+  and a PNG at file size, then the GPU scales it with one bilinear tap and no mipmaps (aliased at
+  3× and more); `theme_icon` renders / resamples to the exact device size.
 - **Frame pacing**: GPUI throttles windows that are not "active" (no keyboard focus — i.e.
   every layer surface) to `inactive_frame_interval` = 33 ms, plus `low_power_` (power-saver
   profile) and `thermal_` intervals. Shell surfaces set all three to `None`. Wayland present

@@ -140,7 +140,7 @@ pub struct Theme { name, bg … syn_comment: Hsla, font_sans, font_mono, radius_
 // checkbox radio slider meter progress list_row rich_row panel overlay_panel menu tooltip toast_card badge status_dot
 // field empty_state window_frame hline vline alpha empty
 pub struct TextInput; pub enum TextInputEvent { Changed, Submit, Cancel, Tab, Up, Down, Blur }
-pub enum Icon { … }  pub fn icon(Icon, size) -> Svg;  pub fn app_icon(..);  pub fn spinner(..);
+pub enum Icon { … }  pub fn icon(Icon, size) -> IconElement /* grid-fitted */;  pub fn app_icon(..);  pub fn theme_icon(path, size) -> Img;  pub fn spinner(..);
 pub mod anim { tween, ease_*, SpringValue, duration_ms /* ASHD_REDUCE_MOTION, ASHD_MOTION_SCALE */ }
 pub mod presence { Tween, Presence, PresenceList, Timing }   // time-based state machines, plain data
 pub mod fx { hover_wash, hover_ring, flip, follow, fill_bar, reveal, state_layer, select_plate, fade_slide, mix, swap }

@@ -107,6 +107,25 @@ own environment), and shell-core-guaranteed state is verified (modal open/closed
 scratchpad surface, theme). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
 table; exit 1 on any FAIL, dead shell or panic.
 
+## dock-menu
+
+`cargo xtask dock-menu [--evidence DIR] [--no-build] [--niri-config F]`
+
+Pinning and unpinning dock apps with real input. A nested session whose `ASHD_STATE_DIR` is
+`$root/ashd-state` (so the user's `~/.local/state/ashd` is never written; the run asserts that
+`dock.json` there did not change) with a Nix list of `pinned-a`, `pinned-c`, `kitty --class
+run-b` and `kitty --class ghost` (no desktop entry) as the running apps. Pointer events come from
+a long-lived `zwlr_virtual_pointer_v1` on the headless parent (`pointer.rs`; `wlrctl pointer`
+runs one event per process, and the headless seat has no pointer of its own, so the pointer
+focus is lost between two runs and a move followed by a click never arrives), keys from the
+virtual keyboard. Checks: right click on a running unpinned app opens the menu ("Pin to dock",
+pixels of the shared menu: `surface`, 1 px `line`, 240x40, centred above the button) and choosing
+pins it (state file = Nix list + app); a pinned app stays when its window closes; "Unpin from
+dock" removes a not-running app; an app without a desktop entry is pinned by its window app id;
+Escape and a click outside close the menu and change nothing; the launcher button has no menu;
+`ashd dock pin|unpin|reset` and a corrupt state file change the running dock at once. Screenshots
+and 4x crops of the menus: `<DIR>/dock-menu-*.png`.
+
 ## motion
 
 `cargo xtask motion [--scale 10] [--frames 14] [--only NAME]… [--env KEY=VALUE]… [--reduce-motion] [--no-build] [--niri-config F]`

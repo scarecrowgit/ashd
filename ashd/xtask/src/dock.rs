@@ -105,7 +105,7 @@ fn pitch(t: &Tokens) -> i32 {
 
 /// Column runs `[x0, x1]` with at least one pixel in rows `y0..y1` that is none of `skip`;
 /// runs closer than 4 columns are one.
-fn blobs(img: &RgbaImage, y0: i32, y1: i32, skip: &[[u8; 3]]) -> Vec<(i32, i32)> {
+pub(crate) fn blobs(img: &RgbaImage, y0: i32, y1: i32, skip: &[[u8; 3]]) -> Vec<(i32, i32)> {
     let mut out: Vec<(i32, i32)> = Vec::new();
     for x in 0..img.width() as i32 {
         let ink = (y0..y1).any(|y| px(img, x, y).is_some_and(|p| !skip.contains(&p)));

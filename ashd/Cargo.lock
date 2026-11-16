@@ -7810,6 +7810,7 @@ dependencies = [
  "tempfile",
  "wayland-client",
  "wayland-protocols-misc",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

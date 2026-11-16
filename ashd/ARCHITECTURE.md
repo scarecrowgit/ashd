@@ -529,6 +529,7 @@ niri on `Request::Lock` and on the power bridge's lock events.
   calendar, media, theme pick, screenshot, record toggle, scratch hide/show on a client
   window; asserts no panic in the shell log), `ci [--fast] [--niri-config F]` (check, clippy
   -D warnings, test, build, shot-check all themes, smoke; summary table).
+- `dock-menu [--evidence DIR]`: right-click pin / unpin menu and `ashd dock` against a running shell, real pointer (virtual pointer on the parent) and keys, own state dir (`xtask/README.md`).
 - `motion [--scale 10] [--only NAME] [--reduce-motion]`: slow-motion burst screenshots of every
   modal and the scratchpad opening and closing (frames must exist between the end states, the
   settled pictures must be identical, open-close-open must settle open, close-open-close closed)

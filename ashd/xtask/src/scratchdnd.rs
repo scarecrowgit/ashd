@@ -15,7 +15,9 @@
 //!    `file://` URI; the screenshot from the Images section too;
 //! 3. a hidden window's card dragged out of the panel and released over the desktop comes back;
 //!    released inside the panel nothing happens;
-//! 4. a window Mod+dragged onto the panel is hidden (niri fork), one dropped elsewhere is not.
+//! 4. a window Mod+dragged onto the panel is hidden (niri fork), one dropped elsewhere is not;
+//!    while it is over the panel (button still held) the panel is tinted with the insert-hint
+//!    colour, and the tint is gone after the drop.
 //!
 //! Screenshots go to `--evidence` (default `target-notes/`).
 
@@ -393,12 +395,36 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.drag(c, (c.0 + 200, c.1 + 40))?;
     r.kb.run("-alt")?;
     r.check("a window dropped over the desktop stays visible", r.hidden("dnd-hid") == Some(false), "");
+    let before = r.shot("06-before-drop")?;
     let c = r.window_centre("dnd-hid").context("no dnd-hid position")?;
+    let to = r.panel_centre();
     r.kb.run("+alt")?;
     util::sleep_ms(150);
-    r.drag(c, r.panel_centre())?;
+    // the drag of `Run::drag`, with a screenshot before the release
+    r.move_to(c.0, c.1)?;
+    r.ptr.button(BTN_LEFT, true)?;
+    util::sleep_ms(150);
+    r.ptr.glide(c, (c.0 + 12, c.1 + 6), 4, 30)?;
+    r.ptr.glide((c.0 + 12, c.1 + 6), to, 30, 25)?;
+    util::sleep_ms(400);
+    let over = r.hs.screenshot_settled(&r.out.join("scratch-dnd-07-over-panel.png"))?;
+    r.ptr.button(BTN_LEFT, false)?;
+    util::sleep_ms(500);
     r.kb.run("-alt")?;
+    let s = r.lay.scratch;
+    let probe = (s.x + s.w - 20, s.y + s.h - 40);
+    let (a, b) = (px(&before, probe.0, probe.1), px(&over, probe.0, probe.1));
+    // the default insert hint is a light blue: blue clearly above red over the dark panel
+    let tinted = b.is_some_and(|p| p[2] as i32 - p[0] as i32 > 30) && a != b;
+    r.check("while a window is over the panel, the panel is tinted (drop hint)", tinted, format!("{a:?} -> {b:?} at {probe:?}"));
+    // niri's own insert hint (where the window would land in the strip) is not drawn meanwhile
+    let blue = |img: &RgbaImage| {
+        (100..s.x - 100).step_by(40).flat_map(|x| (100..900).step_by(40).map(move |y| (x, y))).filter(|&(x, y)| px(img, x, y).is_some_and(|p| p[2] as i32 - p[0] as i32 > 30)).count()
+    };
+    r.check("no insert hint in the strip while the drop hint shows", blue(&over) <= blue(&before), format!("{} tinted probes, {} before", blue(&over), blue(&before)));
     r.check("a window dropped on the panel is hidden", r.wait_hidden("dnd-hid", true), format!("{:?}", r.hidden("dnd-hid")));
-    r.shot("06-dropped-window")?;
+    let after = r.shot("08-dropped-window")?;
+    let c_after = px(&after, probe.0, probe.1);
+    r.check("the tint is gone after the drop", c_after == a, format!("{c_after:?}, before the drag {a:?}"));
     Ok(())
 }

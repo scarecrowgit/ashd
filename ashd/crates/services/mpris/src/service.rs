@@ -17,7 +17,7 @@ use zbus::{
 };
 
 use crate::{
-    BUS_PREFIX, Command, MAX_QUEUE, MprisState, POLL_INTERVAL, RETRY_MAX, RETRY_MIN, Track, art_path_from_url,
+    BUS_PREFIX, Command, MAX_QUEUE, MprisState, POLL_INTERVAL, RETRY_MAX, RETRY_MIN, Track,
     model::Model,
     parse::{PlayerProps, Props, RootProps, parse_player, parse_root, parse_track, usable_track_id},
 };
@@ -429,8 +429,24 @@ async fn read_queue(conn: &Connection, owner: &str) -> Option<Vec<Track>> {
 async fn read_player(conn: &Connection, owner: &str) -> zbus::Result<PlayerProps> {
     let mut props = parse_player(&get_all(conn, owner, PLAYER_IFACE).await?);
     // Only a file that exists is worth handing to an image element.
-    props.track.art_path = props.track.art_url.as_deref().and_then(art_path_from_url).filter(|p| p.is_file());
+    props.track.art_path = props.track.art_url.as_deref().and_then(|u| crate::art::resolve(&crate::art::cache_dir(), u));
     Ok(props)
+}
+
+/// An `http(s)` cover that is not on disk yet: download it once (per URL and watcher) and
+/// re-read the player when it is there, so `art_path` follows.
+fn fetch_art(w: &Watch, props: &PlayerProps, asked: &mut std::collections::HashSet<String>, wtx: &Sender<W>) {
+    let Some(url) = props.track.art_url.clone() else { return };
+    if props.track.art_path.is_some() || !crate::art::is_remote(&url) || !asked.insert(url.clone()) {
+        return;
+    }
+    let wtx = wtx.clone();
+    w.ex.spawn(async move {
+        if crate::art::fetch(&crate::art::cache_dir(), &url).await {
+            let _ = wtx.send(W::Player).await;
+        }
+    })
+    .detach();
 }
 
 async fn watch_inner(w: &Watch) -> zbus::Result<()> {
@@ -481,6 +497,8 @@ async fn watch_inner(w: &Watch) -> zbus::Result<()> {
             Err(e) => return Err(e),
         }
     };
+    let mut asked = std::collections::HashSet::new();
+    fetch_art(w, &props, &mut asked, &wtx);
     let queue = read_queue(&w.conn, &w.owner).await;
     let send = |ev: Ev| async { let _ = w.tx.send(ev).await; };
     send(Ev::Initial { name: w.name.clone(), owner: w.owner.clone(), root, props: props.clone(), queue }).await;
@@ -519,6 +537,7 @@ async fn watch_inner(w: &Watch) -> zbus::Result<()> {
             // `GetAll` includes the position, so a polled position is not needed as well.
             if let Ok(p) = read_player(&w.conn, &w.owner).await {
                 props = p;
+                fetch_art(w, &props, &mut asked, &wtx);
                 send(Ev::Props { name: w.name.clone(), owner: w.owner.clone(), props: props.clone() }).await;
             }
         } else if poll

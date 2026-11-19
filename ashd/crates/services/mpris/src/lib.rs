@@ -16,9 +16,10 @@
 //!   polling off while nobody looks (the panel does so when it closes).
 //! * **Queue**: `org.mpris.MediaPlayer2.TrackList` when the player implements it, else
 //!   an empty [`Player::queue`] (and `has_track_list == false`).
-//! * **Album art**: `file://` URLs become [`Track::art_path`]; `http(s)` URLs are *not*
-//!   fetched (no HTTP client in the workspace dependencies) — consumers show their
-//!   placeholder and may still read [`Track::art_url`].
+//! * **Album art**: `file://` URLs become [`Track::art_path`]; `http(s)` URLs (Spotify,
+//!   browsers) are downloaded once with `curl` into `$XDG_CACHE_HOME/ashd/mpris-art/` and
+//!   become [`Track::art_path`] as soon as the file is there (an update follows the
+//!   download); until then, or when it fails, consumers show their placeholder.
 //! * `available == false` while there is no session bus (reconnects with back-off).
 //!
 //! Layout: `model` is the pure core (merging updates, picking the active player;
@@ -28,6 +29,7 @@
 //! user's bus); the mock (`tests/support/mock.rs`) is also the `mock_player` example that
 //! feeds the panel in the nested session.
 
+mod art;
 mod model;
 mod parse;
 mod service;
@@ -76,7 +78,8 @@ pub struct Track {
     pub album: String,
     /// `mpris:artUrl` as sent.
     pub art_url: Option<String>,
-    /// Local file for `file://` art URLs (checked to exist, current track only).
+    /// Local file of the art: the `file://` path, or the cached download of an `http(s)` URL
+    /// (checked to exist, current track only).
     pub art_path: Option<PathBuf>,
     /// `mpris:length`.
     pub length: Option<Duration>,

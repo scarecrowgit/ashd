@@ -46,8 +46,12 @@ let
         open-floating true
     }
 
-    // No layer rules yet: the ashd shell's layer surfaces set their own namespaces and
-    // will get rules here once they exist.
+    // The ashd scratchpad panel: a window dropped on it at the end of a move (Mod+drag,
+    // title strip) is hidden to the scratchpad workspace (fork: `hide-dropped-windows`).
+    layer-rule {
+        match namespace="^ashd-scratchpad$"
+        hide-dropped-windows true
+    }
 
     debug {
         // Discord, Telegram and friends request focus with fresh xdg-activation tokens

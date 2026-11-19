@@ -353,8 +353,8 @@ store, toast path and history as D-Bus ones, without a bus (works with none at a
 |---|---|---|---|---|---|---|---|
 | bar | `ashd-bar` | Top | L\|R\|B, h = `t.bar_h` | `bar_h + gap` | 0 / gap / gap / gap (t r b l) | None | always, created **first** |
 | rail | `ashd-rail` | Top | T\|B\|L, w = `t.rail_w` | `rail_w + gap` | gap top/left, 0 bottom | None | always |
-| scratchpad (attached) | `ashd-scratchpad` | Top | T\|B\|R, w = `SCRATCH_W` | `SCRATCH_W` | — | OnDemand | while `scratch_visible` |
-| scratchpad (floating) | `ashd-scratchpad` | Top | T\|B\|R | **-1** (full height, ignores the bar) | gap t/r/b | OnDemand | while `scratch_visible` |
+| scratchpad (attached) | `ashd-scratchpad` | **Overlay** (above a fullscreen window) | T\|B\|R, w = `SCRATCH_W` | `SCRATCH_W` | — | OnDemand | while `scratch_visible` |
+| scratchpad (floating) | `ashd-scratchpad` | **Overlay** | T\|B\|R | **-1** (full height, ignores the bar) | gap t/r/b | OnDemand | while `scratch_visible` |
 | scratchpad-zone (floating) | `ashd-scratchpad-zone` | Top | T\|B\|R, 1 px, empty input region | `SCRATCH_W + 2·gap` | — | None | with the floating scratchpad |
 | overlay-passive | `ashd-overlay-passive` | Overlay | all | -1 | — | None | while a passive panel `is_live` |
 | overlay-modal | `ashd-overlay-modal` | Overlay | all | -1 | — | Exclusive | while a modal is open (+ linger, below) |

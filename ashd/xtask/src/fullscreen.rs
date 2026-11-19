@@ -10,7 +10,10 @@
 //! 2. the pointer rests at the left edge: the rail slides in over the window with its real
 //!    content (the desk and the compact app entry, whose active marker is lit); at the bottom
 //!    edge: the bar, with the status block exactly as before;
-//! 3. the pointer leaves: both go again; leaving fullscreen puts everything back as it was.
+//!    edge: the bar, with the status block exactly as before and one "Fullscreen" segment where
+//!    the Scroll | Canvas switch is;
+//! 3. the pointer leaves: both go again; `ashd scratch open` shows the scratchpad over the
+//!    window (overlay layer), `close` takes it away; leaving fullscreen puts everything back.
 //!
 //! Screenshots land in `target-notes/fullscreen-<step>.png`.
 
@@ -53,6 +56,10 @@ pub fn dispatch(args: FullscreenArgs) -> Result<ExitCode> {
 
 type Rect = (u32, u32, u32, u32);
 
+/// The bar end's mode control (Scroll | Canvas, or the one Fullscreen segment).
+const MODES: Rect = (1680, 1040, 172, 34);
+/// The scratchpad column (attached Ash: 340 wide, full height above the bar).
+const SCRATCH: Rect = (1580, 0, 340, 1034);
 /// The rail column.
 const RAIL: Rect = (0, 0, 64, 1034);
 /// The rail's fullscreen entry (right under the first desk button) and the desk's own button.
@@ -237,6 +244,11 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
         changed(&windowed, &bar_in, STATUS) < 60,
         format!("{} px differ from the windowed bar", changed(&windowed, &bar_in, STATUS)),
     );
+    run.check(
+        "the revealed bar shows one Fullscreen segment instead of Scroll | Canvas",
+        changed(&windowed, &bar_in, MODES) > 150,
+        format!("{} px of the mode control differ from the windowed bar", changed(&windowed, &bar_in, MODES)),
+    );
     // (the compositor keeps a revealed panel while the pointer is on any revealed panel: the
     // rail stays here, which is its rule, not the shell's)
     run.pointer(960, 540)?;
@@ -246,6 +258,24 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
         "both are gone when the pointer leaves",
         changed(&covered, &hidden, RAIL) < 60 && changed(&covered, &hidden, STATUS) < 60,
         format!("rail {} px, status {} px", changed(&covered, &hidden, RAIL), changed(&covered, &hidden, STATUS)),
+    );
+
+    println!("== the scratchpad over the fullscreen window ==");
+    run.h.ashd(&["scratch", "open"])?;
+    util::sleep_ms(1500);
+    let scratch = run.shot("scratchpad")?;
+    run.check(
+        "`ashd scratch open` shows the scratchpad over the window",
+        changed(&covered, &scratch, SCRATCH) > 5000,
+        format!("{} px of the scratchpad column differ from the covered picture", changed(&covered, &scratch, SCRATCH)),
+    );
+    run.h.ashd(&["scratch", "close"])?;
+    util::sleep_ms(1500);
+    let closed = run.shot("scratchpad-closed")?;
+    run.check(
+        "`ashd scratch close` takes it away again",
+        changed(&covered, &closed, SCRATCH) < 60,
+        format!("{} px", changed(&covered, &closed, SCRATCH)),
     );
 
     println!("== a toast over the fullscreen window ==");

@@ -54,6 +54,8 @@ pub mod geom {
     /// Dock row gap (launcher │ apps) and app-button gap.
     pub const GAP: f32 = 10.0;
     pub const APP_GAP: f32 = 4.0;
+    /// Bar dock: the row's closest approach to the status block (a long row moves right).
+    pub const BAR_MIN_LEFT: f32 = 16.0;
     /// Launcher glyph 15 in a 36 box (`metrics::DOCK_BUTTON`).
     pub const LAUNCHER_ICON: f32 = 15.0;
     pub const SEP_H: f32 = 24.0;
@@ -223,7 +225,7 @@ impl DockPanel {
     /// (number the user sees, name, canvas mode) of the active workspace of this panel's
     /// output (focused one if the output is unknown) — the split dock's launcher pill shows
     /// it. The number skips hidden (scratchpad) workspaces, unlike niri's raw `idx`.
-    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>, bool)> {
+    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>, &'static str)> {
         let niri = self.ctx.niri.read(cx);
         let output = self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).and_then(|d| d.output);
         let ws = match output {
@@ -233,7 +235,14 @@ impl DockPanel {
         // a fullscreen workspace is labelled as its desk
         let desk = niri.desk(ws.id).unwrap_or(ws);
         let n = niri.visible_number(desk.id).map_or(desk.idx.max(1), |n| n.min(u8::MAX as usize) as u8);
-        Some((n, desk.name.clone(), niri.is_canvas(ws.id)))
+        let mode = if ashd_niri::is_fullscreen_workspace(ws) {
+            "fullscreen"
+        } else if niri.is_canvas(ws.id) {
+            "canvas"
+        } else {
+            "scroll"
+        };
+        Some((n, desk.name.clone(), mode))
     }
 
     fn launcher_anchor(&self, cx: &App) -> Option<ModalAnchor> {
@@ -264,7 +273,7 @@ impl Panel for DockPanel {
         // Re-render only when the dock's inputs change (not on every window move): windows,
         // their apps and focus, and (split dock: the launcher pill's label) the active
         // workspace of this output.
-        type Key = (Vec<(u64, Option<String>, bool)>, Option<(u8, Option<String>, bool)>);
+        type Key = (Vec<(u64, Option<String>, bool)>, Option<(u8, Option<String>, &'static str)>);
         cx.observe(&ctx.niri, {
             let mut last: Option<Key> = None;
             move |this: &mut Self, niri, cx| {
@@ -340,6 +349,8 @@ impl Render for DockPanel {
             }));
 
         let app_size = frame::dock_app_size(&t);
+        // The apps' width as laid out now (slots grow in and shrink away with the presence).
+        let apps_w = shown.iter().map(|e| (app_size + geom::APP_GAP) * e.presence.movement(now)).sum::<f32>() - geom::APP_GAP;
         let buttons = shown.into_iter().map(|entry| {
             let (fade, grow, alive) = (entry.presence.value(now), entry.presence.movement(now), entry.is_present());
             let item = entry.value;
@@ -468,28 +479,23 @@ impl Render for DockPanel {
         match t.dock {
             DockVariant::Bar => {
                 // The centre slot starts after the status block: centre the row on
-                // DOCK_CENTER_X of the output by giving it a box symmetric around that point.
-                let half = px(metrics::DOCK_CENTER_X - metrics::STATUS_W);
-                div().size_full().relative().child(
+                // DOCK_CENTER_X of the output, but never closer than BAR_MIN_LEFT to the
+                // status block: a long row (many apps) grows to the right instead.
+                let row_w = metrics::DOCK_BUTTON + if has_apps { 2. * geom::GAP + 1. + apps_w.max(0.) } else { 0. };
+                let left = bar_row_left(row_w);
+                div().size_full().relative().overflow_hidden().child(
                     div()
                         .absolute()
                         .top_0()
                         .bottom_0()
-                        .left_0()
-                        .w(half * 2.)
+                        .left(px(left))
                         .flex()
+                        .flex_none()
                         .items_center()
-                        .justify_center()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .gap(px(geom::GAP))
-                                .child(launcher)
-                                .when(has_apps, |d| d.child(sep()))
-                                .child(apps),
-                        ),
+                        .gap(px(geom::GAP))
+                        .child(launcher)
+                        .when(has_apps, |d| d.child(sep()))
+                        .child(apps),
                 )
             }
             // Ink / Moss (desk-06 l.1664): launcher pill (launcher + "02 code scroll") and
@@ -519,11 +525,7 @@ impl Render for DockPanel {
                             .filter(|n| !n.is_empty())
                             .map(|n| text(n, metrics::type_scale::LABEL.0, muted)),
                     )
-                    .child(text(
-                        if ws.as_ref().is_some_and(|w| w.2) { "canvas" } else { "scroll" }.into(),
-                        metrics::type_scale::LABEL.0,
-                        muted,
-                    ));
+                    .child(text(ws.as_ref().map_or("scroll", |w| w.2).into(), metrics::type_scale::LABEL.0, muted));
                 let pill = || {
                     frame::frame_box(&t).flex_none().h_full().px(px(frame::SPLIT_PILL_PAD_X)).flex().items_center().gap(px(frame::PILL_GAP))
                 };
@@ -547,6 +549,12 @@ impl Render for DockPanel {
                 .when(has_apps, |d| d.child(sep()).child(apps)),
         }
     }
+}
+
+/// Left edge of the Bar dock's row inside the centre slot (which starts at the status
+/// block's right edge): centred on `DOCK_CENTER_X`, clamped to `geom::BAR_MIN_LEFT`.
+fn bar_row_left(row_w: f32) -> f32 {
+    (metrics::DOCK_CENTER_X - metrics::STATUS_W - row_w / 2.).max(geom::BAR_MIN_LEFT)
 }
 
 /// Linear colour mix for the indicator tween.
@@ -588,6 +596,17 @@ mod tests {
 
     fn app(id: &str) -> DesktopApp {
         DesktopApp { id: id.into(), name: id.into(), exec: vec![id.into()], ..Default::default() }
+    }
+
+    #[test]
+    fn bar_row_is_centred_until_it_would_reach_the_status_block() {
+        let centre = metrics::DOCK_CENTER_X - metrics::STATUS_W;
+        // a short row: centred on DOCK_CENTER_X, as before
+        assert_eq!(bar_row_left(200.), centre - 100.);
+        // 14 apps (launcher, separator, 14 × 38 − 4): it would start left of the slot
+        let long = metrics::DOCK_BUTTON + 2. * geom::GAP + 1. + 14. * (geom::APP + geom::APP_GAP) - geom::APP_GAP;
+        assert!(centre - long / 2. < geom::BAR_MIN_LEFT);
+        assert_eq!(bar_row_left(long), geom::BAR_MIN_LEFT);
     }
 
     #[test]

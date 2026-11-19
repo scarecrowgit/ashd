@@ -58,6 +58,7 @@ pub(crate) fn draw(ui: &mut LockUi, scene: &mut vello::Scene, text: &mut Text, s
     p.with_alpha(alpha, dw, dh, |p| {
         clock(ui, p, &mut cx, c.fg, c.fg_muted);
         auth(ui, p, &mut cx, dh, radius, now);
+        crate::media::card(ui, p, &mut cx, dw, dh, radius, now);
         hits = footer(ui, p, &mut cx, dw, dh, radius, now);
     });
     let hits = hits.into_iter().map(|(b, [x, y, w, h])| (b, [x * k, y * k, w * k, h * k])).collect();
@@ -188,8 +189,6 @@ fn auth(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64
         p.text(&l, x0, hy);
     }
 
-    // Layout hook (det-07 right column: media card + notification summary), not drawn
-    // in this milestone: right L::SIDE_RIGHT, bottom L::SIDE_BOTTOM, width L::SIDE_W.
 }
 
 pub(crate) fn footer(

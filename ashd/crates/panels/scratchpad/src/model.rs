@@ -1,4 +1,4 @@
-//! Pure panel logic: the three lists (hidden windows, images, clipboard), the instant
+//! Pure panel logic: the four lists (hidden windows, shelf, images, clipboard), the instant
 //! search, the item order used by the keyboard, and the scratch window ops against a niri
 //! snapshot. No GPUI beyond the `Icon` enum.
 
@@ -18,7 +18,7 @@ use ashd_svc_apps::App;
 use ashd_svc_clipboard::{Entry, Kind};
 use ashd_ui::Icon;
 
-use crate::images::ImageFile;
+use crate::{images::ImageFile, shelf::ShelfFile};
 
 /// Images shown (clipboard images and screenshots together).
 pub const MAX_IMAGES: usize = 12;
@@ -43,6 +43,8 @@ pub enum ImageKey {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ItemKey {
     Window(u64),
+    /// A file on the shelf.
+    Shelf(PathBuf),
     Image(ImageKey),
     Clip(u64),
 }
@@ -362,6 +364,20 @@ fn window_haystack(w: &HiddenWindow) -> String {
     format!("{} {} {} {}", w.title, w.app_id, w.app_name.as_deref().unwrap_or(""), w.origin.as_deref().unwrap_or(""))
 }
 
+fn shelf_haystack(f: &ShelfFile) -> String {
+    let kind = if f.is_dir { "folder" } else if f.is_image() { "image file" } else { "file" };
+    format!("{} {kind} {}", f.name, f.path.parent().map(|p| p.display().to_string()).unwrap_or_default())
+}
+
+/// `1920×1080 · 412 KB` / `412 KB` / `folder` — a shelf row's trailing text.
+pub fn shelf_meta(f: &ShelfFile) -> String {
+    if f.is_dir {
+        return "folder".into();
+    }
+    let dims = f.dims.map(|(w, h)| format!("{w}×{h}"));
+    [dims, Some(human_size(f.bytes))].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+}
+
 fn image_haystack(i: &ImageItem) -> String {
     format!("{} image {}", i.name, image_meta(i))
 }
@@ -371,29 +387,33 @@ fn clip_haystack(e: &Entry) -> String {
     format!("{} {} {}", head, e.kind.label(), e.mime)
 }
 
-/// The three lists after the search (and, for the clipboard, the ordering).
+/// The four lists after the search (and, for the clipboard, the ordering).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lists {
     pub windows: Vec<HiddenWindow>,
+    pub shelf: Vec<ShelfFile>,
     pub images: Vec<ImageItem>,
     pub clips: Vec<Entry>,
     /// Totals before the search.
     pub total_windows: usize,
+    pub total_shelf: usize,
     pub total_images: usize,
     pub total_clips: usize,
 }
 
-/// Filter all three lists by `query`; with `pinned_first` the clipboard puts pinned entries
+/// Filter all four lists by `query`; with `pinned_first` the clipboard puts pinned entries
 /// first (stable: newest first inside each group).
 pub fn filter(
     query: &str,
     windows: Vec<HiddenWindow>,
+    shelf: Vec<ShelfFile>,
     images: Vec<ImageItem>,
     clips: &[Entry],
     pinned_first: bool,
 ) -> Lists {
-    let (total_windows, total_images, total_clips) = (windows.len(), images.len(), clips.len());
+    let (total_windows, total_shelf, total_images, total_clips) = (windows.len(), shelf.len(), images.len(), clips.len());
     let windows = windows.into_iter().filter(|w| matches(query, &window_haystack(w))).collect();
+    let shelf = shelf.into_iter().filter(|f| matches(query, &shelf_haystack(f))).collect();
     let images = images.into_iter().filter(|i| matches(query, &image_haystack(i))).collect();
     let mut kept: Vec<&Entry> = clips.iter().filter(|e| matches(query, &clip_haystack(e))).collect();
     if pinned_first {
@@ -401,9 +421,11 @@ pub fn filter(
     }
     Lists {
         windows,
+        shelf,
         images,
         clips: kept.into_iter().take(MAX_CLIPS).cloned().collect(),
         total_windows,
+        total_shelf,
         total_images,
         total_clips,
     }
@@ -418,16 +440,18 @@ pub enum Tab {
     Clipboard,
     Images,
     Windows,
+    Shelf,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Clipboard, Tab::Images, Tab::Windows];
+    pub const ALL: [Tab; 4] = [Tab::Clipboard, Tab::Images, Tab::Windows, Tab::Shelf];
 
     pub fn label(self) -> &'static str {
         match self {
             Tab::Clipboard => "Clipboard",
             Tab::Images => "Images",
             Tab::Windows => "Windows",
+            Tab::Shelf => "Shelf",
         }
     }
 
@@ -440,12 +464,15 @@ impl Tab {
     }
 }
 
-/// The items Up / Down walk through, in display order: Stack shows all three sections,
+/// The items Up / Down walk through, in display order: Stack shows all four sections,
 /// Tabs only the selected tab.
 pub fn items(lists: &Lists, tab: Option<Tab>) -> Vec<ItemKey> {
     let mut out = Vec::new();
     if tab.is_none_or(|t| t == Tab::Windows) {
         out.extend(lists.windows.iter().map(|w| ItemKey::Window(w.id)));
+    }
+    if tab.is_none_or(|t| t == Tab::Shelf) {
+        out.extend(lists.shelf.iter().map(|f| ItemKey::Shelf(f.path.clone())));
     }
     if tab.is_none_or(|t| t == Tab::Images) {
         out.extend(lists.images.iter().map(|i| ItemKey::Image(i.key.clone())));
@@ -660,11 +687,11 @@ mod tests {
         let mut pinned = entry(1, Kind::Text, "pinned note");
         pinned.pinned = true;
         let clips = vec![entry(3, Kind::Text, "newest"), entry(2, Kind::Link, "https://a.b"), pinned];
-        let all = filter("", Vec::new(), Vec::new(), &clips, false);
+        let all = filter("", Vec::new(), Vec::new(), Vec::new(), &clips, false);
         assert_eq!(all.clips.iter().map(|e| e.id).collect::<Vec<_>>(), vec![3, 2, 1]);
-        let pf = filter("", Vec::new(), Vec::new(), &clips, true);
+        let pf = filter("", Vec::new(), Vec::new(), Vec::new(), &clips, true);
         assert_eq!(pf.clips.iter().map(|e| e.id).collect::<Vec<_>>(), vec![1, 3, 2]);
-        let q = filter("link", Vec::new(), Vec::new(), &clips, false);
+        let q = filter("link", Vec::new(), Vec::new(), Vec::new(), &clips, false);
         assert_eq!(q.clips.iter().map(|e| e.id).collect::<Vec<_>>(), vec![2], "the kind is searchable");
         assert_eq!((q.total_clips, q.clips.len()), (3, 1));
     }
@@ -692,16 +719,35 @@ mod tests {
                 at_ms: 0,
             }],
             clips: vec![entry(1, Kind::Text, "x"), entry(2, Kind::Text, "y")],
+            shelf: vec![ShelfFile {
+                path: "/s/a.pdf".into(),
+                name: "a.pdf".into(),
+                is_dir: false,
+                bytes: 2048,
+                added_ms: 0,
+                thumb: None,
+                dims: None,
+            }],
             ..Lists::default()
         };
         let stack = items(&lists, None);
         assert_eq!(
             stack,
-            vec![ItemKey::Window(4), ItemKey::Image(ImageKey::Clip(7)), ItemKey::Clip(1), ItemKey::Clip(2)]
+            vec![
+                ItemKey::Window(4),
+                ItemKey::Shelf("/s/a.pdf".into()),
+                ItemKey::Image(ImageKey::Clip(7)),
+                ItemKey::Clip(1),
+                ItemKey::Clip(2)
+            ]
         );
+        assert_eq!(items(&lists, Some(Tab::Shelf)), vec![ItemKey::Shelf("/s/a.pdf".into())]);
+        assert_eq!(shelf_meta(&lists.shelf[0]), "2 KB");
+        assert_eq!(filter("pdf", Vec::new(), lists.shelf.clone(), Vec::new(), &[], false).shelf.len(), 1);
+        assert_eq!(filter("zzz", Vec::new(), lists.shelf.clone(), Vec::new(), &[], false).shelf.len(), 0);
         assert_eq!(items(&lists, Some(Tab::Clipboard)), vec![ItemKey::Clip(1), ItemKey::Clip(2)]);
         assert_eq!(items(&lists, Some(Tab::Windows)), vec![ItemKey::Window(4)]);
-        assert_eq!(selection(&stack, Some(&ItemKey::Clip(1)), false), Some(2));
+        assert_eq!(selection(&stack, Some(&ItemKey::Clip(1)), false), Some(3));
         assert_eq!(selection(&stack, Some(&ItemKey::Clip(99)), false), None);
         assert_eq!(selection(&stack, None, true), Some(0));
         assert_eq!(selection(&[], None, true), None);
@@ -723,6 +769,7 @@ mod tests {
         assert_eq!(age_secs(200_000), "2d");
         assert_eq!(human_size(412 * 1024), "412 KB");
         assert_eq!(human_size(10), "10 B");
-        assert_eq!(Tab::Windows.next(), Tab::Clipboard);
+        assert_eq!(Tab::Windows.next(), Tab::Shelf);
+        assert_eq!(Tab::Shelf.next(), Tab::Clipboard);
     }
 }

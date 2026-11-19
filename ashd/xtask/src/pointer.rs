@@ -70,6 +70,28 @@ impl Pointer {
         Ok(())
     }
 
+    /// Press (`true`) or release `button` where the pointer is (drags: press, `glide_to`, release).
+    pub fn button(&mut self, button: u32, pressed: bool) -> Result<()> {
+        let state = if pressed { ButtonState::Pressed } else { ButtonState::Released };
+        self.ptr.button(self.time(), button, state);
+        self.ptr.frame();
+        self.queue.roundtrip(&mut State).context("roundtrip after button")?;
+        Ok(())
+    }
+
+    /// Move from (x0, y0) to (x1, y1) in `steps` motions `step_ms` apart (a drag a toolkit
+    /// recognises: past its threshold, with motion in between).
+    pub fn glide(&mut self, from: (i32, i32), to: (i32, i32), steps: u32, step_ms: u64) -> Result<()> {
+        for i in 1..=steps.max(1) {
+            let f = i as f64 / steps.max(1) as f64;
+            let x = from.0 as f64 + (to.0 - from.0) as f64 * f;
+            let y = from.1 as f64 + (to.1 - from.1) as f64 * f;
+            self.move_to(x.round() as i32, y.round() as i32)?;
+            std::thread::sleep(std::time::Duration::from_millis(step_ms));
+        }
+        Ok(())
+    }
+
     /// Press and release `button` (`BTN_*`) where the pointer is.
     pub fn click(&mut self, button: u32) -> Result<()> {
         for (state, wait) in [(ButtonState::Pressed, 60), (ButtonState::Released, 0)] {

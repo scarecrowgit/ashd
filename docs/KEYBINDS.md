@@ -125,6 +125,15 @@ and a pinch zooms it.
 | Super+Shift+H | `ashd scratch show` | **shell** |
 | Super+S | `ashd scratch toggle` | **shell** |
 
+Drag and drop (pointer, with the panel open):
+
+| Drag | Result |
+| --- | --- |
+| a window (Super+left-drag, title strip) released over the panel | hidden to the scratchpad (fork layer rule `hide-dropped-windows`, `modules/desktop/niri/rules.nix`) |
+| a hidden window's card out of the panel, released outside | the window comes back (like a click) |
+| files from any app (file manager, browser) onto the panel | kept on the **Shelf** by reference (`$ASHD_STATE_DIR/scratch-shelf.json`, at most 24) |
+| a Shelf file or an image (screenshot, copied image) out of the panel | a real file drag (`text/uri-list`): drop it into a chat, a browser, a file manager |
+
 ## Shell
 
 | Keys | Action | Notes |

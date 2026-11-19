@@ -4,13 +4,17 @@
 //! thumbnail row, a clipboard row), so the keyboard selection can be scrolled into view by
 //! child index and the first five rows can fade in with a 60 ms stagger.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    path::PathBuf,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement,
-    MouseButton, ObjectFit, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, div, img, px,
+    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ExternalDragPayload,
+    ExternalPaths, FileDragPaths, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
+    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    Window, div, img, px,
 };
 use ashd_svc_clipboard::{Entry, Kind};
 use ashd_tokens::{ScratchpadVariant, metrics, motion};
@@ -23,8 +27,9 @@ use crate::{
     FlashKind, ScratchpadPanel,
     model::{
         self, HiddenWindow, ImageItem, ItemKey, Lists, Tab, age_label, age_secs, clip_meta, clip_text,
-        image_meta, looks_like_command,
+        image_meta, looks_like_command, shelf_meta,
     },
+    shelf::ShelfFile,
 };
 
 const PAD: f32 = 16.0;
@@ -38,6 +43,68 @@ const PREVIEW_H: f32 = 170.0;
 /// The first rows fade in one after the other (docs/design TOKENS.md §9: scratchpad stagger 60).
 const STAGGER_MS: u64 = 60;
 const STAGGER_ROWS: usize = 5;
+
+// ── drag and drop ─────────────────────────────────────────────────────────────
+
+/// A file (shelf entry, image) being dragged; past the panel's edge it becomes a Wayland
+/// file drag (`text/uri-list`).
+#[derive(Clone)]
+pub(crate) struct FileDrag {
+    path: PathBuf,
+    is_dir: bool,
+    name: String,
+}
+
+impl FileDrag {
+    fn payload(&self) -> Option<ExternalDragPayload> {
+        Some(ExternalDragPayload::Files(FileDragPaths::new([(self.path.clone(), self.is_dir)])))
+    }
+}
+
+/// A hidden window's card being dragged (released outside the panel = unhide).
+#[derive(Clone)]
+pub(crate) struct WindowDrag(u64);
+
+/// What follows the pointer inside the panel while something is dragged.
+pub(crate) struct DragGhost {
+    icon: Icon,
+    text: SharedString,
+}
+
+impl Render for DragGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx);
+        div()
+            .max_w(px(220.))
+            .h(px(26.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .bg(t.surface_2)
+            .border_1()
+            .border_color(t.accent)
+            .rounded(t.radius_control)
+            .shadow_md()
+            .font_family(t.font_sans.clone())
+            .text_size(px(metrics::type_scale::LABEL.0))
+            .text_color(t.fg)
+            .child(icon(self.icon, 12.).text_color(t.fg_muted))
+            .child(div().min_w_0().truncate().child(self.text.clone()))
+    }
+}
+
+fn ghost(ic: Icon, text: impl Into<SharedString>, cx: &mut App) -> gpui::Entity<DragGhost> {
+    let text = text.into();
+    cx.new(|_| DragGhost { icon: ic, text })
+}
+
+/// Make `el` a file drag source: a ghost inside the panel, a real file drag outside it.
+fn file_drag(el: Stateful<Div>, path: PathBuf, is_dir: bool, name: String) -> Stateful<Div> {
+    let ic = if is_dir { Icon::Folder } else if crate::images::is_image(&path) { Icon::Image } else { Icon::File };
+    el.on_drag(FileDrag { path, is_dir, name }, move |d: &FileDrag, _, _, cx| ghost(ic, d.name.clone(), cx))
+        .external_drag_payload(|d: &FileDrag, _, _| d.payload())
+}
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -100,7 +167,7 @@ impl ScratchpadPanel {
         let query = self.input.read(cx).text().to_string();
         let windows = model::hidden_windows(niri, &apps.apps, &self.hidden_since, std::time::Instant::now());
         let images = model::merge_images(&clip.entries, &self.files, model::MAX_IMAGES);
-        let lists = model::filter(&query, windows, images, &clip.entries, tabs);
+        let lists = model::filter(&query, windows, self.shelf_files.clone(), images, &clip.entries, tabs);
         let items = model::items(&lists, tabs.then_some(self.tab));
         let selected = model::selection(&items, self.selected.as_ref(), tabs || !query.trim().is_empty());
         Data { lists, items, selected, query }
@@ -151,6 +218,14 @@ impl Render for ScratchpadPanel {
                     this.input.focus_handle(cx).focus(window, cx);
                 }),
             )
+            // A window card dragged past the panel's edge and released there comes back.
+            .on_drag_move(cx.listener(|this, ev: &DragMoveEvent<WindowDrag>, _, cx| {
+                let outside = !ev.bounds.contains(&ev.event.position);
+                this.window_drag_moved(ev.drag(cx).0, outside, cx);
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| this.window_drag_released(false, cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| this.window_drag_released(true, cx)))
+            .relative()
             .child(top)
             .child(
                 div()
@@ -166,6 +241,7 @@ impl Render for ScratchpadPanel {
                     .flex_col()
                     .children(rows),
             )
+            .child(self.drop_zone(&t, cx))
     }
 }
 
@@ -245,6 +321,41 @@ fn empty_row(text: impl Into<SharedString>, hint: Option<String>, cx: &App) -> D
 }
 
 impl ScratchpadPanel {
+    // ── drop zone ─────────────────────────────────────────────────────────────
+
+    /// The whole panel takes files dragged in from other applications. Invisible until
+    /// files hover it; it does not block the pointer (no listeners but the drop ones).
+    fn drop_zone(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let (accent, bg) = (t.accent, alpha(t.bg, 0.86));
+        div()
+            .id("scratchpad-drop")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .p(px(8.))
+            .opacity(0.)
+            .drag_over::<ExternalPaths>(|s, _, _, _| s.opacity(1.))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.drop_files(paths.paths(), cx)))
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(10.))
+                    .bg(bg)
+                    .border_2()
+                    .border_color(accent)
+                    .rounded(t.radius_control)
+                    .child(icon(Icon::Download, 22.).text_color(accent))
+                    .child(div().text_size(px(metrics::type_scale::UI.0)).text_color(t.fg).child("Drop to keep on the shelf"))
+                    .child(label("files stay where they are; drag them out again", cx)),
+            )
+            .into_any_element()
+    }
+
     // ── top block ─────────────────────────────────────────────────────────────
 
     fn render_title(&self, cx: &App) -> Div {
@@ -292,6 +403,7 @@ impl ScratchpadPanel {
             Tab::Clipboard => d.lists.total_clips,
             Tab::Images => d.lists.images.len(),
             Tab::Windows => d.lists.windows.len(),
+            Tab::Shelf => d.lists.shelf.len(),
         };
         div()
             .flex()
@@ -357,6 +469,8 @@ impl ScratchpadPanel {
         let mut out = Rows::new();
         self.windows_section(d, t, false, &mut out, cx);
         out.push(section_divider(cx), false);
+        self.shelf_section(d, t, &mut out, cx);
+        out.push(section_divider(cx), false);
         self.images_section(d, t, false, &mut out, cx);
         out.push(section_divider(cx), false);
         self.clipboard_section(d, t, false, &mut out, cx);
@@ -385,6 +499,7 @@ impl ScratchpadPanel {
                 self.images_section(d, t, true, &mut out, cx);
             }
             Tab::Windows => self.windows_section(d, t, true, &mut out, cx),
+            Tab::Shelf => self.shelf_section(d, t, &mut out, cx),
         }
         out
     }
@@ -446,6 +561,7 @@ impl ScratchpadPanel {
             (None, None) => None,
         };
         let bar = |pct: f32| div().h(px(3.)).w(gpui::relative(pct)).bg(t.line);
+        let dragged = self.window_drag.filter(|(w, _)| *w == id).map(|(_, outside)| outside);
         let close = ghost_icon(("scratchpad-win-close", id), Icon::Close, t.fg_muted, cx)
             .size(px(18.))
             .ashd_tooltip("Close this window", None)
@@ -469,8 +585,13 @@ impl ScratchpadPanel {
             .cursor_pointer()
             .when(!selected, |d| d.child(hover_ring(alpha(accent, 0.55), px(1.), t.radius_control)))
             .active(move |s| s.border_color(line))
-            .ashd_tooltip(format!("{} — click to bring it back", w.title), None)
+            .ashd_tooltip(format!("{} — click or drag out of the panel to bring it back", w.title), None)
             .on_click(cx.listener(move |this, _, _, cx| this.activate(ItemKey::Window(id), cx)))
+            .on_drag(WindowDrag(id), {
+                let title = w.title.clone();
+                move |_: &WindowDrag, _, _, cx| ghost(Icon::Window, format!("{title} — release outside"), cx)
+            })
+            .when_some(dragged, |d, outside| d.opacity(if outside { 0.35 } else { 0.6 }))
             .child(
                 div()
                     .flex()
@@ -497,6 +618,84 @@ impl ScratchpadPanel {
             )
             .child(div().flex().flex_col().gap(px(3.)).child(bar(0.9)).child(bar(0.64)).child(bar(0.78)))
             .children(origin.map(|o| label(o, cx).truncate()))
+            .into_any_element()
+    }
+
+    // ── Shelf ─────────────────────────────────────────────────────────────────
+
+    fn shelf_section(&self, d: &Data, t: &Theme, out: &mut Rows, cx: &mut Context<Self>) {
+        let n = d.lists.shelf.len();
+        let count = if d.lists.total_shelf == n { n.to_string() } else { format!("{n} of {}", d.lists.total_shelf) };
+        out.push(section_header("Shelf", count, Vec::new(), cx), false);
+        if d.lists.shelf.is_empty() {
+            let (text, hint) = if d.lists.total_shelf > 0 {
+                ("No matches", format!("no shelf file matches “{}”", d.query.trim()))
+            } else {
+                ("Drop files here", "drag files in from any app, and out again".to_string())
+            };
+            out.push(empty_row(text, Some(hint), cx), false);
+            return;
+        }
+        let now = now_ms();
+        for f in &d.lists.shelf {
+            let selected = d.is_selected(&ItemKey::Shelf(f.path.clone()));
+            out.push_tight(self.shelf_row(f, selected, now, t, cx), selected);
+        }
+    }
+
+    /// A shelf file: thumbnail or glyph, name, size, age; click = copy, right click = open
+    /// the folder, drag = the file, the cross = forget it.
+    fn shelf_row(&self, f: &ShelfFile, selected: bool, now: u64, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let key = ItemKey::Shelf(f.path.clone());
+        let flash = self.flash.as_ref().filter(|(k, _)| *k == key).map(|(_, kind)| *kind);
+        let muted = t.fg_muted;
+        let glyph: AnyElement = match &f.thumb {
+            Some(thumb) => div()
+                .w(px(28.))
+                .h(px(20.))
+                .flex_none()
+                .border_1()
+                .border_color(t.line)
+                .rounded(px(3.))
+                .overflow_hidden()
+                .bg(t.bg)
+                .child(
+                    img(thumb.clone())
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .with_fallback(move || icon(Icon::Image, 12.).text_color(muted).into_any_element()),
+                )
+                .into_any_element(),
+            None => icon(if f.is_dir { Icon::Folder } else { Icon::File }, 14.).text_color(t.fg_muted).into_any_element(),
+        };
+        let trailing: AnyElement = match flash {
+            Some(kind) => label(flash_text(kind), cx).text_color(t.accent).into_any_element(),
+            None if selected => label(shelf_meta(f), cx).into_any_element(),
+            None => label(age_label(now, f.added_ms), cx).into_any_element(),
+        };
+        let (click_key, open_path, rm_path) = (key.clone(), f.path.clone(), f.path.clone());
+        let id = ("scratchpad-shelf", crate::images::fnv_id(&f.path));
+        file_drag(rich_row(id, selected, cx), f.path.clone(), f.is_dir, f.name.clone())
+            .when(selected, |d| d.border_color(t.line))
+            .ashd_tooltip(
+                format!("{} — click to copy, drag out to use it, right click opens the folder", f.path.display()),
+                None,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.activate(click_key.clone(), cx)))
+            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.open_shelf_location(&open_path, cx)))
+            .child(div().flex().flex_none().child(glyph))
+            .child(rich_row_text(f.name.clone(), cx))
+            .child(trailing)
+            .child(
+                ghost_icon(("scratchpad-shelf-rm", crate::images::fnv_id(&f.path)), Icon::Close, t.fg_muted, cx)
+                    .size(px(20.))
+                    .ashd_tooltip("Take it off the shelf (the file stays)", None)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.remove_from_shelf(&rm_path, cx);
+                    })),
+            )
             .into_any_element()
     }
 
@@ -532,7 +731,8 @@ impl ScratchpadPanel {
         }
     }
 
-    /// A 96×60 thumbnail with its name. Click = copy, right click = open the folder.
+    /// A 96×60 thumbnail with its name. Click = copy, right click = open the folder, drag =
+    /// the file.
     fn image_cell(&self, ix: usize, item: &ImageItem, selected: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let (open_key, copy_key) = (item.key.clone(), item.key.clone());
         let flash = self.flash.as_ref().filter(|(k, _)| *k == ItemKey::Image(item.key.clone())).map(|(_, kind)| *kind);
@@ -542,8 +742,7 @@ impl ScratchpadPanel {
             let meta = image_meta(item);
             if meta.is_empty() { item.name.clone() } else { format!("{} — {meta}", item.name) }
         };
-        div()
-            .id(("scratchpad-img", ix as u32))
+        file_drag(div().id(("scratchpad-img", ix as u32)), item.path.clone(), false, item.name.clone())
             .flex_1()
             .min_w_0()
             .flex()

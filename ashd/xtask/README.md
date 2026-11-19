@@ -126,6 +126,19 @@ Escape and a click outside close the menu and change nothing; the launcher butto
 `ashd dock pin|unpin|reset` and a corrupt state file change the running dock at once. Screenshots
 and 4x crops of the menus: `<DIR>/dock-menu-*.png`.
 
+## scratch-dnd
+
+`NIRI=<ashd niri fork> cargo xtask scratch-dnd [--no-build] [--evidence dir]` — drag and drop into
+and out of the scratchpad panel with a real virtual pointer, the virtual keyboard (Alt is Mod in the
+nested niri) and `dragon-drop` (GTK; `$DRAGON`, else `PATH`, else `nix-build -A dragon-drop`) as
+the other application. The niri config is `crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl`
+plus the `hide-dropped-windows` layer rule for `ashd-scratchpad` (the fork must know it) and a
+floating rule for dragon-drop. Checks: files dropped from dragon-drop land on the shelf
+(`$ASHD_STATE_DIR/scratch-shelf.json`, the thumbnail on screen); a shelf image and a screenshot
+dragged out arrive in `dragon-drop --target`; a hidden window's card released outside the panel
+unhides it (inside: nothing); a window Alt+dragged onto the panel is hidden, elsewhere not.
+Screenshots: `target-notes/scratch-dnd-*.png`.
+
 ## motion
 
 `cargo xtask motion [--scale 10] [--frames 14] [--only NAME]… [--env KEY=VALUE]… [--reduce-motion] [--no-build] [--niri-config F]`

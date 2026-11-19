@@ -1,8 +1,11 @@
 //! Grouping of the notification history by app, plus the small text helpers of the list.
 //! No GPUI.
 
+use std::path::{Path, PathBuf};
+
 use chrono::{DateTime, Local};
-use ashd_svc_notifications::Notification;
+use ashd_svc_apps::{App, find_app_for_window};
+use ashd_svc_notifications::{Notification, NotificationImage};
 use ashd_ui::Icon;
 
 /// The notifications of one app, newest first.
@@ -49,6 +52,29 @@ pub fn age_label(received: DateTime<Local>, now: DateTime<Local>) -> String {
         3600..=86_399 => format!("{}h", secs / 3600),
         _ => format!("{}d", secs / 86_400),
     }
+}
+
+/// The colour icon file of the app that sent `n`: the installed app named by the
+/// `desktop-entry` hint, else the one whose id / name / executable matches the app name
+/// (the dock's window rules), else the picture the app sent if it is an icon-theme file
+/// (an `app_icon` name the service resolved; avatars and screenshots are not).
+pub fn app_icon_path(apps: &[App], n: &Notification) -> Option<PathBuf> {
+    let by_entry = n.desktop_entry.as_deref().map(|e| e.trim()).map(|e| e.strip_suffix(".desktop").unwrap_or(e)).filter(|e| !e.is_empty()).and_then(|e| {
+        apps.iter().find(|a| a.id.eq_ignore_ascii_case(e)).or_else(|| find_app_for_window(apps, e))
+    });
+    let app = by_entry.or_else(|| find_app_for_window(apps, n.app_name.trim()));
+    if let Some(path) = app.and_then(|a| a.icon_path.clone()) {
+        return Some(path);
+    }
+    match &n.image {
+        Some(NotificationImage::Path(p)) if is_theme_icon(p) => Some(p.clone()),
+        _ => None,
+    }
+}
+
+/// A file from an icon theme or the pixmaps dir (not an arbitrary picture).
+fn is_theme_icon(p: &Path) -> bool {
+    p.components().any(|c| matches!(c.as_os_str().to_str(), Some("icons" | "pixmaps")))
 }
 
 /// The 13px glyph of a group header, guessed from the app name / category / desktop entry.
@@ -162,5 +188,32 @@ mod tests {
         let mut x = n(1, 1, "x");
         x.category = Some("transfer.complete".into());
         assert_eq!(group_icon(&x), Icon::Download);
+    }
+
+    fn app(id: &str, name: &str, icon: &str) -> App {
+        App { id: id.into(), name: name.into(), icon_path: Some(icon.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn app_icons_come_from_the_installed_apps() {
+        let apps = vec![
+            app("org.telegram.desktop", "Telegram Desktop", "/i/telegram.svg"),
+            app("firefox", "Firefox", "/i/firefox.svg"),
+            App { id: "noicon".into(), name: "NoIcon".into(), ..Default::default() },
+        ];
+        let mut x = n(1, 1, "whatever");
+        x.desktop_entry = Some("org.telegram.desktop.desktop".into());
+        assert_eq!(app_icon_path(&apps, &x), Some("/i/telegram.svg".into()), "desktop-entry hint wins");
+        assert_eq!(app_icon_path(&apps, &n(1, 1, "Firefox")), Some("/i/firefox.svg".into()), "by app name");
+        assert_eq!(app_icon_path(&apps, &n(1, 1, "Telegram Desktop")), Some("/i/telegram.svg".into()), "by display name");
+        assert_eq!(app_icon_path(&apps, &n(1, 1, "notify-send")), None);
+        assert_eq!(app_icon_path(&apps, &n(1, 1, "noicon")), None);
+
+        let mut themed = n(1, 1, "notify-send");
+        themed.image = Some(NotificationImage::Path("/usr/share/icons/hicolor/48x48/apps/foo.png".into()));
+        assert_eq!(app_icon_path(&apps, &themed), Some("/usr/share/icons/hicolor/48x48/apps/foo.png".into()));
+        let mut avatar = n(1, 1, "notify-send");
+        avatar.image = Some(NotificationImage::Path("/tmp/avatar.png".into()));
+        assert_eq!(app_icon_path(&apps, &avatar), None, "a sent picture is not an app icon");
     }
 }

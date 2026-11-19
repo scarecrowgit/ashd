@@ -23,6 +23,10 @@
 pub mod groups;
 pub mod schedule;
 
+/// Group header: colour app icon, and the stroke glyph used when the app has none.
+const GROUP_ICON: f32 = 16.;
+const GROUP_GLYPH: f32 = 13.;
+
 use std::time::{Duration, Instant};
 
 use chrono::Local;
@@ -44,7 +48,7 @@ use ashd_ui::{
 };
 
 use crate::{
-    groups::{Group, age_label, group_by_app, group_icon},
+    groups::{Group, age_label, app_icon_path, group_by_app, group_icon},
     schedule::{STEP_MINUTES, Schedule, Tod},
 };
 
@@ -234,6 +238,8 @@ impl Panel for NotificationCenterPanel {
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.notifications.state, |_, _, cx| cx.notify()).detach();
+        // app icons in the group headers follow installs / icon-theme changes
+        cx.observe(&ctx.services.apps.state, |_, _, cx| cx.notify()).detach();
         let reply = cx.new(|cx| TextInput::new("Reply…", cx));
         cx.subscribe(&reply, |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_reply_event(ev, cx)).detach();
         let state = NotificationCenterPanelState {
@@ -631,6 +637,21 @@ impl NotificationCenterPanel {
         }))
     }
 
+    /// The app's own colour icon (installed app / icon-theme `app_icon`), else the stroke
+    /// glyph guessed from the app name. Both sit in the same box so titles line up.
+    fn group_icon(&self, group: &Group, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let muted = theme(cx).fg_muted;
+        let glyph = group.items.first().map_or(Icon::Chat, group_icon);
+        let fallback = move || icon(glyph, GROUP_GLYPH).text_color(muted).into_any_element();
+        let apps = self.ctx.services.apps.state.read(cx).apps.clone();
+        let path = group.items.iter().find_map(|n| app_icon_path(&apps, n));
+        let inner = match path {
+            Some(path) => ashd_ui::theme_icon(path, GROUP_ICON).with_fallback(fallback).into_any_element(),
+            None => fallback(),
+        };
+        div().size(px(GROUP_ICON)).flex_none().flex().items_center().justify_center().child(inner).into_any_element()
+    }
+
     fn group(&self, ix: usize, group: &Group, last: bool, fades: &std::collections::HashMap<u32, (f32, bool)>, now: chrono::DateTime<Local>, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let ids: Vec<u32> = group.items.iter().map(|n| n.id).collect();
@@ -641,7 +662,7 @@ impl NotificationCenterPanel {
             .gap(px(8.))
             .px(px(4.))
             .pb(px(6.))
-            .child(icon(group.items.first().map_or(Icon::Chat, group_icon), 13.).text_color(t.fg_muted))
+            .child(self.group_icon(group, cx))
             .child(caps(&title, 10.5, t.fg, cx))
             .child(caps(&group.items.len().to_string(), 10., t.fg_muted, cx))
             .child(div().flex_1())

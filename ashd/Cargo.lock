@@ -539,6 +539,7 @@ version = "0.1.0"
 dependencies = [
  "ashd-ipc",
  "ashd-shell-core",
+ "ashd-svc-apps",
  "ashd-svc-notifications",
  "ashd-tokens",
  "ashd-ui",

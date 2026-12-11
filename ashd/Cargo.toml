@@ -57,6 +57,7 @@ members = [
     "crates/panels/polkit_dialog",
     "crates/panels/battery",
     "crates/panels/theme_switcher",
+    "crates/panels/overview",
     "vendor/niri-ipc",
     "xtask",
 ]
@@ -127,6 +128,7 @@ ashd-panel-screenshot = { path = "crates/panels/screenshot" }
 ashd-panel-polkit-dialog = { path = "crates/panels/polkit_dialog" }
 ashd-panel-battery = { path = "crates/panels/battery" }
 ashd-panel-theme-switcher = { path = "crates/panels/theme_switcher" }
+ashd-panel-overview = { path = "crates/panels/overview" }
 
 # ── GPUI (Zed git, ONE rev for every gpui crate; see docs/GPUI-NOTES.md) ───────
 gpui = { git = "https://github.com/zed-industries/zed", rev = "69239eb54067293f1b646a7dd7f83fc4f62af728", default-features = false, features = ["wayland"] }

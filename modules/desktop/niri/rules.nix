@@ -25,6 +25,16 @@ let
   '';
 
   static = ''
+    // Electron/Chromium apps (Dolphin Anty and the like) restore a saved "maximized" state
+    // and ask for it before their first frame. niri honours that as maximized-to-edges:
+    // the whole non-exclusive zone, over the strip header's strut and without gaps, so the
+    // window opens stretched under the shell UI. Every window opens at the layout's sizes
+    // instead (default column width, or the client's own size on a canvas); maximizing
+    // later still works.
+    window-rule {
+        open-maximized-to-edges false
+    }
+
     // Picture-in-Picture (Firefox, Zen) floats instead of tiling.
     window-rule {
         match app-id=r#"^(firefox|zen|zen-twilight|zen-beta)$"# title="^Picture-in-Picture$"

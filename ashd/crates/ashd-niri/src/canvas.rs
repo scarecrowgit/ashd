@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use niri_ipc::{CanvasRegion, CanvasViewState, StripViewState, Window};
+use niri_ipc::{Action, CanvasRegion, CanvasViewState, StripViewState, Window};
 
 /// Axis-aligned rectangle (plane or view units).
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
@@ -121,6 +121,28 @@ pub fn offset_centering(view: &CanvasViewState, p: (f64, f64)) -> (f64, f64) {
     (p.0 - r.w / 2.0, p.1 - r.h / 2.0)
 }
 
+/// The plane point at the centre of the view once it settles.
+pub fn target_center(view: &CanvasViewState) -> (f64, f64) {
+    target_plane_rect(view).center()
+}
+
+/// The `canvas-pan-to` action that centres plane point `p` (keeping the settled zoom).
+/// To change the zoom as well, send `CanvasSetZoom` first (niri keeps the centre and clamps
+/// the zoom to its `zoom-steps` range), read the view back and then pan: the offset depends
+/// on the zoom niri actually took.
+pub fn pan_to_center(view: &CanvasViewState, p: (f64, f64)) -> Action {
+    let (x, y) = offset_centering(view, p);
+    Action::CanvasPanTo { x, y }
+}
+
+/// The zoom at which `rect`, grown by the factor `pad` (1.12 = 12 % margin), fills the view
+/// (niri clamps it to its zoom range). `None` for an empty rect or view.
+pub fn fit_zoom(view: &CanvasViewState, rect: &PlaneRect, pad: f64) -> Option<f64> {
+    let (vw, vh) = view.view_size;
+    let (w, h) = (rect.w * pad.max(1.0), rect.h * pad.max(1.0));
+    (w > 0.0 && h > 0.0 && vw > 0.0 && vh > 0.0).then(|| (vw / w).min(vh / h))
+}
+
 /// Live view state of every workspace: what moves every frame while a view animates.
 ///
 /// Published by the ashd-niri thread on its own channel
@@ -210,5 +232,10 @@ mod tests {
         assert_eq!(offset_centering(&v, (1000.0, 1000.0)), (40.0, 460.0));
         v.zoom = 0.0;
         assert_eq!(visible_plane_rect(&v).w, 1920.0, "a zero zoom does not divide by zero");
+        assert_eq!(target_center(&v), (960.0, 540.0));
+        assert!(matches!(pan_to_center(&v, (1000.0, 1000.0)), Action::CanvasPanTo { x: 40.0, y: 460.0 }));
+        let r = PlaneRect::new(0.0, 0.0, 3840.0, 1080.0);
+        assert_eq!(fit_zoom(&v, &r, 1.0), Some(0.5), "the wider side decides");
+        assert_eq!(fit_zoom(&v, &PlaneRect::new(0.0, 0.0, 0.0, 10.0), 1.0), None);
     }
 }

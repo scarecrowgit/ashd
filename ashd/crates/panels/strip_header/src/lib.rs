@@ -335,7 +335,8 @@ impl Render for StripHeaderPanel {
         let focused_pos = m.columns.iter().position(|c| c.focused);
         let readout = match focused_pos {
             Some(i) => {
-                let pct = (m.columns[i].width / working_w * 100.0).round() as i64;
+                let gap = f64::from(ashd_tokens::render::niri_gaps(ashd_tokens::tokens(ashd_ui::current_theme_name(cx))));
+                let pct = ashd_niri::strip::width_percent(m.columns[i].width, working_w, gap);
                 format!("col {}/{n} · {pct}%", i + 1)
             }
             None => format!("{n} cols"),

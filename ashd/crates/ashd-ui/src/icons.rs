@@ -70,6 +70,8 @@ icons! {
     // notifications / audio
     Bell => "bell", BellOff => "bell_off", Mic => "mic", MicOff => "mic_off", Volume0 => "vol_0",
     Volume1 => "vol_1", VolumeMute => "vol_mute", Headphones => "headphones",
+    // Bluetooth devices and the charging bolt of the device battery glyph
+    Earbuds => "earbuds", Mouse => "mouse", Gamepad => "gamepad", Phone => "phone", Bolt => "bolt",
     // hardware / system
     Sun => "sun", Keyboard => "keyboard", User => "user", Cpu => "cpu", Memory => "memory",
     Monitor => "monitor", Camera => "camera", Record => "record", Crop => "crop",

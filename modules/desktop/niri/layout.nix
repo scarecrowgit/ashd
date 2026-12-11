@@ -108,7 +108,7 @@ in
 
       // The infinite canvas (mode of a workspace: strip or canvas).
       canvas {
-          default-zoom 0.62
+          default-zoom 1.0
           // Mod+Equal / Mod+Minus step through these (about x1.35 per press); the first and
           // last are the zoom limits for every kind of zoom.
           zoom-steps 0.4 0.55 0.75 1.0

@@ -118,6 +118,11 @@ fn steps() -> Vec<Step> {
         step("canvas-zoom-out", &["canvas", "zoom-out"], Nothing, 300),
         step("canvas-fit", &["canvas", "fit"], Nothing, 300),
         step("canvas-home", &["canvas", "home"], Nothing, 300),
+        // the overview's canvas map and saved views, on the canvas made above
+        step("overview-map", &["overview", "--map"], ModalOpen, 700),
+        step("canvas-view-save", &["canvas-view", "1", "--save"], Nothing, 200),
+        step("canvas-view-go", &["canvas-view", "1"], Nothing, 400),
+        step("dismiss-overview-map", &["dismiss"], ModalClosed, 300),
         step("canvas-toggle-back", &["canvas", "toggle"], Nothing, 500),
         step("theme-get", &["theme", "get"], Nothing, 100),
         step("theme-cycle", &["theme", "cycle", "--no-reload"], ThemeNext, 900),
@@ -137,6 +142,10 @@ fn steps() -> Vec<Step> {
         // Opens the overlay in "Record"; nothing records until a region is confirmed.
         step("record-toggle", &["record", "toggle"], ModalOpen, 900),
         step("dismiss-11", &["dismiss"], ModalClosed, 400),
+        step("overview", &["overview"], ModalOpen, 700),
+        // a toggle for another page switches the page instead of closing
+        step("overview-find", &["overview", "--find"], ModalOpen, 500),
+        step("overview-close", &["overview", "--close"], ModalClosed, 400),
         // hide / show the client window started before the steps (ashd fork + a
         // `workspace "scratch" { hidden }` niri config)
         step("scratch-hide", &["scratch", "hide"], Nothing, 500),
@@ -463,7 +472,8 @@ mod tests {
             "scratch toggle", "scratch close", "scratch open", "canvas toggle", "canvas zoom-in", "canvas zoom-out",
             "canvas fit", "canvas home", "theme get", "theme cycle --no-reload", "dismiss", "app quit",
             "calendar", "media", "media play-pause", "theme pick", "screenshot --region", "record toggle",
-            "scratch hide", "scratch show",
+            "scratch hide", "scratch show", "overview", "overview --map", "overview --find", "overview --close",
+            "canvas-view 1 --save", "canvas-view 1",
         ] {
             assert!(all.iter().any(|a| a == needle), "no smoke step for `ashd {needle}`");
         }

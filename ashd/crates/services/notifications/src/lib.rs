@@ -140,6 +140,22 @@ pub struct NotificationsState {
     pub dnd: bool,
     /// Highest `seq` so far.
     pub last_seq: u64,
+    /// The last button the user pressed on a toast or in the centre (D-Bus or local). Local
+    /// notifications have no app to signal: the shell watches this instead (a counter, like
+    /// every one-shot signal of the services).
+    pub last_action: Option<InvokedAction>,
+}
+
+/// [`NotificationsState::last_action`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InvokedAction {
+    /// Increments per invocation.
+    pub seq: u64,
+    pub id: u32,
+    pub app_name: String,
+    /// The notification's tag (a local notification's [`LocalNotification::tag`]).
+    pub tag: Option<String>,
+    pub key: String,
 }
 
 /// `NotificationClosed` reasons (spec).

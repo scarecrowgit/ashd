@@ -1,0 +1,348 @@
+//! Canvas edge hints ("Edge hints keep you oriented without opening anything"): on a canvas
+//! workspace, every group that is entirely off screen gets a chip on the edge of the main area,
+//! on the line from the screen centre towards it: an accent arrow pointing at it, its name, the
+//! glyphs of up to four of its apps and `windows · distance`. A click on a chip flies there
+//! (fits the group). Groups are the canvas regions plus automatic clusters
+//! ([`crate::model::groups`]).
+//!
+//! A passive panel per display (`PanelId("canvas-edge-hints")`): only the chips take input
+//! ([`hit_area`]); it follows the live view while a pan runs, steps aside like the other canvas
+//! chrome (overview open, fullscreen: [`common::suppressed`]) and fades with the mode
+//! ([`ModeFade`]). The corner radar of the board is the existing minimap
+//! (`ashd-panel-minimap`, idle-hide after a pan).
+
+use std::{collections::HashMap, sync::Arc};
+
+use gpui::{
+    App, ClickEvent, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+use ashd_niri::{
+    LiveViews, PlaneRect,
+    canvas::{fit_zoom, visible_plane_rect},
+};
+use ashd_panel_canvas_hud::common::{self, ModeFade, SWAP_TRAVEL};
+use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
+use ashd_ui::{Icon, alpha, icon, theme};
+
+use crate::{
+    geom,
+    model::{self, Group},
+    nav::{self, Flight},
+};
+
+/// Approximate advance of the chip's fonts (Inter 11.5 / mono 10.5), for placing the chip
+/// before it is laid out.
+const NAME_PX_PER_CHAR: f32 = 6.6;
+const MONO_PX_PER_CHAR: f32 = 6.4;
+const GLYPH: f32 = 12.0;
+const MAX_GLYPHS: usize = 4;
+
+/// One chip.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hint {
+    pub name: String,
+    /// Glyphs of up to four apps of the group.
+    pub glyphs: Vec<Icon>,
+    pub windows: usize,
+    pub distance: String,
+    /// Centre, output-local px.
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    /// Direction from the screen centre to the group (radians, screen axes).
+    pub angle: f32,
+    /// Fly target.
+    pub center: (f64, f64),
+    pub zoom: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HintsModel {
+    pub ws: u64,
+    pub focused: bool,
+    pub hints: Vec<Hint>,
+}
+
+/// The chip width for its contents.
+pub fn chip_width(name: &str, glyphs: usize, distance: &str) -> f32 {
+    6.0 + 12.0
+        + 8.0
+        + name.chars().count() as f32 * NAME_PX_PER_CHAR
+        + 8.0
+        + glyphs as f32 * (GLYPH + 3.0)
+        + 8.0
+        + distance.chars().count() as f32 * MONO_PX_PER_CHAR
+        + 10.0
+}
+
+/// Chip centres for groups seen from `visible` inside `area` (`x, y, w, h`, output-local):
+/// `(direction (dx, dy) in plane units, chip width)` in, `(x, y)` out, in the same order.
+/// Each chip sits where the ray from the area's centre towards its group leaves the area
+/// (inset by the margin and half the chip); chips that would overlap are pushed along their
+/// edge.
+pub fn place(area: (f32, f32, f32, f32), dirs: &[((f64, f64), f32)]) -> Vec<(f32, f32)> {
+    let (ax, ay, aw, ah) = area;
+    let (cx, cy) = (ax + aw / 2.0, ay + ah / 2.0);
+    let h = geom::HINT_H;
+    let m = geom::HINT_MARGIN;
+    let mut out: Vec<(f32, f32, f32)> = Vec::new();
+    for ((dx, dy), w) in dirs {
+        let (dx, dy) = (*dx as f32, *dy as f32);
+        let hx = (aw / 2.0 - m - w / 2.0).max(0.0);
+        let hy = (ah / 2.0 - m - h / 2.0).max(0.0);
+        let tx = if dx.abs() > 1e-6 { hx / dx.abs() } else { f32::INFINITY };
+        let ty = if dy.abs() > 1e-6 { hy / dy.abs() } else { f32::INFINITY };
+        let t = tx.min(ty);
+        let t = if t.is_finite() { t } else { 0.0 };
+        let (mut x, mut y) = (cx + dx * t, cy + dy * t);
+        // on a left/right edge chips stack vertically, on top/bottom horizontally
+        let vertical_edge = tx <= ty;
+        for _ in 0..out.len() + 1 {
+            let hit = out.iter().find(|(px_, py_, pw)| (x - px_).abs() < (w + pw) / 2.0 + geom::HINT_STACK_GAP && (y - py_).abs() < h + geom::HINT_STACK_GAP);
+            let Some((px_, py_, pw)) = hit.copied() else { break };
+            if vertical_edge {
+                y = if y >= py_ { py_ + h + geom::HINT_STACK_GAP } else { py_ - h - geom::HINT_STACK_GAP };
+            } else {
+                x = if x >= px_ { px_ + (w + pw) / 2.0 + geom::HINT_STACK_GAP } else { px_ - (w + pw) / 2.0 - geom::HINT_STACK_GAP };
+            }
+        }
+        x = x.clamp(ax + m + w / 2.0, (ax + aw - m - w / 2.0).max(ax + m + w / 2.0));
+        y = y.clamp(ay + m + h / 2.0, (ay + ah - m - h / 2.0).max(ay + m + h / 2.0));
+        out.push((x, y, *w));
+    }
+    out.into_iter().map(|(x, y, _)| (x, y)).collect()
+}
+
+/// The groups of a canvas that need a chip: entirely outside `visible`.
+pub fn off_screen<'a>(groups: &'a [Group], visible: &PlaneRect) -> Vec<&'a Group> {
+    groups.iter().filter(|g| !g.windows.is_empty() && !g.rect.intersects(visible)).collect()
+}
+
+pub struct EdgeHintsPanel {
+    ctx: PanelContext,
+    views: Entity<Arc<LiveViews>>,
+    model: Option<HintsModel>,
+    fade: ModeFade<HintsModel>,
+}
+
+impl EdgeHintsPanel {
+    fn compute(&self, cx: &App) -> Option<HintsModel> {
+        let t = theme(cx);
+        let d = common::display_ctx(&self.ctx, t, cx)?;
+        let niri = self.ctx.niri.read(cx);
+        if common::suppressed(niri, d.output.as_deref()) {
+            return None;
+        }
+        let ws = common::active_workspace(niri, d.output.as_deref())?;
+        if !niri.is_canvas(ws.id) {
+            return None;
+        }
+        let view = self.views.read(cx).canvas(ws.id).or_else(|| niri.canvas_view(ws.id))?.clone();
+        let visible = visible_plane_rect(&view);
+        let windows: Vec<(u64, PlaneRect)> = niri.canvas_windows(ws.id).iter().map(|w| (w.id, w.rect)).collect();
+        let apps = &self.ctx.services.apps.state.read(cx).apps;
+        let mut app_ids: HashMap<u64, String> = HashMap::new();
+        for (id, _) in &windows {
+            app_ids.insert(*id, niri.windows.get(id).and_then(|w| w.app_id.clone()).unwrap_or_default());
+        }
+        let name = |id: u64| {
+            let a = app_ids.get(&id).cloned().unwrap_or_default();
+            ashd_shell_core::apps::app_for_app_id(apps, &a).map(|x| x.name.clone()).unwrap_or(a)
+        };
+        let groups = model::groups(&windows, &view.regions, &name);
+        let off = off_screen(&groups, &visible);
+        let area = d.area;
+        let a = (f32::from(area.origin.x), f32::from(area.origin.y), f32::from(area.size.width), f32::from(area.size.height));
+        let center = visible.center();
+        let mut hints: Vec<Hint> = off
+            .iter()
+            .map(|g| {
+                let gc = g.rect.center();
+                let (dx, dy) = (gc.0 - center.0, gc.1 - center.1);
+                let glyphs: Vec<Icon> = g
+                    .windows
+                    .iter()
+                    .take(MAX_GLYPHS)
+                    .map(|id| {
+                        let a = app_ids.get(id).map(String::as_str).unwrap_or("");
+                        let app = ashd_shell_core::apps::app_for_app_id(apps, a);
+                        ashd_shell_core::apps::dock_glyph(app, a, a).unwrap_or_else(|| ashd_shell_core::apps::app_glyph(app, a))
+                    })
+                    .collect();
+                let distance = format!("{} · {}", g.windows.len(), model::fmt_distance(dx.hypot(dy)));
+                let w = chip_width(&g.name, glyphs.len(), &distance);
+                Hint {
+                    name: g.name.clone(),
+                    glyphs,
+                    windows: g.windows.len(),
+                    distance,
+                    x: 0.0,
+                    y: 0.0,
+                    w,
+                    angle: (dy as f32).atan2(dx as f32),
+                    center: gc,
+                    zoom: fit_zoom(&view, &g.rect, 1.12),
+                }
+            })
+            .collect();
+        let dirs: Vec<((f64, f64), f32)> = hints
+            .iter()
+            .map(|h| ((h.center.0 - center.0, h.center.1 - center.1), h.w))
+            .collect();
+        for (h, (x, y)) in hints.iter_mut().zip(place(a, &dirs)) {
+            h.x = x;
+            h.y = y;
+        }
+        // rounded so a pan does not redraw for sub-pixel moves
+        for h in &mut hints {
+            h.x = h.x.round();
+            h.y = h.y.round();
+            h.angle = (h.angle * 100.0).round() / 100.0;
+        }
+        (!hints.is_empty()).then_some(HintsModel { ws: ws.id, focused: ws.is_focused, hints })
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let next = self.compute(cx);
+        if next != self.model {
+            let flips = next.is_some() != self.model.is_some();
+            self.model = next;
+            self.fade.sync(self.model.as_ref());
+            cx.notify();
+            if flips {
+                self.ctx.shell.refresh_overlays(cx);
+            }
+        }
+    }
+}
+
+impl Panel for EdgeHintsPanel {
+    const ID: PanelId = PanelId("canvas-edge-hints");
+    const PLACEMENT: Placement = Placement::Passive;
+
+    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
+        let views = common::live_views(&ctx.niri_handle, cx);
+        cx.observe(&ctx.niri, |this, _, cx| this.refresh(cx)).detach();
+        cx.observe(&views, |this, _, cx| this.refresh(cx)).detach();
+        cx.observe(&ctx.services.apps.state, |this, _, cx| this.refresh(cx)).detach();
+        if let Some(shell) = ctx.shell.entity() {
+            cx.observe(&shell, |this, _, cx| this.refresh(cx)).detach();
+        }
+        let mut this = Self { ctx, views, model: None, fade: ModeFade::new(None) };
+        this.model = this.compute(cx);
+        this.fade = ModeFade::new(this.model.clone());
+        this
+    }
+
+    fn is_live(&self, _cx: &App) -> bool {
+        self.fade.is_live()
+    }
+}
+
+impl Render for EdgeHintsPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let root = div().size_full().relative();
+        let shown = self.fade.view();
+        if self.fade.animating() {
+            window.request_animation_frame();
+        }
+        if self.fade.take_gone() {
+            self.ctx.shell.refresh_overlays(cx);
+        }
+        let Some(common::Shown { content: m, fade, travel, .. }) = shown else { return root };
+        let t = theme(cx).clone();
+        let ws = m.ws;
+        let focused = m.focused;
+        root.children(m.hints.into_iter().enumerate().map(|(i, h)| {
+            let flight = Flight { ws, center: h.center, zoom: h.zoom };
+            let chip = div()
+                .id(("edge-hint", i))
+                .w(px(h.w))
+                .h(px(geom::HINT_H))
+                .pl(px(6.))
+                .pr(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .overflow_hidden()
+                .bg(alpha(t.surface, 0.92))
+                .border_1()
+                .border_color(t.line)
+                .rounded(t.radius_control)
+                .shadow(t.shadow_flyout())
+                .cursor_pointer()
+                .text_color(t.fg_muted)
+                .child(ashd_ui::hover_wash(t.surface_2, None, t.radius_control))
+                .child(icon(Icon::ArrowRight, 12.).with_rotation(gpui::radians(h.angle)).text_color(t.accent))
+                .child(
+                    div()
+                        .font_family(t.font_sans.clone())
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.fg)
+                        .whitespace_nowrap()
+                        .child(SharedString::from(h.name.clone())),
+                )
+                .child(div().flex().gap(px(3.)).children(h.glyphs.iter().map(|g| icon(*g, GLYPH).text_color(t.fg_muted))))
+                .child(
+                    div()
+                        .font_family(t.font_mono.clone())
+                        .text_size(px(10.5))
+                        .whitespace_nowrap()
+                        .child(SharedString::from(h.distance.clone())),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    nav::fly(&this.ctx.niri_handle, !focused, flight, cx);
+                }));
+            div()
+                .absolute()
+                .left(px(h.x - h.w / 2.0))
+                .top(px(h.y - geom::HINT_H / 2.0 + SWAP_TRAVEL * (1.0 - travel)))
+                .opacity(fade)
+                .child(hit_area(chip))
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: (f32, f32, f32, f32) = (64.0, 0.0, 1856.0, 1028.0);
+
+    #[test]
+    fn chips_sit_on_the_edge_towards_their_group() {
+        let p = place(AREA, &[((1000.0, 0.0), 160.0), ((0.0, -500.0), 120.0), ((-300.0, 300.0), 100.0)]);
+        // right edge, vertically centred
+        assert_eq!(p[0], (64.0 + 1856.0 - geom::HINT_MARGIN - 80.0, 514.0));
+        // top edge, horizontally centred
+        assert_eq!(p[1], (992.0, geom::HINT_MARGIN + geom::HINT_H / 2.0));
+        // down-left: the bottom edge is reached first (the area is wider than tall)
+        assert!((p[2].1 - (1028.0 - geom::HINT_MARGIN - geom::HINT_H / 2.0)).abs() < 0.01);
+        assert!(p[2].0 < 992.0);
+    }
+
+    #[test]
+    fn overlapping_chips_stack_along_their_edge() {
+        let p = place(AREA, &[((1000.0, 0.0), 160.0), ((1000.0, 1.0), 160.0), ((1000.0, -1.0), 160.0)]);
+        assert_eq!(p[0].0, p[1].0);
+        assert!((p[1].1 - p[0].1).abs() >= geom::HINT_H + geom::HINT_STACK_GAP - 0.01, "{p:?}");
+        assert!((p[2].1 - p[0].1).abs() >= geom::HINT_H + geom::HINT_STACK_GAP - 0.01, "{p:?}");
+        assert!((p[2].1 - p[1].1).abs() >= geom::HINT_H + geom::HINT_STACK_GAP - 0.01, "{p:?}");
+    }
+
+    #[test]
+    fn only_groups_entirely_off_screen() {
+        let g = |name: &str, x: f64| Group { name: name.into(), rect: PlaneRect::new(x, 0.0, 500.0, 500.0), windows: vec![1], region: true };
+        let empty = Group { windows: vec![], ..g("empty", 5000.0) };
+        let groups = [g("here", 100.0), g("edge", 1800.0), g("away", 5000.0), empty];
+        let off = off_screen(&groups, &PlaneRect::new(0.0, 0.0, 1920.0, 1080.0));
+        assert_eq!(off.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["away"], "a group with no windows gets no chip");
+    }
+
+    #[test]
+    fn width_grows_with_content() {
+        assert!(chip_width("research", 4, "4 · 5.1k") > chip_width("refs", 1, "1 · 900"));
+    }
+}

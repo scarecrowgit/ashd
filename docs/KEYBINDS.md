@@ -53,6 +53,7 @@ and a pinch zooms it.
 | Super+Return | terminal (`ashd.apps.terminal`, kitty) | |
 | Super+E | file manager (`ashd.apps.fileManager`, ashd-fm) | |
 | Super+B | browser (`ashd.apps.browser`, zen-twilight) | |
+| Super+Alt+R | `meetrec toggle`: start / stop a meeting recording; on stop it is transcribed into `~/Meetings/<date>/transcript.md` | the `meetrec-watch` user service does this by itself for Zoom meetings |
 
 ## Windows
 
@@ -60,12 +61,15 @@ and a pinch zooms it.
 | --- | --- | --- |
 | Super+Q | `ashd app quit` | **shell**; closes the focused window and any other windows of the same process (one browser with three windows: all three; four separate terminals: only the focused one); fallback `close-window` |
 | Super+W | `close-window` | |
+| Super+Shift+Q | `close-window` | niri carries it into the Super+Tab switcher on Q: Super+Q there closes the selected window |
 | Super+Up | `focus-window-up` | |
 | Super+Down | `focus-window-down` | |
 | Super+Shift+Up | `move-window-up` | |
 | Super+Shift+Down | `move-window-down` | |
 | Super+Ctrl+F | `fullscreen-window` | the window gets a workspace of its own after the current one (no number); again: back to its place |
-| Super+Escape | `toggle-overview` | |
+| Super+Escape | `ashd overview` | **shell**; every output, workspace and window; type to search, Tab opens the canvas map; fallback `toggle-overview` |
+| Super+Shift+Escape | `ashd overview --map` | **shell**; the canvas map |
+| Super+Ctrl+Escape | `ashd overview --find` | **shell**; opens on the search field |
 | Super+Tab | `next-window scope="all"` (recent windows) | tap: previous window; hold Super and tap Tab: walk the list |
 | Super+Shift+Tab | `previous-window scope="all"` (recent windows) | |
 | Super+grave | `next-window scope="all" filter="app-id"` (recent windows) | windows of the focused app |
@@ -114,6 +118,8 @@ and a pinch zooms it.
 | Super+Ctrl+0 | `canvas-set-zoom 1.0` | |
 | Super+Home | `canvas-home` | |
 | Super+P | `toggle-window-pinned` | |
+| Super+Alt+1 ... Super+Alt+5 | `ashd canvas-view N` | **shell**; fly to saved view N of the focused canvas |
+| Super+Alt+Shift+1 ... Super+Alt+Shift+5 | `ashd canvas-view N --save` | **shell**; save the current view as N (`~/.local/state/ashd/canvas-views.json`) |
 | Super+WheelScrollUp | `if-canvas { canvas-zoom-in at-cursor=true; focus-workspace-up; }` | over a canvas: continuous zoom at the pointer, x1.2 per notch, no cooldown (built in); strip: 150 ms cooldown |
 | Super+WheelScrollDown | `if-canvas { canvas-zoom-out at-cursor=true; focus-workspace-down; }` | same; Super+two-finger scroll on a touchpad zooms too |
 
@@ -177,3 +183,4 @@ Drag and drop (pointer, with the panel open):
 | --- | --- | --- |
 | Super+Ctrl+Q | `ashd lock` | **shell** |
 | Super+Alt+Escape | `ashd session` | **shell** |
+| Ctrl+Space | `switch-layout "next"` | `ashd.input.layoutSwitchKey`; also in the greeter and on the lock screen |

@@ -63,7 +63,7 @@ asserts, per theme (`all` switches live with `ashd theme set <t> --no-reload`, a
 rewriting the nested niri background):
 
 - `ashd status`: theme, `niri_connected`, no modal, surfaces rail / bar / scratchpad with
-  the sizes from the theme's `Shape` (Ash: rail 64x1034, bar 1920x46, scratchpad 340x1034;
+  the sizes from the theme's `Shape` (Ash: rail 64x1028, bar 1920x52, scratchpad 340x1028;
   floating themes inset by `gap`);
 - pixels (exact token colours): main area = `bg`, rail / bar / status / scratchpad fill =
   `surface`, 1px borders = `line` (or `frame`), accent pixels in the rail, plus *measured*
@@ -125,6 +125,21 @@ dock" removes a not-running app; an app without a desktop entry is pinned by its
 Escape and a click outside close the menu and change nothing; the launcher button has no menu;
 `ashd dock pin|unpin|reset` and a corrupt state file change the running dock at once. Screenshots
 and 4x crops of the menus: `<DIR>/dock-menu-*.png`.
+
+## dock-preview
+
+`cargo xtask dock-preview [--evidence DIR] [--no-build] [--niri-config F]`
+
+The dock's window groups ("Dock — several windows of one app", "Dock — 40+ windows or tabs")
+with real input (the virtual pointer and keyboard of `dock-menu`). `kitty --class grp -T <name>
+sh -c 'sleep 600'` windows with fixed titles, one moved to workspace 2. Checks: one button for the
+app; hovering it opens `dock-windows` after 300 ms (not before); leaving the button and the
+preview closes it; ← ↵ in the cards focus another window and close it; a preview closed by a key
+under the resting pointer does not reopen; three clicks on the button visit all three windows
+(also with the preview open, which stays); with eight windows the list opens, typing filters,
+Escape clears the filter without closing, space ticks, ctrl+w closes the cursor row's window,
+Escape closes. Use the fork (`NIRI=`): the cards' pictures are `ScreenshotWindow { id }` with the
+fork's no-clipboard / no-notification fields. Screenshots and 4x crops: `<DIR>/dock-preview-*.png`.
 
 ## scratch-dnd
 

@@ -3,8 +3,8 @@
 
 use pretty_assertions::assert_eq;
 use ashd_ipc::{
-    CanvasOp, CaptureMode, LauncherMode, MediaControl, OsdRequest, PanelOp, RecordOp, Request, Response, ScratchOp,
-    ScreenshotRequest, ShellStatus, SurfaceStatus, ThemeRequest, VolumeChange,
+    CanvasOp, CanvasViewOp, CaptureMode, LauncherMode, MediaControl, OsdRequest, OverviewPage, PanelOp, RecordOp, Request,
+    Response, ScratchOp, ScreenshotRequest, ShellStatus, SurfaceStatus, ThemeRequest, VolumeChange,
 };
 use ashd_tokens::ThemeName;
 
@@ -40,6 +40,7 @@ fn all_requests() -> Vec<(Request, String)> {
             (Request::Clipboard { op }, "clipboard"),
             (Request::Notifications { op }, "notifications"),
             (Request::QuickSettings { op }, "quick-settings"),
+            (Request::Bluetooth { op }, "bluetooth"),
             (Request::Calendar { op }, "calendar"),
             (Request::Session { op }, "session"),
             (Request::Cheatsheet { op }, "cheatsheet"),
@@ -93,6 +94,18 @@ fn all_requests() -> Vec<(Request, String)> {
     for name in ThemeName::ALL {
         v.push((Request::Theme(ThemeRequest::Set(name)), format!(r#"{{"theme":{{"set":"{name}"}}}}"#)));
     }
+    for (op, op_name) in [(PanelOp::Toggle, "toggle"), (PanelOp::Open, "open"), (PanelOp::Close, "close")] {
+        for (page, page_name) in [(OverviewPage::Windows, "windows"), (OverviewPage::Map, "map"), (OverviewPage::Find, "find")] {
+            v.push((
+                Request::Overview { op, page },
+                format!(r#"{{"overview":{{"op":"{op_name}","page":"{page_name}"}}}}"#),
+            ));
+        }
+    }
+    for n in 1..=5u8 {
+        v.push((Request::CanvasView(CanvasViewOp::Go(n)), format!(r#"{{"canvas-view":{{"go":{n}}}}}"#)));
+        v.push((Request::CanvasView(CanvasViewOp::Save(n)), format!(r#"{{"canvas-view":{{"save":{n}}}}}"#)));
+    }
     v
 }
 
@@ -139,6 +152,11 @@ fn request_defaults_and_leniency() {
     }
     assert_eq!(serde_json::from_str::<Request>(r#"{"clipboard":{}}"#).unwrap(), Request::Clipboard { op: PanelOp::Toggle });
     assert_eq!(serde_json::from_str::<Request>(r#"{"media":{}}"#).unwrap(), Request::Media { op: PanelOp::Toggle });
+    // `ashd overview` with nothing else: toggle the windows page.
+    assert_eq!(
+        serde_json::from_str::<Request>(r#"{"overview":{}}"#).unwrap(),
+        Request::Overview { op: PanelOp::Toggle, page: OverviewPage::Windows }
+    );
     // Whitespace is irrelevant.
     assert_eq!(serde_json::from_str::<Request>("  { \"scratch\" : \"hide\" }  ").unwrap(), Request::Scratch(ScratchOp::Hide));
 }
@@ -159,6 +177,9 @@ fn bad_requests_are_rejected() {
         r#"{"launcher":{"op":"flip"}}"#,
         r#"{"scratch":"explode"}"#,
         r#"{"canvas":1}"#,
+        r#"{"overview":{"page":"radar"}}"#,
+        r#"{"canvas-view":{"go":"one"}}"#,
+        r#"{"canvas-view":{"go":300}}"#,
         r#"["ping"]"#,
         r#"{"ping":1,"status":2}"#,
         "\"ping\" trailing",

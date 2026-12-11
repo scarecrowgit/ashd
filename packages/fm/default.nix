@@ -63,6 +63,13 @@ rustPlatform.buildRustPackage {
 
   doCheck = false;
 
+  # Window title "File Manager — <dir>" (and "<picker> — File Manager"); see the .desktop Name below.
+  postPatch = ''
+    substituteInPlace src/app.rs \
+      --replace-fail '"ashd-fm — {}"' '"File Manager — {}"' \
+      --replace-fail '"{} — fm"' '"{} — File Manager"'
+  '';
+
   postInstall = ''
     # Same wrapper install.sh generated: the dlopen'd libs are not in any RUNPATH.
     # (ashd-fm launches nothing that inherits it except pkexec/xdg-open helpers.)
@@ -78,6 +85,8 @@ rustPlatform.buildRustPackage {
     ln -s ashd-fm $out/bin/fm
 
     install -Dm644 packaging/ashd-fm.desktop $out/share/applications/ashd-fm.desktop
+    # Shown as "File Manager" in launchers; the binary, app-id and .desktop id stay ashd-fm.
+    substituteInPlace $out/share/applications/ashd-fm.desktop --replace-fail "Name=ashd-fm" "Name=File Manager"
     mkdir -p $out/share/icons
     cp -r packaging/hicolor $out/share/icons/hicolor
 

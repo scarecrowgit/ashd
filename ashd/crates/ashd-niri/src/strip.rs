@@ -113,10 +113,30 @@ pub fn strip_with_active<'a>(windows: impl IntoIterator<Item = &'a Window>, acti
     Strip { columns, floating }
 }
 
+/// A column's width as a whole percentage of the strip, in niri's own terms: the proportion
+/// that niri resolves to `(working_w - gap) * p - gap`. A column filling the working area
+/// (two edge gaps less than it) reads 100 %, a half column 50 %, not 99 % / 49 %.
+pub fn width_percent(width: f64, working_w: f64, gap: f64) -> i64 {
+    let usable = working_w - gap;
+    if usable <= 1.0 {
+        return 0;
+    }
+    ((width + gap) / usable * 100.0).round() as i64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::state::tests::win;
+
+    #[test]
+    fn width_percent_in_niri_terms() {
+        // 2504 px working area, 12 px gaps: a full column is 2480, a half one 1234.
+        assert_eq!(width_percent(2480.0, 2504.0, 12.0), 100);
+        assert_eq!(width_percent(1234.0, 2504.0, 12.0), 50);
+        assert_eq!(width_percent(1000.0, 2000.0, 0.0), 50);
+        assert_eq!(width_percent(10.0, 0.0, 12.0), 0, "no working area yet");
+    }
 
     #[test]
     fn columns_from_layouts() {

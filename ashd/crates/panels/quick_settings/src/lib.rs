@@ -112,8 +112,28 @@ impl Panel for QuickSettingsPanel {
     }
 
     fn on_request(&mut self, request: &Request, cx: &mut Context<Self>) -> Option<Response> {
-        let Request::QuickSettings { op } = request else { return None };
         let open = self.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID);
+        if let Request::Bluetooth { op } = request {
+            // the Bluetooth section, expanded (the bar's flip slot, right click)
+            let here = self.state.conn.section == Some(network::ConnSection::Bluetooth);
+            match (op, open && here) {
+                (PanelOp::Close, _) | (PanelOp::Toggle, true) => {
+                    if open {
+                        self.ctx.shell.close_modal(cx);
+                    }
+                }
+                _ => {
+                    if !here {
+                        self.set_section(Some(network::ConnSection::Bluetooth), cx);
+                    }
+                    if !open {
+                        self.ctx.shell.open_modal(Self::ID, None, cx);
+                    }
+                }
+            }
+            return Some(Response::Ok);
+        }
+        let Request::QuickSettings { op } = request else { return None };
         match (op, open) {
             (PanelOp::Open, _) | (PanelOp::Toggle, false) => self.ctx.shell.open_modal(Self::ID, None, cx),
             (PanelOp::Close, _) | (PanelOp::Toggle, true) => self.ctx.shell.close_modal(cx),
@@ -406,7 +426,7 @@ impl Render for QuickSettingsPanel {
 
         // The sections fold / unfold on the clock: frames only while one moves.
         let now = Instant::now();
-        if fold::animating(&self.state.night_view, now) || fold::animating(&self.state.conn.view, now) {
+        if fold::animating(&self.state.night_view, now) || fold::animating(&self.state.conn.view, now) || fold::animating(&self.state.conn.bt_view, now) {
             window.request_animation_frame();
         }
 

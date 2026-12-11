@@ -646,11 +646,11 @@ mod tests {
     #[test]
     fn expected_geometry_matches_the_design_tables() {
         let g = |t| layout_for(ashd_tokens::tokens(t), 1920, 1080);
-        // TOKENS.md §6 "Measured": rail boxes.
+        // TOKENS.md §6 "Measured": rail boxes (Ash: the bar raised 46 → 52).
         let ash = g(ThemeName::Ash);
-        assert_eq!(ash.rail, Rect { x: 0, y: 0, w: 64, h: 1034 });
-        assert_eq!(ash.bar, Rect { x: 0, y: 1034, w: 1920, h: 46 });
-        assert_eq!(ash.scratch, Rect { x: 1580, y: 0, w: 340, h: 1034 });
+        assert_eq!(ash.rail, Rect { x: 0, y: 0, w: 64, h: 1028 });
+        assert_eq!(ash.bar, Rect { x: 0, y: 1028, w: 1920, h: 52 });
+        assert_eq!(ash.scratch, Rect { x: 1580, y: 0, w: 340, h: 1028 });
         assert_eq!(g(ThemeName::Ink).rail, Rect { x: 10, y: 10, w: 92, h: 998 });
         assert_eq!(g(ThemeName::Midnight).rail, Rect { x: 10, y: 10, w: 60, h: 996 });
         assert_eq!(g(ThemeName::Moss).rail, Rect { x: 8, y: 8, w: 64, h: 1004 });
@@ -684,7 +684,7 @@ mod tests {
     fn probes_catch_wrong_colours_and_sizes() {
         let (mut img, lay) = synth(ThemeName::Ash, true);
         // rail painted 4 px too narrow
-        fill(&mut img, Rect { x: 60, y: 0, w: 4, h: 1034 }, [0x11, 0x11, 0x10]);
+        fill(&mut img, Rect { x: 60, y: 0, w: 4, h: 1028 }, [0x11, 0x11, 0x10]);
         let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Ash), true);
         let failed: Vec<&str> = rep.checks.iter().filter(|c| !c.ok).map(|c| c.name.as_str()).collect();
         assert!(failed.iter().any(|n| n.starts_with("rail width")), "{failed:?}");
@@ -723,7 +723,7 @@ mod tests {
             theme: ThemeName::Ash,
             niri_connected: true,
             modal: None,
-            surfaces: vec![surf("bar", 1920., 46.), surf("rail", 64., 1034.), surf("scratchpad", 340., 1034.)],
+            surfaces: vec![surf("bar", 1920., 52.), surf("rail", 64., 1028.), surf("scratchpad", 340., 1028.)],
         };
         assert_eq!(check_status(&st, &lay, ThemeName::Ash, true).failures(), 0);
         assert!(check_status(&st, &lay, ThemeName::Ash, false).failures() > 0);

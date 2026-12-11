@@ -35,6 +35,14 @@ pub const BELL_ICON: f32 = 15.0;
 pub const BELL_DOT: f32 = 6.0;
 pub const BELL_DOT_INSET: f32 = 3.0;
 
+/// Gap between the now-playing control and the bell at row gap `gap`. Both are glyphs in
+/// invisible boxes, so at the row's gap the two glyphs stood 21 px apart while the chip's
+/// border stood 14 px from the note: the bell's own inset is taken out of the gap, and the
+/// note sits as far from the bell glyph as from the chip.
+pub fn media_bell_gap(gap: f32) -> f32 {
+    (gap - (BELL - BELL_ICON) / 2.0).max(0.0)
+}
+
 /// Bar end (l.1745–1770): right 14, gap 14; label group gap 10 (index mono 11, name /
 /// mode mono 10.5); segmented: padding 2, gap 2, 1px line border, segments 28 high,
 /// padding 0 10, gap 6, 14px glyph, sans 12/500.
@@ -92,6 +100,31 @@ pub fn slot_w(chars: usize, size: f32) -> f32 {
     (chars as f32 * size * MONO_ADVANCE).ceil()
 }
 
+/// Width of a meter group (caption, meter, value slot of `chars`): what [`row_width`]
+/// counts for cpu and mem.
+pub fn meter_width(chars: usize) -> f32 {
+    slot_w(3, CAPTION_SIZE) + METER_GAP + METER_W + METER_GAP + slot_w(chars, VALUE_SIZE)
+}
+
+/// The flip slot (board "Status bar — flip slot"): exactly the cpu and mem groups and the
+/// row gap between them. The Bluetooth face is drawn inside it and never widens it, so
+/// [`row_width`] does not know the slot exists.
+pub fn flip_slot_w(gap: f32) -> f32 {
+    meter_width(CPU_CHARS) + gap + meter_width(MEM_CHARS)
+}
+
+/// The flip slot's 2-dot pager: 3 × 3 dots 4 apart, centred in the row gap right of the
+/// slot (the slot has no padding of its own to keep it in). The 1 px progress line sits
+/// this far above the slot's bottom.
+pub const PAGER_DOT: f32 = 3.0;
+pub const PAGER_GAP: f32 = 4.0;
+pub const FLIP_LINE_BOTTOM: f32 = 6.0;
+
+/// Where the pager's left edge sits right of the slot's right edge at row gap `gap`.
+pub fn pager_offset(gap: f32) -> f32 {
+    ((gap - PAGER_DOT) / 2.0).floor().max(0.0)
+}
+
 /// What a status row can contain, for [`row_width`] / [`row_gap`].
 #[derive(Clone, Copy, Debug)]
 pub struct Parts {
@@ -134,10 +167,11 @@ pub fn row_width(parts: Parts, gap: f32) -> f32 {
         .into_iter()
         .chain(battery)
         .chain([1.0, chip])
-        .chain(parts.media)
         .chain([BELL])
         .collect();
-    PAD_LEFT + gap + items.iter().sum::<f32>() + gap * (items.len() as f32 - 1.0)
+    // the player and the bell are one item of the row, with their own (tighter) gap
+    let media = parts.media.map_or(0.0, |w| w + media_bell_gap(gap));
+    PAD_LEFT + gap + items.iter().sum::<f32>() + media + gap * (items.len() as f32 - 1.0)
 }
 
 /// Room the now-playing control can take: what is left of [`BLOCK_MAX_W`] once everything
@@ -206,9 +240,9 @@ mod tests {
         // a laptop on Wi-Fi (battery) needs the next gap of the ladder
         assert_eq!(row_gap(Parts { battery: true, net_text: None, ..desktop }, BLOCK_MAX_W), 8.0);
         // the bell follows the chip: no spacer item between them (chip 29 + gap + bell 26); a
-        // player adds one item and one gap, nothing else
+        // player adds itself and the tighter player-to-bell gap, nothing else
         let without = row_width(Parts { media: Some(0.0), ..desktop }, GAP);
-        assert_eq!(without - w, GAP);
+        assert_eq!(without - w, media_bell_gap(GAP));
         // the control's room: everything the other items leave, never negative
         let room = media_avail(desktop, 8.0);
         assert!(room >= NOW_PLAYING_BOX, "{room}");
@@ -217,6 +251,16 @@ mod tests {
         // filling the room exactly lands on the maximum
         let full = Parts { media: Some(room), ..desktop };
         assert!((row_width(full, 8.0) - BLOCK_MAX_W).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_flip_slot_is_the_cpu_and_mem_groups() {
+        assert_eq!((meter_width(CPU_CHARS), meter_width(MEM_CHARS)), (90.0, 96.0));
+        assert_eq!((flip_slot_w(12.0), flip_slot_w(8.0), flip_slot_w(6.0)), (198.0, 194.0, 192.0));
+        for gap in GAPS {
+            // the pager fits in the gap after the slot, before the separator
+            assert!(pager_offset(gap) + PAGER_DOT <= gap, "{gap}");
+        }
     }
 
     #[test]

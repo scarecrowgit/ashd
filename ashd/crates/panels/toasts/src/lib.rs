@@ -214,6 +214,12 @@ pub fn is_warning(category: Option<&str>) -> bool {
     category.is_some_and(|c| c.ends_with(".error") || c.ends_with(".warning"))
 }
 
+/// Shell `*.critical` categories (a device battery at 10 %) get the err frame and glyph of a
+/// critical notification, without its pulse and without staying above everything.
+pub fn is_alarm(category: Option<&str>) -> bool {
+    category.is_some_and(|c| c.ends_with(".critical"))
+}
+
 /// The glyph in the 32x32 box when the app sent no picture: a ashd icon named by the
 /// notification (shell notices send `ethernet`, `wifi_off` …), else a guess.
 fn fallback_icon(t: &Toast) -> Icon {
@@ -263,8 +269,9 @@ impl ToastsPanel {
 
         // Shell notices (det-12): compact width, warn frame for `*.error` categories.
         let warn = !critical && is_warning(n.category.as_deref());
+        let alarm = critical || is_alarm(n.category.as_deref());
         // 32x32 icon box
-        let tint = if critical {
+        let tint = if alarm {
             t.err
         } else if warn {
             t.warn
@@ -432,7 +439,7 @@ impl ToastsPanel {
             .w(px(toast_width(n.category.as_deref())))
             .bg(t.surface)
             .border_1()
-            .border_color(if critical {
+            .border_color(if alarm {
                 t.err
             } else if warn {
                 t.warn
@@ -541,5 +548,19 @@ impl Render for ToastsPanel {
                 .when(queued > 0, |d| d.child(ashd_ui::label(format!("+{queued} waiting"), cx)))
                 .children(cards),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_by_category() {
+        assert!(is_warning(Some("network.error")) && is_warning(Some("device.battery.warning")));
+        assert!(!is_warning(Some("device.battery.critical")));
+        assert!(is_alarm(Some("device.battery.critical")));
+        assert!(!is_alarm(Some("network.error")) && !is_alarm(None));
+        assert_eq!(toast_width(Some("device.battery.critical")), metrics::TOAST_W);
     }
 }

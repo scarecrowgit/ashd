@@ -78,6 +78,18 @@ in
           description = "XKB options.";
         };
       };
+      layoutSwitchKey = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "Ctrl+Space";
+        description = ''
+          niri key combination that cycles the XKB layouts (`switch-layout "next"`, also
+          bound in the greeter and allowed on the lock screen). Prefer it to an XKB
+          `grp:*_toggle` option: niri consumes its own binds, while with the XKB option the
+          key still reaches the focused window, and Electron/xterm.js terminals turn
+          Ctrl+Space into a NUL byte that ends up in sudo's password.
+        '';
+      };
       mouse = {
         accelProfile = mkOption {
           type = types.str;

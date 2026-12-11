@@ -9,6 +9,9 @@ pub enum Kind {
     Mic,
     /// First display's brightness: sliders icon, bar, value (det-06 "brightness").
     Brightness,
+    /// A Bluetooth audio device just connected: its glyph, name, "connected · audio output"
+    /// and its battery (board "Bluetooth and device batteries"), by address.
+    Bluetooth(String),
 }
 
 /// The 150 % ceiling of the audio service (`ashd_svc_audio::MAX_VOLUME`).

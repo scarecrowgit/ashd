@@ -16,6 +16,9 @@ async-channel.workspace = true
 futures-lite.workspace = true
 tracing.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+ashd-tokens.workspace = true
+ashd-svc-upower.workspace = true
 
 [dev-dependencies]
 zbus = { workspace = true, features = ["p2p"] }

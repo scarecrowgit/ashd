@@ -391,6 +391,7 @@ dependencies = [
  "ashd-niri",
  "ashd-shell-core",
  "ashd-svc-audio",
+ "ashd-svc-bluetooth",
  "ashd-svc-mpris",
  "ashd-svc-network",
  "ashd-svc-sysinfo",
@@ -485,6 +486,7 @@ dependencies = [
  "ashd-tokens",
  "ashd-ui",
  "gpui",
+ "image",
 ]
 
 [[package]]
@@ -560,10 +562,27 @@ dependencies = [
  "ashd-ipc",
  "ashd-shell-core",
  "ashd-svc-audio",
+ "ashd-svc-bluetooth",
  "ashd-svc-brightness",
  "ashd-tokens",
  "ashd-ui",
  "gpui",
+]
+
+[[package]]
+name = "ashd-panel-overview"
+version = "0.1.0"
+dependencies = [
+ "ashd-ipc",
+ "ashd-niri",
+ "ashd-panel-canvas-hud",
+ "ashd-shell-core",
+ "ashd-svc-apps",
+ "ashd-tokens",
+ "ashd-ui",
+ "gpui",
+ "pretty_assertions",
+ "tracing",
 ]
 
 [[package]]
@@ -736,6 +755,7 @@ dependencies = [
  "ashd-panel-minimap",
  "ashd-panel-notification-center",
  "ashd-panel-osd",
+ "ashd-panel-overview",
  "ashd-panel-polkit-dialog",
  "ashd-panel-quick-settings",
  "ashd-panel-rail",
@@ -782,6 +802,7 @@ dependencies = [
  "async-channel",
  "gpui",
  "gpui_platform",
+ "image",
  "nix",
  "rustix",
  "serde",
@@ -824,9 +845,12 @@ dependencies = [
 name = "ashd-svc-bluetooth"
 version = "0.1.0"
 dependencies = [
+ "ashd-svc-upower",
+ "ashd-tokens",
  "async-channel",
  "futures-lite",
  "serde",
+ "serde_json",
  "smol",
  "tracing",
  "zbus 5.19.0",
@@ -990,6 +1014,9 @@ dependencies = [
 [[package]]
 name = "ashd-svc-upower"
 version = "0.1.0"
+dependencies = [
+ "zbus 5.19.0",
+]
 
 [[package]]
 name = "ashd-theme"

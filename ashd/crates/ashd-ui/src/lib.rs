@@ -11,6 +11,7 @@
 //! ```
 
 pub mod anim;
+pub mod battery;
 pub mod fx;
 mod hint;
 pub mod presence;
@@ -24,6 +25,7 @@ pub mod theme;
 pub mod ui;
 
 pub use assets::Assets;
+pub use battery::{BatteryTone, battery_glyph, battery_level};
 pub use controls::*;
 pub use fx::{Flip, Follow, HoverWash, Look, Reveal, Swap, fill_bar, flip, follow, hover_ring, hover_wash, mix, reveal, select_plate, state_layer, swap};
 pub use icons::{Icon, IconElement, app_icon, icon, spinner};

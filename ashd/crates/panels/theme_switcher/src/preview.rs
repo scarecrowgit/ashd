@@ -303,8 +303,8 @@ mod tests {
         assert!(geo(ThemeName::Ink).rail_w > geo(ThemeName::Ash).rail_w);
         assert_eq!(geo(ThemeName::Ink).rail_w, geo(ThemeName::Dusk).rail_w);
         assert!(geo(ThemeName::Midnight).rail_w < geo(ThemeName::Ash).rail_w);
-        // split / pill docks are taller than the bar dock
-        assert!(geo(ThemeName::Moss).bar_h > geo(ThemeName::Ash).bar_h);
+        // split / pill docks are at least as tall as the bar dock (Ash 52 = Moss 52 < Dusk 54)
+        assert!(geo(ThemeName::Moss).bar_h >= geo(ThemeName::Ash).bar_h);
         assert!(geo(ThemeName::Dusk).bar_h > geo(ThemeName::Moss).bar_h);
     }
 

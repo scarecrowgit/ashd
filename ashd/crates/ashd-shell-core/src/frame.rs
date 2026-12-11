@@ -42,10 +42,10 @@ pub fn dock_pill_radius(t: &Theme) -> Pixels {
     t.radius_panel * 2.
 }
 
-/// Dock app button (desk-05 `34`, desk-06..09 `38`).
+/// Dock app button (desk-05 `34`, raised to 40 in the 52 bar so the indicator clears the glyph; desk-06..09 `38`).
 pub fn dock_app_size(t: &Theme) -> f32 {
     match t.dock {
-        DockVariant::Bar => 34.0,
+        DockVariant::Bar => 40.0,
         DockVariant::Split | DockVariant::Pill => 38.0,
     }
 }

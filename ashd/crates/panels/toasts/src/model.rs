@@ -241,7 +241,7 @@ mod tests {
 
     fn state(ns: Vec<Notification>, dnd: bool) -> NotificationsState {
         let last_seq = ns.iter().map(|n| n.seq).max().unwrap_or(0);
-        NotificationsState { available: true, notifications: ns, dnd, last_seq }
+        NotificationsState { available: true, notifications: ns, dnd, last_seq, ..Default::default() }
     }
 
     fn ids(q: &Queue) -> Vec<u32> {

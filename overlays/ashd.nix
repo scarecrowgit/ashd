@@ -1,5 +1,5 @@
-# Adds the ashd workspace, the ashd cursor themes and the ashd-fm file manager, attribute `fm` (built from flake
-# inputs) to pkgs.
+# Adds the ashd workspace, the ashd cursor themes, the ashd-fm file manager (attribute `fm`) and the
+# ashd-am activity monitor (attribute `am`), built from flake inputs, to pkgs.
 # Usage: nixpkgs.overlays = [ (import ../../overlays/ashd.nix inputs) ];
 inputs: final: prev: {
   ashd = final.callPackage ../packages/ashd {
@@ -8,5 +8,8 @@ inputs: final: prev: {
   ashd-cursors = final.callPackage ../packages/ashd-cursors { };
   fm = final.callPackage ../packages/fm {
     src = inputs.fm-src;
+  };
+  am = final.callPackage ../packages/am {
+    src = inputs.am-src;
   };
 }

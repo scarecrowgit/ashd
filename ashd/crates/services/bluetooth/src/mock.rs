@@ -9,7 +9,11 @@ use smol::future::or;
 
 use crate::model::*;
 
-pub const SCENARIOS: &[&str] = &["off", "on", "devices", "scanning", "pairing", "pairing-display", "error", "unavailable"];
+pub const SCENARIOS: &[&str] = &["off", "on", "devices", "scanning", "pairing", "pairing-display", "error", "unavailable", "batteries", "draining"];
+
+/// `draining`: the mouse starts here and loses 1 % every [`DRAIN_EVERY`].
+pub const DRAIN_FROM: u8 = 23;
+pub const DRAIN_EVERY: Duration = Duration::from_secs(3);
 
 fn dev(n: u8, name: &str, kind: DeviceKind, icon: &str, paired: bool, connected: bool, rssi: Option<i16>, battery: Option<u8>) -> Device {
     let address = format!("11:22:33:44:55:{n:02X}");
@@ -28,7 +32,55 @@ fn dev(n: u8, name: &str, kind: DeviceKind, icon: &str, paired: bool, connected:
         rssi,
         battery,
         busy: None,
+        charging: false,
+        buds: None,
+        profile: None,
     }
+}
+
+/// The six devices of the "Bluetooth and device batteries" board.
+fn board_devices() -> Vec<Device> {
+    let at = |d: Device, n: u8| Device { address: format!("C8:7B:23:4{n}:A1:0{n}"), path: format!("/org/bluez/hci0/dev_C8_7B_23_4{n}_A1_0{n}"), ..d };
+    let profile = |d: Device, p: &str| Device { profile: Some(p.into()), ..d };
+    let mut buds = at(profile(dev(1, "Galaxy Buds2", DeviceKind::Headphones, "audio-headphones", true, true, None, Some(61)), "A2DP · SBC · 41 ms"), 1);
+    buds.buds = Some(Buds { left: Some(64), right: Some(61), case: Some(30), case_charging: true });
+    let mut pad = at(profile(dev(4, "DualSense", DeviceKind::Gamepad, "input-gaming", true, true, None, Some(46)), "HID"), 4);
+    pad.charging = true;
+    vec![
+        at(profile(dev(0, "WH-1000XM5", DeviceKind::Headphones, "audio-headphones", true, true, None, Some(82)), "A2DP · AAC · 34 ms"), 0),
+        buds,
+        at(profile(dev(2, "MX Master 3S", DeviceKind::Mouse, "input-mouse", true, true, None, Some(9)), "HID · low energy"), 2),
+        at(profile(dev(3, "Keychron K3", DeviceKind::Keyboard, "input-keyboard", true, true, None, Some(58)), "HID · low energy"), 3),
+        pad,
+        at(dev(5, "Pixel 8", DeviceKind::Phone, "phone", true, false, None, None), 5),
+    ]
+}
+
+/// A made-up past for the board's devices: a linear run over the last `hours` from `from`
+/// to the current level (charging runs rise), one sample per level step.
+fn synth_history(devices: &[Device], now: u64) -> std::collections::BTreeMap<String, Vec<BatterySample>> {
+    let mut out = std::collections::BTreeMap::new();
+    for d in devices.iter().filter(|d| d.connected) {
+        let Some(level) = d.level() else { continue };
+        let (from, hours) = match d.label() {
+            "WH-1000XM5" => (100u8, 20u64),
+            "Galaxy Buds2" => (100, 9),
+            "MX Master 3S" => (31, 24),
+            "Keychron K3" => (61, 24),
+            "DualSense" => (12, 2),
+            _ => (level, 1),
+        };
+        let span = hours * 3600;
+        let steps = u64::from(from.abs_diff(level)).max(1);
+        let mut v = Vec::new();
+        for i in 0..=steps {
+            let l = if from >= level { from - (i as u8).min(from - level) } else { from + (i as u8).min(level - from) };
+            v.push(BatterySample { at: now - span + span * i / steps, level: l, charging: d.charging });
+        }
+        v.dedup_by_key(|s| s.level);
+        out.insert(d.address.clone(), v);
+    }
+    out
 }
 
 fn adapter(powered: bool, discovering: bool) -> Adapter {
@@ -80,6 +132,17 @@ pub fn scenario(name: &str) -> Option<BluetoothState> {
             s.error = Some("connect: Page Timeout".into());
         }
         "unavailable" => s = BluetoothState::default(),
+        "batteries" | "draining" => {
+            s.devices = board_devices();
+            if name == "draining"
+                && let Some(m) = s.devices.iter_mut().find(|d| d.kind == DeviceKind::Mouse)
+            {
+                m.battery = Some(DRAIN_FROM);
+            }
+            s.history = synth_history(&s.devices, crate::battery::unix_now());
+            // "Show in status bar" is on for the headphones and the mouse on the board
+            s.pinned = s.devices.iter().filter(|d| matches!(d.label(), "WH-1000XM5" | "MX Master 3S")).map(|d| d.address.clone()).collect();
+        }
         _ => return None,
     }
     Some(s)
@@ -93,9 +156,10 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<B
         return;
     };
     let mut ops: Vec<(Instant, String, Busy)> = Vec::new();
+    let mut drain = (name == "draining").then(|| Instant::now() + DRAIN_EVERY);
     let _ = state.force_send(s.clone());
     loop {
-        let wake = ops.iter().map(|(t, _, _)| *t).chain(s.scan_deadline).min().unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
+        let wake = ops.iter().map(|(t, _, _)| *t).chain(s.scan_deadline).chain(drain).min().unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
         let ev = or(async { Some(commands.recv().await) }, async {
             smol::Timer::at(wake).await;
             None
@@ -110,6 +174,14 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<B
             None => {}
         }
         let now = Instant::now();
+        if drain.is_some_and(|t| now >= t) {
+            drain = Some(now + DRAIN_EVERY);
+            if let Some(m) = s.devices.iter_mut().find(|d| d.kind == DeviceKind::Mouse && d.connected)
+                && let Some(b) = m.battery.as_mut()
+            {
+                *b = b.saturating_sub(1).max(3);
+            }
+        }
         if s.scan_deadline.is_some_and(|t| now >= t) {
             s.scan_deadline = None;
             if let Some(a) = s.adapter.as_mut() {
@@ -123,7 +195,10 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<B
                 d.busy = None;
                 match busy {
                     Busy::Connecting => d.connected = true,
-                    Busy::Disconnecting => d.connected = false,
+                    Busy::Disconnecting => {
+                        d.connected = false;
+                        d.charging = false;
+                    }
                     Busy::Pairing => {}
                 }
             }
@@ -203,7 +278,7 @@ fn apply(s: &mut BluetoothState, cmd: Command, ops: &mut Vec<(Instant, String, B
             }
         }
         Command::Remove { path } => s.devices.retain(|d| d.path != path),
-        Command::Refresh => {}
+        Command::Refresh | Command::SetPinned { .. } => {}
     }
 }
 
@@ -222,6 +297,21 @@ mod tests {
         assert_eq!(scenario("devices").unwrap().tile_subtitle(), "2 devices");
         assert!(!scenario("unavailable").unwrap().available);
         assert!(scenario("pairing").unwrap().pairing.is_some());
+        let b = scenario("batteries").unwrap();
+        assert_eq!(b.tile_subtitle(), "5 devices");
+        let buds = b.devices.iter().find(|d| d.buds.is_some()).unwrap();
+        assert_eq!(buds.level(), Some(61));
+        assert!(b.devices.iter().any(|d| d.charging));
+        assert_eq!(b.pinned.len(), 2);
+        assert_eq!(b.active_audio().map(|d| d.label()), Some("WH-1000XM5"));
+        // every connected device with a level has a past, ending at its level
+        for d in b.devices.iter().filter(|d| d.connected) {
+            let h = b.history_of(&d.address);
+            assert!(h.len() >= 2, "{}", d.label());
+            assert_eq!(h.last().map(|s| s.level), d.level(), "{}", d.label());
+        }
+        let dr = scenario("draining").unwrap();
+        assert_eq!(dr.devices.iter().find(|d| d.kind == DeviceKind::Mouse).and_then(|d| d.battery), Some(DRAIN_FROM));
     }
 
     #[test]

@@ -13,6 +13,7 @@
 //! assert_eq!(ash.colors.accent.hex(), "#E0A458");
 //! ```
 
+pub mod canvas_views;
 mod color;
 pub mod dock_pins;
 pub mod metrics;

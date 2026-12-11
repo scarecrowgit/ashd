@@ -5,6 +5,7 @@
 //! Owner: plumbing.
 
 mod canvas;
+mod canvas_view;
 mod claude_rc;
 mod cli;
 mod dock;
@@ -100,6 +101,13 @@ fn not_running(req: &Request, socket: &std::path::Path, json: bool) -> anyhow::R
         // Canvas actions are the compositor's: they work without the shell.
         Request::Canvas(op) => {
             canvas::run(*op)?;
+            Ok(EXIT_OK)
+        }
+        // Saved views are a file plus niri actions: they work without the shell.
+        Request::CanvasView(op) => {
+            if let Some(msg) = canvas_view::run(*op)? {
+                println!("{msg}");
+            }
             Ok(EXIT_OK)
         }
         // Hiding / showing a window is the compositor's job: it works without the shell.

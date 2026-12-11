@@ -1,6 +1,6 @@
 [package]
 name = "ashd-panel-dock"
-description = "Dock: launcher button and app items."
+description = "Dock: launcher button, app items, window preview."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,3 +17,4 @@ ashd-ipc.workspace = true
 ashd-tokens.workspace = true
 ashd-niri.workspace = true
 ashd-svc-apps.workspace = true
+image.workspace = true

@@ -25,6 +25,7 @@ mod power;
 mod shell;
 mod signals;
 mod surfaces;
+pub mod window_shots;
 
 use std::{collections::HashMap, path::PathBuf};
 

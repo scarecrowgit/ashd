@@ -1,5 +1,7 @@
-//! The dock's context menu (right click on an app button): one entry, "Pin to dock" for a
-//! running app that is not pinned, "Unpin from dock" for a pinned one.
+//! The dock's context menu (right click on an app button): "Pin to dock" for a running app
+//! that is not pinned, "Unpin from dock" for a pinned one, and for a running app a
+//! destructive "Close window" / "Close N windows" that asks every window of the app
+//! (hidden scratchpad ones included) to close.
 //!
 //! A `Modal` popup on the shell's overlay host, like every other popup out of the bar
 //! (quick settings, calendar, session): shell-core dismisses it on Escape and on a click
@@ -12,6 +14,8 @@ use gpui::{
     App, ClickEvent, Context, DisplayId, Global, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _,
     Styled as _, Window, div, px,
 };
+use ashd_niri::niri_ipc::Action;
+use gpui::prelude::FluentBuilder as _;
 use ashd_shell_core::{ModalAnchor, ModalStyle, Panel, PanelContext, PanelId, Placement, ShellHandle, dock_pins};
 use ashd_tokens::{LayoutVariant, metrics};
 use ashd_ui::{Icon, MenuItem, theme};
@@ -25,11 +29,22 @@ pub struct MenuTarget {
     pub pinned: bool,
     /// The display of the dock that was clicked (not necessarily the focused one).
     pub display: Option<DisplayId>,
+    /// The app's windows (shown and hidden); empty for a pinned app that is not running.
+    pub windows: Vec<u64>,
 }
 
 /// Entry text: sentence case like the other menus ("Pin to sidebar", "Move to trash").
 pub fn entry_label(pinned: bool) -> &'static str {
     if pinned { "Unpin from dock" } else { "Pin to dock" }
+}
+
+/// The close entry: `None` when the app has no window.
+pub fn close_label(windows: usize) -> Option<String> {
+    match windows {
+        0 => None,
+        1 => Some("Close window".into()),
+        n => Some(format!("Close {n} windows")),
+    }
 }
 
 #[derive(Default)]
@@ -59,6 +74,16 @@ impl DockMenuPanel {
                 dock_pins::unpin(&t.key, cx);
             } else {
                 dock_pins::pin(&t.key, cx);
+            }
+        }
+        self.ctx.shell.close_modal(cx);
+    }
+
+    /// Ask every window of the app to close (the app may still prompt, e.g. unsaved work).
+    fn close_windows(&mut self, cx: &mut Context<Self>) {
+        if let Some(t) = self.target.take() {
+            for id in t.windows {
+                self.ctx.shell.niri_action(Action::CloseWindow { id: Some(id) }, cx);
             }
         }
         self.ctx.shell.close_modal(cx);
@@ -98,17 +123,32 @@ impl Render for DockMenuPanel {
         let centre = anchor.map(|a| f32::from(a.origin.x + a.size.width / 2.0)).unwrap_or(output_w / 2.0);
         let left = (centre - metrics::MENU_W / 2.0).clamp(margin, (output_w - metrics::MENU_W - margin).max(margin));
 
+        let close = close_label(target.windows.len()).map(|label| {
+            MenuItem::new("dock-menu-close", label).icon(Icon::Close).destructive().build(cx).on_click(cx.listener(
+                |this, ev: &ClickEvent, _, cx| {
+                    if ev.standard_click() {
+                        this.close_windows(cx);
+                    }
+                },
+            ))
+        });
+
         root.child(
-            ashd_ui::menu(cx).absolute().left(px(left)).bottom(px(bottom)).child(
-                MenuItem::new("dock-menu-entry", entry_label(target.pinned))
-                    .icon(Icon::Pin)
-                    .build(cx)
-                    .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
-                        if ev.standard_click() {
-                            this.choose(cx);
-                        }
-                    })),
-            ),
+            ashd_ui::menu(cx)
+                .absolute()
+                .left(px(left))
+                .bottom(px(bottom))
+                .child(
+                    MenuItem::new("dock-menu-entry", entry_label(target.pinned))
+                        .icon(Icon::Pin)
+                        .build(cx)
+                        .on_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                            if ev.standard_click() {
+                                this.choose(cx);
+                            }
+                        })),
+                )
+                .when_some(close, |m, close| m.child(ashd_ui::menu_separator(cx)).child(close)),
         )
     }
 }
@@ -121,5 +161,12 @@ mod tests {
     fn the_entry_follows_the_pin_state() {
         assert_eq!(entry_label(false), "Pin to dock");
         assert_eq!(entry_label(true), "Unpin from dock");
+    }
+
+    #[test]
+    fn the_close_entry_counts_the_windows() {
+        assert_eq!(close_label(0), None);
+        assert_eq!(close_label(1).as_deref(), Some("Close window"));
+        assert_eq!(close_label(3).as_deref(), Some("Close 3 windows"));
     }
 }

@@ -39,7 +39,128 @@ enum End {
     Lost,
 }
 
+/// The service: the BlueZ session (or the mock) behind a relay that keeps what outlives a
+/// session — the 24 h battery history and the status-bar pins — and stamps it on every
+/// snapshot.
 pub(crate) async fn run(commands: Receiver<Command>, state: Sender<BluetoothState>, opts: Options) {
+    let (inner_tx, inner_rx) = async_channel::unbounded::<Command>();
+    let (snap_tx, snap_rx) = async_channel::bounded::<BluetoothState>(1);
+    let prefs = opts.prefs.clone();
+    let inner = run_inner(inner_rx, snap_tx, opts);
+    let relay = async move {
+        let mut extras = Extras::load(prefs);
+        let mut last: Option<BluetoothState> = None;
+        loop {
+            enum E {
+                Cmd(Command),
+                Snap(Box<BluetoothState>),
+                Closed,
+            }
+            let e = or(async { commands.recv().await.map_or(E::Closed, E::Cmd) }, async {
+                snap_rx.recv().await.map_or(E::Closed, |s| E::Snap(Box::new(s)))
+            })
+            .await;
+            match e {
+                E::Cmd(Command::SetPinned { address, pinned }) => {
+                    extras.set_pinned(&address, pinned, last.as_ref());
+                    if let Some(s) = &last {
+                        let _ = state.force_send(extras.stamp(s.clone()));
+                    }
+                }
+                E::Cmd(c) => {
+                    let _ = inner_tx.send(c).await;
+                }
+                E::Snap(s) => {
+                    extras.observe(&s, crate::battery::unix_now());
+                    let _ = state.force_send(extras.stamp((*s).clone()));
+                    last = Some(*s);
+                }
+                E::Closed => return,
+            }
+        }
+    };
+    // Both end by themselves: the relay when the shell drops the handle (which closes the
+    // inner commands) or when the inner side is done (after its last snapshot went out).
+    futures_lite::future::zip(inner, relay).await;
+}
+
+/// "Show in status bar" choices as saved in [`crate::PREFS_FILE`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Prefs {
+    pinned: Vec<String>,
+    hidden: Vec<String>,
+}
+
+/// History (for the life of the shell, across BlueZ restarts) and the status-bar choices
+/// (saved to disk, so they outlive the shell).
+#[derive(Default)]
+struct Extras {
+    history: std::collections::BTreeMap<String, Vec<crate::battery::BatterySample>>,
+    /// `None` while there is no saved file and the user changed nothing: the source's own
+    /// pins (a mock scenario's) show.
+    prefs: Option<Prefs>,
+    path: Option<std::path::PathBuf>,
+    seeded: bool,
+}
+
+impl Extras {
+    fn load(path: Option<std::path::PathBuf>) -> Self {
+        let prefs = path.as_deref().and_then(|p| match std::fs::read(p) {
+            Ok(bytes) => serde_json::from_slice::<Prefs>(&bytes)
+                .inspect_err(|e| tracing::warn!("bluetooth: {}: {e}; ignoring it", p.display()))
+                .ok(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                tracing::warn!("bluetooth: {}: {e}", p.display());
+                None
+            }
+        });
+        Self { prefs, path, ..Self::default() }
+    }
+
+    fn observe(&mut self, s: &BluetoothState, now: u64) {
+        // a canned scenario brings a made-up past
+        if !self.seeded && !s.history.is_empty() {
+            self.history = s.history.clone();
+        }
+        self.seeded |= s.available;
+        for d in &s.devices {
+            if d.connected
+                && let Some(level) = d.level()
+            {
+                crate::battery::record(&mut self.history, &d.address, level, d.charging, now);
+            }
+        }
+    }
+
+    /// On: pinned (and no longer hidden). Off: hidden (and no longer pinned); for a
+    /// non-audio device that is the same as not pinned, and it keeps a device that later
+    /// turns out to be audio out of the bar too. Saved at once.
+    fn set_pinned(&mut self, address: &str, on: bool, last: Option<&BluetoothState>) {
+        let p = self.prefs.get_or_insert_with(|| last.map(|s| Prefs { pinned: s.pinned.clone(), hidden: s.hidden.clone() }).unwrap_or_default());
+        p.pinned.retain(|a| !a.eq_ignore_ascii_case(address));
+        p.hidden.retain(|a| !a.eq_ignore_ascii_case(address));
+        if on { &mut p.pinned } else { &mut p.hidden }.push(address.to_string());
+        if let Some(path) = &self.path {
+            let json = serde_json::to_vec_pretty(p).unwrap_or_default();
+            if let Err(e) = ashd_tokens::state::write_atomic(path, &json) {
+                tracing::warn!("bluetooth: saving {}: {e}", path.display());
+            }
+        }
+    }
+
+    fn stamp(&self, mut s: BluetoothState) -> BluetoothState {
+        s.history = self.history.clone();
+        if let Some(p) = &self.prefs {
+            s.pinned = p.pinned.clone();
+            s.hidden = p.hidden.clone();
+        }
+        s
+    }
+}
+
+async fn run_inner(commands: Receiver<Command>, state: Sender<BluetoothState>, opts: Options) {
     if let Some(name) = opts.mock.as_deref() {
         crate::mock::run(name, commands, state).await;
         return;
@@ -104,6 +225,8 @@ enum Ev {
     /// BlueZ (re)appeared: reload everything.
     Reload,
     Done(Done),
+    /// UPower's devices changed: read them again.
+    Upower,
 }
 
 /// A finished background operation.
@@ -131,11 +254,13 @@ struct Session {
     pairs_in_flight: usize,
     scan_deadline: Option<Instant>,
     error: Option<String>,
+    /// UPower's devices (empty without UPower or on a peer-to-peer connection).
+    upower: Vec<ashd_svc_upower::UpDevice>,
 }
 
 impl Session {
     fn state(&self) -> BluetoothState {
-        let mut s = derive::state_of(&self.objects, &self.busy);
+        let mut s = derive::state_with(&self.objects, &self.busy, &self.upower);
         s.pairing = self.pairing.as_ref().map(|(p, _, _)| p.clone());
         s.error = self.error.clone();
         s.scan_deadline = self.scan_deadline;
@@ -271,6 +396,26 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
         })
         .detach();
     }
+    // UPower: its peripheral devices add the charging state; any change of theirs (or a
+    // device coming / going) re-reads the list.
+    if on_bus {
+        let rules = [
+            zbus::MatchRule::builder().msg_type(MsgType::Signal).sender(ashd_svc_upower::UPOWER)?.interface(PROPS)?.member("PropertiesChanged")?.path_namespace(ashd_svc_upower::DEVICES_PATH)?.build(),
+            zbus::MatchRule::builder().msg_type(MsgType::Signal).sender(ashd_svc_upower::UPOWER)?.interface(ashd_svc_upower::UPOWER)?.path(ashd_svc_upower::PATH)?.build(),
+        ];
+        for rule in rules {
+            let Ok(mut st) = MessageStream::for_match_rule(rule, conn, Some(32)).await else { continue };
+            let tx = tx.clone();
+            ex.spawn(async move {
+                while let Some(m) = st.next().await {
+                    if m.is_ok() && tx.send(Ev::Upower).await.is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
+    }
     if on_bus {
         let dbus = zbus::fdo::DBusProxy::new(conn).await?;
         let mut owner = dbus.receive_name_owner_changed_with_args(&[(0, BLUEZ)]).await?;
@@ -311,6 +456,7 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
         pairs_in_flight: 0,
         scan_deadline: None,
         error: None,
+        upower: if on_bus { ashd_svc_upower::devices(conn).await.unwrap_or_default() } else { Vec::new() },
     };
     let mut last = s.state();
     let _ = state.force_send(last.clone());
@@ -328,6 +474,7 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
             })
             .await;
             let mut batch = Vec::new();
+            let mut upower_dirty = false;
             if let Some(e) = ev {
                 batch.push(e);
                 // Coalesce bursts (RSSI updates while scanning).
@@ -347,7 +494,11 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
                     Ev::Agent(a) => on_agent(&mut s, a),
                     Ev::Done(d) => on_done(&mut s, conn, &ex, &tx, d),
                     Ev::Cmd(c) => on_command(&mut s, conn, &ex, &tx, c, fake).await,
+                    Ev::Upower => upower_dirty = true,
                 }
+            }
+            if upower_dirty {
+                s.upower = ashd_svc_upower::devices(conn).await.unwrap_or_default();
             }
             let now = Instant::now();
             if s.scan_deadline.is_some_and(|t| now >= t) {
@@ -516,6 +667,28 @@ async fn on_command(s: &mut Session, conn: &Connection, ex: &LocalExecutor<'_>, 
                 call(&conn, &p, DEVICE, "Connect", &()).await.map(|_| ())
             });
         }
-        Command::PairingReply { .. } | Command::Refresh => {}
+        Command::PairingReply { .. } | Command::Refresh | Command::SetPinned { .. } => {}
+    }
+}
+
+#[cfg(test)]
+mod prefs_tests {
+    use super::*;
+
+    #[test]
+    fn status_bar_choices_survive_a_restart() {
+        let dir = std::env::temp_dir().join(format!("ashd-bt-prefs-{}", std::process::id()));
+        let path = dir.join(crate::PREFS_FILE);
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut e = Extras::load(Some(path.clone()));
+        assert!(e.prefs.is_none(), "no file: the source's own pins apply");
+        e.set_pinned("AA:BB", true, None);
+        e.set_pinned("CC:DD", false, None);
+        e.set_pinned("aa:bb", false, None); // same device, other case: moves to hidden
+        let back = Extras::load(Some(path)).prefs.unwrap();
+        assert_eq!(back, Prefs { pinned: vec![], hidden: vec!["CC:DD".into(), "aa:bb".into()] });
+        let s = Extras::load(Some(dir.join(crate::PREFS_FILE))).stamp(BluetoothState::default());
+        assert!(s.is_hidden("AA:BB") && !s.is_pinned("AA:BB"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

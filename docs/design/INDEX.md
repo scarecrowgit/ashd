@@ -2,6 +2,8 @@
 
 Plain-text, greppable extracts of the exported design mockups (`Linux rice - UI-design-sys.html`, `UI-desktops.html`, `UI-details.html`). Page numbering (`NN`) is the **0-based** index in each bundle's `page_order`, so `desk-05` is the 6th desktop board (Ash) and `sys-01` is the Color board.
 
+The original bundles are in `exports/` (see its README for the file names). The file manager's developer handoff (spec, tokens, interactive prototype, screenshots) is in `fm-handoff/`.
+
 ## How to read these
 
 - Each file under `pages/` is the decoded inner page template of one board: `<x-dc>` HTML with **inline styles carrying the px values** (`left/top/width/height`, `padding`, `gap`, `font-size`, `border-radius`, ...), plus the `text/x-dc` logic script(s) at the end (layout arrays, state, interpolated values). Pretty-printed to roughly one element per line; `grep -n` works. The JS runtime, React, fonts and base64 blobs were removed (their `@font-face` rules are stripped; the font families are listed in `TOKENS.md`).

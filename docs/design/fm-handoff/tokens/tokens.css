@@ -1,0 +1,130 @@
+/* rice / fm — design tokens. Default theme: Ash. Switch with <html data-theme="ink|midnight|moss|dusk">. */
+:root {
+  --space-2: 2px; --space-4: 4px; --space-6: 6px; --space-8: 8px; --space-10: 10px; --space-12: 12px; --space-16: 16px; --space-24: 24px; --space-32: 32px;
+  --fs-display: 28px; --fs-title: 15px; --fs-body: 13px; --fs-ui: 12.5px; --fs-label: 10.5px; --fs-code: 12px; --fs-numeric: 16px;
+  --shadow-overlay: 0 24px 60px rgba(0,0,0,.45); --shadow-quicklook: 0 30px 80px rgba(0,0,0,.55); --shadow-flyout: 0 18px 40px rgba(0,0,0,.35);
+  --scrim: rgba(0,0,0,.55);
+  --dur-instant: 80ms; --dur-fast: 120ms; --dur-flyout: 160ms; --dur-base: 220ms; --dur-slow: 300ms;
+  --ease-standard: cubic-bezier(.2,.8,.2,1); --ease-enter: cubic-bezier(.16,1,.3,1); --ease-exit: cubic-bezier(.5,1,.89,1); --ease-toast: cubic-bezier(.33,1,.68,1);
+}
+:root, [data-theme="ash"] {
+  --bg: #111110;
+  --surface: #161615;
+  --surface-2: #1B1B19;
+  --line: #2A2A27;
+  --frame: #2A2A27;
+  --fg: #DAD7CF;
+  --fg-muted: #96938B;
+  --accent: #E0A458;
+  --on-accent: #161615;
+  --ok: #9DBF86;
+  --warn: #E6C25A;
+  --err: #E07A62;
+  --info: #8DB0D6;
+  --syn-keyword: #E0A458;
+  --syn-string: #C2BEB4;
+  --syn-number: #DAD7CF;
+  --syn-comment: #8A877F;
+  --font-sans: 'Inter', ui-sans-serif, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --radius: 0px;
+  --radius-window: 0px;
+  --radius-control: 0px;
+}
+[data-theme="ink"] {
+  --bg: #0E0F11;
+  --surface: #15171A;
+  --surface-2: #1A1D21;
+  --line: #2A2E34;
+  --frame: #4A4F57;
+  --fg: #E6E2D9;
+  --fg-muted: #9C998F;
+  --accent: #FF5B3A;
+  --on-accent: #0E0F11;
+  --ok: #8FC48C;
+  --warn: #E7C35E;
+  --err: #F2667A;
+  --info: #8DB4E2;
+  --syn-keyword: #FF6D4F;
+  --syn-string: #C9C5BC;
+  --syn-number: #E6E2D9;
+  --syn-comment: #8C8982;
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --radius: 0px;
+  --radius-window: 0px;
+  --radius-control: 0px;
+}
+[data-theme="midnight"] {
+  --bg: #0B0D12;
+  --surface: #12151C;
+  --surface-2: #171B24;
+  --line: #252B38;
+  --frame: #252B38;
+  --fg: #E3E6EE;
+  --fg-muted: #9098A9;
+  --accent: #7088FF;
+  --on-accent: #0B0D12;
+  --ok: #8CCB9E;
+  --warn: #E7C46A;
+  --err: #F07A7A;
+  --info: #7FC6E8;
+  --syn-keyword: #8095FF;
+  --syn-string: #B7BDCB;
+  --syn-number: #E3E6EE;
+  --syn-comment: #7D8496;
+  --font-sans: 'Inter Tight', ui-sans-serif, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --radius: 8px;
+  --radius-window: 6px;
+  --radius-control: 4px;
+}
+[data-theme="moss"] {
+  --bg: #0C0E0C;
+  --surface: #121512;
+  --surface-2: #171B17;
+  --line: #262C26;
+  --frame: #2E352E;
+  --fg: #DCE2D8;
+  --fg-muted: #8F998C;
+  --accent: #A6D1A4;
+  --on-accent: #0C0E0C;
+  --ok: #C2D98A;
+  --warn: #E3C266;
+  --err: #E0806A;
+  --info: #8EB8D2;
+  --syn-keyword: #A6D1A4;
+  --syn-string: #C3CABF;
+  --syn-number: #DCE2D8;
+  --syn-comment: #7E887B;
+  --font-sans: 'Geist', ui-sans-serif, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --radius: 4px;
+  --radius-window: 3px;
+  --radius-control: 2px;
+}
+[data-theme="dusk"] {
+  --bg: #0F0D13;
+  --surface: #16131B;
+  --surface-2: #1C1822;
+  --line: #2C2734;
+  --frame: #2C2734;
+  --fg: #E7E2EE;
+  --fg-muted: #A098AB;
+  --accent: #B7A4FF;
+  --on-accent: #120F18;
+  --ok: #92CDA6;
+  --warn: #E9C878;
+  --err: #F08A9A;
+  --info: #8FB7F0;
+  --syn-keyword: #B7A4FF;
+  --syn-string: #CBC4D6;
+  --syn-number: #E7E2EE;
+  --syn-comment: #8A8296;
+  --font-sans: 'Manrope', ui-sans-serif, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --radius: 12px;
+  --radius-window: 8px;
+  --radius-control: 6px;
+}
+@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 1ms; --dur-flyout: 1ms; --dur-base: 1ms; --dur-slow: 1ms; } }

@@ -104,13 +104,13 @@ Source: `pages/sys-03-shape-and-layout.html`, section "Theme structure". The "Ra
 
 | theme | layout | rail (variant . width) | dock (variant . height) | scratchpad | radius | gap | default mode |
 |---|---|---|---|---|---|---|---|
-| Ash | attached | num . 64px | bar . 46px | stack | 0px | 0px | niri |
+| Ash | attached | num . 64px | bar . 52px | stack | 0px | 0px | niri |
 | Ink | floating | thumb . 92px | split . 52px | tabs | 0px | 10px | canvas |
 | Midnight | floating | pill . 60px | pill . 54px | stack | 8px | 10px | niri |
 | Moss | floating | num . 64px | split . 52px | tabs | 4px | 8px | canvas |
 | Dusk | floating | thumb . 92px | pill . 54px | stack | 12px | 12px | niri |
 
-Screen grid (same page, Ash, 1920x1080, labelled "1:4"): rail 64 | scratch 340 | main (strip / canvas) | status 560 | dock 46.
+Screen grid (same page, Ash, 1920x1080, labelled "1:4"): rail 64 | scratch 340 | main (strip / canvas) | status 560 | dock 46 (raised to 52 in the build: room for the window indicator under the 40 px app tiles).
 Measured in `desk-05` (Ash): rail `left 0, top 0, 64 x 1034`; main area `left 64, 1516 x 1034`; scratchpad `left 1580, 340 x 1034`; bottom bar `top 1034, 1920 x 46`.
 Measured in floating themes (rail box / bar): Ink `left 10 top 10, 92 x 998` (desk-06); Midnight `left 10 top 10, 60 x 996` (desk-07); Moss `left 8 top 8, 64 x 1004` (desk-08); Dusk `left 12 top 12, 92 x 990` (desk-09).
 

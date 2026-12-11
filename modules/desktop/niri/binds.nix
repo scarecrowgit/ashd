@@ -41,6 +41,7 @@ let
   bm = group: keys: title: action: (b group keys title action) // { mru = true; };
 
   workspaceNums = lib.genList (i: i + 1) 9;
+  canvasViews = lib.genList (i: i + 1) 5;
   # `focus-workspace N` counts only visible workspaces in the fork, so the hidden
   # scratchpad workspace (workspaces.nix) does not shift the numbers. With the fork's
   # `create-workspaces-by-index` (layout.nix) N is created if it does not exist yet.
@@ -51,20 +52,31 @@ let
       (b "Apps" "Mod+Space" "Launcher" (ifShell (ashd [ "launcher" ]) null))
       (b "Apps" "Mod+Ctrl+Space" "Emoji picker" (ifShell (ashd [ "launcher" "--mode" "emoji" ]) null))
       (b "Apps" "Mod+Return" "Terminal" (spawn [ apps.terminal ]))
-      # `ashd fm` starts fm in the current theme (fm has no generated theme file).
+      # `ashd fm` starts ashd-fm in the current theme (ashd-fm has no generated theme file).
       (b "Apps" "Mod+E" "File manager"
-        (if shellOn && apps.fileManager == "fm" then ashd [ "fm" ] else spawn [ apps.fileManager ]))
+        (if shellOn && apps.fileManager == "ashd-fm" then ashd [ "fm" ] else spawn [ apps.fileManager ]))
       (b "Apps" "Mod+B" "Browser" (spawn [ apps.browser ]))
+      # modules/apps/meetrec.nix; the Zoom watcher does this by itself.
+      (b "Apps" "Mod+Alt+R" "Record / stop meeting (transcript in ~/Meetings)" (spawn [ "meetrec" "toggle" ]))
 
       # ---- windows ----
       (b "Windows" "Mod+Q" "Quit app" (ifShell (ashd [ "app" "quit" ]) "close-window"))
       (b "Windows" "Mod+W" "Close window" "close-window")
+      # niri carries every `close-window` bind into the open Super+Tab switcher on its key
+      # (modifiers ignored) as "close the selected window"; Mod+Q is `ashd app quit` (a spawn,
+      # not carried), so this one is what makes Super+Q close windows inside the switcher.
+      # (Mod+W does not: W inside the switcher is the workspace scope.)
+      (b "Windows" "Mod+Shift+Q" "Close window (Super+Q in Super+Tab)" "close-window")
       (b "Windows" "Mod+Up" "Focus window up" "focus-window-up")
       (b "Windows" "Mod+Down" "Focus window down" "focus-window-down")
       (b "Windows" "Mod+Shift+Up" "Move window up" "move-window-up")
       (b "Windows" "Mod+Shift+Down" "Move window down" "move-window-down")
       (b "Windows" "Mod+Ctrl+F" "Fullscreen" "fullscreen-window")
-      (b "Windows" "Mod+Escape" "Overview" "toggle-overview")
+      # ashd's overview (panels/overview): every output, workspace and window; Tab inside it
+      # opens the canvas map. Without the shell, niri's own overview.
+      (b "Windows" "Mod+Escape" "Overview" (ifShell (ashd [ "overview" ]) "toggle-overview"))
+      (b "Windows" "Mod+Shift+Escape" "Canvas map" (ifShell (ashd [ "overview" "--map" ]) null))
+      (b "Windows" "Mod+Ctrl+Escape" "Find a window" (ifShell (ashd [ "overview" "--find" ]) null))
       # Recent windows: a quick tap switches to the previous window, holding Super walks
       # the list (the switcher shows after 150 ms). `scope="all"` on purpose: without it
       # niri reopens the switcher in the scope last picked inside it (W workspace, O output,
@@ -113,6 +125,12 @@ let
       (b "Canvas" "Mod+Ctrl+0" "Zoom 100%" "canvas-set-zoom 1.0")
       (b "Canvas" "Mod+Home" "Pan to origin" "canvas-home")
       (b "Canvas" "Mod+P" "Pin window to the screen" "toggle-window-pinned")
+    ]
+    # Saved canvas views (`<state>/canvas-views.json`, per workspace); the overview's map
+    # shows and saves the same five.
+    ++ map (n: b "Canvas" "Mod+Alt+${toString n}" "Go to saved view ${toString n}" (ifShell (ashd [ "canvas-view" (toString n) ]) null)) canvasViews
+    ++ map (n: b "Canvas" "Mod+Alt+Shift+${toString n}" "Save view ${toString n}" (ifShell (ashd [ "canvas-view" (toString n) "--save" ]) null)) canvasViews
+    ++ [
       # Mod+wheel: switch workspace in the strip. Over a canvas the fork zooms natively and
       # continuously at the pointer (`wheel-zoom-factor`, no cooldown) before these binds are
       # looked at; the canvas branch only fires where that does not apply (e.g. pointer over the
@@ -165,6 +183,10 @@ let
       (b "Session" "Mod+Ctrl+Q" "Lock screen" (ifShell (ashd [ "lock" ]) null))
       (b "Session" "Mod+Alt+Escape" "Session menu" (ifShell (ashd [ "session" ]) null))
     ]
+    # Layout switch as a niri bind (see ashd.input.layoutSwitchKey); niri allows
+    # switch-layout while locked on its own.
+    ++ lib.optional (cfg.input.layoutSwitchKey != null)
+      (b "Session" cfg.input.layoutSwitchKey "Next keyboard layout" ''switch-layout "next"'')
   );
 
   renderBind = e:

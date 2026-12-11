@@ -26,8 +26,22 @@ subcommand of `ashd` or `cargo xtask`.
 ```sh
 nix build .#niri      # the compositor fork at the revision pinned in flake.lock
 nix build .#ashd      # bin/{ashd,ashd-shell,ashd-lock,ashd-greeter} + shell completions
-nix build .#fm        # the file manager (github:scarecrowgit/fm)
+nix build .#fm        # the file manager (github:scarecrowgit/ashd-fm; bin/ashd-fm)
+nix build .#ashd-cursors   # share/icons/ashd-{ash,ink,midnight,moss,dusk}: the 27 cursors of the design board
 ```
+
+`.#ashd-cursors` is small (rsvg-convert + xcursorgen, a few seconds, no network) and is the one
+package to build on a machine short of disk. `packages/ashd-cursors/svg/` holds the shapes in the
+Ash colours (extracted from `docs/design/pages/det-16-cursors-hover-to-try.html` by
+`tools/extract-board.py`, which also re-checks them and the hotspots against the board),
+`manifest.json` the hotspots (in the board's 32 px grid, scaled and rounded per size), the legacy
+X11 and hash alias names, the 12-frame / 50 ms spinner timing and the colours of the five themes.
+`build.py` recolours, rasterises at 24/32/48/64 px and runs `xcursorgen`; `check.py` parses the
+Xcursor files back (sizes, hotspots, frames and delays, aliases, accent only where the shapes use
+it) and runs as the package's install check. `tools/contact-sheet.py <out> <dir>` draws a sheet per
+theme from the built files. The cursor follows the colour theme: `ashd.cursor.name = null` (the
+default) means `ashd-<theme>`, and `ashd theme set` rewrites niri's `cursor { xcursor-theme }` and
+the GTK `cursor-theme` (ARCHITECTURE.md §8); setting a name pins it.
 
 `.#ashd` is two derivations: the dependencies (GPUI from the Zed repository at a pinned
 revision, wgpu, vello, zbus, …; slow, cached) and the workspace itself. The first
@@ -59,6 +73,12 @@ For another machine, add `hosts/<name>/` (copy `Ivant-main`, replace
 or `nixos-generate-config --show-hardware-config`, edit `vars.nix`). Hosts are discovered
 from the directory names. The desktop is switched on by `ashd.enable` and
 `ashd.shell.enable` (`hosts/Ivant-main/desktop.nix` shows every option in use).
+
+The dock's pinned apps (`ashd.dock.pinned`) are only the default. Right-click an app in the dock
+("Pin to dock" / "Unpin from dock") or run `ashd dock list | pin <app> | unpin <app> | reset`
+(`<app>` = desktop id with or without `.desktop`): the first change copies the Nix list to
+`~/.local/state/ashd/dock.json`, which then decides; the running shell follows it at once.
+`ashd dock reset` deletes the file, so a `nixos-rebuild` that changes the option shows again.
 
 Check the generated niri config without starting anything:
 
@@ -161,14 +181,17 @@ Things only real hardware can show:
   to `"tuigreet"`.
 - `ashd.polkitAgent = "ashd"`: `pkexec true` must show the built-in dialog; the default
   stays on the third-party agent until that works.
-- Night light, DDC brightness (`ashd.brightness.ddc.enable`), Bluetooth pairing, tray icons
-  of the applications you use.
+- Night light, DDC brightness (`ashd.brightness.ddc.enable`), Bluetooth pairing.
 - Fullscreen: Super+Ctrl+F puts the window on its own workspace (an app entry in the rail)
   and back; holding the pointer at the left or bottom edge for 150 ms slides the rail or
   the bar over it. In a game that locks the pointer the edges must do nothing.
 - Canvas: Super+wheel zooms continuously at the pointer (`wheel-zoom-factor` in
   `modules/desktop/niri/layout.nix` sets the speed), text stays readable at zoom 0.4,
-  title labels appear below zoom 0.7.
+  title labels appear below zoom 0.7. About 120 ms after the zoom stops, the text of kitty,
+  GTK4 and Firefox/Zen windows is rendered natively (sharp, no resampling); Electron and
+  Chromium apps (`ashd.windowRules.noCanvasRescale`) stay at the output scale and look a
+  little softer. The pointer is a hand over empty canvas, a closed hand while panning and a
+  magnifier while Super is held.
 - Motion at the real refresh rate (the nested session runs at 60 Hz): overlays opening and
   closing, the strip ↔ canvas switch, the scratchpad slide. `ashd.shell.reduceMotion = true`
   leaves only short fades.

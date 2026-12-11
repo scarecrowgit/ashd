@@ -35,7 +35,6 @@ members = [
     "crates/services/nightlight",
     "crates/services/brightness",
     "crates/services/polkit",
-    "crates/services/tray",
     # panels (GPUI)
     "crates/panels/rail",
     "crates/panels/bar",
@@ -58,6 +57,7 @@ members = [
     "crates/panels/polkit_dialog",
     "crates/panels/battery",
     "crates/panels/theme_switcher",
+    "crates/panels/overview",
     "vendor/niri-ipc",
     "xtask",
 ]
@@ -107,7 +107,6 @@ ashd-svc-idle = { path = "crates/services/idle" }
 ashd-svc-nightlight = { path = "crates/services/nightlight" }
 ashd-svc-brightness = { path = "crates/services/brightness" }
 ashd-svc-polkit = { path = "crates/services/polkit" }
-ashd-svc-tray = { path = "crates/services/tray" }
 ashd-panel-rail = { path = "crates/panels/rail" }
 ashd-panel-bar = { path = "crates/panels/bar" }
 ashd-panel-dock = { path = "crates/panels/dock" }
@@ -129,6 +128,7 @@ ashd-panel-screenshot = { path = "crates/panels/screenshot" }
 ashd-panel-polkit-dialog = { path = "crates/panels/polkit_dialog" }
 ashd-panel-battery = { path = "crates/panels/battery" }
 ashd-panel-theme-switcher = { path = "crates/panels/theme_switcher" }
+ashd-panel-overview = { path = "crates/panels/overview" }
 
 # ── GPUI (Zed git, ONE rev for every gpui crate; see docs/GPUI-NOTES.md) ───────
 gpui = { git = "https://github.com/zed-industries/zed", rev = "69239eb54067293f1b646a7dd7f83fc4f62af728", default-features = false, features = ["wayland"] }
@@ -168,7 +168,6 @@ bitflags = "2.9"
 unicode-segmentation = "1.12"
 rust-embed = { version = "8.7", features = ["include-exclude"] }
 tempfile = "3.20"
-walkdir = "2.5"
 ignore = "0.4"
 
 # ── D-Bus / system services ───────────────────────────────────────────────────

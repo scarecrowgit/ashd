@@ -1,17 +1,22 @@
-{ pkgs, ... }:
+{ pkgs, hostVars, ... }:
 
 {
   imports = [
     ./locale.nix
     ./boot.nix
     ./nix.nix
+    ./cleanup
+    ./build-priority.nix
+    ./memory.nix
     ./zsh.nix
     ./starship.nix
     ./tmux.nix
     ./gh.nix
-    ./hermes.nix
     ./fonts.nix
   ];
+
+  # Keep user services/timers (e.g. yougile-multica-sync) running without a login.
+  users.users.${hostVars.userName}.linger = true;
 
   # Enable Chromium SUID sandbox for multi-session browsers
   programs.chromium.enable = true;

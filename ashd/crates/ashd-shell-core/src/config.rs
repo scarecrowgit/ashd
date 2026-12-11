@@ -1,5 +1,5 @@
 //! Optional shell configuration: `/etc/ashd/shell.json` (system, e.g. from the NixOS
-//! module), then `$XDG_CONFIG_HOME/ashd/shell.json` (user) overriding it field by field.
+//! module; `$ASHD_ETC_DIR` replaces `/etc/ashd`), then `$XDG_CONFIG_HOME/ashd/shell.json` (user) overriding it field by field.
 //!
 //! ```json
 //! { "dock": ["kitty", "firefox", "org.gnome.Nautilus"],
@@ -7,7 +7,10 @@
 //!   "reduceMotion": false }
 //! ```
 //!
-//! `dock` entries are desktop-file ids (`kitty` or `kitty.desktop`). `apps` values are a
+//! `dock` entries are desktop-file ids (`kitty` or `kitty.desktop`, kept as written: an id such as
+//! `com.ayugram.desktop` is whole); they are the *default* list:
+//! once the user pins or unpins an app (dock menu, `ashd dock`), the list in `<state>/dock.json`
+//! applies instead (see [`crate::dock_pins`]). `apps` values are a
 //! desktop id or, if no installed app has that id, a command line (`"foot -e btop"`).
 //! `reduceMotion: true` is the shell's one motion switch: movement happens at once and only
 //! 80 ms fades remain (TOKENS.md §9); `ASHD_REDUCE_MOTION=1` in the environment does the
@@ -56,14 +59,7 @@ struct RawConfig {
 impl ShellConfig {
     /// System then user file. Missing files are fine; malformed ones are logged and skipped.
     pub fn load() -> Self {
-        let user = std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-            .map(|d| d.join("ashd/shell.json"));
-        let mut paths = vec![PathBuf::from("/etc/ashd/shell.json")];
-        paths.extend(user);
-        Self::load_from(&paths)
+        Self::load_from(&ashd_tokens::dock_pins::config_paths())
     }
 
     /// Merge `paths` in order (later files override earlier ones per field).
@@ -92,7 +88,7 @@ impl ShellConfig {
 
     fn merge(&mut self, raw: RawConfig) {
         if let Some(dock) = raw.dock {
-            self.dock = dock.into_iter().map(|id| normalize_id(&id)).filter(|id| !id.is_empty()).collect();
+            self.dock = ashd_tokens::dock_pins::clean_list(dock);
         }
         if raw.reduce_motion.is_some() {
             self.reduce_motion = raw.reduce_motion;
@@ -115,11 +111,6 @@ pub fn apply_motion(cx: &mut App) {
     ashd_ui::anim::set_reduced_motion(on, cx);
 }
 
-/// `kitty.desktop` → `kitty`.
-pub fn normalize_id(id: &str) -> String {
-    id.trim().trim_end_matches(".desktop").to_string()
-}
-
 /// The shell configuration (default if the shell has not loaded one, e.g. in tests).
 pub fn config(cx: &App) -> &ShellConfig {
     static EMPTY: std::sync::OnceLock<ShellConfig> = std::sync::OnceLock::new();
@@ -129,12 +120,11 @@ pub fn config(cx: &App) -> &ShellConfig {
 /// argv for an `apps` value or a dock id: the installed app's launch argv (terminal apps
 /// wrapped in the configured terminal), else the value split as a command line.
 pub fn resolve_argv(value: &str, apps: &[ashd_svc_apps::App], terminal: Option<&str>) -> Option<Vec<String>> {
-    let id = normalize_id(value);
-    if let Some(app) = apps.iter().find(|a| a.id == id) {
+    if let Some(app) = crate::apps::pin_app(apps, value) {
         // `Terminal=true` apps run as `<terminal> -e <exec>` (kitty, foot, alacritty,
         // wezterm and ghostty all accept `-e`).
         let term: Option<Vec<String>> = terminal
-            .filter(|t| normalize_id(t) != app.id)
+            .filter(|t| !ashd_tokens::dock_pins::same_pin(t.trim(), &app.id))
             .and_then(|t| resolve_argv(t, apps, None))
             .map(|mut argv| {
                 argv.push("-e".into());
@@ -160,7 +150,7 @@ mod tests {
             .unwrap();
         std::fs::write(&user, r#"{"apps":{"browser":"zen","fileManager":"yazi"},"reduceMotion":true}"#).unwrap();
         let c = ShellConfig::load_from(&[&sys, &user, &dir.join("missing.json")]);
-        assert_eq!(c.dock, vec!["kitty", "firefox"]);
+        assert_eq!(c.dock, vec!["kitty.desktop", "firefox"]);
         assert_eq!(c.apps.terminal.as_deref(), Some("kitty"));
         assert_eq!(c.apps.browser.as_deref(), Some("zen"));
         assert_eq!(c.apps.file_manager.as_deref(), Some("yazi"));

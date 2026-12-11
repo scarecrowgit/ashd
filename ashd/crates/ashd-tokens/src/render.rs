@@ -7,11 +7,11 @@
 //! |---|---|---|
 //! | [`kitty`] | `include` in kitty.conf | tests (every key is a known kitty option) |
 //! | [`starship`] | `[palettes.ashd]` table | tests (TOML shape) |
-//! | [`nvim_lua`] | `dofile(..).apply()` | `luac`/nvim in the dev environment, tests (balanced) |
+//! | [`nvim_lua`] | `dofile(..)` by the Neovim config (`lua/ashd`): the palettes of all five themes | tests (token values, the config's Lua reads only these keys), `xtask`-free headless nvim script `modules/apps/neovim/tests` |
 //! | [`gtk_css`] | `@import` from gtk.css (adw-gtk3, libadwaita) | tests (declaration shape) |
-//! | [`niri_kdl`] | `include` in niri's config | `niri validate` (ignored test, `NIRI_BIN`) |
+//! | [`niri_kdl`] (+ [`niri_cursor_kdl`]) | `include` in niri's config | `niri validate` (ignored test, `NIRI_BIN`) |
 
-use crate::{Colors, LayoutVariant, Rgba, Tokens, WindowMode, metrics};
+use crate::{Colors, LayoutVariant, Rgba, ThemeName, Tokens, WindowMode, metrics};
 
 /// One generated theme file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -70,60 +70,29 @@ pub fn mix(a: Rgba, b: Rgba, f: f32) -> Rgba {
     Rgba { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b), a: 0xFF }
 }
 
-/// The 16 ANSI colours derived from the semantic tokens.
-///
-/// 0 black = `line`, 1 red = `err`, 2 green = `ok`, 3 yellow = `warn`, 4 blue = `info`,
-/// 5 magenta = `err`/`info` mix, 6 cyan = `info`/`ok` mix, 7 white = `fg-muted`;
-/// 8 bright black = `syn-comment`, 9..14 = the normal colour 25 % towards `fg`, 15 = `fg`.
-/// Colours 1..6 keep >= 4.5:1 against `surface-2` in every theme (tested).
-pub fn ansi(c: &Colors) -> [Rgba; 16] {
-    let magenta = mix(c.err, c.info, 0.5);
-    let cyan = mix(c.info, c.ok, 0.5);
-    let normal = [c.line, c.err, c.ok, c.warn, c.info, magenta, cyan, c.fg_muted];
-    let bright = |x: Rgba| mix(x, c.fg, 0.25);
-    [
-        normal[0],
-        normal[1],
-        normal[2],
-        normal[3],
-        normal[4],
-        normal[5],
-        normal[6],
-        normal[7],
-        c.syn_comment,
-        bright(c.err),
-        bright(c.ok),
-        bright(c.warn),
-        bright(c.info),
-        bright(magenta),
-        bright(cyan),
-        c.fg,
-    ]
+/// The 16 ANSI colours of the theme (board det-14, `themes.<t>.code.ansi`): kitty's
+/// `color0..15`, Neovim's `terminal_color_0..15` and starship's colour names all use this
+/// one list. 0..8 are `line`, red, green, yellow, blue, magenta, cyan, `fg-2`, `syn-comment`
+/// (tested against the tokens); 9..15 are the bright variants the board lists.
+pub fn ansi(t: &Tokens) -> [Rgba; 16] {
+    t.code.ansi
 }
 
-/// Tints derived from the tokens for editors (selection, search, diff and diagnostic
-/// backgrounds): `(name, colour)`, all blended into `surface-2`.
-pub fn derived(c: &Colors) -> [(&'static str, Rgba); 12] {
-    let on = |x: Rgba, f: f32| mix(c.surface_2, x, f);
+/// Tints for the diff groups of editors: the status colours blended into `bg`, the colour
+/// of the editor background: `(name, colour)`.
+pub fn derived(c: &Colors) -> [(&'static str, Rgba); 4] {
+    let on = |x: Rgba, f: f32| mix(c.bg, x, f);
     [
-        ("visual", mix(c.line, c.accent, 0.25)),
-        ("search", on(c.accent, 0.35)),
         ("diff_add", on(c.ok, 0.18)),
         ("diff_change", on(c.info, 0.15)),
         ("diff_delete", on(c.err, 0.18)),
         ("diff_text", on(c.info, 0.32)),
-        ("diag_err_bg", on(c.err, 0.12)),
-        ("diag_warn_bg", on(c.warn, 0.12)),
-        ("diag_info_bg", on(c.info, 0.12)),
-        ("diag_hint_bg", on(c.fg_muted, 0.12)),
-        ("diag_ok_bg", on(c.ok, 0.12)),
-        ("selection", mix(c.surface_2, c.accent, 0.3)),
     ]
 }
 
 // ── kitty ─────────────────────────────────────────────────────────────────────
 
-/// The kitty options [`kitty`] writes (besides `color0..15`); used by the tests to catch
+/// The colour options [`kitty`] writes (besides `color0..15`); used by the tests to catch
 /// typos.
 pub const KITTY_KEYS: [&str; 23] = [
     "foreground",
@@ -151,18 +120,32 @@ pub const KITTY_KEYS: [&str; 23] = [
     "mark3_background",
 ];
 
+/// The non-colour tab bar options [`kitty`] writes: flat rectangles on top of the window
+/// (det-14: one padded `index title` cell per tab, the active one filled with the accent).
+pub const KITTY_TAB_KEYS: [&str; 6] = [
+    "tab_bar_edge",
+    "tab_bar_style",
+    "tab_separator",
+    "tab_title_template",
+    "active_tab_font_style",
+    "inactive_tab_font_style",
+];
+
+/// kitty colours, cursor, selection, borders, tab bar and the 16 ANSI colours, as in the
+/// board det-14: terminal background `bg`, tab bar `bg1`, active tab accent on `on-accent`,
+/// inactive tabs `mute` on `bg1`, active border accent, inactive border `frame`, selection
+/// the `sel` tint, cursor accent.
 pub fn kitty(t: &Tokens) -> String {
-    let c = &t.colors;
+    let (c, k) = (&t.colors, &t.code);
     let mut s = header("#", t);
-    let kv = |s: &mut String, k: &str, v: Rgba| s.push_str(&format!("{k:<24}{}\n", v.hex()));
-    // Terminals are windows: `--surface-2` background (sys-05).
+    let kv = |s: &mut String, key: &str, v: Rgba| s.push_str(&format!("{key:<24}{}\n", v.hex()));
     kv(&mut s, "foreground", c.fg);
-    kv(&mut s, "background", c.surface_2);
-    kv(&mut s, "selection_foreground", c.on_accent);
-    kv(&mut s, "selection_background", c.accent);
+    kv(&mut s, "background", c.bg);
+    kv(&mut s, "selection_foreground", c.fg);
+    kv(&mut s, "selection_background", k.selection);
     kv(&mut s, "cursor", c.accent);
     kv(&mut s, "cursor_text_color", c.on_accent);
-    kv(&mut s, "url_color", c.info);
+    kv(&mut s, "url_color", k.blue);
     kv(&mut s, "active_border_color", c.accent);
     kv(&mut s, "inactive_border_color", c.frame);
     kv(&mut s, "bell_border_color", c.warn);
@@ -176,10 +159,16 @@ pub fn kitty(t: &Tokens) -> String {
     kv(&mut s, "mark1_foreground", c.on_accent);
     kv(&mut s, "mark1_background", c.accent);
     kv(&mut s, "mark2_foreground", c.on_accent);
-    kv(&mut s, "mark2_background", c.info);
+    kv(&mut s, "mark2_background", k.blue);
     kv(&mut s, "mark3_foreground", c.on_accent);
     kv(&mut s, "mark3_background", c.warn);
-    for (i, col) in ansi(c).iter().enumerate() {
+    s.push_str("tab_bar_edge            top\n");
+    s.push_str("tab_bar_style           separator\n");
+    s.push_str("tab_separator           \"\"\n");
+    s.push_str("tab_title_template      \" {index} {title} \"\n");
+    s.push_str("active_tab_font_style   normal\n");
+    s.push_str("inactive_tab_font_style normal\n");
+    for (i, col) in ansi(t).iter().enumerate() {
         kv(&mut s, &format!("color{i}"), *col);
     }
     s
@@ -216,7 +205,7 @@ pub fn starship(t: &Tokens) -> String {
         "bright-cyan",
         "bright-white",
     ];
-    for (name, col) in NAMES.iter().zip(ansi(c)) {
+    for (name, col) in NAMES.iter().zip(ansi(t)) {
         s.push_str(&format!("{name} = \"{}\"\n", col.hex()));
     }
     s
@@ -244,28 +233,72 @@ pub fn starship_full(t: &Tokens, base: Option<&str>) -> String {
 
 // ── neovim ────────────────────────────────────────────────────────────────────
 
-/// The Lua module: `M.name`, `M.fonts`, `M.colors` (17 tokens + [`derived`] tints),
-/// `M.ansi`, `M.highlights()`, `M.lualine`, `M.apply()`. The static part lives in
-/// `src/nvim_apply.lua`.
+/// Palette keys of the generated Lua module, in file order: the board's names (det-14
+/// `c_bg` .. `c_search`) mapped onto the tokens by [`nvim_palette`].
+pub const NVIM_PALETTE_KEYS: [&str; 21] = [
+    "bg", "bg1", "bg2", "line", "frame", "fg", "fg2", "mute", "comment", "accent", "on_accent", "red", "green",
+    "yellow", "blue", "magenta", "cyan", "string", "type", "sel", "search",
+];
+
+/// The colours Neovim's theme reads, [`NVIM_PALETTE_KEYS`] order, then the [`derived`] diff
+/// tints.
+pub fn nvim_palette(t: &Tokens) -> Vec<(&'static str, Rgba)> {
+    let (c, k) = (&t.colors, &t.code);
+    let mut v = vec![
+        ("bg", c.bg),
+        ("bg1", c.surface),
+        ("bg2", c.surface_2),
+        ("line", c.line),
+        ("frame", c.frame),
+        ("fg", c.fg),
+        ("fg2", k.fg_2),
+        ("mute", c.fg_muted),
+        ("comment", c.syn_comment),
+        ("accent", c.accent),
+        ("on_accent", c.on_accent),
+        ("red", c.err),
+        ("green", c.ok),
+        ("yellow", c.warn),
+        ("blue", k.blue),
+        ("magenta", k.magenta),
+        ("cyan", k.cyan),
+        ("string", k.string),
+        ("type", k.ty),
+        ("sel", k.selection),
+        ("search", k.search),
+    ];
+    v.extend(derived(c));
+    v
+}
+
+/// The Lua module `generated/nvim.lua`: `return { current = "<theme>", themes = { ash =
+/// { bg = "#…", …, ansi = { … } }, … } }` with the palette of every theme, so
+/// `:colorscheme ashd-<theme>` works for all five and the running Neovim follows `current`
+/// when the file changes. Data only: the highlight groups are the static Lua of the
+/// Neovim config (`modules/apps/neovim/config/lua/ashd`).
 pub fn nvim_lua(t: &Tokens) -> String {
-    let c = &t.colors;
-    let mut s = header("--", t);
-    s.push_str("local M = {}\n\n");
-    s.push_str(&format!("M.name = \"{}\"\n", t.name));
-    s.push_str(&format!("M.fonts = {{ sans = \"{}\", mono = \"{}\" }}\n", t.fonts.sans, t.fonts.mono));
-    s.push_str("M.colors = {\n");
-    for (name, col) in c.iter() {
-        s.push_str(&format!("  {} = \"{}\",\n", name.replace('-', "_"), col.hex()));
+    nvim_lua_for(crate::TokenSet::builtin(), t.name)
+}
+
+/// [`nvim_lua`] for an explicit token set.
+pub fn nvim_lua_for(set: &crate::TokenSet, current: crate::ThemeName) -> String {
+    let mut s = header("--", set.get(current));
+    s.push_str("return {\n");
+    s.push_str(&format!("  current = \"{current}\",\n  themes = {{\n"));
+    for name in crate::ThemeName::ALL {
+        let t = set.get(name);
+        s.push_str(&format!("    {name} = {{\n"));
+        for (key, col) in nvim_palette(t) {
+            s.push_str(&format!("      {key} = \"{}\",\n", col.hex()));
+        }
+        s.push_str("      ansi = {\n");
+        for chunk in ansi(t).chunks(4) {
+            let row: Vec<String> = chunk.iter().map(|c| format!("\"{}\"", c.hex())).collect();
+            s.push_str(&format!("        {},\n", row.join(", ")));
+        }
+        s.push_str("      },\n    },\n");
     }
-    for (name, col) in derived(c) {
-        s.push_str(&format!("  {name} = \"{}\",\n", col.hex()));
-    }
-    s.push_str("}\nM.ansi = {");
-    for (i, col) in ansi(c).iter().enumerate() {
-        s.push_str(&format!("{}\"{}\"", if i == 0 { " " } else { ", " }, col.hex()));
-    }
-    s.push_str(" }\n\n");
-    s.push_str(include_str!("nvim_apply.lua"));
+    s.push_str("  },\n}\n");
     s
 }
 
@@ -570,6 +603,20 @@ window-rule {{
     s
 }
 
+/// Xcursor theme of a colour theme: `ashd-<theme>` (package `ashd-cursors`).
+pub fn cursor_theme_name(name: ThemeName) -> String {
+    format!("ashd-{name}")
+}
+
+/// The cursor part of the niri fragment, appended to [`niri_kdl`] when the NixOS config lets the
+/// cursor follow the theme (`ashd.cursor.name = null`, [`crate::state::cursor_follows_theme`]).
+/// niri merges `cursor` sections field by field (niri-config `Cursor::merge_with`), so this
+/// replaces only `xcursor-theme` of the static block (size, hide-when-typing and
+/// hide-after-inactive-ms stay), and `LoadConfigFile` makes niri reload the theme.
+pub fn niri_cursor_kdl(name: ThemeName) -> String {
+    format!("\ncursor {{\n    xcursor-theme \"{}\"\n}}\n", cursor_theme_name(name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -592,53 +639,138 @@ mod tests {
         }
     }
 
+    /// `a0..a15` of every theme, copied from the board (docs/design/pages/det-14, script `D`).
+    const BOARD_ANSI: [(&str, [&str; 16]); 5] = [
+        ("ash", [
+            "#2A2A27", "#E07A62", "#9DBF86", "#E6C25A", "#8DB0D6", "#C99BC4", "#86C1B9", "#C2BEB4",
+            "#8A877F", "#E6927E", "#AFCB9C", "#EACD78", "#A2BEDD", "#D3ADCF", "#9CCCC6", "#E7E5E0",
+        ]),
+        ("ink", [
+            "#2A2E34", "#F2667A", "#8FC48C", "#E7C35E", "#8DB4E2", "#C9A0DC", "#7FC9C4", "#C9C5BC",
+            "#8C8982", "#F48292", "#A3CFA1", "#EBCE7B", "#A2C2E7", "#D3B1E2", "#96D3CF", "#EFECE6",
+        ]),
+        ("midnight", [
+            "#252B38", "#F07A7A", "#8CCB9E", "#E7C46A", "#8DA0FF", "#C49BF0", "#7FC6E8", "#B7BDCB",
+            "#7D8496", "#F39292", "#A1D4AF", "#EBCF85", "#A2B1FF", "#CFADF3", "#96D0EC", "#EDEFF4",
+        ]),
+        ("moss", [
+            "#262C26", "#E0806A", "#C2D98A", "#E3C266", "#8EB8D2", "#C9A3C6", "#8FCCB8", "#C3CABF",
+            "#7E887B", "#E69785", "#CDE09F", "#E8CD82", "#A2C5DA", "#D3B4D0", "#A3D5C5", "#E8ECE6",
+        ]),
+        ("dusk", [
+            "#2C2734", "#F08A9A", "#92CDA6", "#E9C878", "#8FB7F0", "#D4A4E8", "#8BD0D8", "#CBC4D6",
+            "#8A8296", "#F39FAC", "#A6D6B6", "#EDD290", "#A3C4F3", "#DCB4EC", "#A0D8DF", "#EFECF4",
+        ]),
+    ];
+
+    #[test]
+    fn ansi_equals_the_board_in_every_theme() {
+        for (name, board) in BOARD_ANSI {
+            let t = tokens(name.parse().unwrap());
+            let got: Vec<String> = ansi(t).iter().map(|c| c.hex()).collect();
+            assert_eq!(got, board, "{name}: a0..a15");
+        }
+    }
+
     #[test]
     fn ansi_is_sensible_in_every_theme() {
         for name in ThemeName::ALL {
-            let c = &tokens(name).colors;
-            let a = ansi(c);
-            // distinct
+            let t = tokens(name);
+            let (c, k) = (&t.colors, &t.code);
+            let a = ansi(t);
             for i in 0..16 {
                 for j in i + 1..16 {
                     assert_ne!(a[i], a[j], "{name}: ansi {i} == {j}");
                 }
             }
-            // readable on the terminal background (surface-2)
+            // the first nine are the semantic colours
+            let semantic = [c.line, c.err, c.ok, c.warn, k.blue, k.magenta, k.cyan, k.fg_2, c.syn_comment];
+            assert_eq!(&a[..9], &semantic, "{name}: ansi 0..8 follow the tokens");
+            // readable on the terminal background; black is the line colour, bright black the comment colour
             for (i, col) in a.iter().enumerate().skip(1) {
-                if i == 8 {
-                    continue; // bright black = comments, 4.9:1+ vs surface only
-                }
-                assert!(col.contrast(c.surface_2) >= 4.5, "{name}: ansi {i} {} contrast", col.hex());
+                let min = if i == 8 { 4.0 } else { 4.5 };
+                assert!(col.contrast(c.bg) >= min, "{name}: ansi {i} {} contrast {}", col.hex(), col.contrast(c.bg));
             }
-            assert!(a[8].contrast(c.surface_2) >= 4.0, "{name}: bright black");
-            assert_eq!(a[15], c.fg);
         }
     }
 
     #[test]
     fn kitty_ash() {
         let out = kitty(tokens(ThemeName::Ash));
-        assert!(out.contains(&format!("{:<24}#1B1B19", "background")));
-        assert!(out.contains(&format!("{:<24}#E0A458", "selection_background")));
+        assert!(out.contains(&format!("{:<24}#111110", "background")));
+        assert!(out.contains(&format!("{:<24}#DAD7CF", "foreground")));
+        assert!(out.contains(&format!("{:<24}#463927", "selection_background")));
+        assert!(out.contains(&format!("{:<24}#E0A458", "cursor")));
+        assert!(out.contains(&format!("{:<24}#161615", "tab_bar_background")));
+        assert!(out.contains(&format!("{:<24}#E0A458", "active_tab_background")));
+        assert!(out.contains(&format!("{:<24}#96938B", "inactive_tab_foreground")));
+        assert!(out.contains(&format!("{:<24}#2A2A27", "inactive_border_color")));
         assert!(out.contains("color15"));
         assert!(!out.contains("color16"));
     }
 
     #[test]
     fn kitty_keys_are_known_and_unique() {
-        let out = kitty(tokens(ThemeName::Midnight));
-        let mut seen = std::collections::HashSet::new();
-        for line in out.lines().filter(|l| !l.starts_with('#')) {
-            let mut it = line.split_whitespace();
-            let (key, val) = (it.next().unwrap(), it.next().unwrap());
-            assert!(it.next().is_none(), "{line}");
-            assert!(hex_re(val), "{line}");
-            assert!(seen.insert(key.to_string()), "duplicate {key}");
-            let ansi_key = key.strip_prefix("color").and_then(|n| n.parse::<u8>().ok()).is_some();
-            let known = KITTY_KEYS.contains(&key) || ansi_key;
-            assert!(known, "unknown kitty key {key}");
+        for name in ThemeName::ALL {
+            let out = kitty(tokens(name));
+            let mut seen = std::collections::HashSet::new();
+            for line in out.lines().filter(|l| !l.starts_with('#')) {
+                let (key, val) = line.split_once(' ').unwrap();
+                let val = val.trim();
+                assert!(seen.insert(key.to_string()), "duplicate {key}");
+                if KITTY_TAB_KEYS.contains(&key) {
+                    continue;
+                }
+                assert!(hex_re(val), "{line}");
+                let ansi_key = key.strip_prefix("color").and_then(|n| n.parse::<u8>().ok()).is_some();
+                assert!(KITTY_KEYS.contains(&key) || ansi_key, "unknown kitty key {key}");
+            }
+            assert_eq!(seen.len(), KITTY_KEYS.len() + KITTY_TAB_KEYS.len() + 16, "{name}");
+            assert!(out.contains("tab_title_template      \" {index} {title} \"\n"));
         }
-        assert_eq!(seen.len(), KITTY_KEYS.len() + 16);
+    }
+
+    /// Every colour of the kitty file is a token of that theme; the tab bar, cursor,
+    /// selection and borders use the tokens the board draws them with.
+    #[test]
+    fn kitty_colours_are_tokens() {
+        for name in ThemeName::ALL {
+            let t = tokens(name);
+            let allowed = token_hexes(t);
+            let out = kitty(t);
+            for line in out.lines().filter(|l| !l.starts_with('#')) {
+                if let Some(h) = line.split_whitespace().nth(1).filter(|v| v.starts_with('#')) {
+                    assert!(allowed.contains(h), "{name}: {line} is not a token of the theme");
+                }
+            }
+            let get = |key: &str| {
+                out.lines().find_map(|l| l.strip_prefix(key).filter(|r| r.starts_with(' ')).map(|r| r.trim().to_string())).unwrap()
+            };
+            let (c, k) = (&t.colors, &t.code);
+            for (key, want) in [
+                ("background", c.bg),
+                ("foreground", c.fg),
+                ("cursor", c.accent),
+                ("selection_background", k.selection),
+                ("tab_bar_background", c.surface),
+                ("active_tab_background", c.accent),
+                ("active_tab_foreground", c.on_accent),
+                ("inactive_tab_background", c.surface),
+                ("inactive_tab_foreground", c.fg_muted),
+                ("active_border_color", c.accent),
+                ("inactive_border_color", c.frame),
+            ] {
+                assert_eq!(get(key), want.hex(), "{name} {key}");
+            }
+        }
+    }
+
+    /// Every hex a theme's tokens contain (semantic, code, ANSI).
+    fn token_hexes(t: &Tokens) -> std::collections::HashSet<String> {
+        let mut set: std::collections::HashSet<String> = t.colors.iter().map(|(_, c)| c.hex()).collect();
+        set.extend(t.code.iter().map(|(_, c)| c.hex()));
+        set.extend(t.code.ansi.iter().map(|c| c.hex()));
+        set
     }
 
     #[test]
@@ -740,54 +872,132 @@ mod tests {
     }
 
     #[test]
-    fn nvim_module_shape() {
+    fn nvim_module_has_every_theme() {
+        let out = nvim_lua(tokens(ThemeName::Moss));
+        lua_balanced(&out);
+        assert!(out.starts_with("-- ashd theme `moss`"));
+        assert!(out.contains("current = \"moss\""));
+        assert!(out.trim_end().ends_with('}'));
+        assert_eq!(out.matches("return {").count(), 1);
+        for name in ThemeName::ALL {
+            assert_eq!(out.matches(&format!("    {name} = {{")).count(), 1, "{name}");
+            // `current` follows the argument, the palettes do not
+            let body = |o: &str| o.split_once('\n').unwrap().1.replace(&format!("current = \"{name}\""), "current").replace("current = \"moss\"", "current");
+            assert_eq!(body(&nvim_lua(tokens(name))), body(&out), "{name}");
+        }
+        assert_eq!(Target::Nvim.file_name(), "nvim.lua");
+        assert_eq!(Target::Nvim.render(tokens(ThemeName::Ink)), nvim_lua(tokens(ThemeName::Ink)));
+    }
+
+    /// Parse the generated module back: `(theme, key) -> hex`.
+    fn nvim_values(out: &str) -> std::collections::BTreeMap<(String, String), Vec<String>> {
+        let mut map = std::collections::BTreeMap::new();
+        let (mut theme, mut ansi) = (String::new(), None::<Vec<String>>);
+        for line in out.lines().map(str::trim) {
+            if let Some(name) = line.strip_suffix(" = {").filter(|n| ThemeName::from_label(n).is_some()) {
+                theme = name.to_string();
+            } else if line == "ansi = {" {
+                ansi = Some(Vec::new());
+            } else if let Some(list) = ansi.as_mut() {
+                if line == "}," {
+                    map.insert((theme.clone(), "ansi".to_string()), ansi.take().unwrap());
+                } else {
+                    list.extend(line.trim_end_matches(',').split(", ").map(|h| h.trim_matches('"').to_string()));
+                }
+            } else if let Some((k, v)) = line.split_once(" = \"") {
+                map.insert((theme.clone(), k.to_string()), vec![v.trim_end_matches("\",").to_string()]);
+            }
+        }
+        map
+    }
+
+    /// The nvim module carries exactly the board's names, with token values, for all five
+    /// themes; its 16 ANSI colours are kitty's.
+    #[test]
+    fn nvim_palette_is_the_tokens() {
+        let out = nvim_lua(tokens(ThemeName::Ash));
+        let values = nvim_values(&out);
         for name in ThemeName::ALL {
             let t = tokens(name);
-            let out = nvim_lua(t);
-            lua_balanced(&out);
-            assert!(out.contains(&format!("M.name = \"{name}\"")));
-            assert!(out.trim_end().ends_with("return M"));
-            assert_eq!(out.matches("local M = {}").count(), 1);
-            assert!(out.contains("function M.apply()"));
-            // every colour the highlight code reads exists in M.colors
-            let tbl: std::collections::HashSet<String> = out
-                .split("M.colors = {")
-                .nth(1)
-                .unwrap()
-                .split("\n}")
-                .next()
-                .unwrap()
-                .lines()
-                .filter_map(|l| l.trim().split(" = ").next().map(str::to_string))
-                .filter(|k| !k.is_empty())
-                .collect();
-            assert_eq!(tbl.len(), 17 + derived(&t.colors).len());
-            let body = out.split("function M.highlights()").nth(1).unwrap();
-            let mut used = 0;
-            for part in body.split("c.").skip(1) {
-                let key: String =
-                    part.chars().take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_').collect();
-                assert!(tbl.contains(&key), "nvim lua uses unknown colour c.{key}");
-                used += 1;
+            let allowed = token_hexes(t);
+            let mut keys = 0;
+            for ((th, key), v) in values.iter().filter(|((th, _), _)| th == name.label()) {
+                keys += 1;
+                if key == "ansi" {
+                    assert_eq!(v, &ansi(t).iter().map(|c| c.hex()).collect::<Vec<_>>(), "{th} ansi");
+                    let kitty_conf = kitty(t);
+                    for (i, h) in v.iter().enumerate() {
+                        assert!(kitty_conf.contains(&format!("{:<24}{h}\n", format!("color{i}"))), "{th} color{i}");
+                    }
+                } else if let Some((_, tint)) = derived(&t.colors).into_iter().find(|(n, _)| n == key) {
+                    assert_eq!(v[0], tint.hex(), "{th} {key}");
+                } else {
+                    assert!(allowed.contains(&v[0]), "{th} {key} = {} is not a token", v[0]);
+                }
             }
-            assert!(used > 300);
+            assert_eq!(keys, NVIM_PALETTE_KEYS.len() + 4 + 1, "{name}: keys");
+            for key in NVIM_PALETTE_KEYS {
+                assert!(values.contains_key(&(name.label().to_string(), key.to_string())), "{name} lacks {key}");
+            }
+            let get = |k: &str| values[&(name.label().to_string(), k.to_string())][0].clone();
+            let (c, k) = (&t.colors, &t.code);
+            for (key, want) in [
+                ("bg", c.bg), ("bg1", c.surface), ("bg2", c.surface_2), ("line", c.line), ("frame", c.frame),
+                ("fg", c.fg), ("fg2", k.fg_2), ("mute", c.fg_muted), ("comment", c.syn_comment),
+                ("accent", c.accent), ("on_accent", c.on_accent), ("red", c.err), ("green", c.ok),
+                ("yellow", c.warn), ("blue", k.blue), ("magenta", k.magenta), ("cyan", k.cyan),
+                ("string", k.string), ("type", k.ty), ("sel", k.selection), ("search", k.search),
+            ] {
+                assert_eq!(get(key), want.hex(), "{name} {key}");
+            }
         }
     }
 
+    /// The Lua of the Neovim config (`modules/apps/neovim/config`) holds no colour literal
+    /// and reads only palette keys of the generated module (skipped when the modules are
+    /// not next to the crate).
     #[test]
-    fn nvim_covers_the_basics() {
-        let out = nvim_lua(tokens(ThemeName::Ash));
-        for group in [
-            "Normal", "NormalFloat", "CursorLine", "Visual", "Search", "Pmenu", "StatusLine", "Comment",
-            "String", "Number", "Keyword", "@variable", "@keyword", "@string", "@function", "@type",
-            "DiagnosticError", "DiagnosticWarn", "DiagnosticInfo", "DiagnosticHint", "DiagnosticOk",
-            "DiagnosticUnderlineError", "DiffAdd", "GitSignsAdd", "TelescopeNormal", "CmpItemAbbr",
-            "BlinkCmpMenu", "NvimTreeNormal", "NeoTreeNormal", "IblIndent", "WhichKey", "LspInlayHint",
-        ] {
-            let needle = if group.starts_with('@') { format!("h[\"{group}\"]") } else { format!("h.{group} =") };
-            assert!(out.contains(&needle), "missing highlight {group}");
+    fn nvim_config_lua_uses_only_palette_keys() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../modules/apps/neovim/config");
+        if !root.exists() {
+            eprintln!("neovim config not found, skipping");
+            return;
         }
-        assert!(out.contains("terminal_color_"));
+        let mut files = vec![];
+        for (dir, prefix) in [("lua/ashd", ""), ("colors", "ashd"), ("lua/lualine/themes", "ashd")] {
+            for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+                let n = e.file_name().to_string_lossy().to_string();
+                if n.ends_with(".lua") && n.starts_with(prefix) {
+                    files.push(e.path());
+                }
+            }
+        }
+        assert!(files.len() >= 9, "found {files:?}");
+        let mut keys: std::collections::HashSet<&str> = NVIM_PALETTE_KEYS.into_iter().collect();
+        keys.extend(["diff_add", "diff_change", "diff_delete", "diff_text", "ansi"]);
+        let mut used = 0;
+        for f in files {
+            let src = std::fs::read_to_string(&f).unwrap();
+            let b = src.as_bytes();
+            for i in 0..b.len().saturating_sub(7) {
+                if b[i] == b'#' && b[i + 1..i + 7].iter().all(u8::is_ascii_hexdigit) {
+                    panic!("{}: colour literal near byte {i}", f.display());
+                }
+            }
+            lua_balanced(&src);
+            // reads of the palette table: `c.<key>` (the local `c` of lua/ashd/init.lua)
+            for (i, _) in src.match_indices("c.") {
+                let before = src[..i].chars().next_back().unwrap_or(' ');
+                if before.is_ascii_alphanumeric() || before == '_' || before == '.' {
+                    continue; // `abc.x`, not the palette `c`
+                }
+                let key: String =
+                    src[i + 2..].chars().take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_').collect();
+                assert!(keys.contains(key.as_str()), "{}: unknown palette key c.{key}", f.display());
+                used += 1;
+            }
+        }
+        assert!(used > 300, "only {used} palette reads");
     }
 
     #[test]
@@ -940,7 +1150,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for name in ThemeName::ALL {
             let path = dir.path().join(format!("{name}.kdl"));
-            std::fs::write(&path, niri_kdl(tokens(name))).unwrap();
+            std::fs::write(&path, niri_kdl(tokens(name)) + &niri_cursor_kdl(name)).unwrap();
             let out = std::process::Command::new(&bin)
                 .args(["validate", "-c"])
                 .arg(&path)

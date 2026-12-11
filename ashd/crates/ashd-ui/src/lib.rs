@@ -11,20 +11,25 @@
 //! ```
 
 pub mod anim;
+pub mod battery;
 pub mod fx;
+mod hint;
 pub mod presence;
 mod assets;
 pub mod controls;
 pub mod icons;
+mod theme_icon;
 pub mod overlays;
 pub mod text_input;
 pub mod theme;
 pub mod ui;
 
 pub use assets::Assets;
+pub use battery::{BatteryTone, battery_glyph, battery_level};
 pub use controls::*;
 pub use fx::{Flip, Follow, HoverWash, Look, Reveal, Swap, fill_bar, flip, follow, hover_ring, hover_wash, mix, reveal, select_plate, state_layer, swap};
-pub use icons::{Icon, app_icon, icon, spinner};
+pub use icons::{Icon, IconElement, app_icon, icon, spinner};
+pub use theme_icon::theme_icon;
 pub use overlays::*;
 pub use text_input::{TextInput, TextInputEvent};
 pub use theme::{Theme, color, current_theme_name, metrics, set_theme, theme};

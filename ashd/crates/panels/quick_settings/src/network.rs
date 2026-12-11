@@ -57,8 +57,10 @@ pub(crate) struct ConnState {
     pub editor: Option<Editor>,
     /// Copy button that was just used (flips its icon to a check for a moment).
     pub copied: Option<(&'static str, Instant)>,
-    /// Bluetooth: device path whose small menu is open.
-    pub bt_menu: Option<String>,
+    /// Bluetooth: device path whose row is expanded (history, profile, actions).
+    pub bt_open: Option<String>,
+    /// ... how far it has unfolded (`crate::fold`).
+    pub bt_view: Option<ashd_ui::presence::Presence>,
     /// Bluetooth: PIN / passkey entry field of a pairing prompt.
     pub bt_input: Option<Entity<TextInput>>,
 }
@@ -356,7 +358,8 @@ impl QuickSettingsPanel {
         cs.scale = None;
         cs.wifi_pick = None;
         cs.editor = None;
-        cs.bt_menu = None;
+        cs.bt_open = None;
+        cs.bt_view = None;
         let net = &self.ctx.services.network.handle;
         net.set_sampling(section == Some(ConnSection::Network));
         if previous == Some(ConnSection::Bluetooth) && section != Some(ConnSection::Bluetooth) {

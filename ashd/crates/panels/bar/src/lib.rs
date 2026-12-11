@@ -2,7 +2,10 @@
 //! middle is `ashd-panel-dock`):
 //!
 //! - [`BarPanel`] (`Slot::BarStart`, `STATUS_W` 560 at most, hugging its content): clock + date,
-//!   cpu/mem meters, the network + volume control, battery (if any), keyboard layout chip, bell. Controls
+//!   cpu/mem meters (a flip slot that alternates with Bluetooth device batteries while an
+//!   audio device is connected or a device is pinned: [`flip`], `btface`), the network +
+//!   volume control, battery (if any), keyboard layout chip, the now-playing
+//!   control (only while a player is active), bell. Controls
 //!   open popups owned by other panels through `ShellHandle::request` with their own
 //!   bounds as anchor (`DisplayInfo::bar_to_output`), and show the "open" look
 //!   (surface-2 + 2px accent underline) while their popup is the open modal.
@@ -11,14 +14,13 @@
 //!
 //! Owner: shell frame.
 
+mod btface;
 mod end;
 mod fixture;
+pub mod flip;
 mod nowplaying;
 pub mod geom;
 mod status;
-mod tray;
-mod tray_menu;
-mod tray_overflow;
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -29,9 +31,6 @@ use gpui::{
 use ashd_shell_core::{ModalAnchor, PanelContext, PanelId};
 use ashd_ui::{Theme, theme};
 pub use status::{BarPanel, layout_code};
-pub use tray::{TrayTooltipPanel, plan as tray_plan};
-pub use tray_menu::TrayMenuPanel;
-pub use tray_overflow::TrayOverflowPanel;
 
 /// Panel ids of the popups the bar opens (no crate dependency between panels).
 pub mod ids {
@@ -41,8 +40,6 @@ pub mod ids {
     pub const CALENDAR: PanelId = PanelId("calendar");
     pub const SESSION: PanelId = PanelId("session");
     pub const MEDIA: PanelId = PanelId("media");
-    pub const TRAY_MENU: PanelId = PanelId("tray-menu");
-    pub const TRAY_OVERFLOW: PanelId = PanelId("tray-overflow");
 }
 
 /// Last painted bounds of the bar's controls (bar-surface px), for popup anchors. Also

@@ -8,8 +8,8 @@ use clap::{
     builder::{PossibleValuesParser, TypedValueParser as _},
 };
 use ashd_ipc::{
-    CanvasOp, CaptureMode, LauncherMode, MediaControl, OsdRequest, PanelOp, RecordOp, Request, ScratchOp,
-    ScreenshotRequest, VolumeChange,
+    CanvasOp, CanvasViewOp, CaptureMode, LauncherMode, MediaControl, OsdRequest, OverviewPage, PanelOp, RecordOp,
+    Request, ScratchOp, ScreenshotRequest, VolumeChange,
 };
 use ashd_tokens::ThemeName;
 
@@ -146,12 +146,48 @@ pub enum Cmd {
         #[arg(value_enum)]
         op: CanvasArg,
     },
+    /// Overview: every output, workspace and window; Tab inside it opens the canvas map.
+    #[command(long_about = "Overview: every output, workspace and window in one screen.\n\n\
+        Scroll workspaces show their column strip and what the monitor shows; canvas workspaces \
+        a minimap with their groups. Type to search, Enter focuses, Tab opens the canvas map.\n\n\
+        --map    open straight into the canvas map\n\
+        --find   open with the search field focused")]
+    Overview {
+        /// Open the canvas map instead of the overview.
+        #[arg(long, conflicts_with = "find")]
+        map: bool,
+        /// Open with the search field focused.
+        #[arg(long)]
+        find: bool,
+        #[command(flatten)]
+        panel: PanelArgs,
+    },
+    /// Fly the focused canvas to saved view N (1-5), or save the current view as N.
+    #[command(long_about = "Saved views of the focused canvas workspace (the canvas map shows them \
+        on 1-5; Ctrl+N there saves).\n\n\
+        ashd canvas-view 3          fly to view 3\n\
+        ashd canvas-view 3 --save   save the current view as 3\n\n\
+        Views live in $ASHD_STATE_DIR/canvas-views.json, by workspace name (else output/number). \
+        Works without ashd-shell (straight to niri).")]
+    CanvasView {
+        /// The view, 1 to 5.
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=5))]
+        n: u8,
+        /// Save the current view as N instead of flying to it.
+        #[arg(long)]
+        save: bool,
+    },
     /// Lock the session.
     Lock,
     /// Themes (ash ink midnight moss dusk).
     Theme {
         #[command(subcommand)]
         cmd: ThemeCmd,
+    },
+    /// The dock's pinned apps (the shell picks a change up at once, no restart).
+    Dock {
+        #[command(subcommand)]
+        cmd: DockCmd,
     },
     /// Launch fm, the file manager, in the current theme: `fm --theme <theme> ARGS…` (binary
     /// from $ASHD_FM_BIN or PATH; no `--theme` when fm is unchecked in `ashd theme pick`).
@@ -263,7 +299,7 @@ pub enum ScratchArg {
 
 #[derive(Subcommand, Debug)]
 pub enum AppCmd {
-    /// Close every window of the focused window's app id (niri).
+    /// Close every window of the focused window's process (niri); other processes of the same app stay.
     Quit,
 }
 
@@ -313,6 +349,26 @@ pub enum ThemeCmd {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum DockCmd {
+    /// Print the pinned apps in dock order, one desktop id per line (`--json`: also says
+    /// whether the list is the user's or the Nix default).
+    List,
+    /// Pin an app (desktop id with or without `.desktop`, or a window app id). The first
+    /// change copies the Nix list into `<state>/dock.json`.
+    Pin {
+        /// Desktop id (`kitty`, `kitty.desktop`) or, for an app without a desktop entry, its window app id.
+        app: String,
+    },
+    /// Unpin an app. A running app stays in the dock until it is closed.
+    Unpin {
+        /// Same as for `pin`.
+        app: String,
+    },
+    /// Delete the user's list: the Nix list applies again.
+    Reset,
+}
+
+#[derive(Subcommand, Debug)]
 pub enum SysCmd {
     /// Write hosts/<host>/hardware-configuration.nix from nixos-generate-config.
     GenerateHardwareConfig {
@@ -330,7 +386,7 @@ pub enum SysCmd {
         #[arg(long)]
         dst: PathBuf,
     },
-    /// File picker backend for xdg-desktop-portal-termfilechooser (runs `fm --pick`).
+    /// File picker backend for xdg-desktop-portal-termfilechooser (runs `ashd-fm --pick`).
     FmPick {
         /// 1 = multiple selection.
         multiple: String,
@@ -407,12 +463,25 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
             CanvasArg::Fit => CanvasOp::Fit,
             CanvasArg::Home => CanvasOp::Home,
         }),
+        Cmd::Overview { map, find, panel } => Request::Overview {
+            op: panel.op(),
+            page: if *map {
+                OverviewPage::Map
+            } else if *find {
+                OverviewPage::Find
+            } else {
+                OverviewPage::Windows
+            },
+        },
+        Cmd::CanvasView { n, save } => {
+            Request::CanvasView(if *save { CanvasViewOp::Save(*n) } else { CanvasViewOp::Go(*n) })
+        }
         Cmd::Lock => Request::Lock,
         Cmd::Status => Request::Status,
         Cmd::Ping => Request::Ping,
         Cmd::Dismiss => Request::Dismiss,
         Cmd::QuitShell => Request::Quit,
-        Cmd::App { .. } | Cmd::Theme { .. } | Cmd::Fm { .. } | Cmd::Sys { .. } | Cmd::ClaudeRc | Cmd::Completions { .. } => {
+        Cmd::App { .. } | Cmd::Theme { .. } | Cmd::Dock { .. } | Cmd::Fm { .. } | Cmd::Sys { .. } | Cmd::ClaudeRc | Cmd::Completions { .. } => {
             return Ok(None);
         }
     }))
@@ -515,6 +584,15 @@ mod tests {
         ] {
             assert_eq!(req(&["canvas", arg]), Request::Canvas(op));
         }
+        assert_eq!(req(&["overview"]), Request::Overview { op: PanelOp::Toggle, page: OverviewPage::Windows });
+        assert_eq!(req(&["overview", "--map"]), Request::Overview { op: PanelOp::Toggle, page: OverviewPage::Map });
+        assert_eq!(
+            req(&["overview", "--find", "--open"]),
+            Request::Overview { op: PanelOp::Open, page: OverviewPage::Find }
+        );
+        assert_eq!(req(&["overview", "--close"]), Request::Overview { op: PanelOp::Close, page: OverviewPage::Windows });
+        assert_eq!(req(&["canvas-view", "3"]), Request::CanvasView(CanvasViewOp::Go(3)));
+        assert_eq!(req(&["canvas-view", "5", "--save"]), Request::CanvasView(CanvasViewOp::Save(5)));
         assert_eq!(req(&["screenshot"]), Request::Screenshot(ScreenshotRequest::default()));
         assert_eq!(
             req(&["screenshot", "--region"]),
@@ -553,6 +631,10 @@ mod tests {
             &["theme", "cycle"],
             &["theme", "apply"],
             &["app", "quit"],
+            &["dock", "list"],
+            &["dock", "pin", "kitty"],
+            &["dock", "unpin", "kitty.desktop"],
+            &["dock", "reset"],
             &["claude-rc"],
             &["sys", "generate-hardware-config", "h"],
             &["completions", "zsh"],
@@ -570,6 +652,12 @@ mod tests {
             &["osd", "volume"],
             &["scratch", "explode"],
             &["canvas", "spin"],
+            &["overview", "--map", "--find"],
+            &["overview", "--open", "--close"],
+            &["canvas-view"],
+            &["canvas-view", "0"],
+            &["canvas-view", "6"],
+            &["canvas-view", "one"],
             &["launcher", "--mode", "nope"],
             &["launcher", "--open", "--close"],
             &["screenshot", "--region", "--window"],
@@ -578,6 +666,11 @@ mod tests {
             &["record", "pause"],
             &["theme", "set"],
             &["theme", "set", "neon"],
+            &["dock"],
+            &["dock", "pin"],
+            &["dock", "unpin"],
+            &["dock", "reset", "kitty"],
+            &["dock", "list", "kitty"],
             &["completions", "tcsh"],
             &["sys", "flclashx-sync"],
             &["sys", "flclashx-sync", "--src", "/a"],

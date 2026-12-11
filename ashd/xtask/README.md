@@ -63,12 +63,23 @@ asserts, per theme (`all` switches live with `ashd theme set <t> --no-reload`, a
 rewriting the nested niri background):
 
 - `ashd status`: theme, `niri_connected`, no modal, surfaces rail / bar / scratchpad with
-  the sizes from the theme's `Shape` (Ash: rail 64x1034, bar 1920x46, scratchpad 340x1034;
+  the sizes from the theme's `Shape` (Ash: rail 64x1028, bar 1920x52, scratchpad 340x1028;
   floating themes inset by `gap`);
 - pixels (exact token colours): main area = `bg`, rail / bar / status / scratchpad fill =
   `surface`, 1px borders = `line` (or `frame`), accent pixels in the rail, plus *measured*
   widths from the image (rail width, bar height, status width — content width, at most 560 — with its right border,
   scratchpad 340), with the scratchpad shown (`ashd scratch open`) and hidden (`ashd scratch close`);
+- the dock (`xtask/src/dock.rs`): the session's dock is a fixture written before the shell
+  starts (`$root/home/.config/ashd/shell.json` pinning ashd-fm, the nine det-15 apps — kitty,
+  zen-twilight, obsidian, thunderbird, discord, com.ayugram.desktop (file `com.ayugram.desktop.desktop`: an id that ends in `.desktop`), spotify, mpv, claude-desktop —
+  (six of them drawn with the `rice-icons` logo marks), the task monitor `btop` and `gimp`, plus a desktop entry for each in `$root/home/.local/share/applications` whose
+  `Icon=` is one four-colour PNG). With every app idle, each matched app must show a
+  monochrome glyph (every pixel on the line plate -> fg, brightest pixel reaching it; det-15 draws
+  every glyph in fg whatever the state)
+  and `gimp` must keep its colour icon. A last phase starts `kitty --class zen-twilight` and
+  `kitty`, gives kitty the focus (`niri msg action focus-window`) and checks running (fg
+  glyph, indicator) and focused (surface-2 plate, fg glyph) per theme; skipped when `kitty` is not on
+  `PATH`, needs `$NIRI`. Screenshots: `check-dock-<theme>.png`;
 - the shell is still running and logged no panic.
 
 Prints PASS/FAIL per probe, exits non-zero on any failure. Saves
@@ -96,6 +107,53 @@ own environment), and shell-core-guaranteed state is verified (modal open/closed
 scratchpad surface, theme). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
 table; exit 1 on any FAIL, dead shell or panic.
 
+## dock-menu
+
+`cargo xtask dock-menu [--evidence DIR] [--no-build] [--niri-config F]`
+
+Pinning and unpinning dock apps with real input. A nested session whose `ASHD_STATE_DIR` is
+`$root/ashd-state` (so the user's `~/.local/state/ashd` is never written; the run asserts that
+`dock.json` there did not change) with a Nix list of `pinned-a`, `pinned-c`, `kitty --class
+run-b` and `kitty --class ghost` (no desktop entry) as the running apps. Pointer events come from
+a long-lived `zwlr_virtual_pointer_v1` on the headless parent (`pointer.rs`; `wlrctl pointer`
+runs one event per process, and the headless seat has no pointer of its own, so the pointer
+focus is lost between two runs and a move followed by a click never arrives), keys from the
+virtual keyboard. Checks: right click on a running unpinned app opens the menu ("Pin to dock",
+pixels of the shared menu: `surface`, 1 px `line`, 240x40, centred above the button) and choosing
+pins it (state file = Nix list + app); a pinned app stays when its window closes; "Unpin from
+dock" removes a not-running app; an app without a desktop entry is pinned by its window app id;
+Escape and a click outside close the menu and change nothing; the launcher button has no menu;
+`ashd dock pin|unpin|reset` and a corrupt state file change the running dock at once. Screenshots
+and 4x crops of the menus: `<DIR>/dock-menu-*.png`.
+
+## dock-preview
+
+`cargo xtask dock-preview [--evidence DIR] [--no-build] [--niri-config F]`
+
+The dock's window groups ("Dock — several windows of one app", "Dock — 40+ windows or tabs")
+with real input (the virtual pointer and keyboard of `dock-menu`). `kitty --class grp -T <name>
+sh -c 'sleep 600'` windows with fixed titles, one moved to workspace 2. Checks: one button for the
+app; hovering it opens `dock-windows` after 300 ms (not before); leaving the button and the
+preview closes it; ← ↵ in the cards focus another window and close it; a preview closed by a key
+under the resting pointer does not reopen; three clicks on the button visit all three windows
+(also with the preview open, which stays); with eight windows the list opens, typing filters,
+Escape clears the filter without closing, space ticks, ctrl+w closes the cursor row's window,
+Escape closes. Use the fork (`NIRI=`): the cards' pictures are `ScreenshotWindow { id }` with the
+fork's no-clipboard / no-notification fields. Screenshots and 4x crops: `<DIR>/dock-preview-*.png`.
+
+## scratch-dnd
+
+`NIRI=<ashd niri fork> cargo xtask scratch-dnd [--no-build] [--evidence dir]` — drag and drop into
+and out of the scratchpad panel with a real virtual pointer, the virtual keyboard (Alt is Mod in the
+nested niri) and `dragon-drop` (GTK; `$DRAGON`, else `PATH`, else `nix-build -A dragon-drop`) as
+the other application. The niri config is `crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl`
+plus the `hide-dropped-windows` layer rule for `ashd-scratchpad` (the fork must know it) and a
+floating rule for dragon-drop. Checks: files dropped from dragon-drop land on the shelf
+(`$ASHD_STATE_DIR/scratch-shelf.json`, the thumbnail on screen); a shelf image and a screenshot
+dragged out arrive in `dragon-drop --target`; a hidden window's card released outside the panel
+unhides it (inside: nothing); a window Alt+dragged onto the panel is hidden, elsewhere not.
+Screenshots: `target-notes/scratch-dnd-*.png`.
+
 ## motion
 
 `cargo xtask motion [--scale 10] [--frames 14] [--only NAME]… [--env KEY=VALUE]… [--reduce-motion] [--no-build] [--niri-config F]`
@@ -105,7 +163,7 @@ Does every surface really move? A nested session with a private bus; the shell r
 and, for the second batch only (the shell restarts for it), `ASHD_BAR_FIXTURE=calm` (frozen,
 narrow bar readouts: a region of the bar only changes when a scenario changes it) and
 `ASHD_NET_MOCK=vpn`, unless `--env` says otherwise. It builds the two
-mocks `mock_tray` / `mock_player` (examples of `ashd-svc-tray` / `ashd-svc-mpris`) too.
+mock `mock_player` (an example of `ashd-svc-mpris`) too.
 
 First batch, per scenario (launcher, quick-settings, calendar, session, notifications,
 clipboard, cheatsheet, theme-pick, scratchpad, canvas (the Scroll/Canvas toggle); `--only
@@ -130,7 +188,7 @@ Second batch (shell crates; each judges a *region* of the screenshot, same in-be
 
 | `--only` | what |
 |---|---|
-| `bar` | tray items arrive / leave (`mock_tray`), now-playing fades in / out (`mock_player`), the unread dot pops in and shrinks away (`notify-send`, `CloseNotification`; fixture `calm` has no forced dot) |
+| `bar` | now-playing fades in / out (`mock_player`), the unread dot pops in and shrinks away (`notify-send`, `CloseNotification`; fixture `calm` has no forced dot) |
 | `launcher-ui` | the selection plate glides to the hovered row and back, the mode chip swaps (click on it), an inline `>` command's output enters (`wlrctl keyboard type`), closing the card while `sleep` runs still animates and leaves the shell alive and the process cleaned up |
 | `osd` | fade in, fade out, the volume to brightness cross-fade, two requests 300 ms apart settle to nothing |
 | `mode` | with a `kitty` window: Scroll to Canvas (strip header leaves, minimap card shows around the switch and is hidden when idle), a settled Canvas desktop draws no frames, the minimap card collapses into its chip and expands again, back to Scroll |

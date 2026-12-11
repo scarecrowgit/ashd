@@ -196,8 +196,10 @@ pub fn layer_options(kind: SurfaceKind, display: &DisplayInfo, theme: &Theme) ->
             (gap, zero, zero, gap),
             KeyboardInteractivity::None,
         ),
+        // The scratchpad is on the overlay layer: niri draws a fullscreen window above the top
+        // layer, and the panel opened over one (Super+S) must still be seen and clicked.
         SurfaceKind::Scratchpad if floating => (
-            Layer::Top,
+            Layer::Overlay,
             Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT,
             size(scratch_w, zero),
             Some(px(-1.)),
@@ -205,7 +207,7 @@ pub fn layer_options(kind: SurfaceKind, display: &DisplayInfo, theme: &Theme) ->
             KeyboardInteractivity::OnDemand,
         ),
         SurfaceKind::Scratchpad => (
-            Layer::Top,
+            Layer::Overlay,
             Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT,
             size(scratch_w, zero),
             Some(scratch_w),

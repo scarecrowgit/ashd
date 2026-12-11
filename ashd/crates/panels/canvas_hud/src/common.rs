@@ -443,7 +443,7 @@ mod tests {
         use ashd_tokens::ThemeName;
         let out = size(px(1920.), px(1080.));
         let ash = Theme::get(ThemeName::Ash);
-        assert_eq!(main_area(out, &ash, true), Bounds { origin: point(px(64.), px(0.)), size: size(px(1516.), px(1034.)) });
+        assert_eq!(main_area(out, &ash, true), Bounds { origin: point(px(64.), px(0.)), size: size(px(1516.), px(1028.)) });
         let ink = Theme::get(ThemeName::Ink);
         assert_eq!(main_area(out, &ink, true), Bounds { origin: point(px(112.), px(10.)), size: size(px(1448.), px(998.)) });
         let a = main_area(out, &ash, false);

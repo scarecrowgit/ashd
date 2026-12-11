@@ -1,5 +1,5 @@
 //! End-to-end tests of the `ashd` binary against a fake ashd-shell (real ashd-ipc wire
-//! protocol), a fake niri and fake helper programs (`wpctl`, `tmux`, `git`, `fm`,
+//! protocol), a fake niri and fake helper programs (`wpctl`, `tmux`, `git`, `ashd-fm`,
 //! `nixos-generate-config`, `ashd-lock`).
 //!
 //! Hygiene: every run gets a scrubbed environment (own HOME, `ASHD_STATE_DIR`,
@@ -559,9 +559,9 @@ fn fake_niri(env: &Env, windows: serde_json::Value) -> (PathBuf, Arc<Mutex<Vec<S
     (path, actions)
 }
 
-fn niri_window(id: u64, app: &str, focused: bool) -> serde_json::Value {
+fn niri_window(id: u64, app: &str, pid: Option<i32>, focused: bool) -> serde_json::Value {
     serde_json::json!({
-        "id": id, "title": format!("w{id}"), "app_id": app, "pid": null, "workspace_id": 1,
+        "id": id, "title": format!("w{id}"), "app_id": app, "pid": pid, "workspace_id": 1,
         "is_focused": focused, "is_floating": false, "is_urgent": false,
         "layout": {"pos_in_scrolling_layout": [id, 1], "tile_size": [500.0, 900.0], "window_size": [496, 896],
                    "tile_pos_in_workspace_view": null, "window_offset_in_tile": [0.0, 0.0]},
@@ -570,15 +570,16 @@ fn niri_window(id: u64, app: &str, focused: bool) -> serde_json::Value {
 }
 
 #[test]
-fn app_quit_closes_all_windows_of_the_focused_app() {
+fn app_quit_closes_all_windows_of_the_focused_process() {
     let env = Env::new();
     let (sock, actions) = fake_niri(
         &env,
         serde_json::json!([
-            niri_window(1, "kitty", false),
-            niri_window(2, "kitty", true),
-            niri_window(3, "zen", false),
-            niri_window(4, "kitty", false)
+            niri_window(1, "zen", Some(10), false),
+            niri_window(2, "zen", Some(10), true),
+            niri_window(3, "zen", Some(20), false),
+            niri_window(4, "zen", Some(10), false),
+            niri_window(5, "zen", None, false)
         ]),
     );
     let run = env.run_with(&["app", "quit"], |c| {
@@ -594,6 +595,24 @@ fn app_quit_closes_all_windows_of_the_focused_app() {
         c.env("NIRI_SOCKET", &sock);
     });
     assert_eq!(run.stdout().trim(), r#"{"closed":3}"#);
+}
+
+#[test]
+fn app_quit_leaves_other_processes_of_the_same_app_id_alone() {
+    let env = Env::new();
+    let (sock, actions) = fake_niri(
+        &env,
+        serde_json::json!([
+            niri_window(1, "kitty", Some(10), false),
+            niri_window(2, "kitty", Some(20), true),
+            niri_window(3, "kitty", Some(30), false)
+        ]),
+    );
+    let run = env.run_with(&["--json", "app", "quit"], |c| {
+        c.env("NIRI_SOCKET", &sock);
+    });
+    assert_eq!((run.code(), run.stdout().trim()), (0, r#"{"closed":1}"#), "{}", run.stderr());
+    assert_eq!(*actions.lock().unwrap(), vec![r#"{"CloseWindow":{"id":2}}"#]);
 }
 
 #[test]
@@ -768,15 +787,15 @@ fn flclashx_sync_is_idempotent_and_installs_setuid_core() {
 #[test]
 fn fm_pick_execs_fm() {
     let env = Env::new();
-    env.tool("fm", "echo \"fm $*\"\nexit 3");
+    env.tool("ashd-fm", "echo \"ashd-fm $*\"\nexit 3");
     // fm follows the theme (the persisted one; Ash in a fresh state dir), like `ashd fm`.
     let cases: [(&[&str], &str); 4] = [
-        (&["0", "0", "0", "/data", "/tmp/out"], "fm --theme ash --pick --out /tmp/out /data"),
-        (&["1", "0", "0", "/data", "/tmp/out"], "fm --theme ash --pick --multiple --out /tmp/out /data"),
-        (&["1", "1", "0", "/data", "/tmp/out"], "fm --theme ash --pick --directory --out /tmp/out /data"),
+        (&["0", "0", "0", "/data", "/tmp/out"], "ashd-fm --theme ash --pick --out /tmp/out /data"),
+        (&["1", "0", "0", "/data", "/tmp/out"], "ashd-fm --theme ash --pick --multiple --out /tmp/out /data"),
+        (&["1", "1", "0", "/data", "/tmp/out"], "ashd-fm --theme ash --pick --directory --out /tmp/out /data"),
         (
             &["0", "0", "1", "", "/tmp/out"],
-            &format!("fm --theme ash --pick --save --out /tmp/out {}", env.path("home").display()),
+            &format!("ashd-fm --theme ash --pick --save --out /tmp/out {}", env.path("home").display()),
         ),
     ];
     for (args, want) in cases {
@@ -788,7 +807,7 @@ fn fm_pick_execs_fm() {
         assert_eq!(run.stderr(), "", "no debug output unless asked");
     }
     let run = env.run(&["sys", "fm-pick", "0", "0", "1", "/a b", "/tmp/o", "1"]);
-    assert_eq!(run.stderr().trim(), "fm --theme ash --pick --save --out /tmp/o '/a b'", "debug=1 prints the command");
+    assert_eq!(run.stderr().trim(), "ashd-fm --theme ash --pick --save --out /tmp/o '/a b'", "debug=1 prints the command");
     let run = env.run(&["sys", "fm-pick", "0", "0", "0", "/x", "/tmp/o", "0"]);
     assert_eq!(run.stderr(), "");
 }
@@ -796,14 +815,14 @@ fn fm_pick_execs_fm() {
 #[test]
 fn fm_follows_the_theme_unless_unchecked() {
     let env = Env::new();
-    let fm = env.script(&env.path("my-fm"), "echo \"fm $*\"\nexit 4");
+    let fm = env.script(&env.path("my-fm"), "echo \"ashd-fm $*\"\nexit 4");
     fs::write(env.state_dir().join("theme"), "moss\n").unwrap();
     let run = env.run_with(&["fm", "--", "--pick", "/x y"], |c| {
         c.env("ASHD_FM_BIN", &fm);
     });
-    assert_eq!((run.code(), run.stdout().trim()), (4, "fm --theme moss --pick /x y"), "{}", run.stderr());
+    assert_eq!((run.code(), run.stdout().trim()), (4, "ashd-fm --theme moss --pick /x y"), "{}", run.stderr());
     // plain `ashd fm`, fm from PATH
-    env.tool("fm", "echo \"path-fm $*\"");
+    env.tool("ashd-fm", "echo \"path-fm $*\"");
     assert_eq!(env.run(&["fm"]).stdout().trim(), "path-fm --theme moss");
     // "apply to" without fm: no theme
     fs::write(env.state_dir().join("apply-to.json"), r#"{"fm": false}"#).unwrap();
@@ -962,7 +981,7 @@ fn niri_workspace(id: u64, hidden: bool) -> serde_json::Value {
 }
 
 fn niri_window_on(id: u64, workspace: u64, focused: bool) -> serde_json::Value {
-    let mut w = niri_window(id, "kitty", focused);
+    let mut w = niri_window(id, "kitty", None, focused);
     w["workspace_id"] = workspace.into();
     w
 }
@@ -1060,4 +1079,90 @@ fn scratch_outside_niri_and_panel_ops_without_the_shell() {
         assert_eq!(run.code(), 2, "{op} needs the shell");
         assert!(run.stderr().contains("ashd-shell is not running"), "{}", run.stderr());
     }
+}
+
+// ── dock ──────────────────────────────────────────────────────────────────────
+
+/// `ashd dock …` on a private state dir and a private `/etc/ashd` whose `shell.json` is the
+/// Nix list; it never needs a shell.
+fn dock(env: &Env, args: &[&str]) -> Run {
+    let etc = env.path("etc");
+    fs::create_dir_all(&etc).unwrap();
+    let mut full = vec!["dock"];
+    full.extend_from_slice(args);
+    env.run_with(&full, |c| {
+        c.env("ASHD_ETC_DIR", &etc);
+    })
+}
+
+#[test]
+fn dock_pin_unpin_list_reset_on_the_state_file() {
+    let env = Env::new();
+    fs::create_dir_all(env.path("etc")).unwrap();
+    fs::write(env.path("etc/shell.json"), r#"{"dock":["kitty.desktop","firefox"]}"#).unwrap();
+    let state_file = env.state_dir().join("dock.json");
+
+    let r = dock(&env, &["list"]);
+    assert_eq!((r.code(), r.stdout()), (0, "kitty.desktop\nfirefox\n".to_string()), "{}", r.stderr());
+    assert!(!state_file.exists(), "reading never creates the user list");
+
+    // the first edit copies the Nix list; the id is normalised
+    let r = dock(&env, &["pin", "org.gnome.Nautilus"]);
+    assert_eq!((r.code(), r.stdout()), (0, "pinned org.gnome.Nautilus\n".to_string()), "{}", r.stderr());
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty.desktop\nfirefox\norg.gnome.Nautilus\n");
+    let on_disk: serde_json::Value = serde_json::from_str(&fs::read_to_string(&state_file).unwrap()).unwrap();
+    assert_eq!(on_disk, serde_json::json!({"pins": ["kitty.desktop", "firefox", "org.gnome.Nautilus"]}));
+
+    // idempotent
+    assert_eq!(dock(&env, &["pin", "org.gnome.Nautilus.desktop"]).stdout(), "org.gnome.Nautilus.desktop is already pinned\n");
+    assert_eq!(dock(&env, &["unpin", "kitty"]).stdout(), "unpinned kitty\n");
+    assert_eq!(dock(&env, &["unpin", "kitty.desktop"]).stdout(), "kitty.desktop is not pinned\n");
+    assert_eq!(dock(&env, &["list"]).stdout(), "firefox\norg.gnome.Nautilus\n");
+
+    // --json
+    let r = dock(&env, &["--json", "list"]);
+    let v: serde_json::Value = serde_json::from_str(&r.stdout()).unwrap();
+    assert_eq!(v, serde_json::json!({"pins": ["firefox", "org.gnome.Nautilus"], "source": "user"}));
+
+    // reset deletes the user list: the Nix list applies again
+    assert_eq!(dock(&env, &["reset"]).code(), 0);
+    assert!(!state_file.exists());
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty.desktop\nfirefox\n");
+    assert_eq!(dock(&env, &["reset"]).stdout(), "dock: already the default list\n");
+}
+
+#[test]
+fn dock_survives_a_corrupt_state_file_and_bad_arguments() {
+    let env = Env::new();
+    fs::create_dir_all(env.path("etc")).unwrap();
+    fs::write(env.path("etc/shell.json"), r#"{"dock":["kitty"]}"#).unwrap();
+    fs::write(env.state_dir().join("dock.json"), "{ not json").unwrap();
+    let r = dock(&env, &["list"]);
+    assert_eq!((r.code(), r.stdout()), (0, "kitty\n".to_string()));
+    assert!(r.stderr().contains("dock.json"), "{}", r.stderr());
+    // an edit replaces it, starting from the Nix list
+    assert_eq!(dock(&env, &["pin", "zen"]).code(), 0);
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty\nzen\n");
+
+    assert_eq!(dock(&env, &["pin", ".desktop"]).code(), 1);
+    assert_eq!(dock(&env, &["pin"]).code(), 1);
+    assert_eq!(dock(&env, &["frobnicate"]).code(), 1);
+    // the user's own shell.json (under HOME) overrides the system one
+    fs::create_dir_all(env.path("home/.config/ashd")).unwrap();
+    fs::write(env.path("home/.config/ashd/shell.json"), r#"{"dock":["foot.desktop"]}"#).unwrap();
+    assert_eq!(dock(&env, &["reset"]).code(), 0);
+    assert_eq!(dock(&env, &["list"]).stdout(), "foot.desktop\n");
+}
+
+#[test]
+fn dock_keeps_an_id_that_ends_in_dot_desktop_whole() {
+    let env = Env::new();
+    fs::create_dir_all(env.path("etc")).unwrap();
+    fs::write(env.path("etc/shell.json"), r#"{"dock":["kitty.desktop"]}"#).unwrap();
+    assert_eq!(dock(&env, &["pin", "com.ayugram.desktop"]).stdout(), "pinned com.ayugram.desktop\n");
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty.desktop\ncom.ayugram.desktop\n");
+    assert_eq!(dock(&env, &["unpin", "com.ayugram.desktop.desktop"]).stdout(), "unpinned com.ayugram.desktop.desktop\n");
+    assert_eq!(dock(&env, &["pin", "com.ayugram.desktop"]).code(), 0);
+    assert_eq!(dock(&env, &["unpin", "com.ayugram.desktop"]).stdout(), "unpinned com.ayugram.desktop\n");
+    assert_eq!(dock(&env, &["list"]).stdout(), "kitty.desktop\n");
 }

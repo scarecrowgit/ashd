@@ -1,6 +1,8 @@
 //! The plain data the UI needs.
 
-use std::time::Instant;
+use std::{collections::BTreeMap, time::Instant};
+
+pub use crate::battery::BatterySample;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Adapter {
@@ -56,9 +58,35 @@ pub struct Device {
     pub connected: bool,
     pub blocked: bool,
     pub rssi: Option<i16>,
-    /// From `org.bluez.Battery1`.
+    /// From `org.bluez.Battery1` (or UPower). For earbuds with separate levels this is the
+    /// lower of the two buds.
     pub battery: Option<u8>,
     pub busy: Option<Busy>,
+    /// The battery is charging (UPower knows; BlueZ does not say).
+    pub charging: bool,
+    /// Separate levels of earbuds and their case, when the device exposes them.
+    pub buds: Option<Buds>,
+    /// What the link is used for, when known: `A2DP · AAC · 34 ms`, `HID · low energy`.
+    pub profile: Option<String>,
+}
+
+/// Levels of true-wireless earbuds: left, right, case.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Buds {
+    pub left: Option<u8>,
+    pub right: Option<u8>,
+    pub case: Option<u8>,
+    pub case_charging: bool,
+}
+
+impl Buds {
+    /// The lower of the two buds (what "the" level of the device is).
+    pub fn level(&self) -> Option<u8> {
+        match (self.left, self.right) {
+            (Some(l), Some(r)) => Some(l.min(r)),
+            (l, r) => l.or(r),
+        }
+    }
 }
 
 impl Device {
@@ -66,6 +94,69 @@ impl Device {
     pub fn label(&self) -> &str {
         [self.alias.as_str(), self.name.as_str(), self.address.as_str()].into_iter().find(|s| !s.is_empty()).unwrap_or("")
     }
+
+    /// Headphones, headsets and speakers: the devices audio goes to.
+    pub fn is_audio(&self) -> bool {
+        matches!(self.kind, DeviceKind::Headphones | DeviceKind::Headset | DeviceKind::Speaker) || self.buds.is_some()
+    }
+
+    /// Row order in quick settings among connected devices: audio, input, controllers, the rest.
+    pub fn type_rank(&self) -> u8 {
+        match self.kind {
+            _ if self.is_audio() => 0,
+            DeviceKind::Keyboard | DeviceKind::Mouse | DeviceKind::Tablet => 1,
+            DeviceKind::Gamepad => 2,
+            _ => 3,
+        }
+    }
+
+    /// The ashd icon of the device (`assets/icons/<name>.svg`): `headphones`, `earbuds`,
+    /// `mouse`, `keyboard`, `gamepad`, `phone`, … (`bluetooth` for the rest).
+    pub fn glyph(&self) -> &'static str {
+        if self.buds.is_some() {
+            return "earbuds";
+        }
+        match self.kind {
+            DeviceKind::Headphones | DeviceKind::Headset => "headphones",
+            DeviceKind::Speaker => "vol",
+            DeviceKind::Keyboard => "keyboard",
+            DeviceKind::Mouse | DeviceKind::Tablet => "mouse",
+            DeviceKind::Gamepad => "gamepad",
+            DeviceKind::Phone => "phone",
+            DeviceKind::Computer => "monitor",
+            DeviceKind::Watch | DeviceKind::Other => "bluetooth",
+        }
+    }
+
+    /// The battery level to judge the device by (the lower bud for earbuds).
+    pub fn level(&self) -> Option<u8> {
+        self.buds.and_then(|b| b.level()).or(self.battery)
+    }
+
+    /// A short name for the status bar, at most `max` characters: `WH-1000XM5` → `XM5`,
+    /// `Galaxy Buds2` → `Buds2`, `Keychron K3` → `K3`.
+    pub fn short_name(&self, max: usize) -> String {
+        short_name(self.label(), max)
+    }
+}
+
+/// See [`Device::short_name`]: the last word; a model number keeps its trailing letters and
+/// digits (`1000XM5` → `XM5`); anything still too long is cut.
+pub fn short_name(label: &str, max: usize) -> String {
+    let word = label.split([' ', '-', '_']).rfind(|w| !w.is_empty()).unwrap_or("");
+    let count = word.chars().count();
+    if count <= max {
+        return word.to_string();
+    }
+    // `1000XM5`: the suffix that starts where a letter follows a digit
+    let chars: Vec<char> = word.chars().collect();
+    if let Some(i) = (1..chars.len()).rev().find(|&i| chars[i].is_alphabetic() && chars[i - 1].is_ascii_digit()) {
+        let tail: String = chars[i..].iter().collect();
+        if tail.chars().count() <= max {
+            return tail;
+        }
+    }
+    chars.into_iter().take(max).collect()
 }
 
 /// A request from the pairing agent that needs the user (or only shows a code).
@@ -121,6 +212,11 @@ pub struct BluetoothState {
     pub error: Option<String>,
     /// Discovery stops by itself at this instant ([`SCAN_SECS`] after it started).
     pub scan_deadline: Option<Instant>,
+    /// Battery levels of the last 24 h per device address, oldest first (kept in memory by
+    /// the service, a sample whenever the level or the charging state changes).
+    pub history: BTreeMap<String, Vec<BatterySample>>,
+    /// Addresses the user pinned to the status bar ("Show in status bar").
+    pub pinned: Vec<String>,
 }
 
 impl BluetoothState {
@@ -147,6 +243,18 @@ impl BluetoothState {
     pub fn device(&self, path: &str) -> Option<&Device> {
         self.devices.iter().find(|d| d.path == path)
     }
+    pub fn is_pinned(&self, address: &str) -> bool {
+        self.pinned.iter().any(|a| a.eq_ignore_ascii_case(address))
+    }
+    pub fn history_of(&self, address: &str) -> &[BatterySample] {
+        self.history.get(address).map(Vec::as_slice).unwrap_or(&[])
+    }
+    /// The connected audio device the status bar shows first (connected audio devices are
+    /// sorted before the rest by the service; the pinned one wins among them).
+    pub fn active_audio(&self) -> Option<&Device> {
+        let audio = || self.devices.iter().filter(|d| d.connected && d.is_audio());
+        audio().find(|d| self.is_pinned(&d.address)).or_else(|| audio().next())
+    }
 }
 
 /// Discovery is stopped after this many seconds.
@@ -168,4 +276,35 @@ pub enum Command {
     Remove { path: String },
     PairingReply { seq: u64, reply: PairingReply },
     Refresh,
+    /// Show (or stop showing) the device in the status bar's flip slot. Kept by the service
+    /// (in memory), not sent to BlueZ.
+    SetPinned { address: String, pinned: bool },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_names_for_the_bar() {
+        assert_eq!(short_name("WH-1000XM5", 5), "XM5");
+        assert_eq!(short_name("Galaxy Buds2", 5), "Buds2");
+        assert_eq!(short_name("Keychron K3", 5), "K3");
+        assert_eq!(short_name("DualSense", 5), "DualS");
+        assert_eq!(short_name("AirPods Pro", 5), "Pro");
+        assert_eq!(short_name("", 5), "");
+        assert_eq!(short_name("ABCDEFG123XYZ9", 5), "XYZ9");
+    }
+
+    #[test]
+    fn audio_and_type_order() {
+        let d = |kind| Device { kind, ..Default::default() };
+        assert!(d(DeviceKind::Headphones).is_audio() && d(DeviceKind::Speaker).is_audio());
+        assert!(!d(DeviceKind::Mouse).is_audio());
+        let ranks: Vec<u8> = [DeviceKind::Headset, DeviceKind::Keyboard, DeviceKind::Gamepad, DeviceKind::Phone].map(|k| d(k).type_rank()).to_vec();
+        assert_eq!(ranks, [0, 1, 2, 3]);
+        let buds = Device { buds: Some(Buds { left: Some(64), right: Some(61), case: Some(30), case_charging: true }), battery: Some(99), ..Default::default() };
+        assert!(buds.is_audio());
+        assert_eq!(buds.level(), Some(61));
+    }
 }

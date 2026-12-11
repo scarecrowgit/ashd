@@ -36,7 +36,7 @@ pub fn cache_dir() -> PathBuf {
     ashd_ipc::socket_path().parent().map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir).join("scratch-thumbs")
 }
 
-fn is_image(path: &Path) -> bool {
+pub fn is_image(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
@@ -62,6 +62,12 @@ pub fn list_newest(dir: &Path, cap: usize) -> Vec<(PathBuf, u64, u64)> {
     files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     files.truncate(cap);
     files
+}
+
+/// A stable element id for a path (FNV-1a folded to 32 bits).
+pub fn fnv_id(path: &Path) -> u32 {
+    let h = fnv(path.as_os_str().as_encoded_bytes());
+    (h ^ (h >> 32)) as u32
 }
 
 /// FNV-1a: a stable, dependency-free cache key.

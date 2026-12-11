@@ -39,7 +39,6 @@ pub struct Services {
     pub nightlight: Service<ashd_svc_nightlight::NightlightState, ashd_svc_nightlight::Handle>,
     pub brightness: Service<ashd_svc_brightness::BrightnessState, ashd_svc_brightness::Handle>,
     pub polkit: Service<ashd_svc_polkit::PolkitState, ashd_svc_polkit::Handle>,
-    pub tray: Service<ashd_svc_tray::TrayState, ashd_svc_tray::Handle>,
     pub network: Service<ashd_svc_network::NetworkState, ashd_svc_network::Handle>,
     pub bluetooth: Service<ashd_svc_bluetooth::BluetoothState, ashd_svc_bluetooth::Handle>,
 }
@@ -289,9 +288,8 @@ impl ShellHandle {
             tracing::warn!("launch `{id_or_command}`: nothing to run");
             return false;
         };
-        let id = crate::config::normalize_id(id_or_command);
-        if state.apps.iter().any(|a| a.id == id) {
-            apps.handle.record_launch(&id);
+        if let Some(app) = crate::apps::pin_app(&state.apps, id_or_command) {
+            apps.handle.record_launch(&app.id);
         }
         tracing::info!("launch {id_or_command}: {argv:?}");
         self.spawn(argv, cx);

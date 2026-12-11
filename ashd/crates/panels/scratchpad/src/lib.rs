@@ -1,5 +1,5 @@
-//! The right-hand scratchpad: hidden windows, recent images, clipboard (desk-05 "stack",
-//! desk-06 / desk-08 "tabs").
+//! The right-hand scratchpad: hidden windows, the shelf, recent images, clipboard (desk-05
+//! "stack", desk-06 / desk-08 "tabs").
 //!
 //! # Semantics
 //!
@@ -16,22 +16,38 @@
 //!   nothing.
 //!
 //! The panel lists every window of a hidden workspace as a card (click = unhide + focus,
-//! the cross = close it), the newest images (clipboard history and `~/Pictures/Screenshots`,
+//! the cross = close it, dragged out of the panel and released = unhide), the shelf (files
+//! dropped on the panel from any application, see `shelf.rs`), the newest images (clipboard history and `~/Pictures/Screenshots`,
 //! scanned off the main thread whenever the panel opens; click = copy, right click = open
 //! the folder) and the clipboard history (click = copy). The search field filters all three
-//! instantly. While the panel has the keyboard, typing goes to the search field, Up / Down
+//! instantly.
+//!
+//! # Drag and drop
+//!
+//! * **in**: files dragged from another application (`text/uri-list`) and dropped anywhere
+//!   on the panel go on the shelf.
+//! * **out**: a shelf file or an image (screenshot, copied image) dragged past the panel's
+//!   edge becomes a real Wayland drag of that file: drop it into a chat, a browser, a file
+//!   manager. A hidden window's card dragged out and released outside the panel brings the
+//!   window back.
+//! * a window dragged *onto* the panel (Mod+drag, title strip) is hidden by the compositor
+//!   (ashd niri fork, `layer-rule { match namespace="^ashd-scratchpad$"; hide-dropped-windows true; }`).
+//!
+//! While the panel has the keyboard, typing goes to the search field, Up / Down
 //! walk the items, Enter activates, Escape clears the search and then hands the keyboard
 //! back to the window that had it. The Tabs variant adds a card for the selected clipboard
 //! entry (Paste / Pin / Run / Delete; Run only for command lines and only on a second
 //! click, because it executes clipboard text).
 //!
 //! State lives in the services (niri, apps, clipboard); the panel keeps the selection, the
-//! search, the tab, the image scan and a few timers. Layout: `view.rs`; pure logic:
-//! `model.rs`; screenshots and thumbnails: `images.rs`; key hints: `binds.rs`.
+//! search, the tab, the image scan, the shelf and a few timers. Layout: `view.rs`; pure
+//! logic: `model.rs`; screenshots and thumbnails: `images.rs`; the shelf file: `shelf.rs`;
+//! key hints: `binds.rs`.
 
 mod binds;
 mod images;
 mod model;
+mod shelf;
 mod view;
 
 use std::{
@@ -48,6 +64,7 @@ use ashd_ui::{TextInput, TextInputEvent};
 
 use binds::Hints;
 use images::ImageFile;
+use shelf::{ShelfFile, Stored};
 use model::{ImageKey, ItemKey, Tab, hidden_window_ids, image_mime, looks_like_command, plan_scratch_window};
 
 /// How long "copied" stays on a row.
@@ -85,6 +102,12 @@ pub struct ScratchpadPanel {
     /// The newest screenshots, from the last scan.
     pub(crate) files: Vec<ImageFile>,
     scan_seq: u64,
+    /// The shelf as stored, and as drawn (existing files, thumbnails).
+    shelf: Vec<Stored>,
+    pub(crate) shelf_files: Vec<ShelfFile>,
+    shelf_seq: u64,
+    /// A hidden window's card being dragged, and whether the pointer is outside the panel.
+    pub(crate) window_drag: Option<(u64, bool)>,
     pub(crate) hints: Hints,
     /// Terminal prefix for "Run" when `shell.json` names none.
     terminal: Vec<String>,
@@ -133,6 +156,10 @@ impl Panel for ScratchpadPanel {
             last_screenshot: None,
             files: Vec::new(),
             scan_seq: 0,
+            shelf: Vec::new(),
+            shelf_files: Vec::new(),
+            shelf_seq: 0,
+            window_drag: None,
             hints: Hints::default(),
             terminal: Vec::new(),
             wl_copy: true,
@@ -199,7 +226,8 @@ impl ScratchpadPanel {
         }
     }
 
-    /// Re-scan the screenshots folder, the key hints and the terminal, off the main thread.
+    /// Re-scan the screenshots folder, the shelf, the key hints and the terminal, off the
+    /// main thread.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.scan_seq += 1;
         let seq = self.scan_seq;
@@ -220,6 +248,38 @@ impl ScratchpadPanel {
                 this.hints = hints;
                 this.terminal = terminal;
                 this.wl_copy = wl_copy;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        self.sync_shelf(None, cx);
+    }
+
+    /// Off the main thread: with `Some(list)` write it, else read the file; then drop the
+    /// files that are gone (rewriting the file if that changed it) and thumbnail the rest.
+    fn sync_shelf(&mut self, write: Option<Vec<Stored>>, cx: &mut Context<Self>) {
+        self.shelf_seq += 1;
+        let seq = self.shelf_seq;
+        let task = cx.background_spawn(async move {
+            let path = shelf::path();
+            let stored = write.clone().unwrap_or_else(|| shelf::load(&path));
+            let (files, kept) = shelf::resolve(&stored, &images::cache_dir());
+            if (write.is_some() || kept != stored)
+                && let Err(e) = shelf::save(&path, &kept)
+            {
+                tracing::warn!("scratchpad: cannot write {}: {e}", path.display());
+            }
+            (files, kept)
+        });
+        cx.spawn(async move |this, cx| {
+            let (files, kept) = task.await;
+            this.update(cx, |this, cx| {
+                if this.shelf_seq != seq {
+                    return;
+                }
+                this.shelf = kept;
+                this.shelf_files = files;
                 cx.notify();
             })
             .ok();
@@ -328,10 +388,19 @@ impl ScratchpadPanel {
 
     // ── actions ───────────────────────────────────────────────────────────────
 
-    /// The item's primary action: unhide a window, copy an image or a clipboard entry.
+    /// The item's primary action: unhide a window, copy a shelf file, an image or a
+    /// clipboard entry.
     pub(crate) fn activate(&mut self, key: ItemKey, cx: &mut Context<Self>) {
         match &key {
             ItemKey::Window(id) => self.unhide(*id, cx),
+            ItemKey::Shelf(path) => {
+                let kind = if images::is_image(path) && path.is_file() {
+                    self.copy_file(path.clone(), cx)
+                } else {
+                    self.copy_uri(path.clone(), cx)
+                };
+                self.flash(key.clone(), kind, cx);
+            }
             ItemKey::Image(ImageKey::Clip(id)) | ItemKey::Clip(id) => {
                 self.ctx.services.clipboard.handle.activate(*id);
                 self.flash(key.clone(), FlashKind::Copied, cx);
@@ -374,6 +443,88 @@ impl ScratchpadPanel {
             tracing::warn!("scratchpad: wl-copy not found, opening {} instead", path.display());
             self.open_path(&path, cx);
             FlashKind::Opened
+        }
+    }
+
+    /// Put a file on the clipboard as a `text/uri-list` (file managers, chats paste it as
+    /// the file); without wl-copy, open its folder.
+    fn copy_uri(&mut self, path: PathBuf, cx: &mut Context<Self>) -> FlashKind {
+        if self.wl_copy {
+            let uri = shelf::file_uri(&path);
+            let argv = [
+                "sh".to_string(),
+                "-c".into(),
+                "printf '%s\\r\\n' \"$1\" | exec wl-copy --type text/uri-list".into(),
+                "sh".into(),
+                uri,
+            ];
+            self.ctx.shell.spawn(argv, cx);
+            FlashKind::Copied
+        } else {
+            self.open_shelf_location(&path, cx);
+            FlashKind::Opened
+        }
+    }
+
+    // ── shelf and drag and drop ───────────────────────────────────────────────
+
+    /// Files dropped on the panel: on top of the shelf (Tabs switches to its tab).
+    pub(crate) fn drop_files(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let mut list = self.shelf.clone();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        if shelf::add(&mut list, paths, now) == 0 {
+            return;
+        }
+        tracing::info!("scratchpad: {} file(s) dropped on the shelf", paths.len());
+        if self.is_tabs(cx) {
+            self.set_tab(Tab::Shelf, cx);
+        }
+        if let Some(first) = list.first() {
+            self.selected = Some(ItemKey::Shelf(first.path.clone()));
+            self.scroll_pending = true;
+        }
+        self.shelf = list.clone();
+        self.sync_shelf(Some(list), cx);
+        cx.notify();
+    }
+
+    pub(crate) fn remove_from_shelf(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        if self.selected.as_ref().is_some_and(|k| *k == ItemKey::Shelf(path.to_path_buf())) {
+            self.selected = None;
+        }
+        let mut list = self.shelf.clone();
+        if shelf::remove(&mut list, path) {
+            self.shelf = list.clone();
+            self.shelf_files.retain(|f| f.path != path);
+            self.sync_shelf(Some(list), cx);
+        }
+        cx.notify();
+    }
+
+    /// A folder opens itself, a file its folder.
+    pub(crate) fn open_shelf_location(&self, path: &std::path::Path, cx: &gpui::App) {
+        if path.is_dir() {
+            self.open_path(path, cx);
+        } else if let Some(dir) = path.parent() {
+            self.open_path(dir, cx);
+        }
+    }
+
+    /// A window card is being dragged; `outside`: the pointer is past the panel's edge.
+    pub(crate) fn window_drag_moved(&mut self, id: u64, outside: bool, cx: &mut Context<Self>) {
+        if self.window_drag != Some((id, outside)) {
+            self.window_drag = Some((id, outside));
+            cx.notify();
+        }
+    }
+
+    /// The button came up: a window card released outside the panel comes back.
+    pub(crate) fn window_drag_released(&mut self, outside: bool, cx: &mut Context<Self>) {
+        if let Some((id, was_outside)) = self.window_drag.take() {
+            if outside && was_outside {
+                self.unhide(id, cx);
+            }
+            cx.notify();
         }
     }
 

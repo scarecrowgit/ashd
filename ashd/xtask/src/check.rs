@@ -7,6 +7,11 @@
 //! `bar_h + 3*gap` of height (it ends `gap` above the bottom row), the scratchpad is full
 //! height (`h - 2*gap`, desk-06 `340 × 1060`), and the bottom row is a status pill
 //! (content width, at most 560) followed by the dock pill(s), not one bordered bar.
+//!
+//! The session's dock is the fixture of `dock.rs` (nine app glyphs, the task monitor, fm, one
+//! app without a glyph): with every app idle the glyph buttons must be monochrome and the unmatched one
+//! must keep its colour icon; a last phase starts two windows (kitty focused, zen-twilight
+//! running) and checks the running and focused states in every theme.
 
 use std::{process::ExitCode, time::Duration};
 
@@ -17,6 +22,7 @@ use ashd_ipc::ShellStatus;
 use ashd_tokens::{LayoutVariant, ThemeName, Tokens, metrics};
 
 use crate::{
+    dock::{self, Expect},
     harness::{self, Harness},
     nested::{StartOpts, parse_size},
     shot::Via,
@@ -134,7 +140,7 @@ pub struct Report {
 }
 
 impl Report {
-    fn push(&mut self, name: impl Into<String>, ok: bool, expected: impl Into<String>, actual: impl Into<String>) {
+    pub(crate) fn push(&mut self, name: impl Into<String>, ok: bool, expected: impl Into<String>, actual: impl Into<String>) {
         self.checks.push(Outcome { name: name.into(), ok, expected: expected.into(), actual: actual.into() });
     }
 
@@ -170,7 +176,7 @@ impl Report {
     }
 }
 
-fn px(img: &RgbaImage, x: i32, y: i32) -> Option<[u8; 3]> {
+pub(crate) fn px(img: &RgbaImage, x: i32, y: i32) -> Option<[u8; 3]> {
     if x < 0 || y < 0 || x as u32 >= img.width() || y as u32 >= img.height() {
         return None;
     }
@@ -182,7 +188,7 @@ pub fn hex(c: [u8; 3]) -> String {
     format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
 }
 
-fn rgb(c: ashd_tokens::Rgba) -> [u8; 3] {
+pub(crate) fn rgb(c: ashd_tokens::Rgba) -> [u8; 3] {
     [c.r, c.g, c.b]
 }
 
@@ -417,6 +423,7 @@ pub fn run(args: &CheckArgs) -> Result<bool> {
     if o.code != Some(0) {
         bail!("ashd theme set {first} --no-reload failed: {}", o.stderr.trim());
     }
+    dock::install(&hs.session.root)?;
     hs.start_shell(&[])?;
     hs.wait_ping(Duration::from_secs(90)).context("waiting for ashd ping")?;
     println!("shot-check: ashd-shell is up in {}", hs.session.root.display());
@@ -457,8 +464,16 @@ pub fn run(args: &CheckArgs) -> Result<bool> {
             img = hs.screenshot_settled(&shot_path)?;
             img_rep = check_image(&img, &lay, t, true);
         }
+        let mut dock_rep = dock::check_dock(&img, &lay, t, &Expect::IDLE);
+        if dock_rep.failures() > 0 {
+            // the dock buttons grow in (presence animation) once the apps service has answered
+            util::sleep_ms(900);
+            img = hs.screenshot_settled(&shot_path)?;
+            dock_rep = dock::check_dock(&img, &lay, t, &Expect::IDLE);
+        }
         annotate(&img, &img_rep.marks).save(notes.join(format!("check-{theme}-annotated.png")))?;
         rep.extend(img_rep);
+        rep.extend(dock_rep);
 
         // scratchpad hidden
         let o = hs.ashd(&["scratch", "close"])?;
@@ -474,6 +489,8 @@ pub fn run(args: &CheckArgs) -> Result<bool> {
         print_report("probes", &rep);
         total.extend(rep);
     }
+
+    total.extend(dock_states(&mut hs, &themes, (w as i32, h as i32), &notes)?);
 
     let mut health = Report::default();
     health.eq("ashd-shell still running", true, hs.shell_alive());
@@ -501,6 +518,90 @@ pub fn run(args: &CheckArgs) -> Result<bool> {
         notes.display()
     );
     Ok(failed == 0)
+}
+
+/// `niri msg action focus-window` for the window with `app_id`.
+fn focus_window(hs: &Harness, app_id: &str) -> Result<String> {
+    let niri = util::resolve_tool("NIRI", "niri", "niri")?;
+    let run = |args: &[&str]| -> Result<String> {
+        let mut cmd = hs.session.command(&niri);
+        cmd.arg("msg").args(args);
+        let c = util::run_captured(cmd, Duration::from_secs(10))?;
+        if c.code != Some(0) {
+            bail!("niri msg {}: exit {:?}: {}", args.join(" "), c.code, c.stderr.trim());
+        }
+        Ok(c.stdout)
+    };
+    let windows: serde_json::Value = serde_json::from_str(run(&["--json", "windows"])?.trim())?;
+    let id = windows
+        .as_array()
+        .and_then(|a| a.iter().find(|w| w["app_id"] == app_id))
+        .and_then(|w| w["id"].as_u64())
+        .with_context(|| format!("no window with app id {app_id}"))?;
+    run(&["action", "focus-window", "--id", &id.to_string()])?;
+    util::sleep_ms(400);
+    let windows: serde_json::Value = serde_json::from_str(run(&["--json", "windows"])?.trim())?;
+    let summary: Vec<String> = windows
+        .as_array()
+        .map(|a| a.iter().map(|w| format!("{}:{}:{}", w["id"], w["app_id"], w["is_focused"])).collect())
+        .unwrap_or_default();
+    Ok(format!("window {id}; windows {}", summary.join(" ")))
+}
+
+/// Two windows (`kitty --class zen-twilight`, then `kitty`, which is given the focus): in every
+/// theme the pinned apps with a window are running, the newer one is focused, and the rest
+/// stay idle. Skipped (no failure) when kitty is not on `PATH`. Screenshots:
+/// `check-dock-<theme>.png`.
+fn dock_states(hs: &mut Harness, themes: &[ThemeName], (w, h): (i32, i32), notes: &std::path::Path) -> Result<Report> {
+    let mut total = Report::default();
+    let Some(kitty) = util::find_in_path("kitty") else {
+        println!("== dock states ==\n  (skipped: no kitty on PATH)");
+        return Ok(total);
+    };
+    println!("== dock states (kitty focused, zen-twilight running) ==");
+    let mut children = Vec::new();
+    for class in [dock::PINS[dock::RUNNING].class, dock::PINS[dock::FOCUSED].class] {
+        let mut cmd = hs.session.command(&kitty);
+        cmd.args(["--class", class, "-o", "confirm_os_window_close=0"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        children.push(cmd.spawn().with_context(|| format!("starting kitty --class {class}"))?);
+        util::sleep_ms(1800);
+    }
+    // A shown scratchpad is a layer surface that can take the keyboard focus from the window.
+    let _ = hs.ashd(&["scratch", "close"]);
+    for theme in themes.iter().copied() {
+        let t = ashd_tokens::tokens(theme);
+        let lay = layout_for(t, w, h);
+        let o = hs.ashd(&["theme", "set", &theme.to_string(), "--no-reload"])?;
+        if o.code != Some(0) {
+            bail!("ashd theme set {theme} --no-reload failed: {}", o.stderr.trim());
+        }
+        hs.session.set_niri_theme(theme)?;
+        util::sleep_ms(800);
+        // The nested compositor has no seat focus of its own: give it to the kitty window
+        // (again after every theme change, which recreates the frame surfaces).
+        let focused = focus_window(hs, dock::PINS[dock::FOCUSED].class);
+        total.push(format!("dock states ({theme}): the kitty window takes the focus"), focused.is_ok(), "niri focus-window", format!("{focused:?}"));
+        let path = notes.join(format!("check-dock-{theme}.png"));
+        let mut rep = Report::default();
+        for attempt in 0..4 {
+            util::sleep_ms(if attempt == 0 { 1200 } else { 700 });
+            let img = hs.screenshot_settled(&path)?;
+            rep = dock::check_dock(&img, &lay, t, &Expect::STATES);
+            if rep.failures() == 0 {
+                break;
+            }
+        }
+        print_report(&format!("dock, theme {theme}"), &rep);
+        total.extend(rep);
+    }
+    for mut c in children {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    Ok(total)
 }
 
 #[cfg(test)]
@@ -545,11 +646,11 @@ mod tests {
     #[test]
     fn expected_geometry_matches_the_design_tables() {
         let g = |t| layout_for(ashd_tokens::tokens(t), 1920, 1080);
-        // TOKENS.md §6 "Measured": rail boxes.
+        // TOKENS.md §6 "Measured": rail boxes (Ash: the bar raised 46 → 52).
         let ash = g(ThemeName::Ash);
-        assert_eq!(ash.rail, Rect { x: 0, y: 0, w: 64, h: 1034 });
-        assert_eq!(ash.bar, Rect { x: 0, y: 1034, w: 1920, h: 46 });
-        assert_eq!(ash.scratch, Rect { x: 1580, y: 0, w: 340, h: 1034 });
+        assert_eq!(ash.rail, Rect { x: 0, y: 0, w: 64, h: 1028 });
+        assert_eq!(ash.bar, Rect { x: 0, y: 1028, w: 1920, h: 52 });
+        assert_eq!(ash.scratch, Rect { x: 1580, y: 0, w: 340, h: 1028 });
         assert_eq!(g(ThemeName::Ink).rail, Rect { x: 10, y: 10, w: 92, h: 998 });
         assert_eq!(g(ThemeName::Midnight).rail, Rect { x: 10, y: 10, w: 60, h: 996 });
         assert_eq!(g(ThemeName::Moss).rail, Rect { x: 8, y: 8, w: 64, h: 1004 });
@@ -583,7 +684,7 @@ mod tests {
     fn probes_catch_wrong_colours_and_sizes() {
         let (mut img, lay) = synth(ThemeName::Ash, true);
         // rail painted 4 px too narrow
-        fill(&mut img, Rect { x: 60, y: 0, w: 4, h: 1034 }, [0x11, 0x11, 0x10]);
+        fill(&mut img, Rect { x: 60, y: 0, w: 4, h: 1028 }, [0x11, 0x11, 0x10]);
         let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Ash), true);
         let failed: Vec<&str> = rep.checks.iter().filter(|c| !c.ok).map(|c| c.name.as_str()).collect();
         assert!(failed.iter().any(|n| n.starts_with("rail width")), "{failed:?}");
@@ -622,7 +723,7 @@ mod tests {
             theme: ThemeName::Ash,
             niri_connected: true,
             modal: None,
-            surfaces: vec![surf("bar", 1920., 46.), surf("rail", 64., 1034.), surf("scratchpad", 340., 1034.)],
+            surfaces: vec![surf("bar", 1920., 52.), surf("rail", 64., 1028.), surf("scratchpad", 340., 1028.)],
         };
         assert_eq!(check_status(&st, &lay, ThemeName::Ash, true).failures(), 0);
         assert!(check_status(&st, &lay, ThemeName::Ash, false).failures() > 0);

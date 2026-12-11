@@ -7,14 +7,26 @@
 //! - `smoke`: every IPC request, shell liveness, a screenshot per step
 //! - `motion`: slow-motion bursts: frames exist between the end states, reversal settles, idle draws nothing
 //! - `fullscreen`: fullscreen workspaces and edge reveal against the ashd niri fork
+//! - `mru`: the recent-windows switcher (Super+Tab) against the ashd niri fork, keys through a virtual keyboard
+//! - `keys`: press / release keys in a nested session
+//! - `dock-menu`: pin / unpin dock apps by right click and by `ashd dock`, real pointer events
+//! - `dock-preview`: the dock's window groups (indicator, hover preview, cards, list), real pointer and keys
+//! - `scratch-dnd`: drag and drop into and out of the scratchpad panel (ashd niri fork, dragon-drop)
 //! - `ci`: check, clippy, test, shot-check, smoke, fullscreen
 
 mod check;
 mod ci;
+mod dock;
+mod dockmenu;
+mod dockpreview;
 mod fullscreen;
 mod harness;
+mod keys;
 mod motion;
+mod mru;
 mod nested;
+mod pointer;
+mod scratchdnd;
 mod shot;
 mod smoke;
 mod util;
@@ -47,6 +59,16 @@ enum Task {
     Motion(motion::MotionArgs),
     /// Fullscreen window: the rail's app entry, edge reveal of the rail and bar, overlays over it (ashd niri fork).
     Fullscreen(fullscreen::FullscreenArgs),
+    /// The recent-windows switcher (Super+Tab) across fullscreen, normal, canvas and hidden workspaces (ashd niri fork).
+    Mru(mru::MruArgs),
+    /// Press / release keys in a nested session through a virtual keyboard.
+    Keys(keys::KeysArgs),
+    /// Pin and unpin dock apps: the right-click menu (real pointer events) and `ashd dock`.
+    DockMenu(dockmenu::DockMenuArgs),
+    /// The dock's window groups: indicator, hover preview (cards, list), cycling, real pointer and keys.
+    DockPreview(dockpreview::DockPreviewArgs),
+    /// Drag and drop into and out of the scratchpad (real pointer, dragon-drop, ashd niri fork).
+    ScratchDnd(scratchdnd::ScratchDndArgs),
     /// check + clippy + test + shot-check + smoke + fullscreen.
     Ci(ci::CiArgs),
 }
@@ -59,6 +81,11 @@ fn main() -> ExitCode {
         Task::Smoke(a) => smoke::dispatch(a),
         Task::Motion(a) => motion::dispatch(a),
         Task::Fullscreen(a) => fullscreen::dispatch(a),
+        Task::Mru(a) => mru::dispatch(a),
+        Task::Keys(a) => keys::dispatch(a),
+        Task::DockMenu(a) => dockmenu::dispatch(a),
+        Task::DockPreview(a) => dockpreview::dispatch(a),
+        Task::ScratchDnd(a) => scratchdnd::dispatch(a),
         Task::Ci(a) => ci::dispatch(a),
     };
     match result {

@@ -194,6 +194,29 @@ pub enum ThemeRequest {
     Cycle,
 }
 
+/// The page [`Request::Overview`] opens on.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[serde(rename_all = "kebab-case")]
+pub enum OverviewPage {
+    /// Every output, workspace and window (`ashd overview`).
+    #[default]
+    Windows,
+    /// The canvas map of the infinite workspace (`ashd overview --map`).
+    Map,
+    /// The overview with the search field focused (`ashd overview --find`).
+    Find,
+}
+
+/// Saved views of the focused canvas workspace (`ashd canvas-view <1-5> [--save]`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum CanvasViewOp {
+    /// Fly to saved view N (1..=5).
+    Go(u8),
+    /// Save the current view as view N (1..=5).
+    Save(u8),
+}
+
 /// What the media keys do to the active MPRIS player.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -237,6 +260,12 @@ pub enum Request {
         #[serde(default)]
         op: PanelOp,
     },
+    /// Quick settings with its Bluetooth section expanded (every device, the earbuds' case,
+    /// the 24 h battery history): a right click on the status bar's battery flip slot.
+    Bluetooth {
+        #[serde(default)]
+        op: PanelOp,
+    },
     /// Calendar popup (anchored to the clock).
     Calendar {
         #[serde(default)]
@@ -275,6 +304,17 @@ pub enum Request {
     Screenshot(ScreenshotRequest),
     /// Stop (or toggle) the running screen recording (`ashd record stop|toggle`).
     Record(RecordOp),
+    /// Overview: every output, workspace and window; Tab switches to the canvas map
+    /// (`ashd overview [--map|--find] [--open|--close]`). A toggle while the overview is open
+    /// on another page switches the page.
+    Overview {
+        #[serde(default)]
+        op: PanelOp,
+        #[serde(default)]
+        page: OverviewPage,
+    },
+    /// Fly to / save a saved view of the focused canvas (`ashd canvas-view <1-5> [--save]`).
+    CanvasView(CanvasViewOp),
 }
 
 /// What the screenshot overlay captures.
@@ -325,6 +365,7 @@ impl Request {
             Self::Clipboard { .. } => "clipboard",
             Self::Notifications { .. } => "notifications",
             Self::QuickSettings { .. } => "quick-settings",
+            Self::Bluetooth { .. } => "bluetooth",
             Self::Calendar { .. } => "calendar",
             Self::Session { .. } => "session",
             Self::Cheatsheet { .. } => "cheatsheet",
@@ -338,6 +379,8 @@ impl Request {
             Self::MediaControl(_) => "media-control",
             Self::Screenshot(_) => "screenshot",
             Self::Record(_) => "record",
+            Self::Overview { .. } => "overview",
+            Self::CanvasView(_) => "canvas-view",
         }
     }
 }
@@ -441,6 +484,11 @@ mod tests {
             ),
             (Request::Record(RecordOp::Stop), r#"{"record":"stop"}"#),
             (Request::Record(RecordOp::Toggle), r#"{"record":"toggle"}"#),
+            (
+                Request::Overview { op: PanelOp::Toggle, page: OverviewPage::Map },
+                r#"{"overview":{"op":"toggle","page":"map"}}"#,
+            ),
+            (Request::CanvasView(CanvasViewOp::Save(2)), r#"{"canvas-view":{"save":2}}"#),
         ];
         for (req, json) in cases {
             assert_eq!(serde_json::to_string(&req).unwrap(), json);

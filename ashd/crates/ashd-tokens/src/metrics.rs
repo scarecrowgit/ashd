@@ -24,7 +24,7 @@ pub const RAIL_BUTTON_GAP: f32 = 6.0;
 pub const RAIL_FLYOUT_W: f32 = 268.0;
 
 /// Bottom bar height (Ash `bar` dock). Anchored left|right|bottom, exclusive zone = height.
-pub const BAR_H: f32 = 46.0;
+pub const BAR_H: f32 = 52.0;
 /// Status bar block at the bottom-left (clock, meters, network, volume, battery, layout, bell).
 pub const STATUS_W: f32 = 560.0;
 /// Dock centre x (desk-05: `left 822px; transform: translateX(-50%)`), from the left edge.

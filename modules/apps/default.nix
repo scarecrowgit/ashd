@@ -8,6 +8,7 @@
     ./flclashx.nix
     ./claude-desktop.nix
     ./browsers.nix
+    ./meetrec.nix
     ./neovim
   ];
 }

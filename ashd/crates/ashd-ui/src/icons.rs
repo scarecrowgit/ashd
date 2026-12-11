@@ -1,13 +1,31 @@
 //! Stroke icons (24 grid, 1.6 stroke, round caps) from `ashd/assets/icons/*.svg`
-//! (fm's set + the glyphs of docs/design/pages/sys-07-icons.html).
+//! (fm's set + the glyphs of docs/design/pages/sys-07-icons.html, and the app glyphs of the
+//! dock: `App*`, mapped to app ids by `ashd_shell_core::apps::dock_glyph`. Kitty, mail and the
+//! media player are det-15-app-icons.html's; Zen, Obsidian, Discord, Spotify, Claude, AyuGram
+//! (Telegram) and the task monitor are marks from the user's `rice-icons` pack, which
+//! supersede the det-15 functional glyphs for those apps).
 //! Tinted with the element's text colour: `icon(Icon::Wifi, 16.).text_color(t.fg)`.
+//!
+//! Drawn by [`IconElement`]: the glyph is grid-fitted to the device pixel size it is painted
+//! at (`hint.rs`: strokes centred on whole pixels, filled edges on pixel edges, at least one
+//! device pixel wide), cached per (icon, device size), and handed to GPUI's monochrome
+//! sprite path (`Window::paint_svg`) on a device-pixel-aligned box. The mask is tinted at
+//! draw time, so theme switches never re-rasterise; a new scale factor is a new device size.
 //!
 //! Adding an icon (additive edit, list it in your report): drop `name.svg` into
 //! `ashd/assets/icons/` (stroke `#000`, it is recoloured) and add a line below.
 
-use std::path::Path;
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, LazyLock, Mutex},
+};
 
-use gpui::{AnyElement, App, Animation, AnimationExt as _, ObjectFit, Svg, Transformation, percentage, prelude::*, px, svg, img};
+use gpui::{
+    AnyElement, App, Animation, AnimationExt as _, Bounds, Element, ElementId, GlobalElementId, Hitbox,
+    InspectorElementId, InteractiveElement, Interactivity, IntoElement, LayoutId, Pixels, Radians, SharedString,
+    StyleRefinement, Styled, StyledImage as _, TransformationMatrix, Window, percentage, point, px, size,
+};
 
 use crate::theme::theme;
 
@@ -52,6 +70,8 @@ icons! {
     // notifications / audio
     Bell => "bell", BellOff => "bell_off", Mic => "mic", MicOff => "mic_off", Volume0 => "vol_0",
     Volume1 => "vol_1", VolumeMute => "vol_mute", Headphones => "headphones",
+    // Bluetooth devices and the charging bolt of the device battery glyph
+    Earbuds => "earbuds", Mouse => "mouse", Gamepad => "gamepad", Phone => "phone", Bolt => "bolt",
     // hardware / system
     Sun => "sun", Keyboard => "keyboard", User => "user", Cpu => "cpu", Memory => "memory",
     Monitor => "monitor", Camera => "camera", Record => "record", Crop => "crop",
@@ -67,6 +87,11 @@ icons! {
     ArrowRight => "arrow_right", External => "external", Spinner => "spinner", Star => "star", CheckBold => "check_bold",
     // quick settings (theme row)
     Contrast => "contrast",
+    // app glyphs: det-15 functional ones (kitty, mail, player) and the `rice-icons` logo marks
+    // (zen, obsidian, discord, spotify, claude, ayugram/telegram, task monitor); the dock draws them
+    AppKitty => "app_kitty", AppZen => "app_zen", AppObsidian => "app_obsidian", AppMail => "app_mail",
+    AppDiscord => "app_discord", AppSpotify => "app_spotify", AppClaude => "app_claude",
+    AppAyugram => "app_ayugram", AppPlayer => "app_player", AppTaskMonitor => "app_task_monitor",
 }
 
 impl Icon {
@@ -113,8 +138,9 @@ impl Icon {
 }
 
 /// An icon element of `size` px. Colour it with `.text_color(..)`; it does not inherit.
-pub fn icon(icon: Icon, size: f32) -> Svg {
-    svg().path(icon.path()).size(px(size)).flex_none()
+#[track_caller]
+pub fn icon(icon: Icon, size: f32) -> IconElement {
+    IconElement { icon, interactivity: Interactivity::new(), rotation: None }.size(px(size)).flex_none()
 }
 
 /// A spinning [`Icon::Spinner`] (one turn per second, linear). Under reduced motion it
@@ -123,23 +149,143 @@ pub fn spinner(id: impl Into<gpui::ElementId>, size: f32, color: gpui::Hsla) -> 
     icon(Icon::Spinner, size).text_color(color).with_animation(
         id,
         Animation::new(std::time::Duration::from_millis(900)).repeat(),
-        |svg, t| svg.with_transformation(Transformation::rotate(percentage(t))),
+        |el, t| el.with_rotation(percentage(t)),
     )
 }
 
+/// A stroke glyph drawn grid-fitted to the device pixels it lands on (see the module docs).
+/// Built by [`icon`]; styled like any element (`text_color` is the tint).
+pub struct IconElement {
+    icon: Icon,
+    interactivity: Interactivity,
+    rotation: Option<Radians>,
+}
+
+impl IconElement {
+    /// Rotate the drawing about its centre (layout and hit box are unchanged).
+    pub fn with_rotation(mut self, angle: impl Into<Radians>) -> Self {
+        self.rotation = Some(angle.into());
+        self
+    }
+}
+
+/// `(atlas key, hinted SVG)` of `icon` for an `n`×`n` device pixel box, built once.
+fn hinted(icon: Icon, n: u32) -> Option<(SharedString, Arc<[u8]>)> {
+    type Cache = HashMap<(Icon, u32), Option<(SharedString, Arc<[u8]>)>>;
+    static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache
+        .entry((icon, n))
+        .or_insert_with(|| {
+            let src = crate::Assets::get(icon.path())?.data;
+            let src = std::str::from_utf8(&src).ok()?;
+            // a glyph outside the hinter's subset is drawn as it is, scaled
+            let svg = crate::hint::hint(src, n).unwrap_or_else(|| src.to_string());
+            Some((SharedString::from(format!("{}#{n}", icon.path())), Arc::from(svg.into_bytes())))
+        })
+        .clone()
+}
+
+/// GPUI's device-pixel rounding (`round_half_toward_zero`), so the box we fit to is the one
+/// `paint_svg` rasterises.
+fn device_round(v: f32) -> f32 {
+    (v.abs() - 0.5).ceil().copysign(v)
+}
+
+impl Element for IconElement {
+    type RequestLayoutState = ();
+    type PrepaintState = Option<Hitbox>;
+
+    fn id(&self) -> Option<ElementId> {
+        self.interactivity.element_id.clone()
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        self.interactivity.source_location()
+    }
+
+    fn request_layout(
+        &mut self,
+        global_id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        let layout_id = self.interactivity.request_layout(global_id, inspector_id, window, cx, |style, window, cx| {
+            window.request_layout(style, None, cx)
+        });
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        global_id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Hitbox> {
+        self.interactivity.prepaint(global_id, inspector_id, bounds, bounds.size, window, cx, |_, _, hitbox, _, _| hitbox)
+    }
+
+    fn paint(
+        &mut self,
+        global_id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        hitbox: &mut Option<Hitbox>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let (glyph, rotation) = (self.icon, self.rotation);
+        self.interactivity.paint(global_id, inspector_id, bounds, hitbox.as_ref(), window, cx, |style, window, cx| {
+            let Some(color) = style.text.color else { return };
+            // the square device-pixel box the glyph is fitted to, centred in the layout box
+            let sf = window.scale_factor();
+            let (l, r) = (device_round(f32::from(bounds.left()) * sf), device_round(f32::from(bounds.right()) * sf));
+            let (t, b) = (device_round(f32::from(bounds.top()) * sf), device_round(f32::from(bounds.bottom()) * sf));
+            let n = (r - l).min(b - t);
+            if n < 1.0 {
+                return;
+            }
+            let x = l + ((r - l - n) / 2.0).floor();
+            let y = t + ((b - t - n) / 2.0).floor();
+            let Some((key, data)) = hinted(glyph, n as u32) else { return };
+            let device = Bounds::new(point(px(x / sf), px(y / sf)), size(px(n / sf), px(n / sf)));
+            let transformation = rotation
+                .map(|angle| {
+                    let c = device.center().scale(sf);
+                    TransformationMatrix::unit().translate(c).rotate(angle).translate(point(-c.x, -c.y))
+                })
+                .unwrap_or_default();
+            let _ = window.paint_svg(device, key, Some(&data), transformation, color, cx);
+        })
+    }
+}
+
+impl Styled for IconElement {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.interactivity.base_style
+    }
+}
+
+impl InteractiveElement for IconElement {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        &mut self.interactivity
+    }
+}
+
 /// An application icon from a file (PNG, SVG, … — e.g. a path out of the freedesktop icon
-/// theme) at `size` px, aspect preserved. `None`, an unreadable file or a decode error
-/// falls back to the generic [`Icon::App`] glyph in `fg-muted`.
+/// theme) at `size` px, aspect preserved, rasterised for the device pixels it is drawn at
+/// ([`crate::theme_icon`]). `None`, an unreadable file or a decode error falls back to the
+/// generic [`Icon::App`] glyph in `fg-muted`.
 pub fn app_icon(path: Option<&Path>, size: f32, cx: &App) -> AnyElement {
     let color = theme(cx).fg_muted;
     let fallback = move || icon(Icon::App, size).text_color(color).into_any_element();
     match path {
-        Some(path) => img(path.to_path_buf())
-            .size(px(size))
-            .flex_none()
-            .object_fit(ObjectFit::Contain)
-            .with_fallback(fallback)
-            .into_any_element(),
+        Some(path) => crate::theme_icon(path, size).with_fallback(fallback).into_any_element(),
         None => fallback(),
     }
 }
@@ -176,6 +322,67 @@ mod tests {
         assert_eq!(seen, used.len());
         let unique: std::collections::HashSet<_> = Icon::ALL.iter().collect();
         assert_eq!(unique.len(), Icon::ALL.len());
+    }
+
+    /// Dev aid, not a check: `ASHD_ICON_SHEET=<dir> cargo test -p ashd-ui --lib icon_sheet --
+    /// --ignored` writes `<dir>/<icon>.pgm` rows (unhinted | hinted at 13 … 22 px and 38 px), the
+    /// alpha mask exactly as GPUI derives it (rasterised at 2× and averaged 2:1).
+    #[test]
+    #[ignore]
+    fn icon_sheet() {
+        let Some(dir) = std::env::var_os("ASHD_ICON_SHEET") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let r = gpui::SvgRenderer::new(Arc::new(crate::Assets));
+        let mask = |svg: &[u8], n: u32| -> Vec<u8> {
+            let tree = r.parse_svg(svg).unwrap();
+            let d = gpui::DevicePixels(2 * n as i32);
+            let img = r.render_parsed(&tree, gpui::SvgSize::Size(size(d, d))).unwrap();
+            let px = img.as_bytes(0).unwrap();
+            let w = 2 * n as usize;
+            (0..n as usize * n as usize)
+                .map(|i| {
+                    let (x, y) = (i % n as usize * 2, i / n as usize * 2);
+                    let a = |x: usize, y: usize| px[(y * w + x) * 4 + 3] as u32;
+                    ((a(x, y) + a(x + 1, y) + a(x, y + 1) + a(x + 1, y + 1) + 2) / 4) as u8
+                })
+                .collect()
+        };
+        let sizes = [13u32, 14, 15, 16, 18, 19, 20, 22, 38];
+        let (w, h) = (sizes.iter().map(|n| n + 2).sum::<u32>() as usize, 2 * (38 + 2) as usize);
+        // `ASHD_ICON_SHEET_SRC=<dir>`: the SVGs of that directory instead of the assets
+        let sources: Vec<(String, Vec<u8>)> = match std::env::var_os("ASHD_ICON_SHEET_SRC") {
+            Some(src) => std::fs::read_dir(src)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == "svg"))
+                .map(|e| (e.path().file_stem().unwrap().to_string_lossy().into_owned(), std::fs::read(e.path()).unwrap()))
+                .collect(),
+            None => Icon::ALL
+                .iter()
+                .map(|ic| {
+                    let name = ic.path().trim_start_matches("icons/").trim_end_matches(".svg").to_string();
+                    (name, crate::Assets::get(ic.path()).unwrap().data.into_owned())
+                })
+                .collect(),
+        };
+        for (name, src) in sources {
+            let mut sheet = vec![0u8; w * h];
+            let mut x0 = 0;
+            for &n in &sizes {
+                let hinted = crate::hint::hint(std::str::from_utf8(&src).unwrap(), n).unwrap();
+                for (row, m) in [mask(&src, n), mask(hinted.as_bytes(), n)].iter().enumerate() {
+                    for (i, v) in m.iter().enumerate() {
+                        let (x, y) = (x0 + 1 + i % n as usize, row * 40 + 1 + i / n as usize);
+                        sheet[y * w + x] = *v;
+                    }
+                }
+                x0 += n as usize + 2;
+            }
+            let mut out = format!("P5\n{w} {h}\n255\n").into_bytes();
+            out.extend_from_slice(&sheet);
+            std::fs::write(dir.join(format!("{name}.pgm")), out).unwrap();
+        }
     }
 
     #[test]

@@ -7,9 +7,9 @@
 //! $XDG_STATE_HOME/ashd/generated/kitty.conf     render::Target::Kitty
 //! $XDG_STATE_HOME/ashd/generated/starship-palette.toml
 //! $XDG_STATE_HOME/ashd/generated/starship.toml  base config (`/etc/ashd/starship-base.toml`) + palette
-//! $XDG_STATE_HOME/ashd/generated/nvim.lua
+//! $XDG_STATE_HOME/ashd/generated/nvim.lua      palettes of all five themes + `current` (data only)
 //! $XDG_STATE_HOME/ashd/generated/gtk.css
-//! $XDG_STATE_HOME/ashd/generated/niri.kdl
+//! $XDG_STATE_HOME/ashd/generated/niri.kdl       (+ `cursor { xcursor-theme "ashd-<theme>" }` when /etc/ashd/cursor says `follow`)
 //! ```
 //! The theme is resolved as: state `theme` file, then `/etc/ashd/theme` (NixOS; `$ASHD_ETC_DIR`
 //! overrides `/etc/ashd`), then Ash.
@@ -55,6 +55,24 @@ pub fn etc_dir() -> PathBuf {
 /// System-wide default theme written by the NixOS config (`<etc>/theme`).
 pub fn system_theme_file() -> PathBuf {
     etc_dir().join("theme")
+}
+
+/// `<etc>/cursor`, written by the NixOS config: `follow` when the cursor theme follows the
+/// colour theme (`ashd.cursor.name = null`), else the explicitly configured cursor theme name.
+/// Without the file (no NixOS config) nothing about the cursor is touched.
+pub fn cursor_file() -> PathBuf {
+    etc_dir().join("cursor")
+}
+
+/// Whether `ashd theme set` also switches the cursor theme (`ashd-<theme>`): `<etc>/cursor`
+/// says `follow`.
+pub fn cursor_follows_theme() -> bool {
+    cursor_follows_theme_in(&etc_dir())
+}
+
+/// [`cursor_follows_theme`] with an explicit `etc` directory.
+pub fn cursor_follows_theme_in(etc: &Path) -> bool {
+    fs::read_to_string(etc.join("cursor")).is_ok_and(|s| s.trim() == "follow")
 }
 
 /// The NixOS starship config without a palette (`<etc>/starship-base.toml`).
@@ -123,6 +141,7 @@ pub fn apply_selected(name: ThemeName, targets: &[Target]) -> io::Result<Vec<Pat
 pub fn apply_selected_to_in(name: ThemeName, dir: &Path, etc: &Path, targets: &[Target]) -> io::Result<Vec<PathBuf>> {
     let tokens = TokenSet::builtin().get(name);
     let base = fs::read_to_string(etc.join("starship-base.toml")).ok();
+    let follow_cursor = cursor_follows_theme_in(etc);
     let mut unique: Vec<Target> = Vec::with_capacity(targets.len());
     for t in targets {
         if !unique.contains(t) {
@@ -135,6 +154,9 @@ pub fn apply_selected_to_in(name: ThemeName, dir: &Path, etc: &Path, targets: &[
             let path = dir.join(target.file_name());
             let text = match target {
                 Target::StarshipConfig => crate::render::starship_full(tokens, base.as_deref()),
+                Target::Niri if follow_cursor => {
+                    format!("{}{}", crate::render::niri_kdl(tokens), crate::render::niri_cursor_kdl(name))
+                }
                 other => other.render(tokens),
             };
             write_atomic(&path, text.as_bytes())?;
@@ -193,6 +215,28 @@ mod tests {
         let fresh = out.path().join("nested").join("generated");
         apply_selected_to_in(ThemeName::Ink, &fresh, etc.path(), &[Target::Kitty]).unwrap();
         assert!(fresh.join("kitty.conf").exists() && !fresh.join("nvim.lua").exists());
+    }
+
+    #[test]
+    fn niri_fragment_carries_the_cursor_theme_only_when_it_follows() {
+        let (out, etc) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let niri = || fs::read_to_string(out.path().join("niri.kdl")).unwrap();
+        // no /etc/ashd/cursor (no NixOS config): the cursor is none of our business
+        apply_selected_to_in(ThemeName::Ink, out.path(), etc.path(), &[Target::Niri]).unwrap();
+        assert!(!niri().contains("xcursor-theme"));
+        // an explicit name: the static config's cursor block stays
+        fs::write(etc.path().join("cursor"), "Bibata-Modern-Ice\n").unwrap();
+        apply_selected_to_in(ThemeName::Ink, out.path(), etc.path(), &[Target::Niri]).unwrap();
+        assert!(!niri().contains("xcursor-theme"));
+        // follow: one theme name per colour theme, nothing but the name
+        fs::write(etc.path().join("cursor"), "follow\n").unwrap();
+        for name in ThemeName::ALL {
+            apply_selected_to_in(name, out.path(), etc.path(), &[Target::Niri]).unwrap();
+            let text = niri();
+            assert!(text.ends_with(&format!("\ncursor {{\n    xcursor-theme \"ashd-{name}\"\n}}\n")), "{name}");
+            assert_eq!(text.matches("xcursor-theme").count(), 1);
+            assert!(!text.contains("xcursor-size"), "size stays with the static config");
+        }
     }
 
     #[test]

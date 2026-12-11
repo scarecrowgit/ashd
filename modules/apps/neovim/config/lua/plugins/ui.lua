@@ -76,12 +76,11 @@ return {
     "nvim-lualine/lualine.nvim",
     lazy = false, -- Load immediately
     opts = function()
-      -- Ash lualine theme (lua/ashd/lualine.lua)
-      local theme = require("ashd.lualine")
-
       return {
         options = {
-          theme = theme,
+          -- lua/lualine/themes/ashd.lua: mode colours normal accent, insert green,
+          -- visual magenta, replace red, command blue
+          theme = "ashd",
           globalstatus = true,
           component_separators = { left = "", right = "" },
           section_separators = { left = "", right = "" },
@@ -93,10 +92,10 @@ return {
             {
               "diagnostics",
               symbols = {
-                error = " ",
-                warn = " ",
-                hint = " ",
-                info = " ",
+                error = "■ ",
+                warn = "▲ ",
+                hint = "● ",
+                info = "● ",
               },
             },
             { "filetype", icon_only = true, separator = "", padding = { left = 1, right = 0 } },
@@ -122,8 +121,8 @@ return {
             { "encoding" },
             { "fileformat" },
           },
-          lualine_y = { "progress" },
-          lualine_z = { "location" },
+          lualine_y = { "location" },
+          lualine_z = { "progress" },
         },
         extensions = { "neo-tree", "lazy" },
       }

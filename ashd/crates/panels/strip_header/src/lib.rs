@@ -8,8 +8,10 @@
 //!   column as wide as the working area is [`MAP_FULL`] px), 3px apart; the focused column
 //!   is accent-filled; a column with several windows is drawn as stacked segments. Click
 //!   focuses the column's first window (`focus-window`).
-//! - Viewport marker: a 1px `fg` frame over the map spanning what the output shows right
-//!   now, driven by the live `StripViewChanged` events (no spring: it follows them).
+//! - Viewport marker: a 1px `fg` frame over the map spanning what the *working area* shows
+//!   right now, driven by the live `StripViewChanged` events (no spring: it follows them).
+//!   The geometry is [`viewport_to_map`]; the frame never leaves the map's own box
+//!   ([`FRAME_PAD`] around the bars, [`MARKER_OUT`] above and below them).
 //! - Readout: focused column index / count and its width as % of the working area.
 //! - `‹` `›`: `focus-column-left/right` (on this display's workspace).
 //!
@@ -52,8 +54,17 @@ const BAR_MIN: f32 = 6.0;
 const MAP_MAX_SHARE: f32 = 0.4;
 /// Prev/next buttons (desk-05 `24×24`).
 const BUTTON: f32 = 24.0;
-/// The viewport marker sticks out of the bars by this much (top and bottom).
+/// Clear room between the bars and the inside of the viewport frame, top and bottom (and, with
+/// a view edge one layout gap outside a column, left and right: see [`FRAME_PAD`]).
 const MARKER_OUT: f32 = 2.0;
+/// The frame's line.
+const FRAME_LINE: f32 = 1.0;
+/// Room the map reserves left and right of the bars for the frame: [`MARKER_OUT`] of clear
+/// space plus the line, which is the gap between two bars. A view edge sits one layout gap
+/// outside the first / last column when that column is fully visible, and a layout gap maps
+/// to one [`BAR_GAP`] everywhere, so the frame of a fully visible first or last column ends
+/// exactly [`FRAME_PAD`] outside the bar, and is never drawn further out.
+pub const FRAME_PAD: f32 = MARKER_OUT + FRAME_LINE;
 /// What niri's top strut must reserve for this header in the attached layout: its top inset
 /// and height plus the focus ring's reach ([`metrics::STRIP_HEADER_STRUT`]). The mockup stops
 /// 8 px under the row (desk-05: strip at `top 42`), which leaves 3 px between the key chips and
@@ -105,14 +116,43 @@ pub fn bar_widths(columns: &[HeaderColumn], working_w: f64, max_total: f32) -> V
     w
 }
 
+/// The strip as the map draws it: the columns' strip x and widths, their bars on the map,
+/// and the layout gap niri keeps between columns and between the end columns and the edges of
+/// the working area.
+#[derive(Clone, Copy, Debug)]
+pub struct MapGeometry<'a> {
+    pub lefts: &'a [f64],
+    pub widths: &'a [f64],
+    pub bars: &'a [f32],
+    pub edge_gap: f64,
+}
+
+impl MapGeometry<'_> {
+    fn len(&self) -> usize {
+        self.lefts.len().min(self.widths.len()).min(self.bars.len())
+    }
+
+    /// Width of the bars with their gaps.
+    pub fn width(&self) -> f32 {
+        let n = self.len();
+        self.bars[..n].iter().sum::<f32>() + BAR_GAP * n.saturating_sub(1) as f32
+    }
+}
+
 /// Map a strip x (logical px, strip coordinates) onto the column map, piecewise linear:
-/// inside a column proportionally to its bar, across a gap proportionally to the 3px gap,
-/// beyond the ends at the end column's scale.
-pub fn strip_to_map(x: f64, lefts: &[f64], widths: &[f64], bars: &[f32]) -> f32 {
-    let n = lefts.len().min(widths.len()).min(bars.len());
+/// inside a column proportionally to its bar, across a gap between two columns proportionally
+/// to the [`BAR_GAP`], and beyond the ends as if a further gap (`edge_gap`) followed: niri
+/// keeps one layout gap between the first / last column and the working area's edge, so a
+/// view edge there maps like any other gap, to [`BAR_GAP`] outside the bar. (At the column's
+/// own scale the same 12 px would be a fraction of a pixel, and a frame around a fully visible
+/// column would sit asymmetrically: tight at the end, a whole gap wide where the next column
+/// begins.) Past `edge_gap` the same scale goes on.
+pub fn strip_to_map(x: f64, geo: &MapGeometry) -> f32 {
+    let n = geo.len();
     if n == 0 {
         return 0.0;
     }
+    let (lefts, widths, bars) = (geo.lefts, geo.widths, geo.bars);
     let mut bar_left = Vec::with_capacity(n);
     let mut acc = 0.0f32;
     for b in &bars[..n] {
@@ -120,8 +160,10 @@ pub fn strip_to_map(x: f64, lefts: &[f64], widths: &[f64], bars: &[f32]) -> f32 
         acc += b + BAR_GAP;
     }
     let scale = |i: usize| if widths[i] > 0.0 { bars[i] as f64 / widths[i] } else { 0.0 };
+    // map px per strip px beyond the ends
+    let edge = |i: usize| if geo.edge_gap > 0.0 { f64::from(BAR_GAP) / geo.edge_gap } else { scale(i) };
     if x < lefts[0] {
-        return bar_left[0] + ((x - lefts[0]) * scale(0)) as f32;
+        return bar_left[0] + ((x - lefts[0]) * edge(0)) as f32;
     }
     for i in 0..n {
         let (l, r) = (lefts[i], lefts[i] + widths[i]);
@@ -135,7 +177,21 @@ pub fn strip_to_map(x: f64, lefts: &[f64], widths: &[f64], bars: &[f32]) -> f32 
         }
     }
     let last = n - 1;
-    bar_left[last] + bars[last] + ((x - lefts[last] - widths[last]) * scale(last)) as f32
+    bar_left[last] + bars[last] + ((x - lefts[last] - widths[last]) * edge(last)) as f32
+}
+
+/// The viewport frame on the map: the strip interval `[view_left, view_left + view_w]` the
+/// working area shows, as the frame's outer edges `(left, right)` in map px (bars start at 0).
+/// A fully visible column lies inside with the same room on both sides, a partly visible
+/// one is cut at the matching share of its bar, and the frame never leaves
+/// `[-FRAME_PAD, width + FRAME_PAD]` (a view scrolled past an end, or wider than the strip).
+pub fn viewport_to_map(view_left: f64, view_w: f64, geo: &MapGeometry) -> (f32, f32) {
+    let (lo, hi) = (-FRAME_PAD, geo.width() + FRAME_PAD);
+    let a = strip_to_map(view_left, geo).clamp(lo, hi);
+    let b = strip_to_map(view_left + view_w, geo).clamp(a, hi);
+    // never thinner than its two lines, and still inside the box
+    let b = b.max(a + 2.0 * FRAME_LINE);
+    if b > hi { (hi - 2.0 * FRAME_LINE, hi) } else { (a, b) }
 }
 
 pub struct StripHeaderPanel {
@@ -273,14 +329,14 @@ impl Render for StripHeaderPanel {
         let working_w = live.as_ref().map(|l| l.working_area_width).filter(|w| *w > 1.0).unwrap_or(m.area_width);
         let max_map = f32::from(d.area.size.width) * MAP_MAX_SHARE;
         let bars = bar_widths(&m.columns, working_w, max_map);
-        let map_w: f32 = bars.iter().sum::<f32>() + BAR_GAP * bars.len().saturating_sub(1) as f32;
         let bar_radius = t.radius_control.min(px(2.));
 
         let n = m.columns.len();
         let focused_pos = m.columns.iter().position(|c| c.focused);
         let readout = match focused_pos {
             Some(i) => {
-                let pct = (m.columns[i].width / working_w * 100.0).round() as i64;
+                let gap = f64::from(ashd_tokens::render::niri_gaps(ashd_tokens::tokens(ashd_ui::current_theme_name(cx))));
+                let pct = ashd_niri::strip::width_percent(m.columns[i].width, working_w, gap);
                 format!("col {}/{n} · {pct}%", i + 1)
             }
             None => format!("{n} cols"),
@@ -322,29 +378,34 @@ impl Render for StripHeaderPanel {
             })
         });
 
-        // Viewport marker over the map.
+        // Viewport marker over the map: what the working area shows. `view_offset` is in
+        // workspace view coordinates, whose x = 0 is the output's left edge (the rail sits in
+        // front of it): the working area starts `area.origin.x` further right.
+        let edge_gap = f64::from(ashd_tokens::render::niri_gaps(ashd_tokens::tokens(ashd_ui::current_theme_name(cx))));
+        let widths: Vec<f64> = m.columns.iter().map(|c| c.width).collect();
+        let geo = MapGeometry { lefts: live.as_ref().map_or(&[], |l| &l.column_xs), widths: &widths, bars: &bars, edge_gap };
         let marker = live.as_ref().filter(|l| l.column_xs.len() == m.columns.len()).map(|l| {
-            let widths: Vec<f64> = m.columns.iter().map(|c| c.width).collect();
-            let a = strip_to_map(l.view_offset, &l.column_xs, &widths, &bars).max(-MARKER_OUT);
-            let b = strip_to_map(l.view_offset + working_w, &l.column_xs, &widths, &bars).min(map_w + MARKER_OUT);
+            let view_left = l.view_offset + f64::from(f32::from(d.area.origin.x));
+            let (a, b) = viewport_to_map(view_left, working_w, &geo);
             div()
                 .absolute()
-                .left(px(a - 1.0))
-                .top(px(-MARKER_OUT - 1.0))
-                .w(px((b - a + 2.0).max(2.0)))
-                .h(px(BAR_H + 2.0 * MARKER_OUT + 2.0))
+                .left(px(FRAME_PAD + a))
+                .top(px((HEADER_H - BAR_H) / 2.0 - MARKER_OUT - FRAME_LINE))
+                .w(px(b - a))
+                .h(px(BAR_H + 2.0 * (MARKER_OUT + FRAME_LINE)))
                 .border_1()
                 .border_color(t.fg)
                 .rounded(bar_radius)
         });
+        // The bars sit FRAME_PAD in from the box's ends, so the frame never leaves the box.
         let map = div()
             .relative()
             .flex()
             .items_center()
-            .gap(px(BAR_GAP))
+            .px(px(FRAME_PAD))
             .h(px(HEADER_H))
-            .children(bar_els)
-            .children(marker.map(|mk| div().absolute().left_0().top(px((HEADER_H - BAR_H) / 2.0)).child(mk)));
+            .child(div().flex().items_center().gap(px(BAR_GAP)).children(bar_els))
+            .children(marker);
 
         let prev = common::track_hover(
             common::square_button("strip-header-prev", Icon::ChevronLeft, BUTTON, self.hover.is("prev"), &t),
@@ -415,22 +476,141 @@ mod tests {
         assert!((total - 400.0).abs() < 1.0, "{total}");
     }
 
+    /// 1920 px output, rail 64, layout gap 12: the working area is 1856 wide and starts at 64.
+    const AREA_LEFT: f64 = 64.0;
+    const WORKING_W: f64 = 1856.0;
+    const GAP: f64 = 12.0;
+
+    /// A strip of columns `widths` wide with the layout gap between them, their bars scaled
+    /// like the panel does, and the frame for a view scrolled to `view_offset` (workspace view
+    /// coordinates, as niri reports them). Returns (bars' left edges, bars, frame).
+    fn frame_for(widths: &[f64], view_offset: f64) -> (Vec<f32>, Vec<f32>, (f32, f32)) {
+        let mut lefts = Vec::new();
+        let mut x = 0.0;
+        for w in widths {
+            lefts.push(x);
+            x += w + GAP;
+        }
+        let cols: Vec<_> = widths.iter().enumerate().map(|(i, w)| col(i + 1, *w, false)).collect();
+        let bars = bar_widths(&cols, WORKING_W, 10_000.0);
+        let geo = MapGeometry { lefts: &lefts, widths, bars: &bars, edge_gap: GAP };
+        let frame = viewport_to_map(view_offset + AREA_LEFT, WORKING_W, &geo);
+        let mut bar_lefts = Vec::new();
+        let mut acc = 0.0;
+        for b in &bars {
+            bar_lefts.push(acc);
+            acc += b + BAR_GAP;
+        }
+        (bar_lefts, bars, frame)
+    }
+
+    fn assert_close(a: f32, b: f32, what: &str) {
+        assert!((a - b).abs() < 0.01, "{what}: {a} vs {b}");
+    }
+
     #[test]
     fn strip_coordinates_map_piecewise() {
         let lefts = [0.0, 454.0, 1090.0];
         let widths = [442.0, 624.0, 927.0];
         let bars = [31.0, 44.0, 66.0];
-        assert_eq!(strip_to_map(0.0, &lefts, &widths, &bars), 0.0);
-        assert!((strip_to_map(442.0, &lefts, &widths, &bars) - 31.0).abs() < 1e-3);
-        // Middle of the gap between columns 1 and 2 → middle of the 3px gap.
-        assert!((strip_to_map(448.0, &lefts, &widths, &bars) - 32.5).abs() < 1e-3);
-        assert!((strip_to_map(454.0, &lefts, &widths, &bars) - 34.0).abs() < 1e-3);
-        // End of the last column, and beyond it at the last column's scale.
+        let geo = MapGeometry { lefts: &lefts, widths: &widths, bars: &bars, edge_gap: 12.0 };
+        assert_eq!(strip_to_map(0.0, &geo), 0.0);
+        assert_close(strip_to_map(442.0, &geo), 31.0, "end of column 1");
+        // Middle of the gap between columns 1 and 2 -> middle of the 3px gap.
+        assert_close(strip_to_map(448.0, &geo), 32.5, "mid gap");
+        assert_close(strip_to_map(454.0, &geo), 34.0, "start of column 2");
+        // End of the last column, and one layout gap beyond each end -> one bar gap.
         let end = 31.0 + 3.0 + 44.0 + 3.0 + 66.0;
-        assert!((strip_to_map(2017.0, &lefts, &widths, &bars) - end).abs() < 1e-3);
-        assert!(strip_to_map(2500.0, &lefts, &widths, &bars) > end);
-        assert!(strip_to_map(-100.0, &lefts, &widths, &bars) < 0.0);
-        assert_eq!(strip_to_map(5.0, &[], &[], &[]), 0.0);
+        assert_close(strip_to_map(2017.0, &geo), end, "end of the strip");
+        assert_close(strip_to_map(2029.0, &geo), end + BAR_GAP, "one gap past the end");
+        assert_close(strip_to_map(-12.0, &geo), -BAR_GAP, "one gap before the start");
+        assert_close(geo.width(), end, "width");
+        assert_eq!(strip_to_map(5.0, &MapGeometry { lefts: &[], widths: &[], bars: &[], edge_gap: 12.0 }), 0.0);
+        // Without a known gap the end column's own scale goes on.
+        let flat = MapGeometry { edge_gap: 0.0, ..geo };
+        assert_close(strip_to_map(-100.0, &flat), -100.0 * 31.0 / 442.0, "end column scale");
+    }
+
+    #[test]
+    fn one_full_width_column_is_framed_with_equal_room() {
+        // the column is the working area less one gap each side; niri scrolls it to -(64 + 12)
+        let w = [WORKING_W - 2.0 * GAP];
+        let (_, bars, (a, b)) = frame_for(&w, -(AREA_LEFT + GAP));
+        assert_close(bars[0], 1832.0 / 1856.0 * MAP_FULL, "bar");
+        assert_close(a, -FRAME_PAD, "left");
+        assert_close(b, bars[0] + FRAME_PAD, "right");
+        assert_close(0.0 - a, b - bars[0], "same room left and right");
+    }
+
+    #[test]
+    fn first_column_focused_with_neighbours_beyond_the_edge() {
+        // the user's screen: 4 columns, the first one fills the working area, the second
+        // begins exactly where the view ends
+        let w = [1832.0, 898.0, 898.0, 898.0];
+        let (lefts, bars, (a, b)) = frame_for(&w, -(AREA_LEFT + GAP));
+        assert_close(a, -FRAME_PAD, "left");
+        assert_close(b, bars[0] + FRAME_PAD, "right");
+        assert_close(0.0 - a, b - bars[0], "same room left and right");
+        // the frame ends where the next bar begins, it does not run into it
+        assert!(b <= lefts[1] + 0.001, "{b} vs {}", lefts[1]);
+    }
+
+    #[test]
+    fn last_column_focused_is_framed_symmetrically() {
+        // a full-width last column, niri scrolls it to the right edge of the working area (one gap in)
+        let w = [900.0, 900.0, 900.0, 1832.0];
+        let strip_end = w.iter().sum::<f64>() + 3.0 * GAP;
+        let vo = strip_end + GAP - WORKING_W - AREA_LEFT;
+        let (lefts, bars, (a, b)) = frame_for(&w, vo);
+        let (l, r) = (lefts[3], lefts[3] + bars[3]);
+        assert_close(b, r + FRAME_PAD, "one frame pad past the last bar");
+        assert_close(a, l - FRAME_PAD, "and one before its start");
+        assert_close(l - a, b - r, "same room left and right");
+        assert_close(b, bars.iter().sum::<f32>() + 3.0 * BAR_GAP + FRAME_PAD, "the end of the box");
+        // a narrower last column: its right side is the same, the left reaches into the one before
+        let w = [900.0, 900.0, 900.0, 600.0];
+        let strip_end = w.iter().sum::<f64>() + 3.0 * GAP;
+        let (lefts, bars, (a, b)) = frame_for(&w, strip_end + GAP - WORKING_W - AREA_LEFT);
+        assert_close(b, lefts[3] + bars[3] + FRAME_PAD, "right of a narrow last column");
+        assert!(a < lefts[3] - FRAME_PAD, "{a}: the neighbour to the left is cut, not the focused column");
+    }
+
+    #[test]
+    fn a_narrow_focused_column_in_the_middle_cuts_its_neighbours_proportionally() {
+        let w = [1500.0, 1500.0, 300.0, 1500.0, 1500.0];
+        let col3 = 1500.0 + GAP + 1500.0 + GAP;
+        let vo = col3 + 150.0 - (AREA_LEFT + WORKING_W / 2.0);
+        let (lefts, bars, (a, b)) = frame_for(&w, vo);
+        assert!(a < lefts[2] && b > lefts[2] + bars[2], "the focused bar is inside the frame");
+        // the left edge is inside column 2: the share of it that is cut off
+        let cut = (vo + AREA_LEFT) - (1500.0 + GAP);
+        assert_close(a, lefts[1] + (cut / 1500.0) as f32 * bars[1], "left edge cuts column 2");
+        assert!(a > lefts[1] && a < lefts[1] + bars[1]);
+        // the right edge is inside column 4: the share of it that shows
+        let shown = (vo + AREA_LEFT + WORKING_W) - (col3 + 300.0 + GAP);
+        assert_close(b, lefts[3] + (shown / 1500.0) as f32 * bars[3], "right edge cuts column 4");
+        assert!(b > lefts[3] && b < lefts[3] + bars[3]);
+    }
+
+    #[test]
+    fn a_view_scrolled_past_either_end_stays_inside_the_map() {
+        let w = [1832.0, 898.0, 898.0, 898.0];
+        let total = w.iter().sum::<f64>() + 3.0 * GAP;
+        for vo in [-5000.0, -300.0, total, total + 3000.0, 1e9, -1e9] {
+            let (_, bars, (a, b)) = frame_for(&w, vo);
+            let width = bars.iter().sum::<f32>() + 3.0 * BAR_GAP;
+            assert!(a >= -FRAME_PAD - 0.001 && b <= width + FRAME_PAD + 0.001, "vo {vo}: {a}..{b}");
+            assert!(b - a >= 2.0 * FRAME_LINE - 0.001, "vo {vo}: a frame is at least its two lines wide");
+        }
+        // overscrolled to the left (the rubber band): the frame hugs the start, to the right: the end
+        let (_, _, (a, _)) = frame_for(&w, -5000.0);
+        assert_close(a, -FRAME_PAD, "left end");
+        let (_, bars, (_, b)) = frame_for(&w, total + 3000.0);
+        assert_close(b, bars.iter().sum::<f32>() + 3.0 * BAR_GAP + FRAME_PAD, "right end");
+        // a strip narrower than the view: the whole map
+        let (_, bars, (a, b)) = frame_for(&[300.0, 300.0], -(AREA_LEFT + 700.0));
+        assert_close(a, -FRAME_PAD, "narrow strip left");
+        assert_close(b, bars.iter().sum::<f32>() + BAR_GAP + FRAME_PAD, "narrow strip right");
     }
 
     #[test]

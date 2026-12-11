@@ -16,7 +16,7 @@ let
   version = "latest";
   src = fetchurl {
     url = "https://binaries.octobrowser.org/releases/installer/OctoBrowser.linux.tar.gz";
-    hash = "sha256-HItEW8fdPw/OfetWuApG0XK7wv52IWWxEsgbk3a2sYM=";
+    hash = "sha256-gPCOyIFSBFVgxCxHBiI3Zv+Z4k/ICHj0wrnX5azW3qA=";
   };
   desktopItem = makeDesktopItem {
     name = pname;

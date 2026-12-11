@@ -11,6 +11,7 @@
         layout = builtins.concatStringsSep "," hostVars.kbdLayouts;
         options = hostVars.xkbOptions;
       };
+      layoutSwitchKey = hostVars.layoutSwitchKey;
       mouse = {
         accelProfile = "flat";
         naturalScroll = true;
@@ -25,10 +26,8 @@
     # "tuigreet"; `journalctl -t ashd-greeter` says what it did.
     greeter.kind = "ashd";
 
-    cursor = {
-      name = "Bibata-Modern-Ice";
-      size = 24;
-    };
+    # The cursor theme follows ashd.theme and `ashd theme set` (ashd.cursor.name = null).
+    cursor.size = 24;
 
     # After terminal, browser and file manager (derived from `apps` below).
     dock.pinned = [

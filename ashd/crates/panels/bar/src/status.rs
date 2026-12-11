@@ -1,11 +1,14 @@
 //! Status block (desk-05 l.1590–1658, det-12 network states): clock + date │ cpu, mem │
-//! network + volume, battery │ layout chip, bell.
+//! network + volume, battery │ layout chip, bell. The cpu / mem pair is the flip slot (board
+//! "Status bar — flip slot"): with a Bluetooth audio device connected (or a device pinned)
+//! it rolls to the device batteries every 10 s, on a click or a wheel notch; a right click
+//! opens quick settings at the Bluetooth section.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollDelta,
+    ScrollEvent, StatefulInteractiveElement as _, Styled as _, Task, Window, div, prelude::*, px, relative,
 };
 use ashd_ipc::{PanelOp, Request};
 use ashd_niri::niri_ipc::{Action, LayoutSwitchTarget};
@@ -14,7 +17,11 @@ use ashd_svc_sysinfo::{BatteryStatus, LinkKind, NetState};
 use ashd_svc_network::barview::{Glyph, Tone, bar_net};
 use ashd_ui::{Icon, icon, theme};
 
-use crate::{BoundsStore, caps, fixture, geom, hover_layer, ids, is_open, open_layer, sep, slot};
+use crate::{
+    BoundsStore, btface, caps, fixture,
+    flip::{Face, Flip, roll_frame},
+    geom, hover_layer, ids, is_open, open_layer, sep, slot,
+};
 
 /// Two-letter chip text for a niri/xkb layout name: `English (US)` → `EN`.
 pub fn layout_code(name: &str) -> String {
@@ -75,7 +82,15 @@ pub struct BarPanel {
     pub ctx: PanelContext,
     pub state: BarState,
     pub(crate) bounds: BoundsStore,
-    pub(crate) tray: crate::tray::TrayBar,
+    pub(crate) np: crate::nowplaying::NowPlayingBar,
+    /// The flip slot: which face, when it flips ([`Flip`]); the Bluetooth face's content;
+    /// the wake-up for the next flip; wheel travel not yet turned into a flip.
+    flip: Flip,
+    bt_face: btface::Model,
+    flip_task: Option<Task<()>>,
+    /// The redraw for the progress line's next pixel.
+    flip_line_task: Option<Task<()>>,
+    flip_scroll: f32,
 }
 
 impl BarPanel {
@@ -95,6 +110,155 @@ impl BarPanel {
         .detach();
     }
 
+    /// Bluetooth changed: the face's content, and whether there is a second face at all.
+    /// Redraws only when what the face shows changed (RSSI updates while scanning do not).
+    fn sync_flip(&mut self, cx: &mut Context<Self>) {
+        let m = btface::model(self.ctx.services.bluetooth.state.read(cx));
+        if m == self.bt_face {
+            return;
+        }
+        let now = Instant::now();
+        self.flip.set_available(m.available, now);
+        if m.available
+            && let Some(face) = fixture::forced_face()
+        {
+            self.flip.force(face, now);
+        }
+        self.bt_face = m;
+        self.schedule_flip(cx);
+        cx.notify();
+    }
+
+    /// Wake up for the next flip (or the end of a hold); nothing while there is no second
+    /// face or the pointer rests on the slot.
+    fn schedule_flip(&mut self, cx: &mut Context<Self>) {
+        let Some(wait) = self.flip.next_wake(Instant::now()) else {
+            self.flip_task = None;
+            return;
+        };
+        self.flip_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait + Duration::from_millis(5)).await;
+            this.update(cx, |this, cx| {
+                this.flip.tick(Instant::now());
+                this.schedule_flip(cx);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    fn flip_now(&mut self, cx: &mut Context<Self>) {
+        self.flip.click(Instant::now());
+        self.schedule_flip(cx);
+        cx.notify();
+    }
+
+    /// One wheel notch (or `NOW_PLAYING_SCROLL_PIXELS` of touchpad travel) flips.
+    fn flip_scroll(&mut self, ev: &ScrollEvent, cx: &mut Context<Self>) {
+        let notches = match ev.delta {
+            ScrollDelta::Lines(l) => l.y,
+            ScrollDelta::Pixels(p) => f32::from(p.y) / geom::NOW_PLAYING_SCROLL_PIXELS,
+        };
+        self.flip_scroll += notches;
+        if self.flip_scroll.trunc() != 0.0 {
+            self.flip_scroll = 0.0;
+            self.flip_now(cx);
+        }
+    }
+
+    /// The cpu / mem pair, or the flip slot around it (the pair's exact width, so the row
+    /// never changes).
+    fn flip_slot(&mut self, system: Div, gap: f32, t: &ashd_ui::Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let now = Instant::now();
+        if self.flip.tick(now) {
+            self.schedule_flip(cx);
+        }
+        if !self.flip.available() && self.flip.roll(now).is_none() {
+            self.bounds.forget("flip", cx);
+            return system.into_any_element();
+        }
+        let slot_w = geom::flip_slot_w(gap);
+        let items = btface::fit(self.bt_face.items.clone(), slot_w);
+        let bt = btface::face(&items, t);
+        let reduced = ashd_ui::anim::reduced_motion();
+        let (sys_at, bt_at) = match self.flip.roll(now) {
+            Some((from, p)) => {
+                window.request_animation_frame();
+                let (old, new) = roll_frame(p, reduced);
+                if from == Face::System { (Some(old), Some(new)) } else { (Some(new), Some(old)) }
+            }
+            None if self.flip.face() == Face::System => (Some((0.0, 1.0)), None),
+            None => (None, Some((0.0, 1.0))),
+        };
+        let place = |el: Div, (y, o): (f32, f32)| div().absolute().left_0().top(relative(y)).w(px(slot_w)).h_full().flex().items_center().opacity(o).child(el);
+        let faces = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .overflow_hidden()
+            .children(sys_at.map(|at| place(system, at)))
+            .children(bt_at.map(|at| place(bt, at)));
+        let available = self.flip.available();
+        let up = self.flip.face();
+        // the pager: accent = the face that is up; a device at ≤ 10 % lights the other dot in
+        // err while the system face shows
+        let dot = |c| div().size(px(geom::PAGER_DOT)).flex_none().bg(c);
+        let bt_dot = if up == Face::Bluetooth {
+            t.accent
+        } else if self.bt_face.low {
+            t.err
+        } else {
+            t.line
+        };
+        let pager = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px(-(geom::pager_offset(gap) + geom::PAGER_DOT)))
+            .flex()
+            .flex_col()
+            .justify_center()
+            .gap(px(geom::PAGER_GAP))
+            .child(dot(if up == Face::System { t.accent } else { t.line }))
+            .child(dot(bt_dot));
+        let progress = self.flip.progress(now);
+        self.flip_line_task = self.flip.line_wake(now, slot_w).map(|wait| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+        });
+        let line = div().absolute().left_0().bottom(px(geom::FLIP_LINE_BOTTOM)).h(px(1.)).w(px((slot_w * progress).round())).bg(t.line);
+        div()
+            .id("bar-flip")
+            .relative()
+            .flex_none()
+            .h_full()
+            .w(px(slot_w))
+            .child(faces)
+            .when(available, |d| {
+                d.cursor_pointer()
+                    .child(pager)
+                    .when(progress > 0.0, |d| d.child(line))
+                    .child(self.bounds.track("flip"))
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        this.flip.set_hovered(*hovered, Instant::now());
+                        this.schedule_flip(cx);
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.flip_now(cx)))
+                    .on_aux_click(cx.listener(|this, ev: &ClickEvent, _, cx| {
+                        if ev.is_right_click() {
+                            let anchor = this.bounds.anchor("flip", &this.ctx, cx);
+                            this.ctx.shell.request(Request::Bluetooth { op: PanelOp::Open }, anchor, cx);
+                        }
+                    }))
+                    .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.flip_scroll(ev, cx)))
+            })
+            .into_any_element()
+    }
+
     fn mark_seen(&mut self, cx: &gpui::App) {
         if is_open(ids::NOTIFICATION_CENTER, &self.ctx, cx) {
             self.state.seen_seq = self.ctx.services.notifications.state.read(cx).last_seq;
@@ -111,6 +275,7 @@ impl Panel for BarPanel {
         cx.observe(&ctx.services.mpris.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.audio.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.network.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.bluetooth.state, |this, _, cx| this.sync_flip(cx)).detach();
         cx.observe(&ctx.services.notifications.state, |this, _, cx| {
             this.mark_seen(cx);
             cx.notify();
@@ -137,9 +302,20 @@ impl Panel for BarPanel {
             .detach();
         }
         Self::schedule_clock(cx);
-        let tray = crate::tray::TrayBar::new(&ctx, cx);
         let bounds = BoundsStore::new(&ctx);
-        Self { ctx, state: BarState::default(), bounds, tray }
+        let mut this = Self {
+            ctx,
+            state: BarState::default(),
+            bounds,
+            np: crate::nowplaying::NowPlayingBar::new(),
+            flip: Flip::new(Instant::now()),
+            bt_face: btface::Model::default(),
+            flip_task: None,
+            flip_line_task: None,
+            flip_scroll: 0.0,
+        };
+        this.sync_flip(cx);
+        this
     }
 }
 
@@ -265,31 +441,32 @@ impl Render for BarPanel {
         // ── how the row is laid out ──
         // The block hugs its content (at most `STATUS_W`): the gap is the widest of the
         // ladder at which the fixed parts fit, a VPN shield that cannot fit even at the
-        // tightest gap is left out, and the tray gets what the other items leave.
+        // tightest gap is left out, and the now-playing control gets what the other items
+        // leave.
         let net_chars = net_text.as_ref().map(|s| s.chars().count());
         let has_battery = sys.battery.is_some();
-        let tray_present = self.tray_present(cx);
-        if !tray_present {
-            self.tray.animating = false;
+        let media_present = self.media_present(cx);
+        if !media_present {
+            self.np.animating = false;
         }
         let base = geom::Parts {
             battery: has_battery,
             net_text: net_chars,
             vpn_label: None,
-            tray: tray_present.then_some(geom::TRAY_CHEVRON_W),
+            media: media_present.then_some(geom::NOW_PLAYING_BOX),
         };
         let vpn = vpn.filter(|_| geom::vpn_fits(base, geom::BLOCK_MAX_W));
         let has_vpn = vpn.is_some();
         let parts = geom::Parts { vpn_label: has_vpn.then_some(0.0), ..base };
         let row_gap = geom::row_gap(parts, geom::BLOCK_MAX_W);
-        // ── tray (nothing at all while empty) ──
-        let tray_room = geom::tray_avail(parts, row_gap);
-        // The VPN label takes what the tray leaves; with less than ~3 characters of room the
-        // shield stands alone instead of next to a lone ellipsis.
-        let label_room = (tray_room - if tray_present { self.tray_area_width(tray_room, cx) } else { 0.0 }).max(0.0);
+        // ── now playing (nothing at all without a player) ──
+        let media_room = geom::media_avail(parts, row_gap);
+        // The VPN label takes what the control leaves; with less than ~3 characters of room
+        // the shield stands alone instead of next to a lone ellipsis.
+        let label_room = (media_room - self.media_width(media_room, cx)).max(0.0);
         let vpn_label_w = geom::vpn_label_width(label_room);
-        let tray = if tray_present { self.tray_section(&t, tray_room, cx) } else { None };
-        if self.tray.animating {
+        let media = if media_present { self.media_section(&t, media_room, cx) } else { None };
+        if self.np.animating {
             window.request_animation_frame();
         }
         let net_el = div()
@@ -456,6 +633,9 @@ impl Render for BarPanel {
                 }));
 
         let has_chip = chip.is_some();
+        // ── cpu / mem, or the flip slot around them ──
+        let system = div().flex().flex_none().items_center().gap(px(row_gap)).child(cpu).child(mem);
+        let flip_slot = self.flip_slot(system, row_gap, &t, window, cx);
         div()
             .id("bar-status")
             .h_full()
@@ -468,17 +648,16 @@ impl Render for BarPanel {
             .gap(px(row_gap))
             .child(clock)
             .child(sep(&t))
-            .child(cpu)
-            .child(mem)
+            .child(flip_slot)
             .child(sep(&t))
             .child(netvol)
             .children(battery)
             .when(has_chip, |d| d.child(sep(&t)))
             .children(chip)
-            // the bell follows the chip (or the tray) at the row's gap; the block ends
-            // one gap after it
-            .children(tray)
-            .child(bell)
+            // the bell follows the chip at the row's gap, or the now-playing control at the
+            // tighter gap that spaces the two glyphs like the chip and the note; the block
+            // ends one gap after it
+            .child(div().flex().flex_none().items_center().gap(px(geom::media_bell_gap(row_gap))).children(media).child(bell))
     }
 }
 

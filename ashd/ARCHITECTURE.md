@@ -27,7 +27,7 @@ NixOS, no global Rust: everything runs through the dev shell (nixpkgs from the r
 - Packaging: crane; the source filter keeps Cargo sources plus `tokens/`, `assets/`,
   `vendor/`, `fixtures/` and `*.lua`. **Every file embedded with `include_str!` /
   `include_bytes!` / rust-embed must live under one of those** (today: `tokens/tokens.json`,
-  `assets/**` (rust-embed in ashd-ui, icons in ashd-lockui), `ashd-tokens/src/nvim_apply.lua`,
+  `assets/**` (rust-embed in ashd-ui, icons in ashd-lockui),
   `xtask/assets/nested-niri.kdl`, test fixtures under `*/fixtures/` and `*/tests/assets/`).
   dlopen'ed libs (wayland, xkbcommon, vulkan-loader, fontconfig, libGL) go into RUNPATH, never
   an `LD_LIBRARY_PATH` wrapper.
@@ -59,16 +59,16 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 
 | path | package | what |
 |---|---|---|
-| `crates/ashd-tokens` | ashd-tokens | tokens.json → `Tokens`; `metrics`, `motion`, `render` (generated theme files), `state` (theme persistence, `apply_selected`) |
+| `crates/ashd-tokens` | ashd-tokens | tokens.json → `Tokens`; `metrics`, `motion`, `render` (generated theme files), `state` (theme persistence, `apply_selected`), `dock_pins` (the user's dock pins, `dock.json`), `canvas_views` (saved canvas views 1–5, `canvas-views.json`) |
 | `crates/ashd-ui` | ashd-ui | GPUI kit: `Theme` global + crossfade, components, `TextInput`, `icons`, `anim`, `Assets` |
 | `crates/ashd-ipc` | ashd-ipc | CLI ↔ shell protocol (§7), `Client`, `Server` |
 | `crates/ashd-niri` | ashd-niri | niri event-stream reducer `NiriState`, `NiriHandle`, strip / canvas helpers, live views, blocking helpers (§9) |
 | `crates/ashd-theme` | ashd-theme | the one theme-apply sequence + "apply to" consumers + `ashd fm` argv (§8) |
 | `crates/ashd-shell-core` | ashd-shell-core | `Shell`, `Panel`, surfaces, overlay host, named anchors, IPC dispatch, service bridges, notices, power bridge (§11) |
-| `crates/ashd-shell` | ashd-shell | `main.rs` registers 28 panels; `examples/spike.rs` (M0 gate) |
+| `crates/ashd-shell` | ashd-shell | `main.rs` registers 30 panels; `examples/spike.rs` (M0 gate) |
 | `crates/ashd-cli` | ashd-cli (bin `ashd`) | clap CLI (§7) |
 | `crates/services/<x>` | ashd-svc-<x> | §10 |
-| `crates/panels/<x>` | ashd-panel-<x> | rail, bar (+ tray, now-playing), dock, launcher, toasts, osd, quick_settings, session, scratchpad, strip_header, canvas_hud, minimap, calendar, media, clipboard, cheatsheet, notification_center, screenshot, polkit_dialog, battery, theme_switcher |
+| `crates/panels/<x>` | ashd-panel-<x> | rail, bar (+ now-playing), dock, launcher, toasts, osd, quick_settings, session, scratchpad, strip_header, canvas_hud, minimap, calendar, media, clipboard, cheatsheet, notification_center, screenshot, polkit_dialog, battery, theme_switcher, overview (+ canvas edge hints) |
 | `crates/ashd-gfx`, `ashd-lockui`, `ashd-lock`, `ashd-greeter` | | lock screen and greetd greeter (no GPUI: ext-session-lock surfaces cannot be GPUI windows) |
 | `vendor/niri-ipc` | niri-ipc | vendored copy of the fork's IPC crate (§9) |
 | `xtask` | xtask | the test harness (§13) |
@@ -140,7 +140,7 @@ pub struct Theme { name, bg … syn_comment: Hsla, font_sans, font_mono, radius_
 // checkbox radio slider meter progress list_row rich_row panel overlay_panel menu tooltip toast_card badge status_dot
 // field empty_state window_frame hline vline alpha empty
 pub struct TextInput; pub enum TextInputEvent { Changed, Submit, Cancel, Tab, Up, Down, Blur }
-pub enum Icon { … }  pub fn icon(Icon, size) -> Svg;  pub fn app_icon(..);  pub fn spinner(..);
+pub enum Icon { … }  pub fn icon(Icon, size) -> IconElement /* grid-fitted */;  pub fn app_icon(..);  pub fn theme_icon(path, size) -> Img;  pub fn spinner(..);
 pub mod anim { tween, ease_*, SpringValue, duration_ms /* ASHD_REDUCE_MOTION, ASHD_MOTION_SCALE */ }
 pub mod presence { Tween, Presence, PresenceList, Timing }   // time-based state machines, plain data
 pub mod fx { hover_wash, hover_ring, flip, follow, fill_bar, reveal, state_layer, select_plate, fade_slide, mix, swap }
@@ -189,6 +189,8 @@ pub enum Request {
     Theme(ThemeRequest /* Get|Set(ThemeName)|Cycle */),
     Screenshot(ScreenshotRequest { mode: Option<CaptureMode /* Region|Window|Output */>, record: bool, op }),
     Record(RecordOp /* Stop|Toggle */),
+    Overview { op: PanelOp, page: OverviewPage /* Windows (default)|Map|Find */ },
+    CanvasView(CanvasViewOp /* Go(u8)|Save(u8), 1..=5 */),
 }
 pub enum PanelOp { Toggle /* default */, Open, Close }
 pub enum Response { Ok, Pong { version, protocol, pid }, Theme(ThemeName), Status(ShellStatus), Error(String) }
@@ -207,11 +209,14 @@ pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, I
 | `ashd osd volume <+N\|-N\|mute>` · `osd mic-mute` · `osd brightness <±N>` | `Osd` (wpctl fallback without a shell) |
 | `ashd scratch hide\|show [--id N]` · `scratch toggle\|open\|close` | `Scratch` (hide/show go straight to niri without a shell) |
 | `ashd canvas toggle\|zoom-in\|zoom-out\|fit\|home` | `Canvas` (straight to niri without a shell) |
+| `ashd overview [--map\|--find] [--open\|--close]` | `Overview` (a toggle for another page switches the page) |
+| `ashd canvas-view <1-5> [--save]` | `CanvasView` (fly the focused canvas to saved view N / save the current one; without a shell: the views file + niri, locally) |
 | `ashd lock` | `Lock` (shell spawns `ashd-lock` via niri); without a shell execs `ashd-lock` |
 | `ashd theme get` / `set <name>` / `cycle` / `apply [--quiet]` [`--no-reload`] | `ashd_theme::set` / `reapply_current` (§8), then `Theme(Set)` to the shell |
 | `ashd theme pick [--open\|--close]` | `ThemeSwitcher` |
-| `ashd fm [-- ARGS…]` | exec `fm --theme <current> ARGS…` (`$ASHD_FM_BIN` or `fm` from PATH; no `--theme` when "fm" is unchecked in the switcher) |
-| `ashd app quit` | niri: close every window of the focused window's app (local) |
+| `ashd fm [-- ARGS…]` | exec `ashd-fm --theme <current> ARGS…` (`$ASHD_FM_BIN` or `ashd-fm` from PATH; no `--theme` when "fm" is unchecked in the switcher) |
+| `ashd dock list \| pin <app> \| unpin <app> \| reset` | `ashd_tokens::dock_pins` (local: edits `<state>/dock.json`, which the shell watches; works without a shell; `<app>` = desktop id with or without `.desktop`) |
+| `ashd app quit` | niri: close every window of the focused window's process, by niri's `Window.pid` (local) |
 | `ashd status` / `ping` / `dismiss` / `quit-shell` / `completions <shell>` | introspection & control |
 | `ashd sys generate-hardware-config <host>` · `sys flclashx-sync` · `sys fm-pick …` · `ashd claude-rc` | NixOS helpers (fm-pick = xdg-desktop-portal-termfilechooser backend, themed like `ashd fm`) |
 
@@ -225,7 +230,17 @@ theme switcher: `ashd_theme::apply(name, &ApplyTo, reload)` =
    switcher's "apply to" checkboxes in `<state>/apply-to.json`, all on by default);
    unchecked consumers keep their previous files;
 3. reload niri (`LoadConfigFile`) and kitty (`SIGUSR1` to the user's kitty processes, only if
-   kitty is selected) — **skipped when `ASHD_NO_RELOAD` or `ASHD_FAKE_POWER` is set**.
+   kitty is selected), and set the GTK cursor theme of running apps (`dconf write
+   /org/gnome/desktop/interface/cursor-theme 'ashd-<theme>'`, only if GTK apps are selected, the
+   cursor follows the theme and a session bus exists) — **skipped when `ASHD_NO_RELOAD` or
+   `ASHD_FAKE_POWER` is set**.
+
+The cursor follows the theme when `<etc>/cursor` (`/etc/ashd/cursor`, written from
+`ashd.cursor.name`) says `follow`: then `niri.kdl` ends in `cursor { xcursor-theme
+"ashd-<theme>" }` (niri merges `cursor` field by field; size and `hide-when-typing` stay with the
+static block) and the dconf key above is written. Any other content is a cursor theme the user
+chose, which a theme switch never touches; without the file nothing about the cursor is touched.
+The themes are the `ashd-cursors` package (`packages/ashd-cursors`).
 
 `ashd_theme::set(name, reload)` uses the persisted selection; `reapply_current(reload)` is
 `ashd theme apply`. The shell part (crossfade) is the caller's: `ashd_ui::set_theme` in the
@@ -235,12 +250,12 @@ shell, `Request::Theme(Set)` from the CLI. `<state>` = `$ASHD_STATE_DIR`, else
 | file | consumer | the NixOS side must |
 |---|---|---|
 | `theme` | ashd-shell | — (`/etc/ashd/theme` is the default before the first switch) |
-| `generated/kitty.conf` | kitty | `include ~/.local/state/ashd/generated/kitty.conf` |
+| `generated/kitty.conf` | kitty | `include ~/.local/state/ashd/generated/kitty.conf` (colours, cursor, selection, borders, flat tab bar on top, `color0..15`: board det-14; kitty.nix keeps no colours of its own) |
 | `generated/starship-palette.toml` | starship | palette table only (if you assemble the config yourself) |
 | `generated/starship.toml` | starship | `STARSHIP_CONFIG=~/.local/state/ashd/generated/starship.toml` (= `/etc/ashd/starship-base.toml` + `palette = "ashd"` + the table) |
-| `generated/nvim.lua` | nvim | `dofile(vim.fn.expand("~/.local/state/ashd/generated/nvim.lua")).apply()` |
+| `generated/nvim.lua` | nvim | nothing to wire: `modules/apps/neovim/config` (`lua/ashd`, `colors/ashd-*.lua`, `lua/lualine/themes/ashd.lua`) `dofile`s it. Data only: `return { current = "ash", themes = { ash = { bg = …, ansi = { … } }, … } }` with the palette of all five themes; a running nvim watches the file and recolours itself (`require("ashd").watch()`) |
 | `generated/gtk.css` | GTK 3/4 | `@import url("file://…/generated/gtk.css");` in `gtk-3.0/gtk.css`, `gtk-4.0/gtk.css` |
-| `generated/niri.kdl` | niri | `include "~/.local/state/ashd/generated/niri.kdl"` (focus ring, gaps, radius, canvas look) |
+| `generated/niri.kdl` | niri | `include "~/.local/state/ashd/generated/niri.kdl"` (focus ring, gaps, radius, canvas look, the cursor theme) |
 | `apply-to.json` | ashd-theme | — |
 | (fm) | fm | use **`ashd fm`** as the file-manager command (it passes `--theme`) |
 
@@ -266,7 +281,8 @@ impl NiriState {
     focused_workspace(); active_workspace(output); focused_output(); focused_window();
     windows_on(ws); windows_of_app(app_id); strip(ws) -> Strip; current_layout()
 }
-pub mod canvas { PlaneRect, CanvasWindow, canvas_windows, bounds, visible_plane_rect, target_plane_rect, offset_centering, LiveViews }
+pub mod canvas { PlaneRect, CanvasWindow, canvas_windows, bounds, visible_plane_rect, target_plane_rect, offset_centering,
+               target_center, pan_to_center, fit_zoom, LiveViews }
 pub mod strip { Strip { columns, floating }, StripColumn { index, windows, width, x, view_x, focused } }
 pub fn spawn_action(argv) -> Action;  pub fn spawn_sh_action(cmd) -> Action;  pub const SOCKET_ENV;
 pub mod blocking { request, action, close_focused_app_windows, Connection }
@@ -327,7 +343,6 @@ counters in the state (`lock_seq`, `last_event.seq`). Unavailability is state
 | nightlight | enabled, temperature, mode | `toggle`, `set_temperature`, `set_mode` |
 | brightness (backlight / DDC) | displays | `set`, `step` |
 | polkit (built-in agent) | `pending` request (phase, identities), queue | `respond_to`, `cancel_request`, `select_identity_for`, `retry` |
-| tray (StatusNotifierWatcher + dbusmenu) | `items`, open `menu` | activate, scroll, menus |
 | upower | doc-only stub (battery comes from sysinfo) | |
 
 `LocalNotification { app_name, summary, body, icon /* theme name, path or "ashd:<glyph>" */,
@@ -343,8 +358,8 @@ store, toast path and history as D-Bus ones, without a bus (works with none at a
 |---|---|---|---|---|---|---|---|
 | bar | `ashd-bar` | Top | L\|R\|B, h = `t.bar_h` | `bar_h + gap` | 0 / gap / gap / gap (t r b l) | None | always, created **first** |
 | rail | `ashd-rail` | Top | T\|B\|L, w = `t.rail_w` | `rail_w + gap` | gap top/left, 0 bottom | None | always |
-| scratchpad (attached) | `ashd-scratchpad` | Top | T\|B\|R, w = `SCRATCH_W` | `SCRATCH_W` | — | OnDemand | while `scratch_visible` |
-| scratchpad (floating) | `ashd-scratchpad` | Top | T\|B\|R | **-1** (full height, ignores the bar) | gap t/r/b | OnDemand | while `scratch_visible` |
+| scratchpad (attached) | `ashd-scratchpad` | **Overlay** (above a fullscreen window) | T\|B\|R, w = `SCRATCH_W` | `SCRATCH_W` | — | OnDemand | while `scratch_visible` |
+| scratchpad (floating) | `ashd-scratchpad` | **Overlay** | T\|B\|R | **-1** (full height, ignores the bar) | gap t/r/b | OnDemand | while `scratch_visible` |
 | scratchpad-zone (floating) | `ashd-scratchpad-zone` | Top | T\|B\|R, 1 px, empty input region | `SCRATCH_W + 2·gap` | — | None | with the floating scratchpad |
 | overlay-passive | `ashd-overlay-passive` | Overlay | all | -1 | — | None | while a passive panel `is_live` |
 | overlay-modal | `ashd-overlay-modal` | Overlay | all | -1 | — | Exclusive | while a modal is open (+ linger, below) |
@@ -392,7 +407,7 @@ display's panels; first `Some` wins; nothing → `Error("no panel handles `x` ye
 
 ```rust
 pub struct Services { niri, sysinfo, audio, apps, notifications, logind, clipboard, mpris, idle, nightlight,
-                      brightness, polkit, tray, network, bluetooth: Service<State, Handle> }   // Service { state: Entity<S>, handle: H }
+                      brightness, polkit, network, bluetooth: Service<State, Handle> }   // Service { state: Entity<S>, handle: H }
 impl ShellHandle {
     // deferred to the end of the effect cycle (safe inside your own update, GPUI-NOTES G3):
     open_modal(PanelId, Option<ModalAnchor>, cx); open_modal_on(PanelId, DisplayId, Option<ModalAnchor>, cx);
@@ -432,8 +447,8 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   (1.0 / 700); on hide it keeps the surface until the spring is done, with no exclusive zone (windows
   re-flow at once) and no input; showing again reverses the spring.
 
-- **Passive** (toasts, OSD, rail flyout, strip header, canvas HUD, minimap, screenshot HUD,
-  tray tooltip): each passive panel draws over the whole output; pointer input only inside
+- **Passive** (toasts, OSD, rail flyout, strip header, canvas HUD, minimap, canvas edge hints, screenshot HUD):
+  each passive panel draws over the whole output; pointer input only inside
   `hit_area(..)`s (union applied every frame with `set_input_region`), click-through
   elsewhere. The surface exists while any passive panel of the display is live; call
   `refresh_overlays` when that flips outside an IPC request. Both overlays are on the Overlay
@@ -463,21 +478,100 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
 ### Status area (bar)
 
 clock │ cpu, mem │ network + volume (opens quick settings; VPN name capped at
-`VPN_LABEL_MAX`) · battery │ layout chip · [tray area] · bell. Numeric readouts (cpu, mem,
+`VPN_LABEL_MAX`) · battery │ layout chip · [now-playing control] · bell. Numeric readouts (cpu, mem,
 volume, battery) sit in right-aligned slots as wide as their widest value (`geom::slot_w`), so
 a digit change never moves a neighbour; `geom::row_width` / `row_gap` pick the widest gap at
 which the row fits the block's maximum (`geom::BLOCK_MAX_W`; the network control clips, a VPN
 shield that cannot fit is left out). The block is as wide as its content (the slots are fixed,
-so it changes only when an indicator appears or goes: VPN, tray, battery); the bell follows the
-layout chip (or the tray) at the row's gap and the block's border is that same gap behind it.
+so it changes only when an indicator appears or goes: VPN, now-playing, battery); the bell follows the
+layout chip (or the now-playing control) at the row's gap and the block's border is that same gap behind it.
 `ASHD_BAR_FIXTURE=worst|worst-desktop|worst-read|calm` (nested session only; `worst-read` leaves the unread dot to real notifications, `calm` shows the narrowest readouts) forces the widest value of every
 readout for screenshots. The layout chip is the only keyboard-layout
-indicator (the OSD has no layout popup). The tray area (as wide as what it draws; the bar computes its room
-with `geom::tray_avail`) holds the now-playing control (only while MPRIS has an active player: music glyph +
+indicator (the OSD has no layout popup). There is no system tray: the shell owns no
+`org.kde.StatusNotifierWatcher` or host name, so applications see no tray and keep their windows
+instead of hiding them "to the tray". The now-playing control (only while MPRIS has an active player: music glyph +
 title, accent while playing; click → `Request::Media` anchored there, middle click
-play/pause, wheel next/previous) followed by the tray icons; one width budget
-(`tray::plan_row`): the title shrinks, then disappears, before tray icons move behind the
-chevron.
+play/pause, wheel next/previous) takes what the rest of the row leaves (`geom::media_avail`,
+`nowplaying::fit`): the title shrinks, then disappears, down to the glyph.
+
+### Dock pins
+
+The dock's pinned apps are the `dock` list of `shell.json` (NixOS: `ashd.dock.pinned`) until the user
+edits them; then `<state>/dock.json` (`{ "pins": ["kitty", "firefox"] }`, desktop ids without
+`.desktop`, a window app id for an app without a desktop entry) is the list, even when it is empty.
+The first edit (dock menu or `ashd dock pin|unpin`) writes it as a copy of the Nix list plus the
+change; `ashd dock reset` deletes it. Missing or corrupt file = the Nix list, never an error. Writes
+are atomic (`state::write_atomic`). `ashd_tokens::dock_pins` is the file logic (shell and CLI);
+`ashd_shell_core::dock_pins` holds the user list as a global, watches the state directory with
+inotify (an `ashd dock` run or a hand edit shows in the dock at once, no signal, no restart) and
+offers `pins(cx)` / `pin` / `unpin`. The dock panel (`ashd-panel-dock`) draws `dock_items(pins(cx), …)`
+and opens `DockMenuPanel` (a `Modal`, no scrim, id `dock-menu`) on a right click of an app button:
+one entry, "Pin to dock" (running, unpinned app) or "Unpin from dock" (pinned app), in the shared
+`ashd_ui::menu` / `MenuItem` (sys-04 menu), centred above the button at the popups' `bar_h + POPUP_GAP`.
+Unpinning a running app leaves it in the dock as a running app (`dock_items` order); the launcher
+button and the mode switch have no menu.
+
+### Dock window groups
+
+Boards "Dock — several windows of one app" / "Dock — 40+ windows or tabs" (`ashd-panel-dock`:
+`model`, `cycle`, `preview`, `thumbs`, `tooltip`; geometry and timing in `geom`). Indicator: one
+4×2 segment per window (at most four, then a mono `+N`), the focused one 10 wide (14 when it is
+the only window) in accent, fg on this desk, fg-muted at 65 % elsewhere; hidden scratchpad windows
+are not counted (`DockItem::hidden`); a pinned app that is not running has no indicator and its
+glyph in fg-muted. Click / wheel cycle the app's windows over an MRU snapshot (`cycle`: plain MRU
+would flip between two), middle click opens a new window. Hovering a button 300 ms opens
+`DockWindowsPanel` (`Modal`, no scrim, id `dock-windows`) for two or more windows, else the
+`DockTooltipPanel` (passive, click-through: the bar surface is too short for a GPUI tooltip).
+The preview draws cards up to five windows (176×110, the window's picture from niri's
+`ScreenshotWindow { id }` with the fork's `copy_to_clipboard: false, notify: false`, written under
+`$XDG_RUNTIME_DIR/ashd/dock-thumb-*.png`, decoded and deleted, retaken every 2 s while open) and a
+searchable list from six on (fixed 380 px list, sticky desk headers, preview pane, tick + "Close N",
+confirmation over ten). Browser tabs are not listed (no browser bridge). The modal covers the bar,
+so it draws a transparent stand-in over the button (click, middle click, wheel, right click keep
+working); leaving button and popup closes it after 200 ms; closed under the resting pointer it does
+not reopen until the pointer leaves the button.
+
+### Overview and canvas map
+
+Board "Overview — where every window is" (`ashd-panel-overview`; `model` (plain data, tested),
+`thumb`, `view`, `map`, `hints`, `nav`, `geom`). `OverviewPanel` (`Modal`, no scrim — it draws its own
+97 % `bg`, id `overview`; `ashd overview`): one screen with every output (left to right by logical x)
+and its workspaces in on-screen order (`workspaces_on`, numbers from `visible_number` / `desk_number`).
+A scroll workspace draws its real column strip (`NiriState::strip` + the live `StripViewState`:
+`column_xs`, `target_view_offset`, `working_area_width`; the widest output = 380 px), one tile per
+window with a **schematic thumbnail** (`thumb::shapes`, per app kind from app id + title, seeded by
+the window id, painted in theme colours — no screenshots, so it opens instantly), the app glyph
+(`apps::dock_glyph` / `app_glyph`), a bracket for what the output shows and the parts off screen
+shaded. A canvas workspace draws a minimap (windows, groups, viewport; click: the canvas map) and a
+card per group with direction and distance (click: fly there and close). **Groups** are the
+canvas regions plus automatic clusters of the windows in no region (`model::groups`, 600 px). The
+empty workspace niri keeps at the end is a drop target. Search (type anywhere; `ashd overview
+--find` focuses the field): matches stay lit, other workspaces fade, a results list. The aside
+shows the selected window (workspace, output, where, size, visible, state, pid) and its actions,
+all niri actions by window / workspace id: focus (`FocusWindow`, + `CanvasFlyToWindow` on a
+canvas; closes the overview), move to the workspace above / below / any (`MoveWindowToWorkspace
+{ focus: false }`), to the next output (`MoveWindowToMonitor`), close, move column (Shift+←→:
+`FocusWindow` then `MoveColumnLeft/Right` — niri has no column move by window id).
+Keys: see the crate docs; Esc (`Back` in context `Overview`) leaves the map, then clears the
+search, then closes.
+
+**Canvas map** (Tab; `ashd overview --map`): the plane of one canvas (the selection's, else the
+focused / shown one) fitted to the page, with groups (fly targets: fit), windows (thumbnails), the
+viewport and the dotted jump trail; left: groups with direction, saved views 1–5, windows nearest
+first. Flying (`nav::fly`): focus the canvas if it is not focused (niri's canvas actions act on the
+focused workspace), `CanvasSetZoom`, read the view back (`Request::CanvasViews`), then
+`CanvasPanTo` for the zoom niri took. Jumps (fly, group, view, fit) go into a 30-entry history
+walked with `[` `]`. **Saved views** are `ashd_tokens::canvas_views` (`<state>/canvas-views.json`,
+by workspace name, else `<output>/<number>`; centre + zoom), read on open, written in the
+background; `Request::CanvasView` is answered while the overview is closed, and `ashd canvas-view`
+does the same locally without a shell.
+
+**Edge hints** (`EdgeHintsPanel`, passive, id `canvas-edge-hints`): on a canvas, each group entirely
+off screen gets a chip on the edge of the main area on the line from the centre towards it
+(`hints::place`, stacked along the edge when they would overlap): rotated accent arrow, name, up
+to four app glyphs, `windows · distance`; a click flies there. It follows the live view, steps
+aside with the other canvas chrome (`common::suppressed`) and fades with `ModeFade`. The board's
+"corner radar" is the existing minimap (bottom right, idle hide after 1.5 s), not a second panel.
 
 ## 12. Lock stack (no GPUI)
 
@@ -499,9 +593,11 @@ niri on `Request::Lock` and on the power bridge's lock events.
   environment scrubbed (no live Wayland/X11/niri/bus/pulse), `source "$root/env"`.
 - `shot [--root]`, `shot-check --theme ash|…|all [--niri-config F]` (status geometry + exact
   token pixels per theme), `smoke [--niri-config F] [--include-lock]` (every CLI request incl.
-  calendar, media, theme pick, screenshot, record toggle, scratch hide/show on a client
-  window; asserts no panic in the shell log), `ci [--fast] [--niri-config F]` (check, clippy
+  calendar, media, theme pick, screenshot, record toggle, overview / canvas map / canvas-view,
+  scratch hide/show on a client window; asserts no panic in the shell log), `ci [--fast] [--niri-config F]` (check, clippy
   -D warnings, test, build, shot-check all themes, smoke; summary table).
+- `dock-menu [--evidence DIR]`: right-click pin / unpin menu and `ashd dock` against a running shell, real pointer (virtual pointer on the parent) and keys, own state dir (`xtask/README.md`).
+- `dock-preview [--evidence DIR]`: the dock's window groups (indicator, hover preview cards and list, cycling) with real pointer and keys (`xtask/README.md`).
 - `motion [--scale 10] [--only NAME] [--reduce-motion]`: slow-motion burst screenshots of every
   modal and the scratchpad opening and closing (frames must exist between the end states, the
   settled pictures must be identical, open-close-open must settle open, close-open-close closed)

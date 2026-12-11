@@ -338,8 +338,10 @@ dependencies = [
  "anyhow",
  "ashd-gfx",
  "ashd-lockui",
+ "ashd-svc-mpris",
  "ashd-tokens",
  "calloop",
+ "image",
  "nix",
  "pam-client",
  "rustix",
@@ -389,10 +391,10 @@ dependencies = [
  "ashd-niri",
  "ashd-shell-core",
  "ashd-svc-audio",
+ "ashd-svc-bluetooth",
  "ashd-svc-mpris",
  "ashd-svc-network",
  "ashd-svc-sysinfo",
- "ashd-svc-tray",
  "ashd-tokens",
  "ashd-ui",
  "chrono",
@@ -484,6 +486,7 @@ dependencies = [
  "ashd-tokens",
  "ashd-ui",
  "gpui",
+ "image",
 ]
 
 [[package]]
@@ -540,6 +543,7 @@ version = "0.1.0"
 dependencies = [
  "ashd-ipc",
  "ashd-shell-core",
+ "ashd-svc-apps",
  "ashd-svc-notifications",
  "ashd-tokens",
  "ashd-ui",
@@ -558,10 +562,27 @@ dependencies = [
  "ashd-ipc",
  "ashd-shell-core",
  "ashd-svc-audio",
+ "ashd-svc-bluetooth",
  "ashd-svc-brightness",
  "ashd-tokens",
  "ashd-ui",
  "gpui",
+]
+
+[[package]]
+name = "ashd-panel-overview"
+version = "0.1.0"
+dependencies = [
+ "ashd-ipc",
+ "ashd-niri",
+ "ashd-panel-canvas-hud",
+ "ashd-shell-core",
+ "ashd-svc-apps",
+ "ashd-tokens",
+ "ashd-ui",
+ "gpui",
+ "pretty_assertions",
+ "tracing",
 ]
 
 [[package]]
@@ -734,6 +755,7 @@ dependencies = [
  "ashd-panel-minimap",
  "ashd-panel-notification-center",
  "ashd-panel-osd",
+ "ashd-panel-overview",
  "ashd-panel-polkit-dialog",
  "ashd-panel-quick-settings",
  "ashd-panel-rail",
@@ -775,16 +797,18 @@ dependencies = [
  "ashd-svc-notifications",
  "ashd-svc-polkit",
  "ashd-svc-sysinfo",
- "ashd-svc-tray",
  "ashd-tokens",
  "ashd-ui",
  "async-channel",
  "gpui",
  "gpui_platform",
+ "image",
  "nix",
+ "rustix",
  "serde",
  "serde_json",
  "shlex 1.3.0",
+ "tempfile",
  "tracing",
  "uuid",
 ]
@@ -821,6 +845,7 @@ dependencies = [
 name = "ashd-svc-bluetooth"
 version = "0.1.0"
 dependencies = [
+ "ashd-svc-upower",
  "async-channel",
  "futures-lite",
  "serde",
@@ -985,27 +1010,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "ashd-svc-tray"
-version = "0.1.0"
-dependencies = [
- "ashd-svc-apps",
- "async-channel",
- "freedesktop-icons",
- "futures-lite",
- "image",
- "rustix",
- "serde",
- "smol",
- "tempfile",
- "tracing",
- "walkdir",
- "zbus 5.19.0",
- "zvariant",
-]
-
-[[package]]
 name = "ashd-svc-upower"
 version = "0.1.0"
+dependencies = [
+ "zbus 5.19.0",
+]
 
 [[package]]
 name = "ashd-theme"
@@ -7827,6 +7836,9 @@ dependencies = [
  "nix",
  "serde_json",
  "tempfile",
+ "wayland-client",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

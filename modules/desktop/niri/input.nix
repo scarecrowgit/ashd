@@ -1,4 +1,5 @@
-# Input, outputs and cursor, all driven by the ashd.* options.
+# Input, outputs and cursor, all driven by the ashd.* options (the cursor theme follows the
+# colour theme unless ashd.cursor.name is set, see modules/desktop/default.nix).
 { lib, cfg }:
 
 let
@@ -31,7 +32,11 @@ in
 
   ${lib.concatStringsSep "\n" (lib.mapAttrsToList renderOutput outputs)}
   cursor {
-      xcursor-theme ${q cursor.name}
+      // With ashd.cursor.name = null the theme follows the colour theme: this is the
+      // initial value, the generated fragment (`ashd theme apply`) overrides xcursor-theme.
+      xcursor-theme ${q cursor.resolvedName}
       xcursor-size ${toString cursor.size}
+      hide-when-typing
+      hide-after-inactive-ms 3000
   }
 ''

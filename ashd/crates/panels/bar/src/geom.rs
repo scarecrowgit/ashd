@@ -35,6 +35,14 @@ pub const BELL_ICON: f32 = 15.0;
 pub const BELL_DOT: f32 = 6.0;
 pub const BELL_DOT_INSET: f32 = 3.0;
 
+/// Gap between the now-playing control and the bell at row gap `gap`. Both are glyphs in
+/// invisible boxes, so at the row's gap the two glyphs stood 21 px apart while the chip's
+/// border stood 14 px from the note: the bell's own inset is taken out of the gap, and the
+/// note sits as far from the bell glyph as from the chip.
+pub fn media_bell_gap(gap: f32) -> f32 {
+    (gap - (BELL - BELL_ICON) / 2.0).max(0.0)
+}
+
 /// Bar end (l.1745–1770): right 14, gap 14; label group gap 10 (index mono 11, name /
 /// mode mono 10.5); segmented: padding 2, gap 2, 1px line border, segments 28 high,
 /// padding 0 10, gap 6, 14px glyph, sans 12/500.
@@ -51,43 +59,16 @@ pub const SEG_TEXT: f32 = 12.0;
 pub const SESSION: f32 = 32.0;
 pub const SESSION_ICON: f32 = 15.0;
 
-/// Tray (not in the mockups; sized like the bell): 24×24 hit boxes around 16px icons,
-/// 2px apart, a 16×24 chevron with a 12px glyph for what does not fit, 6px warn dot at
-/// top 2 right 2 for NeedsAttention.
-pub const TRAY_BOX: f32 = 24.0;
-pub const TRAY_ICON: f32 = 16.0;
-pub const TRAY_GAP: f32 = 2.0;
-pub const TRAY_CHEVRON_W: f32 = 16.0;
-pub const TRAY_CHEVRON_ICON: f32 = 12.0;
-pub const TRAY_DOT: f32 = 6.0;
-pub const TRAY_DOT_INSET: f32 = 2.0;
-/// Tooltip: appears after this long over an icon, 6px above the bar.
-pub const TRAY_TOOLTIP_DELAY_MS: u64 = 400;
-pub const TRAY_TOOLTIP_GAP: f32 = 6.0;
-/// One wheel notch in the `Scroll` unit apps expect (KDE: multiples of 120); a
-/// touchpad needs this many pixels per notch.
-pub const TRAY_SCROLL_NOTCH: i32 = 120;
-pub const TRAY_SCROLL_PIXELS: f32 = 40.0;
-/// A dbusmenu separator row: 1px rule with 4px margins.
-pub const MENU_SEPARATOR_H: f32 = 9.0;
-/// Leading slot (check / radio / icon) of a tray menu row.
-pub const MENU_LEAD: f32 = 14.0;
-/// Gap of the status row while the tray is shown. The Ash status block is 560 px with
-/// only ~10 px to spare (a VPN label in the network control eats the rest), so the row
-/// tightens from `GAP` (12) to make room for at least the chevron.
-pub const TRAY_ROW_GAP: f32 = 8.0;
-/// A tooltip hides itself after this long even if the pointer never "left" (GPUI keeps the
-/// last position when the pointer exits a layer surface quickly).
-pub const TRAY_TOOLTIP_TTL_MS: u64 = 5000;
-
-/// Now-playing control in the tray area (not in the mockups; sized like a tray icon):
-/// a 24 high box, 14px music glyph, title (mono value size) after a 6px gap, at most
-/// 120 and at least 40 wide, otherwise glyph only.
-pub const NOW_PLAYING_GLYPH_W: f32 = TRAY_BOX;
+/// Now-playing control (not in the mockups): a 24 high box, 14px music glyph, title (mono
+/// value size) after a 6px gap, at most 120 and at least 40 wide, otherwise glyph only. One
+/// wheel notch is a multiple of 120 in the `Scroll` unit; a touchpad needs
+/// [`NOW_PLAYING_SCROLL_PIXELS`] of travel per notch.
+pub const NOW_PLAYING_BOX: f32 = 24.0;
 pub const NOW_PLAYING_ICON: f32 = STATUS_ICON;
 pub const NOW_PLAYING_TITLE_GAP: f32 = 6.0;
 pub const NOW_PLAYING_TITLE_MIN: f32 = 40.0;
 pub const NOW_PLAYING_TITLE_MAX: f32 = 120.0;
+pub const NOW_PLAYING_SCROLL_PIXELS: f32 = 40.0;
 /// The VPN name in the network control is cut at this width (a long name used to eat the
 /// whole status pill).
 pub const VPN_LABEL_MAX: f32 = 64.0;
@@ -95,8 +76,8 @@ pub const VPN_LABEL_MAX: f32 = 64.0;
 /// a lone ellipsis next to the shield is worse than nothing.
 pub const VPN_LABEL_MIN_CHARS: usize = 3;
 
-/// The width the VPN label may take with `room` px left in the status block (what the tray
-/// leaves): `None` when fewer than [`VPN_LABEL_MIN_CHARS`] characters of the label font fit.
+/// The width the VPN label may take with `room` px left in the status block (what the
+/// now-playing control leaves): `None` when fewer than [`VPN_LABEL_MIN_CHARS`] characters of the label font fit.
 pub fn vpn_label_width(room: f32) -> Option<f32> {
     let min = slot_w(VPN_LABEL_MIN_CHARS, CAPTION_SIZE);
     (room >= min).then(|| room.min(VPN_LABEL_MAX))
@@ -119,6 +100,31 @@ pub fn slot_w(chars: usize, size: f32) -> f32 {
     (chars as f32 * size * MONO_ADVANCE).ceil()
 }
 
+/// Width of a meter group (caption, meter, value slot of `chars`): what [`row_width`]
+/// counts for cpu and mem.
+pub fn meter_width(chars: usize) -> f32 {
+    slot_w(3, CAPTION_SIZE) + METER_GAP + METER_W + METER_GAP + slot_w(chars, VALUE_SIZE)
+}
+
+/// The flip slot (board "Status bar — flip slot"): exactly the cpu and mem groups and the
+/// row gap between them. The Bluetooth face is drawn inside it and never widens it, so
+/// [`row_width`] does not know the slot exists.
+pub fn flip_slot_w(gap: f32) -> f32 {
+    meter_width(CPU_CHARS) + gap + meter_width(MEM_CHARS)
+}
+
+/// The flip slot's 2-dot pager: 3 × 3 dots 4 apart, centred in the row gap right of the
+/// slot (the slot has no padding of its own to keep it in). The 1 px progress line sits
+/// this far above the slot's bottom.
+pub const PAGER_DOT: f32 = 3.0;
+pub const PAGER_GAP: f32 = 4.0;
+pub const FLIP_LINE_BOTTOM: f32 = 6.0;
+
+/// Where the pager's left edge sits right of the slot's right edge at row gap `gap`.
+pub fn pager_offset(gap: f32) -> f32 {
+    ((gap - PAGER_DOT) / 2.0).floor().max(0.0)
+}
+
 /// What a status row can contain, for [`row_width`] / [`row_gap`].
 #[derive(Clone, Copy, Debug)]
 pub struct Parts {
@@ -127,12 +133,12 @@ pub struct Parts {
     pub net_text: Option<usize>,
     /// The VPN shield, and the width its label gets.
     pub vpn_label: Option<f32>,
-    /// The tray area, at least the width given (the chevron); `None`: no tray.
-    pub tray: Option<f32>,
+    /// The now-playing control, at least the width given (its glyph); `None`: no player.
+    pub media: Option<f32>,
 }
 
-/// The gaps a row may use, widest first; with a tray the widest is [`TRAY_ROW_GAP`].
-const GAPS: [f32; 3] = [GAP, TRAY_ROW_GAP, 6.0];
+/// The gaps a row may use, widest first.
+const GAPS: [f32; 3] = [GAP, 8.0, 6.0];
 
 /// Left padding of the row: the clock text sits at `PAD_X` (mockup l.1591) counting its own
 /// 4 px. The right side is the row's own gap: the bell's box is as far from the block's
@@ -161,16 +167,17 @@ pub fn row_width(parts: Parts, gap: f32) -> f32 {
         .into_iter()
         .chain(battery)
         .chain([1.0, chip])
-        .chain(parts.tray)
         .chain([BELL])
         .collect();
-    PAD_LEFT + gap + items.iter().sum::<f32>() + gap * (items.len() as f32 - 1.0)
+    // the player and the bell are one item of the row, with their own (tighter) gap
+    let media = parts.media.map_or(0.0, |w| w + media_bell_gap(gap));
+    PAD_LEFT + gap + items.iter().sum::<f32>() + media + gap * (items.len() as f32 - 1.0)
 }
 
-/// Room the tray area can take: what is left of [`BLOCK_MAX_W`] once everything else (and
-/// the gap the tray adds) is placed at `gap`. `parts.tray` is ignored.
-pub fn tray_avail(parts: Parts, gap: f32) -> f32 {
-    (BLOCK_MAX_W - row_width(Parts { tray: Some(0.0), ..parts }, gap)).max(0.0)
+/// Room the now-playing control can take: what is left of [`BLOCK_MAX_W`] once everything
+/// else (and the gap the control adds) is placed at `gap`. `parts.media` is ignored.
+pub fn media_avail(parts: Parts, gap: f32) -> f32 {
+    (BLOCK_MAX_W - row_width(Parts { media: Some(0.0), ..parts }, gap)).max(0.0)
 }
 
 /// Does the row still fit `budget` at the tightest gap with the VPN shield (and no label)?
@@ -180,13 +187,9 @@ pub fn vpn_fits(parts: Parts, budget: f32) -> bool {
 }
 
 /// The widest gap between the items of the row at which `parts` still fit `budget` (the
-/// status block's width); 6 px at the very least. A tray caps it at [`TRAY_ROW_GAP`], so
-/// the icons get room.
+/// status block's width); 6 px at the very least.
 pub fn row_gap(parts: Parts, budget: f32) -> f32 {
-    GAPS.into_iter()
-        .filter(|g| parts.tray.is_none() || *g <= TRAY_ROW_GAP)
-        .find(|g| row_width(parts, *g) <= budget)
-        .unwrap_or(GAPS[GAPS.len() - 1])
+    GAPS.into_iter().find(|g| row_width(parts, *g) <= budget).unwrap_or(GAPS[GAPS.len() - 1])
 }
 
 /// Width of the status block at most (`metrics::STATUS_W`) minus its own frame: the block
@@ -217,9 +220,9 @@ mod tests {
     fn the_worst_rows_fit_the_status_block() {
         let budget = BLOCK_MAX_W;
         // a desktop on a wire with a VPN: speed text, shield (the label takes what is left)
-        let desktop = Parts { battery: false, net_text: Some(4), vpn_label: Some(0.0), tray: Some(TRAY_CHEVRON_W) };
+        let desktop = Parts { battery: false, net_text: Some(4), vpn_label: Some(0.0), media: Some(NOW_PLAYING_BOX) };
         // a laptop on Wi-Fi: battery, no network text
-        let laptop = Parts { battery: true, net_text: None, vpn_label: None, tray: Some(TRAY_CHEVRON_W) };
+        let laptop = Parts { battery: true, net_text: None, vpn_label: None, media: Some(NOW_PLAYING_BOX) };
         for (name, parts) in [("desktop", desktop), ("laptop", laptop)] {
             let gap = row_gap(parts, budget);
             assert!(gap >= 6.0, "{name}: gap {gap}");
@@ -229,25 +232,35 @@ mod tests {
     }
 
     #[test]
-    fn the_block_hugs_a_typical_row_and_the_tray_gets_the_rest() {
-        // a desktop on a wire, no battery, no VPN, no tray: under the maximum at the full gap
-        let desktop = Parts { battery: false, net_text: Some(2), vpn_label: None, tray: None };
+    fn the_block_hugs_a_typical_row_and_the_player_gets_the_rest() {
+        // a desktop on a wire, no battery, no VPN, no player: under the maximum at the full gap
+        let desktop = Parts { battery: false, net_text: Some(2), vpn_label: None, media: None };
         let w = row_width(desktop, GAP);
         assert!(w < BLOCK_MAX_W, "{w}");
         // a laptop on Wi-Fi (battery) needs the next gap of the ladder
-        assert_eq!(row_gap(Parts { battery: true, net_text: None, ..desktop }, BLOCK_MAX_W), TRAY_ROW_GAP);
-        // the bell follows the chip: no spacer item between them (chip 29 + gap + bell 26)
-        let with_bell = row_width(desktop, GAP);
-        let without = row_width(Parts { tray: Some(0.0), ..desktop }, GAP);
-        assert_eq!(without - with_bell, GAP, "a tray adds one item and one gap, nothing else");
-        // the tray's room: everything the other items leave, never negative
-        let room = tray_avail(desktop, TRAY_ROW_GAP);
-        assert!(room >= TRAY_BOX, "{room}");
-        let all = Parts { battery: true, net_text: Some(4), vpn_label: Some(0.0), tray: None };
-        assert_eq!(tray_avail(all, 6.0), 0.0);
+        assert_eq!(row_gap(Parts { battery: true, net_text: None, ..desktop }, BLOCK_MAX_W), 8.0);
+        // the bell follows the chip: no spacer item between them (chip 29 + gap + bell 26); a
+        // player adds itself and the tighter player-to-bell gap, nothing else
+        let without = row_width(Parts { media: Some(0.0), ..desktop }, GAP);
+        assert_eq!(without - w, media_bell_gap(GAP));
+        // the control's room: everything the other items leave, never negative
+        let room = media_avail(desktop, 8.0);
+        assert!(room >= NOW_PLAYING_BOX, "{room}");
+        let all = Parts { battery: true, net_text: Some(4), vpn_label: Some(0.0), media: None };
+        assert_eq!(media_avail(all, 6.0), 0.0);
         // filling the room exactly lands on the maximum
-        let full = Parts { tray: Some(room), ..desktop };
-        assert!((row_width(full, TRAY_ROW_GAP) - BLOCK_MAX_W).abs() < 0.01);
+        let full = Parts { media: Some(room), ..desktop };
+        assert!((row_width(full, 8.0) - BLOCK_MAX_W).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_flip_slot_is_the_cpu_and_mem_groups() {
+        assert_eq!((meter_width(CPU_CHARS), meter_width(MEM_CHARS)), (90.0, 96.0));
+        assert_eq!((flip_slot_w(12.0), flip_slot_w(8.0), flip_slot_w(6.0)), (198.0, 194.0, 192.0));
+        for gap in GAPS {
+            // the pager fits in the gap after the slot, before the separator
+            assert!(pager_offset(gap) + PAGER_DOT <= gap, "{gap}");
+        }
     }
 
     #[test]
@@ -262,24 +275,17 @@ mod tests {
     #[test]
     fn roomy_rows_keep_the_design_gap_and_full_rows_tighten() {
         let budget = BLOCK_MAX_W;
-        let bare = Parts { battery: false, net_text: None, vpn_label: None, tray: None };
+        let bare = Parts { battery: false, net_text: None, vpn_label: None, media: None };
         assert_eq!(row_gap(bare, budget), GAP);
         assert!(row_width(bare, GAP) <= budget);
-        // a tray never gets more than TRAY_ROW_GAP between items
-        assert_eq!(row_gap(Parts { tray: Some(TRAY_CHEVRON_W), ..bare }, budget), TRAY_ROW_GAP);
-        // everything at once (laptop + wire + VPN + now-playing glyph): the gap goes to the
-        // floor and the rest is the network control's to clip, never the bell
-        let all = Parts {
-            battery: true,
-            net_text: Some(4),
-            vpn_label: Some(0.0),
-            tray: Some(NOW_PLAYING_GLYPH_W + TRAY_GAP + TRAY_CHEVRON_W),
-        };
+        // everything at once (laptop + wire + VPN + a player): the gap goes to the floor and the
+        // rest is the network control's to clip, never the bell
+        let all = Parts { battery: true, net_text: Some(4), vpn_label: Some(0.0), media: Some(NOW_PLAYING_BOX) };
         assert_eq!(row_gap(all, budget), 6.0);
         assert!(row_width(all, 6.0) > budget);
         // ... and then the VPN indicator is dropped instead of drawn cut in half
         assert!(!vpn_fits(all, budget));
-        assert!(vpn_fits(Parts { battery: false, net_text: Some(4), vpn_label: None, tray: Some(TRAY_CHEVRON_W) }, budget));
+        assert!(vpn_fits(Parts { battery: false, net_text: Some(4), vpn_label: None, media: Some(NOW_PLAYING_BOX) }, budget));
         // widths are monotonic in the gap
         assert!(row_width(bare, 12.0) > row_width(bare, 8.0));
     }

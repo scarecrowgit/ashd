@@ -43,20 +43,19 @@ pub fn build_bins() -> Result<()> {
     Ok(())
 }
 
-/// The scripted mocks the motion scenarios drive (`mock_tray`, `mock_player`).
+/// The scripted mock the motion scenarios drive (`mock_player`).
 pub fn build_examples() -> Result<()> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    for (pkg, example) in [("ashd-svc-tray", "mock_tray"), ("ashd-svc-mpris", "mock_player")] {
-        let mut cmd = Command::new(&cargo);
-        cmd.current_dir(util::workspace_root()).args(["build", "-p", pkg, "--example", example]);
-        if release_profile() {
-            cmd.arg("--release");
-        }
-        eprintln!("xtask: building example {example} …");
-        let st = cmd.status().context("running cargo build --example")?;
-        if !st.success() {
-            bail!("cargo build -p {pkg} --example {example} failed ({st})");
-        }
+    let (pkg, example) = ("ashd-svc-mpris", "mock_player");
+    let mut cmd = Command::new(&cargo);
+    cmd.current_dir(util::workspace_root()).args(["build", "-p", pkg, "--example", example]);
+    if release_profile() {
+        cmd.arg("--release");
+    }
+    eprintln!("xtask: building example {example} …");
+    let st = cmd.status().context("running cargo build --example")?;
+    if !st.success() {
+        bail!("cargo build -p {pkg} --example {example} failed ({st})");
     }
     Ok(())
 }

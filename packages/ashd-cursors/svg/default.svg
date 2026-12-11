@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation=".9"/>
+      <feOffset dy=".9" result="b"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".35"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <path d="M6 4 L6 25.5 L11.6 20.6 L20.5 20.2 Z" fill="#0B0B0A" stroke="#0B0B0A" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M6 4 L6 25.5 L11.6 20.6 L20.5 20.2 Z" fill="#EBE9E5"/>
+  </g>
+</svg>

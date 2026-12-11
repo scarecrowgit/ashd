@@ -39,16 +39,23 @@ in
 
     environment.systemPackages = [
       pkgs.adw-gtk3
-      pkgs.bibata-cursors
-    ];
+      # The ashd-* cursor themes (all five: the theme switch picks one at runtime) and the
+      # theme they inherit, which supplies every name ashd-cursors does not draw.
+      cfg.cursor.package
+      pkgs.adwaita-icon-theme
+    ] ++ lib.optional (cfg.cursor.name == null && cfg.cursor.package.outPath != pkgs.ashd-cursors.outPath) pkgs.ashd-cursors;
 
     programs.dconf.enable = true;
 
     home-manager.sharedModules = [
       ({ config, pkgs, ... }: {
         home.pointerCursor = {
-          package = pkgs.bibata-cursors;
-          inherit (cfg.cursor) name size;
+          # Static default: `ashd-<theme>` unless ashd.cursor.name is set. The theme switch
+          # changes it at runtime (niri fragment, GTK cursor-theme), this stays the
+          # login-time XCURSOR_THEME and the GTK settings.ini fallback.
+          package = cfg.cursor.package;
+          name = cfg.cursor.resolvedName;
+          inherit (cfg.cursor) size;
           gtk.enable = true;
           x11.enable = false;
         };

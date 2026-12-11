@@ -54,8 +54,11 @@ let
       animations { off; }
       hotkey-overlay { skip-at-startup; }
 
-      // No binds on purpose: nothing but the greeter is reachable.
-      binds { }
+      // No binds on purpose: nothing but the greeter is reachable. The one exception is
+      // the layout switch (ashd.input.layoutSwitchKey), which reaches nothing.
+      binds {
+      ${lib.optionalString (cfg.input.layoutSwitchKey != null) "    ${cfg.input.layoutSwitchKey} { switch-layout \"next\"; }"}
+      }
 
       // greetd waits for this compositor to exit before it starts the user's session, so
       // quit it whenever the greeter ends (success: exit 0 after start_session; failure:

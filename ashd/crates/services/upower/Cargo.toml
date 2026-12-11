@@ -1,6 +1,6 @@
 [package]
 name = "ashd-svc-upower"
-description = "Battery via UPower."
+description = "UPower devices (peripheral batteries: level, charging state) over D-Bus (zbus 5). No GPUI."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,3 +10,4 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+zbus.workspace = true

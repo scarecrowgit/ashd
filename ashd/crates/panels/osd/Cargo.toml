@@ -1,6 +1,6 @@
 [package]
 name = "ashd-panel-osd"
-description = "Volume / brightness / mic OSD."
+description = "Volume / brightness / mic / Bluetooth-connect OSD."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -17,3 +17,4 @@ ashd-ipc.workspace = true
 ashd-tokens.workspace = true
 ashd-svc-audio.workspace = true
 ashd-svc-brightness.workspace = true
+ashd-svc-bluetooth.workspace = true

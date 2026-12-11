@@ -1,6 +1,22 @@
 # Modern Neovim Configuration
 
-A modern Neovim configuration with yazi integration, custom Ghostty color theme, and mainstream plugins.
+A modern Neovim configuration with yazi integration, the ashd colourschemes, and mainstream plugins.
+
+## ashd colourschemes
+
+`:colorscheme ashd-ash | ashd-ink | ashd-midnight | ashd-moss | ashd-dusk` (`ashd` = the one
+`ashd theme set` chose). `lua/ashd/init.lua` maps the palette to highlight groups (UI, syntax,
+treesitter, LSP semantic tokens, diagnostics, snacks, blink.cmp, which-key, bufferline,
+gitsigns, flash, noice, lazy, mini.icons, neo-tree, ...); the palettes are generated from the
+design tokens by `ashd theme apply` into `~/.local/state/ashd/generated/nvim.lua` (no network,
+no colour literal in this directory). The lualine theme is `ashd` (`lua/lualine/themes/ashd.lua`).
+A running nvim follows `ashd theme set <name>` by itself. LazyVim spec (`lua/plugins/colorscheme.lua`):
+
+```lua
+{ "LazyVim/LazyVim", optional = true, opts = { colorscheme = function() vim.cmd.colorscheme("ashd-" .. require("ashd").current()) end } }
+```
+
+Check: `cargo test -p ashd-tokens --test nvim_themes` (headless nvim against the board).
 
 ## Features
 

@@ -6,6 +6,9 @@
 //! Owner: notifications. Not interactive, so nothing here needs `hit_area`: the passive
 //! overlay is click-through.
 //!
+//! Bluetooth: an audio device that connects shows its level for the same 1.2 s hold
+//! (`Kind::Bluetooth`, 300 × 52 card of the board), on the focused output only.
+//!
 //! Brightness: `Osd(Brightness(delta))` steps all displays through the brightness service and
 //! shows the first display's level (sliders icon, bar, value); with no controllable display
 //! it answers `Response::Error("brightness unavailable")` and shows nothing.
@@ -49,6 +52,10 @@ struct Pending {
     _fallback: Task<()>,
 }
 
+/// The connect card of the board: 300 × 52.
+const BT_W: f32 = 300.0;
+const BT_H: f32 = 52.0;
+
 #[derive(Default)]
 pub struct OsdState {
     /// What is shown, `None` when hidden.
@@ -60,6 +67,9 @@ pub struct OsdState {
     presence: Option<Presence>,
     hide: Option<Task<()>>,
     pending: Option<Pending>,
+    /// The Bluetooth devices of the last snapshot (`None` before the first one: devices
+    /// already connected at start show nothing).
+    bt_prev: Option<Vec<ashd_svc_bluetooth::Device>>,
 }
 
 pub struct OsdPanel {
@@ -78,6 +88,30 @@ impl OsdPanel {
             Kind::Volume => snapshot(audio.default_sink()),
             Kind::Mic => snapshot(audio.default_source()),
             Kind::Brightness => self.ctx.services.brightness.state.read(cx).primary().map(|d| (d.value, false)),
+            Kind::Bluetooth(_) => None,
+        }
+    }
+
+    /// A Bluetooth audio device connected: show its level, on the output the user is on.
+    fn on_bluetooth(&mut self, cx: &mut Context<Self>) {
+        let bt = self.ctx.services.bluetooth.state.read(cx);
+        let devices = bt.available.then(|| bt.devices.clone());
+        let prev = std::mem::replace(&mut self.state.bt_prev, devices.clone());
+        let (Some(prev), Some(cur)) = (prev, devices) else { return };
+        let connected = ashd_svc_bluetooth::battery::audio_transitions(&prev, &cur).into_iter().find_map(|t| match t {
+            ashd_svc_bluetooth::battery::Transition::Connected(d) => Some(d.address),
+            _ => None,
+        });
+        let focused = self.ctx.niri.read(cx).focused_output().map(str::to_string);
+        let here = self.ctx.display.as_ref().and_then(|d| d.output.clone());
+        let on_this_output = match (focused, here) {
+            (Some(f), Some(h)) => f == h,
+            _ => true,
+        };
+        match connected {
+            Some(address) if on_this_output => self.reveal(Kind::Bluetooth(address), cx),
+            _ if matches!(self.state.showing, Some(Kind::Bluetooth(_))) => cx.notify(),
+            _ => {}
         }
     }
 
@@ -162,7 +196,11 @@ impl Panel for OsdPanel {
         cx.observe(&ctx.services.audio.state, |this, _, cx| this.on_audio(cx)).detach();
         // Same "did the value move" logic as audio: a brightness change reveals the OSD.
         cx.observe(&ctx.services.brightness.state, |this, _, cx| this.on_audio(cx)).detach();
-        Self { ctx, state: OsdState::default() }
+        cx.observe(&ctx.services.bluetooth.state, |this, _, cx| this.on_bluetooth(cx)).detach();
+        let mut state = OsdState::default();
+        let bt = ctx.services.bluetooth.state.read(cx);
+        state.bt_prev = bt.available.then(|| bt.devices.clone());
+        Self { ctx, state }
     }
 
     fn on_request(&mut self, request: &Request, cx: &mut Context<Self>) -> Option<Response> {
@@ -215,8 +253,12 @@ impl OsdPanel {
             .shadow(t.shadow_overlay())
             .text_color(t.fg)
             .font_family(t.font_sans.clone());
+        if let Kind::Bluetooth(address) = kind {
+            return self.bluetooth_card(base, address, cx);
+        }
         let audio = self.ctx.services.audio.state.read(cx);
         match kind {
+            Kind::Bluetooth(_) => unreachable!("handled above"),
             Kind::Volume => {
                 let sink = audio.default_sink();
                 let bar = volume_bar(sink.map_or(0.0, |d| d.volume), sink.is_some_and(|d| d.muted), sink.is_some());
@@ -239,6 +281,47 @@ impl OsdPanel {
                 }))
             }
         }
+    }
+
+    /// The connect card: glyph 18, name (sans 12.5 / 500) over `connected · audio output`
+    /// (mono caps 9.5, ok), the battery glyph 22 × 10 and its percent (L / R for earbuds).
+    fn bluetooth_card(&mut self, base: gpui::Div, address: &str, cx: &mut Context<Self>) -> gpui::Div {
+        let t = theme(cx).clone();
+        let bt = self.ctx.services.bluetooth.state.read(cx);
+        let Some(d) = bt.devices.iter().find(|d| d.address == address).cloned() else { return base.w(px(BT_W)).h(px(BT_H)) };
+        let glyph = Icon::ALL.iter().copied().find(|ic| ic.path() == format!("icons/{}.svg", d.glyph())).unwrap_or(Icon::Bluetooth);
+        let level: Option<gpui::Div> = match (d.buds, d.battery) {
+            (Some(b), _) if b.left.is_some() || b.right.is_some() => {
+                let side = |name: &'static str, id: &'static str, l: Option<u8>| {
+                    l.map(|l| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .child(ashd_ui::label(name, cx).text_size(px(9.5)))
+                            .child(ashd_ui::battery_level(id, l, false, 16.0, 8.0, false, 11.5, 30.0, 6.0, &t))
+                    })
+                };
+                Some(div().flex().items_center().gap(px(8.)).children(side("L", "osd-bt-l", b.left)).children(side("R", "osd-bt-r", b.right)))
+            }
+            (_, Some(l)) => Some(ashd_ui::battery_level("osd-bt", l, d.charging, 22.0, 10.0, false, 11.5, 30.0, 6.0, &t)),
+            _ => None,
+        };
+        base.w(px(BT_W))
+            .h(px(BT_H))
+            .gap(px(12.))
+            .child(icon(glyph, 18.).text_color(t.fg))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().truncate().text_size(px(12.5)).font_weight(gpui::FontWeight::MEDIUM).child(SharedString::from(d.label().to_string())))
+                    .child(ashd_ui::label("connected · audio output", cx).text_size(px(9.5)).text_color(t.ok)),
+            )
+            .children(level)
     }
 
     fn volume_card(&mut self, base: gpui::Div, bar: Bar, ic: Icon, cx: &mut Context<Self>) -> gpui::Div {

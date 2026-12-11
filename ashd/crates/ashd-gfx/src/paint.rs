@@ -166,6 +166,22 @@ impl<'a> Painter<'a> {
         self.scene.pop_layer();
     }
 
+    /// Draw `image` into the logical box `x, y, w, h` like CSS `object-fit: cover`: scaled
+    /// to fill the box, centred, the overflow clipped.
+    pub fn image(&mut self, image: &vello::peniko::ImageData, x: f64, y: f64, w: f64, h: f64) {
+        if image.width == 0 || image.height == 0 {
+            return;
+        }
+        let r = self.snap_rect(x, y, w, h);
+        let (iw, ih) = (f64::from(image.width), f64::from(image.height));
+        let k = (r.width() / iw).max(r.height() / ih);
+        let (ox, oy) = (r.x0 + (r.width() - iw * k) / 2.0, r.y0 + (r.height() - ih * k) / 2.0);
+        let brush = vello::peniko::ImageBrush::new(image.clone()).with_quality(vello::peniko::ImageQuality::High);
+        self.scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &r);
+        self.scene.draw_image(&brush, Affine::translate((ox, oy)) * Affine::scale(k));
+        self.scene.pop_layer();
+    }
+
     /// Physical point for a logical one (no snapping).
     pub fn point(&self, x: f64, y: f64) -> Point {
         Point::new(x * self.scale, y * self.scale)

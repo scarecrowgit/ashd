@@ -2,6 +2,9 @@
 //! 500 ms, the line scrolls left continuously between samples, download in accent (1.5 px)
 //! over upload in muted (1.2 px). The vertical scale is latched once per view and never
 //! changes while the section is open; bigger values are clipped at the top.
+//!
+//! Also the 24 h battery chart of an expanded Bluetooth device ([`battery_chart`]): 36 px,
+//! 0–100 %, a dashed guide at 20 %, the level as a 1.5 px step line.
 
 use gpui::{Bounds, ContentMask, Hsla, IntoElement, PathBuilder, Pixels, Styled as _, canvas, point, px};
 use ashd_svc_network::Sample;
@@ -84,6 +87,41 @@ fn stroke(points: &[(f32, f32)], origin: gpui::Point<Pixels>, width: f32, color:
     }
 }
 
+/// Height of the battery chart.
+pub const BATTERY_HEIGHT: f32 = 36.0;
+/// The guide line: the warning level, dashed 3 / 3.
+pub const BATTERY_GUIDE: f32 = 0.2;
+const DASH: f32 = 3.0;
+
+/// Battery chart points (x fraction of the window, level 0..=1, from
+/// `ashd_svc_bluetooth::battery::chart_points`) in chart pixels: 100 % at the top, the stroke
+/// kept inside the box.
+pub fn battery_px(points: &[(f32, f32)], width: f32, height: f32) -> Vec<(f32, f32)> {
+    let inset = 0.75;
+    points.iter().map(|(x, l)| (x * width, inset + (1.0 - l.clamp(0.0, 1.0)) * (height - 2.0 * inset))).collect()
+}
+
+/// The 24 h battery chart: fills its parent's width, [`BATTERY_HEIGHT`] high.
+pub fn battery_chart(points: Vec<(f32, f32)>, stroke_color: Hsla, guide: Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds: Bounds<Pixels>, (), window, _| {
+            let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                let gy = ((1.0 - BATTERY_GUIDE) * h).round() - 0.5;
+                let mut x = 0.0;
+                while x < w {
+                    stroke(&[(x, gy), ((x + DASH).min(w), gy)], bounds.origin, 1.0, guide, window);
+                    x += 2.0 * DASH;
+                }
+                stroke(&battery_px(&points, w, h), bounds.origin, 1.5, stroke_color, window);
+            });
+        },
+    )
+    .w_full()
+    .h(px(BATTERY_HEIGHT))
+}
+
 /// The chart element: fills its parent's width, [`HEIGHT`] high.
 pub fn chart(history: Vec<Sample>, frac: f32, scale: f32, rx: Hsla, tx: Hsla) -> impl IntoElement {
     canvas(
@@ -156,6 +194,14 @@ mod tests {
         // The same data at a later frame keeps the same y: no rescale mid-view.
         let p2 = points(&h, 1.0, w, ht, 100.0, |x| x.rx_bps);
         assert_eq!(p2[1].1, p0[1].1);
+    }
+
+    #[test]
+    fn battery_chart_maps_full_to_the_top() {
+        let p = battery_px(&[(0.0, 1.0), (0.5, 0.2), (1.0, 0.0)], 300.0, 36.0);
+        assert_eq!(p[0], (0.0, 0.75));
+        assert!((p[1].1 - (0.75 + 0.8 * 34.5)).abs() < 1e-4);
+        assert_eq!(p[2], (300.0, 35.25));
     }
 
     #[test]

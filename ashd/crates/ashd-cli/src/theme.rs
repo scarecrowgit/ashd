@@ -54,7 +54,7 @@ pub fn exec_fm(args: &[String]) -> anyhow::Error {
     let (bin, argv) = ashd_theme::fm_command(args);
     let err = Command::new(&bin).args(&argv).exec();
     if err.kind() == std::io::ErrorKind::NotFound {
-        anyhow::anyhow!("`{}` not found (set $ASHD_FM_BIN or put fm in PATH)", bin.to_string_lossy())
+        anyhow::anyhow!("`{}` not found (set $ASHD_FM_BIN or put ashd-fm in PATH)", bin.to_string_lossy())
     } else {
         anyhow::Error::new(err).context(format!("running {}", bin.to_string_lossy()))
     }

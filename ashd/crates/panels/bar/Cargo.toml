@@ -20,5 +20,5 @@ ashd-niri.workspace = true
 ashd-svc-sysinfo.workspace = true
 ashd-svc-network.workspace = true
 ashd-svc-audio.workspace = true
-ashd-svc-tray.workspace = true
+ashd-svc-bluetooth.workspace = true
 chrono.workspace = true

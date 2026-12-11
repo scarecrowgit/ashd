@@ -6,6 +6,9 @@
   pkgs,
   ...
 }:
+let
+  browserAgentBridge = inputs.self.packages.${pkgs.stdenv.hostPlatform.system}.browser-agent-bridge;
+in
 {
   # Same wrapped Zen as home-manager builds (policies, prefs), also on the system PATH.
   # Claude Desktop narrows PATH for xdg-open to /run/current-system/sw/bin and friends,
@@ -13,13 +16,53 @@
   environment.systemPackages = [
     config.home-manager.users.${hostVars.userName}.programs.zen-browser.finalPackage
   ];
+
+  # Default browser, system-wide (/etc/xdg/mimeapps.list). ~/.config/mimeapps.list
+  # still wins when it names another handler (Firefox writes itself there on
+  # "Make default"), so it is left unmanaged on purpose: apps add their own
+  # scheme handlers (tg:, claude:, …) to that file at runtime.
+  xdg.mime.defaultApplications = lib.genAttrs [
+    "text/html"
+    "application/xhtml+xml"
+    "x-scheme-handler/http"
+    "x-scheme-handler/https"
+    "x-scheme-handler/about"
+    "x-scheme-handler/unknown"
+  ] (_: "zen-twilight.desktop");
   home-manager.sharedModules = [
     (_: {
       imports = [ inputs.zen-browser.homeModules.twilight ];
 
+      # jcode drives Zen through the Browser Agent Bridge. `jcode browser setup`
+      # only knows real Firefox, so its state dir is laid out here instead: the
+      # pinned bridge binaries plus the markers its status check looks for.
+      # The jcode wrappers set JCODE_BROWSER_AUTO_UPDATE=0 so it never swaps
+      # these store links for downloads, and JCODE_BROWSER_AUTOLAUNCH=0 so a
+      # closed Zen doesn't make it start Firefox.
+      home.file = {
+        ".jcode/browser/browser".source = "${browserAgentBridge}/bin/browser-agent-bridge";
+        ".jcode/browser/firefox-agent-bridge-host".source =
+          "${browserAgentBridge}/bin/firefox-agent-bridge-host";
+        ".jcode/browser/browser-agent-bridge.xpi".source =
+          "${browserAgentBridge}/share/browser-agent-bridge/browser-agent-bridge.xpi";
+        ".jcode/browser/.browser".text = "firefox";
+        ".jcode/browser/.installed-version".text = "v${browserAgentBridge.version}";
+        ".jcode/browser/.setup-complete".text = "managed by nix";
+      };
+
+      # Same bridge CLI as `browser` on PATH, for Claude Code's firefox-browser
+      # skill (~/.claude/skills/firefox-browser), which calls it by that name.
+      home.packages = [
+        (pkgs.runCommand "browser-agent-bridge-cli" { } ''
+          mkdir -p $out/bin
+          ln -s ${browserAgentBridge}/bin/browser-agent-bridge $out/bin/browser
+        '')
+      ];
+
       programs.zen-browser = {
         enable = true;
-        policies = import ./policies.nix { inherit lib; };
+        policies = import ./policies.nix { inherit lib browserAgentBridge; };
+        nativeMessagingHosts = [ browserAgentBridge ];
         languagePacks = [
           "en-GB"
           "en-US"
@@ -84,7 +127,7 @@
               lockPref("geo.enabled", false);
               lockPref("media.navigator.enabled", false);
               lockPref("dom.event.clipboardevents.enabled", false);
-              lockPref("dom.event.contextmenu.enabled", false);
+              lockPref("dom.event.contextmenu.enabled", true);
               lockPref("dom.battery.enabled", false);
               lockPref("extensions.enabledScopes", 15);
               lockPref("extensions.autoDisableScopes", 0);

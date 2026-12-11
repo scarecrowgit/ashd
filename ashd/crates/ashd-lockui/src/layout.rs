@@ -64,8 +64,8 @@ pub const HINT_SIZE: f32 = 12.0;
 /// Wrong-password shake: first excursion.
 pub const SHAKE_PX: f64 = 10.0;
 
-/// Right column (media card + notification summary): right 120 / bottom 140, width 380.
-/// Not drawn in this milestone (no data source) — the rect is the layout hook.
+/// Right column (det-07): the media card (`media.rs`), right 120 / bottom 140, width 380.
+/// (The design's notification summary under it is not drawn.)
 pub const SIDE_RIGHT: f64 = 120.0;
 pub const SIDE_BOTTOM: f64 = 140.0;
 pub const SIDE_W: f64 = 380.0;

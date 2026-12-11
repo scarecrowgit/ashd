@@ -9,7 +9,9 @@
 //!    default) — `ashd_tokens::state::apply_selected`; files of unchecked consumers keep
 //!    their previous content;
 //! 3. reload the consumers — niri `LoadConfigFile` (its config `include`s the generated
-//!    `niri.kdl`), kitty `SIGUSR1` (only if kitty is selected) — **unless** `ASHD_NO_RELOAD`
+//!    `niri.kdl`), kitty `SIGUSR1` (only if kitty is selected), and the GTK `cursor-theme`
+//!    setting of running apps (only if GTK apps are selected and the cursor follows the
+//!    theme, `<etc>/cursor` = `follow`) — **unless** `ASHD_NO_RELOAD`
 //!    or `ASHD_FAKE_POWER` is set (nested session, tests: signalling would hit the user's
 //!    real kitty / niri).
 //!
@@ -18,11 +20,11 @@
 //!
 //! | consumer | generated files (`ashd_tokens::render::Target`) | reload |
 //! |---|---|---|
-//! | Shell (always) | `niri.kdl` (+ the `theme` file) | niri `LoadConfigFile` |
+//! | Shell (always) | `niri.kdl` (+ the `theme` file; with the cursor following the theme it ends in `cursor { xcursor-theme "ashd-<theme>" }`) | niri `LoadConfigFile` |
 //! | kitty | `kitty.conf`, `starship-palette.toml`, `starship.toml` | `SIGUSR1` to kitty |
-//! | nvim | `nvim.lua` | none (next `:colorscheme` / start) |
+//! | nvim | `nvim.lua` | none: a running nvim watches the file and re-runs `:colorscheme ashd-<theme>` |
 //! | fm | none: `ashd fm` passes `--theme <current>` ([`fm_command`]) | none |
-//! | GTK apps | `gtk.css` | none (GTK re-reads on restart) |
+//! | GTK apps | `gtk.css`; the cursor theme (`dconf write /org/gnome/desktop/interface/cursor-theme`) when it follows | none for the css (GTK re-reads on restart); running apps pick the cursor theme up from dconf |
 
 use std::{
     ffi::OsString,
@@ -157,10 +159,14 @@ pub struct ReloadPlan {
     pub niri: bool,
     /// kitty gets `SIGUSR1`.
     pub kitty: bool,
+    /// The GTK cursor theme (dconf `org/gnome/desktop/interface/cursor-theme`) is set to
+    /// this theme's `ashd-<theme>`: GTK apps are selected and the cursor follows the theme.
+    pub gtk_cursor: Option<ThemeName>,
 }
 
-pub fn reload_plan(enabled: bool, sel: &ApplyTo) -> ReloadPlan {
-    ReloadPlan { niri: enabled, kitty: enabled && sel.kitty }
+/// `follows`: [`state::cursor_follows_theme`].
+pub fn reload_plan(enabled: bool, sel: &ApplyTo, theme: ThemeName, follows: bool) -> ReloadPlan {
+    ReloadPlan { niri: enabled, kitty: enabled && sel.kitty, gtk_cursor: (enabled && sel.gtk && follows).then_some(theme) }
 }
 
 /// What a reload did.
@@ -172,13 +178,44 @@ pub struct ReloadReport {
     pub niri_reloaded: bool,
     /// `Some(err)` if niri could not be asked to reload its config.
     pub niri_error: Option<String>,
+    /// The GTK cursor theme was written to dconf.
+    pub gtk_cursor_set: bool,
+    /// `Some(err)` if dconf refused (no session bus, `dconf` not in `PATH`).
+    pub gtk_cursor_error: Option<String>,
 }
 
 impl ReloadReport {
     /// Human-readable warnings for a reload that did not fully work.
     pub fn warnings(&self) -> Vec<String> {
-        self.niri_error.iter().map(|e| format!("niri did not reload its config: {e}")).collect()
+        let niri = self.niri_error.iter().map(|e| format!("niri did not reload its config: {e}"));
+        let gtk = self.gtk_cursor_error.iter().map(|e| format!("GTK cursor theme not set: {e}"));
+        niri.chain(gtk).collect()
     }
+}
+
+/// Set the GTK cursor theme of running apps: GTK 3/4 (and xdg-desktop-portal-gtk, which XWayland
+/// clients read through XSETTINGS) follow `org.gnome.desktop.interface cursor-theme` live.
+/// `dconf write` needs no schema, only the session bus.
+pub fn set_gtk_cursor(theme: ThemeName) -> Result<(), String> {
+    let value = format!("'{}'", ashd_tokens::render::cursor_theme_name(theme));
+    let out = std::process::Command::new("dconf")
+        .args(["write", "/org/gnome/desktop/interface/cursor-theme", &value])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("dconf: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+/// A session bus to talk to: `$DBUS_SESSION_BUS_ADDRESS`, or the socket systemd keeps at
+/// `$XDG_RUNTIME_DIR/bus`. The home-manager activation hook runs without either, and
+/// `dconf` would try to launch a bus of its own there.
+fn session_bus_available() -> bool {
+    std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|v| !v.is_empty())
+        || std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|d| Path::new(&d).join("bus").exists())
 }
 
 /// `comm` names kitty runs under (`.kitty-wrapped` is the nixpkgs wrapper's real binary).
@@ -221,6 +258,12 @@ pub fn reload(plan: ReloadPlan) -> ReloadReport {
             }
         }
     }
+    if let Some(theme) = plan.gtk_cursor.filter(|_| session_bus_available()) {
+        match set_gtk_cursor(theme) {
+            Ok(()) => report.gtk_cursor_set = true,
+            Err(e) => report.gtk_cursor_error = Some(e),
+        }
+    }
     if plan.niri && std::env::var_os(ashd_niri::SOCKET_ENV).is_some_and(|s| !s.is_empty()) {
         match ashd_niri::blocking::action(ashd_niri::niri_ipc::Action::LoadConfigFile { path: None }) {
             Ok(()) => report.niri_reloaded = true,
@@ -246,7 +289,7 @@ pub struct Applied {
 /// reload the consumers. Blocking: call it off the GPUI main thread.
 pub fn apply(name: ThemeName, sel: &ApplyTo, reload: bool) -> io::Result<Applied> {
     let written = state::apply_selected(name, &sel.targets())?;
-    let reload = (reload && reload_enabled()).then(|| self::reload(reload_plan(true, sel)));
+    let reload = (reload && reload_enabled()).then(|| self::reload(reload_plan(true, sel, name, state::cursor_follows_theme())));
     Ok(Applied { theme: name, written, reload })
 }
 
@@ -270,9 +313,9 @@ pub fn write_files_in(name: ThemeName, state_dir: &Path, etc: &Path, sel: &Apply
 
 // ── fm ─────────────────────────────────────────────────────────────────────────
 
-/// The fm binary: `$ASHD_FM_BIN`, else `fm` (looked up in `PATH`).
+/// The file manager binary: `$ASHD_FM_BIN`, else `ashd-fm` (looked up in `PATH`).
 pub fn fm_bin() -> OsString {
-    std::env::var_os("ASHD_FM_BIN").filter(|s| !s.is_empty()).unwrap_or_else(|| "fm".into())
+    std::env::var_os("ASHD_FM_BIN").filter(|s| !s.is_empty()).unwrap_or_else(|| "ashd-fm".into())
 }
 
 /// fm's argv after the binary: `--theme <theme>` when fm follows the theme (`fm` checked
@@ -355,9 +398,13 @@ mod tests {
     #[test]
     fn reload_plan_follows_the_switches() {
         let sel = ApplyTo::default();
-        assert_eq!(reload_plan(true, &sel), ReloadPlan { niri: true, kitty: true });
-        assert_eq!(reload_plan(true, &ApplyTo { kitty: false, ..sel }), ReloadPlan { niri: true, kitty: false });
-        assert_eq!(reload_plan(false, &sel), ReloadPlan { niri: false, kitty: false }, "ASHD_NO_RELOAD wins");
+        let ink = ThemeName::Ink;
+        let plan = |niri, kitty, gtk_cursor| ReloadPlan { niri, kitty, gtk_cursor };
+        assert_eq!(reload_plan(true, &sel, ink, false), plan(true, true, None), "explicit cursor name: dconf untouched");
+        assert_eq!(reload_plan(true, &sel, ink, true), plan(true, true, Some(ink)), "cursor follows the theme");
+        assert_eq!(reload_plan(true, &ApplyTo { kitty: false, ..sel }, ink, true), plan(true, false, Some(ink)));
+        assert_eq!(reload_plan(true, &ApplyTo { gtk: false, ..sel }, ink, true), plan(true, true, None), "GTK apps unchecked");
+        assert_eq!(reload_plan(false, &sel, ink, true), plan(false, false, None), "ASHD_NO_RELOAD wins");
     }
 
     fn fake_proc(dir: &Path, entries: &[(&str, Option<&str>)]) {
@@ -399,6 +446,8 @@ mod tests {
         assert!(ReloadReport::default().warnings().is_empty());
         let w = ReloadReport { niri_error: Some("boom".into()), ..Default::default() }.warnings();
         assert_eq!(w, vec!["niri did not reload its config: boom"]);
+        let w = ReloadReport { gtk_cursor_error: Some("no bus".into()), ..Default::default() }.warnings();
+        assert_eq!(w, vec!["GTK cursor theme not set: no bus"]);
     }
 
     #[test]
@@ -428,7 +477,7 @@ mod tests {
             std::env::set_var("ASHD_FM_BIN", "/opt/fm");
             assert_eq!(fm_bin(), "/opt/fm");
             std::env::set_var("ASHD_FM_BIN", "");
-            assert_eq!(fm_bin(), "fm");
+            assert_eq!(fm_bin(), "ashd-fm");
             std::env::remove_var("ASHD_FM_BIN");
         }
     }

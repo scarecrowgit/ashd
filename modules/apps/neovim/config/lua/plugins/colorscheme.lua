@@ -1,14 +1,39 @@
 return {
-  -- Local Ash colourscheme (colors/ashd.lua, palette in lua/ashd/palette.lua). Loads
-  -- ~/.local/state/ashd/generated/nvim.lua on top of it when `ashd theme apply` made one.
+  -- ashd colourschemes (:colorscheme ashd-ash ... ashd-dusk, colors/ashd-*.lua; highlight
+  -- groups in lua/ashd/init.lua; the palettes come from `ashd theme apply`, no network).
+  -- Starts the one `ashd theme set` chose and follows later switches in this running nvim.
   {
     "ashd-theme",
     dir = vim.fn.stdpath("config") .. "/lua/ashd",
     lazy = false,
     priority = 1000,
     config = function()
-      vim.cmd.colorscheme("ashd")
+      local ashd = require("ashd")
+      local current = ashd.current()
+      if current then
+        vim.cmd.colorscheme("ashd-" .. current)
+        ashd.watch()
+      else
+        vim.notify("ashd: no generated palette yet, run `ashd theme apply`", vim.log.levels.WARN)
+      end
+      -- diagnostics as virtual text on a bg1 chip (Diagnostic*VirtualText* groups)
+      vim.diagnostic.config({ virtual_text = { prefix = "■", spacing = 2 } })
     end,
+  },
+
+  -- LazyVim plugin spec: select the colourscheme through LazyVim's own option. A no-op when
+  -- LazyVim itself is not installed (optional = true).
+  {
+    "LazyVim/LazyVim",
+    optional = true,
+    opts = {
+      colorscheme = function()
+        local current = require("ashd").current()
+        if current then
+          vim.cmd.colorscheme("ashd-" .. current)
+        end
+      end,
+    },
   },
 
   -- Monochrome custom theme (ported from wh1tepearl/dotfiles; :colorscheme ghostty)

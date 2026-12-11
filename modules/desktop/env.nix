@@ -9,6 +9,9 @@
       ELECTRON_OZONE_PLATFORM_HINT = "auto";
       MOZ_ENABLE_WAYLAND = "1";
       QT_QPA_PLATFORM = "wayland;xcb";
+      # Qt apps (AyuGram/Telegram, …) open files through the xdg-desktop-portal FileChooser,
+      # i.e. ashd-fm (termfilechooser, niri-portals.conf), instead of Qt's built-in dialog.
+      QT_QPA_PLATFORMTHEME = "xdgdesktopportal";
     };
     # Octo Browser keeps its own QT_QPA_PLATFORM=xcb (set in packages/octo-browser).
   };

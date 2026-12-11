@@ -41,6 +41,7 @@ ashd-panel-screenshot.workspace = true
 ashd-panel-polkit-dialog.workspace = true
 ashd-panel-battery.workspace = true
 ashd-panel-theme-switcher.workspace = true
+ashd-panel-overview.workspace = true
 
 [dev-dependencies]
 # examples/spike.rs

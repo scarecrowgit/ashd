@@ -12,8 +12,8 @@ let
     dock = lib.unique (map (cmd: "${cmd}.desktop") [ cfg.apps.terminal cfg.apps.browser cfg.apps.fileManager ] ++ cfg.dock.pinned);
     apps = {
       inherit (cfg.apps) terminal browser;
-      # `ashd fm` passes the current theme to fm (see modules/apps/files.nix).
-      fileManager = if cfg.apps.fileManager == "fm" then "ashd fm" else cfg.apps.fileManager;
+      # `ashd fm` passes the current theme to ashd-fm (see modules/apps/files.nix).
+      fileManager = if cfg.apps.fileManager == "ashd-fm" then "ashd fm" else cfg.apps.fileManager;
     };
     reduceMotion = cfg.shell.reduceMotion;
   };
@@ -47,6 +47,10 @@ in
       security.polkit.enable = true;
 
       environment.etc."ashd/theme".text = cfg.theme + "\n";
+      # What `ashd theme apply` does with the cursor: "follow" = `ashd-<theme>` in the generated
+      # niri fragment and the GTK cursor-theme setting; any other content is the name set in
+      # ashd.cursor.name, which the theme switch leaves alone.
+      environment.etc."ashd/cursor".text = (if cfg.cursor.name == null then "follow" else cfg.cursor.name) + "\n";
     }
 
     (lib.mkIf cfg.shell.enable {

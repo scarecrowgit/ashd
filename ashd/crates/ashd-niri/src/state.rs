@@ -106,7 +106,11 @@ impl NiriState {
         self.strip_views = strip.views;
         let Some(event) = rest else { return outputs_may_change };
 
-        if let Event::ScreenshotCaptured { path } = event {
+        // The dock's window thumbnails are niri screenshots too (a temporary
+        // `dock-thumb-*.png` the dock deletes at once): they are not the user's last shot.
+        if let Event::ScreenshotCaptured { path } = event
+            && !path.as_deref().is_some_and(is_dock_thumbnail)
+        {
             self.last_screenshot = path;
         }
         outputs_may_change
@@ -312,6 +316,13 @@ impl NiriState {
 
 /// A workspace the compositor made for a fullscreen window (`fullscreen-workspaces`): `idx` 0,
 /// visible, right after its origin, always a strip.
+/// A window thumbnail the dock had niri render (`<runtime dir>/ashd/dock-thumb-*.png`).
+pub fn is_dock_thumbnail(path: &str) -> bool {
+    let p = std::path::Path::new(path);
+    p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("dock-thumb-") && n.ends_with(".png"))
+        && p.parent().and_then(|d| d.file_name()).is_some_and(|d| d == "ashd")
+}
+
 pub fn is_fullscreen_workspace(w: &Workspace) -> bool {
     w.fullscreen_origin_id.is_some()
 }
@@ -589,6 +600,9 @@ pub(crate) mod tests {
         s.apply(Event::ScreenshotCaptured { path: Some("/x.png".into()) });
         s.apply(Event::ScreenshotCaptured { path: None });
         assert_eq!(s.last_screenshot, None, "clipboard-only screenshot clears the path");
+        s.apply(Event::ScreenshotCaptured { path: Some("/x.png".into()) });
+        s.apply(Event::ScreenshotCaptured { path: Some("/run/user/1000/ashd/dock-thumb-7-3.png".into()) });
+        assert_eq!(s.last_screenshot.as_deref(), Some("/x.png"), "a dock thumbnail is not the last screenshot");
     }
 
     #[test]

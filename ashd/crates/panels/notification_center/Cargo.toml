@@ -14,6 +14,7 @@ gpui.workspace = true
 ashd-ui.workspace = true
 ashd-shell-core.workspace = true
 ashd-ipc.workspace = true
+ashd-svc-apps.workspace = true
 ashd-svc-notifications.workspace = true
 ashd-tokens.workspace = true
 chrono.workspace = true

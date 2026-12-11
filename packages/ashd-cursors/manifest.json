@@ -1,0 +1,396 @@
+{
+ "$comment": "Hotspots are in the 32 px design grid of the board (docs/design/pages/det-16-cursors-hover-to-try.html); build.py scales them to each size and rounds half up. The SVGs are drawn in the Ash colours; build.py swaps fill, accent, onAccent and err for the other themes (the outline is the same everywhere).",
+ "grid": 32,
+ "sizes": [
+  24,
+  32,
+  48,
+  64
+ ],
+ "inherits": "Adwaita",
+ "outline": "#0B0B0A",
+ "base": "ash",
+ "themes": {
+  "ash": {
+   "fill": "#EBE9E5",
+   "accent": "#E0A458",
+   "onAccent": "#161615",
+   "err": "#E07A62"
+  },
+  "ink": {
+   "fill": "#F1EFEA",
+   "accent": "#FF5B3A",
+   "onAccent": "#0E0F11",
+   "err": "#F2667A"
+  },
+  "midnight": {
+   "fill": "#F0F1F6",
+   "accent": "#7088FF",
+   "onAccent": "#0B0D12",
+   "err": "#F07A7A"
+  },
+  "moss": {
+   "fill": "#ECEFEA",
+   "accent": "#A6D1A4",
+   "onAccent": "#0C0E0C",
+   "err": "#E0806A"
+  },
+  "dusk": {
+   "fill": "#F2EFF6",
+   "accent": "#B7A4FF",
+   "onAccent": "#120F18",
+   "err": "#F08A9A"
+  }
+ },
+ "cursors": {
+  "default": {
+   "hotspot": [
+    6,
+    4
+   ],
+   "aliases": [
+    "left_ptr",
+    "arrow",
+    "top_left_arrow",
+    "center_ptr",
+    "right_ptr",
+    "draft_large",
+    "draft_small",
+    "wayland-cursor",
+    "dnd-move"
+   ]
+  },
+  "pointer": {
+   "hotspot": [
+    11,
+    3.5
+   ],
+   "aliases": [
+    "hand2",
+    "hand",
+    "pointing_hand",
+    "9d800788f1b08800ae810202380a0822",
+    "e29285e634086352946a0e7090d73106"
+   ]
+  },
+  "text": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "xterm",
+    "ibeam"
+   ]
+  },
+  "vertical-text": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": []
+  },
+  "crosshair": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "cross",
+    "tcross",
+    "diamond_cross",
+    "cross_reverse",
+    "target",
+    "dotbox",
+    "dot_box_mask",
+    "draped_box",
+    "icon"
+   ]
+  },
+  "wait": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "watch"
+   ],
+   "animation": {
+    "frames": 12,
+    "delayMs": 50,
+    "center": [
+     16,
+     16
+    ]
+   }
+  },
+  "progress": {
+   "hotspot": [
+    6,
+    4
+   ],
+   "aliases": [
+    "left_ptr_watch",
+    "half-busy",
+    "00000000000000020006000e7e9ffc3f",
+    "08e8e1c95fe2fc01f976f1e063a24ccd",
+    "3ecb610c1bf2410f44200f48c40d3599"
+   ],
+   "animation": {
+    "frames": 12,
+    "delayMs": 50,
+    "center": [
+     23.5,
+     24
+    ]
+   }
+  },
+  "help": {
+   "hotspot": [
+    6,
+    4
+   ],
+   "aliases": [
+    "question_arrow",
+    "whats_this",
+    "left_ptr_help",
+    "5c6cd98b3f3ebcb1f9c7f1c204630408",
+    "d9ce0ab605698f320427677b458ad60b"
+   ]
+  },
+  "not-allowed": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "crossed_circle",
+    "forbidden",
+    "circle",
+    "03b6e0fcb3499374a867c041f52298f0",
+    "X_cursor",
+    "x-cursor",
+    "pirate"
+   ]
+  },
+  "no-drop": {
+   "hotspot": [
+    6,
+    4
+   ],
+   "aliases": [
+    "dnd_no_drop",
+    "dnd-none"
+   ]
+  },
+  "grab": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "hand1",
+    "openhand"
+   ]
+  },
+  "grabbing": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "closedhand",
+    "fcf21c00b30f7e3f83fe0dfd12e71cff"
+   ]
+  },
+  "move": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "fleur",
+    "all-scroll",
+    "all-resize",
+    "size_all",
+    "pointer-move",
+    "4498f0e0c1937ffe01fd06f973665830",
+    "9081237383d90e509aa00f00170e968f"
+   ]
+  },
+  "ew-resize": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "sb_h_double_arrow",
+    "h_double_arrow",
+    "size-hor",
+    "size_hor",
+    "e-resize",
+    "w-resize",
+    "left_side",
+    "right_side",
+    "left_tee",
+    "right_tee",
+    "sb_left_arrow",
+    "sb_right_arrow",
+    "left-arrow",
+    "right-arrow",
+    "028006030e0e7ebffc7f7070c0600140",
+    "14fef782d02440884392942c11205230"
+   ]
+  },
+  "ns-resize": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "sb_v_double_arrow",
+    "v_double_arrow",
+    "double_arrow",
+    "size-ver",
+    "size_ver",
+    "n-resize",
+    "s-resize",
+    "top_side",
+    "bottom_side",
+    "top_tee",
+    "bottom_tee",
+    "sb_up_arrow",
+    "sb_down_arrow",
+    "up-arrow",
+    "down-arrow",
+    "00008160000006810000408080010102",
+    "2870a09082c103050810ffdffffe0204"
+   ]
+  },
+  "nwse-resize": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "bd_double_arrow",
+    "size_fdiag",
+    "nw-resize",
+    "se-resize",
+    "top_left_corner",
+    "bottom_right_corner",
+    "ul_angle",
+    "lr_angle",
+    "c7088f0f3e6c8088236ef8e1e3e70000"
+   ]
+  },
+  "nesw-resize": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "fd_double_arrow",
+    "size_bdiag",
+    "ne-resize",
+    "sw-resize",
+    "top_right_corner",
+    "bottom_left_corner",
+    "ur_angle",
+    "ll_angle",
+    "fcf1c3c7cd4491d801f1e1c78f100000"
+   ]
+  },
+  "col-resize": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "split_h"
+   ]
+  },
+  "row-resize": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "split_v"
+   ]
+  },
+  "zoom-in": {
+   "hotspot": [
+    13.5,
+    13.5
+   ],
+   "aliases": []
+  },
+  "zoom-out": {
+   "hotspot": [
+    13.5,
+    13.5
+   ],
+   "aliases": []
+  },
+  "copy": {
+   "hotspot": [
+    6,
+    4
+   ],
+   "aliases": [
+    "dnd-copy",
+    "1081e37283d90000800003c07f3ef6bf",
+    "6407b0e94181790501fd1e167b474872",
+    "b66166c04f8c3109214a4fbd64a50fc8"
+   ]
+  },
+  "alias": {
+   "hotspot": [
+    6,
+    4
+   ],
+   "aliases": [
+    "link",
+    "dnd-link",
+    "3085a0e285430894940527032f8b26df",
+    "640fb0e74195791501fd1ed57b41487f",
+    "a2a266d0498c3104214a47bd64ab0fc8"
+   ]
+  },
+  "context-menu": {
+   "hotspot": [
+    6,
+    4
+   ],
+   "aliases": [
+    "dnd-ask"
+   ]
+  },
+  "cell": {
+   "hotspot": [
+    16,
+    16
+   ],
+   "aliases": [
+    "plus"
+   ]
+  },
+  "pencil": {
+   "hotspot": [
+    7,
+    29
+   ],
+   "aliases": [
+    "draft"
+   ]
+  },
+  "color-picker": {
+   "hotspot": [
+    7,
+    28.5
+   ],
+   "aliases": []
+  }
+ }
+}

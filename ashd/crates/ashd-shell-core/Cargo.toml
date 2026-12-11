@@ -26,7 +26,6 @@ ashd-svc-idle.workspace = true
 ashd-svc-nightlight.workspace = true
 ashd-svc-brightness.workspace = true
 ashd-svc-polkit.workspace = true
-ashd-svc-tray.workspace = true
 ashd-svc-network.workspace = true
 ashd-svc-bluetooth.workspace = true
 ashd-svc-sysinfo.workspace = true
@@ -38,3 +37,8 @@ nix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shlex.workspace = true
+rustix.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

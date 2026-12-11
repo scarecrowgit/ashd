@@ -7,7 +7,7 @@
 use std::{path::PathBuf, time::Duration};
 
 use ashd_gfx::{Gfx, Text};
-use ashd_lockui::{LockInput, LockPointer, LockUi, StatusIcon, StatusItem};
+use ashd_lockui::{Art, LockInput, LockPointer, LockUi, Media, StatusIcon, StatusItem};
 use ashd_tokens::ThemeName;
 
 fn ui(theme: ThemeName) -> LockUi {
@@ -64,6 +64,25 @@ fn main() -> anyhow::Result<()> {
     typed(&mut checking, 9, t0);
     checking.input_at(LockInput::Submit, t0);
     shots.push(("lock-offscreen-checking", checking, (1920.0, 1080.0), 1.0, ms(300)));
+
+    // det-07 right column: the media card, with a cover and with the music glyph.
+    let cover = image::RgbaImage::from_fn(300, 300, |x, y| image::Rgba([(x * 255 / 300) as u8, 60, (y * 255 / 300) as u8, 255]));
+    let track = |art: Option<Art>, title: &str, sub: &str| Media {
+        title: title.into(),
+        subtitle: sub.into(),
+        position: Some(Duration::from_secs(134)),
+        length: Some(Duration::from_secs(400)),
+        playing: true,
+        read_at: Some(t0),
+        art,
+    };
+    let mut media = ui(ThemeName::Ash);
+    media.status = vec![StatusItem { icon: StatusIcon::Battery, text: "86%".into() }];
+    media.media = Some(track(Art::from_rgba(300, 300, cover.into_raw()), "Flex", "Playboi Carti · Die Lit"));
+    shots.push(("lock-offscreen-media", media, (1920.0, 1080.0), 1.0, ms(10)));
+    let mut glyph = ui(ThemeName::Ash);
+    glyph.media = Some(track(None, "field-recording-03.flac — a rather long title that has to be cut", "~/music/archive · 96 kHz"));
+    shots.push(("lock-offscreen-media-noart", glyph, (1920.0, 1080.0), 1.0, ms(10)));
 
     let mut armed = ui(ThemeName::Ash);
     armed.can_suspend = true;

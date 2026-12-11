@@ -3,14 +3,27 @@
 A Linux desktop built as one piece: a fork of the [niri](https://github.com/niri-wm/niri)
 compositor with a scrolling strip **and** an infinite canvas per workspace, the `ashd` shell
 written in Rust on [GPUI](https://github.com/zed-industries/zed) (rail, status bar, dock,
-launcher, notifications, quick settings, scratchpad, minimap, lock screen, …), and the NixOS
-flake that ties them together. No scripts: every helper is the `ashd` binary.
+launcher, notifications, quick settings, scratchpad, minimap, overview, lock screen, …), two
+GPUI apps made for it (**File Manager** and **Activity Monitor**), and the NixOS flake that
+ties them together. No scripts: every helper is the `ashd` binary.
 
 | | |
 | --- | --- |
 | ![Ash theme](docs/screenshots/desktop-ash.png) | ![Canvas mode](docs/screenshots/canvas.png) |
 | ![Launcher](docs/screenshots/launcher.png) | ![Quick settings](docs/screenshots/quick-settings.png) |
 | ![Scratchpad](docs/screenshots/scratch-shown.png) | ![Dusk theme](docs/screenshots/theme-dusk.png) |
+| ![Activity Monitor](docs/screenshots/activity-monitor.png) | ![File Manager](docs/screenshots/file-manager.png) |
+| ![Overview](docs/screenshots/overview.png) | ![Midnight theme](docs/screenshots/theme-midnight.png) |
+
+- **Activity Monitor** (`ashd-am`): htop and btop in one window, with history. Per-core CPU,
+  memory, disks, network and GPU meters; 5 min / 1 h / 24 h / 7 day charts with a time
+  cursor that rewinds every meter and the process table to that moment; process tree,
+  threads, per-process detail (files, environment, strace, locks, affinity, I/O), nice and
+  signals.
+- **File Manager** (`ashd-fm`): keyboard-first, tabs, quick look, archives, git status,
+  devices, and the system file chooser (xdg-desktop-portal) and "show in folder" service.
+- **Overview** (Super+Esc): every workspace and window on every output, search as you type,
+  move windows between workspaces (a fullscreen window's own workspace takes no others).
 
 The screenshots are taken in a nested test session.
 
@@ -33,7 +46,7 @@ hosts/Ivant-main/     the machine: default, boot, storage, hardware-configuratio
                       vars (plain data), packages, desktop (sets the ashd.* options)
 modules/base/         shared system settings: nix, locale, boot, fonts, zsh, starship,
                       tmux, gh, docker/, openvpn/
-modules/apps/         kitty, yazi, fm, flclashx, claude-desktop, browsers, neovim/
+modules/apps/         kitty, yazi, fm + am (files.nix), flclashx, claude-desktop, browsers, neovim/
 modules/desktop/      the ashd desktop; default.nix declares the ashd.* options
   niri.nix            /etc/niri/config.kdl, assembled from niri/*.nix (Nix data -> KDL)
   niri/               layout, animations, workspaces (hidden scratchpad), input, rules, binds
@@ -42,8 +55,9 @@ modules/desktop/      the ashd desktop; default.nix declares the ashd.* options
   session.nix         greetd + ashd-greeter (or tuigreet), session entry
   portals.nix audio.nix env.nix theme.nix lock.nix power.nix
 packages/             adspower, octo-browser, dolphin-anty, flclashx, learnharness,
-                      multica, fm (GPUI file manager), ashd (Cargo workspace in ./ashd)
-overlays/             discord.nix, ashd.nix (adds pkgs.ashd and pkgs.fm)
+                      multica, fm (File Manager), am (Activity Monitor),
+                      ashd (Cargo workspace in ./ashd)
+overlays/             discord.nix, ashd.nix (adds pkgs.ashd, pkgs.fm and pkgs.am)
 ashd/                 the shell's Cargo workspace (ARCHITECTURE.md is the contract)
 tests/vm.nix          VM test: greetd login, niri, ashd-shell, `ashd ping`
 docs/BUILD.md         how to build, test and install
@@ -56,8 +70,10 @@ docs/screenshots/     the pictures above
 - `niri`: the fork, [scarecrowgit/niri](https://github.com/scarecrowgit/niri), branch `ashd`.
   After pushing there run `nix flake update niri` and commit the new `flake.lock`.
   `ASHD-FORK.md` in that repo documents every option and action the config uses.
-- `fm-src`: the file manager, [scarecrowgit/fm](https://github.com/scarecrowgit/fm)
+- `fm-src`: File Manager, [scarecrowgit/ashd-fm](https://github.com/scarecrowgit/ashd-fm)
   (`flake = false`), built by `packages/fm`.
+- `am-src`: Activity Monitor, the `ashd-am` repository (`flake = false`), built by
+  `packages/am`.
 - `crane`: builds the `ashd` workspace.
 
 ## Check, build, switch, roll back
@@ -66,7 +82,8 @@ docs/screenshots/     the pictures above
 nix flake check --no-build                         # evaluates everything, incl. the keybind assertions
 nix build .#niri                                   # the compositor fork
 nix build .#ashd                                   # ashd, ashd-shell, ashd-lock (crane)
-nix build .#fm                                     # file manager
+nix build .#fm                                     # File Manager
+nix build .#am                                     # Activity Monitor
 nix build .#checks.x86_64-linux.vm                 # VM test (needs KVM)
 
 sudo nixos-rebuild build  --flake .#Ivant-main     # build only, nothing activates
@@ -108,7 +125,8 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
 - **Keybinds.** Nix data in `modules/desktop/niri/binds.nix`, rendered to the `binds`
   block, to `/etc/ashd/keybinds.json` (the `Super+/` cheatsheet) and mirrored by hand in
   `docs/KEYBINDS.md`. A build assertion rejects a key combination bound twice.
-- **Options worth knowing** (`modules/desktop/default.nix`): `ashd.apps.*`, `ashd.dock.pinned`,
+- **Options worth knowing** (`modules/desktop/default.nix`): `ashd.apps.*`, `ashd.dock.pinned` (the default
+  dock; right-click an app or `ashd dock pin|unpin|list|reset` changes it at runtime),
   `ashd.outputs`, `ashd.layout.topStrut`, `ashd.scratchpad.{enable,name}`,
   `ashd.windowRules.noTitleBar` (app-id regexes that get no compositor title strip).
 

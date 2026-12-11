@@ -31,7 +31,10 @@ in
     theme = mkOption {
       type = types.enum [ "ash" "ink" "midnight" "moss" "dusk" ];
       default = "ash";
-      description = "Colour theme; written to /etc/ashd/theme for `ashd theme apply`.";
+      description = ''
+        Colour theme; written to /etc/ashd/theme for `ashd theme apply`. Also the initial
+        cursor theme (`ashd-<theme>`) unless `ashd.cursor.name` is set.
+      '';
     };
 
     shell = {
@@ -75,6 +78,18 @@ in
           description = "XKB options.";
         };
       };
+      layoutSwitchKey = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "Ctrl+Space";
+        description = ''
+          niri key combination that cycles the XKB layouts (`switch-layout "next"`, also
+          bound in the greeter and allowed on the lock screen). Prefer it to an XKB
+          `grp:*_toggle` option: niri consumes its own binds, while with the XKB option the
+          key still reaches the focused window, and Electron/xterm.js terminals turn
+          Ctrl+Space into a NUL byte that ends up in sudo's password.
+        '';
+      };
       mouse = {
         accelProfile = mkOption {
           type = types.str;
@@ -115,14 +130,36 @@ in
 
     cursor = {
       name = mkOption {
-        type = types.str;
-        default = "Bibata-Modern-Ice";
-        description = "XCursor theme name (package: bibata-cursors).";
+        type = types.nullOr types.str;
+        default = null;
+        example = "Bibata-Modern-Ice";
+        description = ''
+          XCursor theme name. `null` (the default) follows the colour theme: the cursor is
+          `ashd-<theme>` (`ashd-ash`, `ashd-ink`, ... from the ashd-cursors package), the
+          initial one is `ashd.theme`'s, and `ashd theme set <name>` / the theme switcher
+          change it together with the colours (niri's `cursor { xcursor-theme }` in the
+          generated fragment, and the GTK `cursor-theme` setting of running apps).
+          A name set here is used as it is and no theme switch touches it; install the
+          package that provides it with `ashd.cursor.package`.
+        '';
+      };
+      package = mkOption {
+        type = types.package;
+        default = pkgs.ashd-cursors;
+        defaultText = lib.literalExpression "pkgs.ashd-cursors";
+        description = "The package that provides the cursor theme (all five ashd-* themes by default).";
       };
       size = mkOption {
         type = types.int;
         default = 24;
         description = "XCursor size.";
+      };
+      resolvedName = mkOption {
+        type = types.str;
+        readOnly = true;
+        internal = true;
+        default = if config.ashd.cursor.name == null then "ashd-${config.ashd.theme}" else config.ashd.cursor.name;
+        description = "The cursor theme the static configuration uses: `name`, or `ashd-<theme>` when `name` is null.";
       };
     };
 
@@ -172,10 +209,49 @@ in
       '';
     };
 
+    windowRules.noCanvasRescale = mkOption {
+      type = types.listOf types.str;
+      default = [
+        # Claude desktop reports com.anthropic.Claude (claude, claude-desktop in older builds).
+        "(?i)^(com\\.anthropic\\.claude|claude|claude-desktop)$"
+        "(?i)^(md\\.obsidian\\.obsidian|obsidian)$"
+        "(?i)^(com\\.discordapp\\.discord|discord|vesktop)$"
+        "(?i)^(com\\.spotify\\.client|spotify)$"
+        # VS Code family.
+        "(?i)^(code|code-oss|code-insiders|codium|vscodium|code-url-handler)$"
+        # Chromium-family browsers.
+        "(?i)^(org\\.chromium\\.chromium|chromium|chromium-browser|google-chrome(-stable|-beta|-unstable)?|brave-browser|microsoft-edge(-stable|-beta|-dev)?)$"
+        # Electron apps installed on Ivant-main (hosts/Ivant-main/packages.nix). Their window
+        # classes: Mattermost, Morgen, github-desktop, LM-Studio, Multica, learnharness,
+        # dolphin_anty and adspower_global (the .desktop StartupWMClass / Electron app name).
+        "(?i)^(mattermost|morgen|github-desktop|lm-studio|multica|learnharness|dolphin[_-]anty|adspower[_-]global)$"
+        # Octo Browser (Chromium-based; the id of its profile windows is not verified).
+        "(?i)^octo[_-]?browser$"
+      ];
+      example = [ "(?i)^(obsidian|code)$" ];
+      description = ''
+        app-id regexes of windows that keep the output scale on a zoomed canvas
+        (`window-rule { rescale-on-canvas false }`). On a canvas the fork otherwise tells
+        every window to render at `output scale x zoom`, once the zoom has been at rest for
+        120 ms, so that text is drawn natively and sharp (`rescale-clients` in `modules/desktop/niri/layout.nix`).
+        Chromium and Electron apps answer a fractional scale below 1 by shrinking their own
+        window for a frame or two, until the compositor notices and gives up on them. The
+        entries here are those apps (Claude desktop, Obsidian, Discord, Spotify, VS Code,
+        Chromium-family browsers and the other Electron apps of this machine): they are
+        opted out up front, keep the output scale and are drawn through a sharp resampling
+        kernel instead (a little softer when zoomed). Firefox/Zen, kitty and GTK4 apps follow
+        the scale correctly and do not belong here. The app-ids are regexes of the Rust
+        `regex` crate, so `(?i)` makes one case-insensitive. Remove an entry to let that app
+        try native rendering; if its window then shrinks for a moment while zooming, put it back
+        (the compositor also notices a window that resizes itself right after a scale
+        change, logs a warning and keeps the output scale for it from then on).
+      '';
+    };
+
     fm.enable = mkOption {
       type = types.bool;
       default = true;
-      description = "Install fm and register it as folder handler and FileManager1 service. Turn off if packages/fm does not build.";
+      description = "Install ashd-fm (pkgs.fm) and register it as folder handler and FileManager1 service. Turn off if packages/fm does not build.";
     };
 
     dock = {
@@ -187,6 +263,12 @@ in
           Desktop file ids pinned to the dock after the terminal, browser and file manager
           (those three always come first, derived from `ashd.apps`). Written to
           /etc/ashd/shell.json.
+
+          This list is the default, not a lock: right-click an app in the dock to pin or
+          unpin it, or run `ashd dock pin|unpin <app>`. The first such change copies this
+          list to ~/.local/state/ashd/dock.json and from then on that file decides what is
+          pinned (a later change of this option no longer shows until `ashd dock reset`
+          deletes the file).
         '';
       };
     };
@@ -204,7 +286,7 @@ in
       };
       fileManager = mkOption {
         type = types.str;
-        default = "fm";
+        default = "ashd-fm";
         description = "File manager command (Super+E); `<command>.desktop` is its dock entry.";
       };
     };

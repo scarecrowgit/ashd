@@ -25,6 +25,7 @@
 mod app;
 mod keyboard;
 mod logind;
+mod media;
 mod pam;
 mod status;
 
@@ -51,6 +52,7 @@ accepted by PAM (service `ashd-lock`). Killing ashd-lock does NOT unlock the ses
 enum Msg {
     Auth(pam::AuthEvent),
     CanSuspend(bool),
+    Media(Option<ashd_lockui::Media>),
 }
 
 fn nested() -> bool {
@@ -162,6 +164,10 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
                 app.ui.can_suspend = v;
                 app.mark_all_dirty();
             }
+            calloop::channel::Event::Msg(Msg::Media(m)) => {
+                app.ui.media = m;
+                app.mark_all_dirty();
+            }
             calloop::channel::Event::Closed => {}
         })
         .map_err(|e| anyhow::anyhow!("channel source: {e}"))?;
@@ -169,6 +175,10 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
     let auth_tx = pam::spawn_worker(user.login, move |ev| {
         let _ = auth_reply.send(Msg::Auth(ev));
     })?;
+    let media_reply = msg_tx.clone();
+    media::spawn(move |m| {
+        let _ = media_reply.send(Msg::Media(m));
+    });
     let suspend_reply = msg_tx;
     let (logind, logind_thread) = logind::start(nested(), move |v| {
         let _ = suspend_reply.send(Msg::CanSuspend(v));

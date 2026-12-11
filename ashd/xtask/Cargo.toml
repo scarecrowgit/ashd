@@ -19,3 +19,6 @@ nix.workspace = true
 tempfile.workspace = true
 ashd-ipc.workspace = true
 ashd-tokens.workspace = true
+wayland-client.workspace = true
+wayland-protocols-wlr.workspace = true
+wayland-protocols-misc = { version = "0.3", features = ["client"] }

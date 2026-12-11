@@ -76,6 +76,8 @@ fn main() -> anyhow::Result<()> {
             .register::<ashd_panel_canvas_hud::CanvasHudPanel>()
             .register::<ashd_panel_minimap::MinimapPanel>()
             .register::<ashd_panel_screenshot::ScreenshotHudPanel>()
+            .register::<ashd_panel_dock::DockTooltipPanel>()
+            .register::<ashd_panel_overview::EdgeHintsPanel>()
             // modal overlay (singletons)
             .register::<ashd_panel_launcher::LauncherPanel>()
             .register::<ashd_panel_quick_settings::QuickSettingsPanel>()
@@ -90,8 +92,8 @@ fn main() -> anyhow::Result<()> {
             .register::<ashd_panel_battery::BatteryPanel>()
             .register::<ashd_panel_theme_switcher::ThemeSwitcherPanel>()
             .register::<ashd_panel_rail::RailRenamePanel>()
-            .register::<ashd_panel_bar::TrayMenuPanel>()
-            .register::<ashd_panel_bar::TrayOverflowPanel>()
-            .register::<ashd_panel_bar::TrayTooltipPanel>();
+            .register::<ashd_panel_dock::DockMenuPanel>()
+            .register::<ashd_panel_dock::DockWindowsPanel>()
+            .register::<ashd_panel_overview::OverviewPanel>();
     })
 }

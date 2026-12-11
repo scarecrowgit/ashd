@@ -14,6 +14,7 @@
     ./packages.nix
     ./desktop.nix
     ./storage.nix
+    ./rgb.nix
   ];
 
   # Bump Discord past the stale version pinned in nixpkgs (see overlays/discord.nix)

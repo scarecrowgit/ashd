@@ -40,9 +40,28 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # GPUI file manager, built by packages/fm
+    # GPUI file manager (ashd-fm), built by packages/fm
     fm-src = {
-      url = "github:scarecrowgit/fm";
+      url = "github:scarecrowgit/ashd-fm";
+      flake = false;
+    };
+
+    # GPUI activity monitor (ashd-am), built by packages/am. Refresh with
+    # `nix flake update am-src` after pushing.
+    am-src = {
+      url = "github:scarecrowgit/ashd-am";
+      flake = false;
+    };
+
+    # Jcode Desktop (built from source by packages/jcode-desktop; upstream binary
+    # releases lag main). Needs the matching `jcode-src` checkout as a sibling
+    # directory for its `../../../jcode/crates/*` path dependencies.
+    jcode-desktop-src = {
+      url = "github:1jehuang/jcode-desktop";
+      flake = false;
+    };
+    jcode-src = {
+      url = "github:1jehuang/jcode";
       flake = false;
     };
   };
@@ -72,17 +91,29 @@
       };
 
       hasAshdLock = builtins.pathExists ./ashd/Cargo.lock;
+      jcodePkg = pkgs.callPackage ./packages/jcode { };
     in
     {
       packages.${system} = {
         niri = inputs.niri.packages.${system}.niri;
         fm = pkgs.fm;
+        am = pkgs.am;
+        ashd-cursors = pkgs.ashd-cursors;
         octo-browser = pkgs.callPackage ./packages/octo-browser { };
         dolphin-anty = pkgs.callPackage ./packages/dolphin-anty { };
         adspower = pkgs.callPackage ./packages/adspower { };
         flclashx = pkgs.callPackage ./packages/flclashx { };
         learnharness = pkgs.callPackage ./packages/learnharness { };
         multica = pkgs.callPackage ./packages/multica { };
+        jcode = jcodePkg;
+        jcode-desktop = pkgs.callPackage ./packages/jcode-desktop {
+          craneLib = inputs.crane.mkLib pkgs;
+          src = inputs.jcode-desktop-src;
+          jcodeSrc = inputs.jcode-src;
+          jcode = jcodePkg;
+        };
+        browser-agent-bridge = pkgs.callPackage ./packages/browser-agent-bridge { };
+        meetrec = pkgs.callPackage ./packages/meetrec { };
       }
       # The workspace lands in ./ashd from another agent; until it has a lockfile
       # there is nothing to build and the attribute stays out of the flake.

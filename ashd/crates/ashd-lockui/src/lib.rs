@@ -32,6 +32,9 @@ mod draw;
 mod greeter;
 mod greeter_draw;
 pub mod layout;
+mod media;
+
+pub use media::{Art, Media};
 
 pub use greeter::{
     Focus, GreeterAction, GreeterInput, GreeterUi, GreetdEvent, MAX_ANSWER_CHARS, MAX_NAME_CHARS, PromptKind,
@@ -155,6 +158,7 @@ pub(crate) struct Icons {
     pub suspend: Icon,
     pub reboot: Icon,
     pub power_off: Icon,
+    pub music: Icon,
 }
 
 impl Icons {
@@ -174,6 +178,7 @@ impl Icons {
             suspend: icon!("moon"),
             reboot: icon!("reboot"),
             power_off: icon!("power"),
+            music: icon!("music"),
         }
     }
 }
@@ -204,6 +209,8 @@ pub struct LockUi {
     /// Show "Suspend" (logind `CanSuspend` = yes/challenge).
     pub can_suspend: bool,
     pub status: Vec<StatusItem>,
+    /// What is playing (det-07 media card); `None`: no card.
+    pub media: Option<Media>,
     password: Zeroizing<String>,
     pending_len: usize,
     selected_all: bool,
@@ -236,6 +243,7 @@ impl LockUi {
             failed_at: None,
             can_suspend: false,
             status: Vec::new(),
+            media: None,
             password: Zeroizing::default(),
             pending_len: 0,
             selected_all: false,

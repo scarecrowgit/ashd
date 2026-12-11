@@ -14,7 +14,7 @@ use std::time::Duration;
 use gpui::{
     Animation, AnimationExt as _, Context, Div, ElementId, Entity, FocusHandle, FontWeight, InteractiveElement as _,
     IntoElement, MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Stateful,
-    Styled as _, Transformation, Window, div, percentage, prelude::FluentBuilder as _, px, relative,
+    Styled as _, Window, div, percentage, prelude::FluentBuilder as _, px, relative,
 };
 use ashd_niri::niri_ipc::Action;
 use ashd_shell_core::PanelContext;
@@ -357,7 +357,7 @@ impl Render for PowerCountdown {
                         .with_animation(
                             "power-spin",
                             Animation::new(Duration::from_millis(800)).repeat(),
-                            |el, d| el.with_transformation(Transformation::rotate(percentage(d))),
+                            |el, d| el.with_rotation(percentage(d)),
                         ),
                 )
                 .child(

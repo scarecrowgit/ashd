@@ -1,7 +1,7 @@
 //! The pure notification store: ids, replacement, history cap, close semantics. No I/O —
 //! every mutation returns the D-Bus signals the caller has to emit.
 
-use crate::{Action, CloseReason, Notification, NotificationImage, NotificationsState, Urgency};
+use crate::{Action, CloseReason, InvokedAction, Notification, NotificationImage, NotificationsState, Urgency};
 
 /// History cap; the oldest entries are dropped (`NotificationClosed(.., 4)`).
 pub const HISTORY_CAP: usize = 200;
@@ -42,6 +42,7 @@ pub struct Core {
     available: bool,
     dnd: bool,
     notifications: Vec<Notification>,
+    last_action: Option<InvokedAction>,
 }
 
 impl Core {
@@ -55,6 +56,7 @@ impl Core {
             notifications: self.notifications.clone(),
             dnd: self.dnd,
             last_seq: self.next_seq,
+            last_action: self.last_action.clone(),
         }
     }
 
@@ -160,6 +162,8 @@ impl Core {
         if !n.actions.iter().any(|a| a.key == key) {
             return vec![];
         }
+        let seq = self.last_action.as_ref().map_or(0, |a| a.seq) + 1;
+        self.last_action = Some(InvokedAction { seq, id, app_name: n.app_name.clone(), tag: n.sync_tag.clone(), key: key.to_string() });
         let mut events = vec![Event::Action(id, key.to_string())];
         events.extend(self.after_response(id));
         events
@@ -342,6 +346,21 @@ mod tests {
         let (r, _) = c.notify(NewNotification { actions: vec![act("open")], resident: true, ..req("x", "r") });
         assert_eq!(c.invoke(r, "open"), vec![Event::Action(r, "open".into())]);
         assert!(c.get(r).unwrap().expired);
+    }
+
+    #[test]
+    fn the_last_invoked_action_is_in_the_snapshot() {
+        let mut c = Core::new();
+        assert_eq!(c.snapshot().last_action, None);
+        let (a, _) = c.notify(NewNotification { actions: vec![act("remind-5")], sync_tag: Some("bt-battery-M".into()), ..req("bluetooth", "a") });
+        assert!(c.invoke(a, "unknown").is_empty());
+        assert_eq!(c.snapshot().last_action, None, "only offered keys count");
+        c.invoke(a, "remind-5");
+        let got = c.snapshot().last_action.unwrap();
+        assert_eq!((got.seq, got.id, got.app_name.as_str(), got.tag.as_deref(), got.key.as_str()), (1, a, "bluetooth", Some("bt-battery-M"), "remind-5"));
+        let (b, _) = c.notify(NewNotification { actions: vec![act("x")], ..req("y", "b") });
+        c.invoke(b, "x");
+        assert_eq!(c.snapshot().last_action.unwrap().seq, 2);
     }
 
     #[test]

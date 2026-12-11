@@ -27,26 +27,28 @@ let
     add_newline = true;
     command_timeout = 500;
     palette = "ashd";
+    # Colours follow the kitty window of docs/design det-14: the directory in accent, the
+    # branch muted, the prompt character green; the frame lines are muted.
     format = ''
-      [┌───────────────────────────────────────────────────>](bold accent)
-      [│](bold accent)$directory$git_branch$git_status$python$kubernetes$rust$golang$docker_context$nix_shell
-      [└─>](bold accent) '';
+      [┌───────────────────────────────────────────────────>](fg_muted)
+      [│](fg_muted)$directory$git_branch$git_status$python$kubernetes$rust$golang$docker_context$nix_shell
+      [└─>](bold ok) '';
     character = {
-      success_symbol = "[➜](bold accent)";
+      success_symbol = "[➜](bold ok)";
       error_symbol = "[✗](bold err)";
     };
     directory = {
       truncation_length = 3;
       truncate_to_repo = true;
       format = "[$path]($style)[$read_only]($read_only_style) ";
-      style = "bold fg";
+      style = "accent";
       read_only = " 🔒";
       truncation_symbol = "…/";
     };
     git_branch = {
       symbol = "🌱 ";
       format = "on [$symbol$branch]($style) ";
-      style = "bold accent";
+      style = "fg_muted";
     };
     git_status = {
       format = ''([\[$all_status$ahead_behind\]]($style) )'';

@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ lib, browserAgentBridge, ... }:
 {
   AllowFileSelectionDialogs = true;
   AppAutoUpdate = false;
@@ -96,11 +96,19 @@
       installation_mode = "force_installed";
       install_url = "https://addons.mozilla.org/firefox/downloads/latest/600-sound-volume/latest.xpi";
     };
-    "addon@darkreader.org" = {
+    # Bitwarden client, pointed at the self-hosted Vaultwarden (server URL is
+    # set once in the extension's login screen: "Self-hosted").
+    "{446900e4-71c2-419f-a6a7-df9c091e268b}" = {
       private_browsing = true;
-      # default_area = "navbar";
       installation_mode = "force_installed";
-      install_url = "https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest.xpi";
+      install_url = "https://addons.mozilla.org/firefox/downloads/latest/bitwarden-password-manager/latest.xpi";
+    };
+    # jcode's Browser Agent Bridge: pinned signed XPI from the store, talks to the
+    # native host wired in via programs.zen-browser.nativeMessagingHosts.
+    ${browserAgentBridge.extensionId} = {
+      private_browsing = false;
+      installation_mode = "force_installed";
+      install_url = "file://${browserAgentBridge}/share/browser-agent-bridge/browser-agent-bridge.xpi";
     };
     "sponsorBlocker@ajay.app" = {
       private_browsing = true;
@@ -137,51 +145,6 @@
     };
   };
   "3rdparty".Extensions = {
-    "addon@darkreader.org" = {
-      enabled = true;
-      automation = {
-        enabled = true;
-        behavior = "OnOff";
-        mode = "system";
-      };
-      detectDarkTheme = true;
-      enabledByDefault = true;
-      changeBrowserTheme = false;
-      enableForProtectedPages = true;
-      fetchNews = true;
-      syncSitesFixes = true;
-      previewNewDesign = true;
-      # previewNewestDesign = true; # TODO: test
-
-      # Catppuccin mocha theme
-      /*
-        theme = {
-          mode = 1;
-          brightness = 100;
-          contrast = 100;
-          grayscale = 0;
-          sepia = 0;
-          useFont = false;
-          fontFamily = "Open Sans";
-          textStroke = 0;
-          engine = "dynamicTheme";
-          stylesheet = "";
-          darkSchemeBackgroundColor = "#1e1e2e";
-          darkSchemeTextColor = "#cdd6f4";
-          lightSchemeBackgroundColor = "#eff1f5";
-          lightSchemeTextColor = "#4c4f69";
-          scrollbarColor = "";
-          selectionColor = "#585b70"; # For the light scheme: #acb0be
-          styleSystemControls = true;
-          lightColorScheme = "Default";
-          darkColorScheme = "Default";
-          immediateModify = false;
-        };
-      */
-
-      # enabledFor = [];
-      # disabledFor = [];
-    };
     "uBlock0@raymondhill.net" = {
       advancedSettings = [
         [

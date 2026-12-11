@@ -6,10 +6,13 @@
     daemon.settings = {
       data-root = "/mnt/storage/docker";
     };
-    # Reclaim disk space from dangling images/containers/volumes automatically
+    # Reclaim disk space automatically: stopped containers, networks, build
+    # cache and every image no container uses, once older than a week.
+    # Volumes are never touched (they hold data).
     autoPrune = {
       enable = true;
       dates = "weekly";
+      flags = [ "--all" "--filter" "until=168h" ];
     };
   };
 

@@ -17,9 +17,24 @@ pub enum Fixture {
     /// motion harness watches the dot pop in).
     WorstRead,
     /// The opposite: the narrowest readouts (`0%`, `1.2G`, volume 50, no battery, nothing
-    /// unread), so the status block has room for tray items and the motion harness can watch
-    /// them come and go.
+    /// unread), so the status block has room for the now-playing control and the motion harness
+    /// can watch it come and go.
     Calm,
+}
+
+/// `ASHD_BAR_FLIP=bluetooth|system` (nested session only): the flip slot shows that face and
+/// stays there (screenshots of the Bluetooth face; with `ASHD_BT_MOCK=batteries`).
+pub fn forced_face() -> Option<crate::flip::Face> {
+    let nested = std::env::var_os("ASHD_NESTED").is_some_and(|v| v == "1");
+    parse_face(nested, std::env::var("ASHD_BAR_FLIP").ok().as_deref())
+}
+
+fn parse_face(nested: bool, value: Option<&str>) -> Option<crate::flip::Face> {
+    match (nested, value) {
+        (true, Some("bluetooth")) => Some(crate::flip::Face::Bluetooth),
+        (true, Some("system")) => Some(crate::flip::Face::System),
+        _ => None,
+    }
 }
 
 /// The fixture requested by the environment, if any.
@@ -82,6 +97,14 @@ mod tests {
         assert_eq!(parse(false, Some("worst")), None);
         assert_eq!(parse(true, Some("nope")), None);
         assert_eq!(parse(true, None), None);
+    }
+
+    #[test]
+    fn the_flip_face_is_forced_only_in_the_nested_session() {
+        assert_eq!(parse_face(true, Some("bluetooth")), Some(crate::flip::Face::Bluetooth));
+        assert_eq!(parse_face(true, Some("system")), Some(crate::flip::Face::System));
+        assert_eq!(parse_face(false, Some("bluetooth")), None);
+        assert_eq!(parse_face(true, Some("x")), None);
     }
 
     #[test]

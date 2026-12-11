@@ -36,7 +36,30 @@ let
       discord_zstd = { hash = "sha256-qAaUpZStaaHtE+kIOm9k1T8i4V73ZFNrEXhL9OOwMdk="; url = "${base}/discord_zstd/1/full.distro"; version = 1; };
     };
   };
+  # Go Live streams (H.264) load forever otherwise: app.asar / core.asar hardcode
+  # libopenh264-2.5.1-linux64.7.so, but the web client downloads 2.7.0 into
+  # ~/.config/discord/discord_asset_cache/openh264 and deletes every other file there,
+  # so the decoder fails ("avcodec_open2 error: -1313558101" in discord-webrtc_0).
+  # Same fix as nixpkgs#581099: both names are the same length, so asar offsets hold.
+  # Bumping to 1.0.171 doesn't help: it fixes the name but no longer loads modules from
+  # ~/.config/discord/<ver>/modules ("Cannot find module 'discord_desktop_core'").
+  # Drop this once nixpkgs ships the fix.
+  openh264Old = "libopenh264-2.5.1-linux64.7.so";
+  openh264New = "libopenh264-2.7.0-linux64.8.so";
+  discordBase = prev.discord.override { inherit source; };
+  unwrapped = discordBase.unwrappedDiscord.overrideAttrs (old: {
+    postInstall = (old.postInstall or "") + ''
+      d=$out/opt/Discord
+      for f in $d/resources/app.asar $d/modules/discord_desktop_core/core.asar; do
+        [ -f "$f" ] || continue
+        sed -i 's/${final.lib.escapeRegex openh264Old}/${openh264New}/g' "$f"
+      done
+      if grep -rqaF ${openh264Old} $d/resources/app.asar $d/modules/discord_desktop_core/core.asar; then
+        echo "discord overlay: ${openh264Old} still referenced after patch" >&2; exit 1
+      fi
+    '';
+  });
 in
 {
-  discord = prev.discord.override { inherit source; };
+  discord = discordBase.override { unwrappedDiscord = unwrapped; };
 }

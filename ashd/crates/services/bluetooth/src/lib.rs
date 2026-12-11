@@ -18,8 +18,17 @@
 //!   shown as a prompt for any other device. Unanswered prompts are rejected after
 //!   [`PROMPT_SECS`].
 //!
+//! * **Batteries**: `org.bluez.Battery1`, merged with UPower's view of the same device (by
+//!   address in its native path or serial), which adds the charging state and covers
+//!   devices whose level only the kernel reports. The service keeps a 24 h history per
+//!   device ([`BluetoothState::history`], in memory) and the user's "Show in status bar"
+//!   pins ([`BluetoothState::pinned`], in memory, [`Handle::set_pinned`]). The pure rules
+//!   (estimate, warnings, audio transitions) are in [`battery`].
+//!
 //! **Switches.** `ASHD_BT_MOCK=<scenario>` serves a canned state (`off`, `on`, `devices`,
-//! `scanning`, `pairing`, `pairing-display`, `error`, `unavailable`) and reads nothing.
+//! `scanning`, `pairing`, `pairing-display`, `error`, `unavailable`, `batteries` (the board's
+//! six devices with history, earbuds and a charging controller), `draining` (the same, the
+//! mouse losing 1 % every 3 s from 23 % for the warnings)) and reads nothing.
 //! `ASHD_NESTED=1` / `ASHD_FAKE_POWER=1`: mutating commands (power, scan, connect, pair,
 //! trust, remove …) are logged (`ashd_svc_bluetooth::fake`), never sent to BlueZ; reading
 //! state is unaffected.
@@ -28,6 +37,7 @@
 //! flow) over a peer-to-peer connection; the real adapter is never touched by tests.
 
 mod agent;
+pub mod battery;
 pub mod derive;
 pub mod mock;
 mod model;
@@ -80,6 +90,10 @@ impl Handle {
     }
     pub fn refresh(&self) {
         self.send(Command::Refresh);
+    }
+    /// "Show in status bar": pin the device (by address) to the bar's flip slot.
+    pub fn set_pinned(&self, address: &str, pinned: bool) {
+        self.send(Command::SetPinned { address: address.into(), pinned });
     }
     pub fn disconnected() -> Self {
         Self { tx: async_channel::bounded(1).0 }

@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use ashd_svc_upower::UpDevice;
 use zbus::zvariant::OwnedValue;
 
 use crate::model::{Adapter, Busy, BluetoothState, Device, DeviceKind};
@@ -10,6 +11,8 @@ use crate::model::{Adapter, Busy, BluetoothState, Device, DeviceKind};
 pub const ADAPTER: &str = "org.bluez.Adapter1";
 pub const DEVICE: &str = "org.bluez.Device1";
 pub const BATTERY: &str = "org.bluez.Battery1";
+/// An audio stream's transport (codec, delay), a child object of the device.
+pub const TRANSPORT: &str = "org.bluez.MediaTransport1";
 
 pub type Props = HashMap<String, OwnedValue>;
 pub type Interfaces = HashMap<String, Props>;
@@ -85,7 +88,81 @@ pub fn adapter_of(objects: &Objects) -> Option<Adapter> {
     })
 }
 
+/// Short service-class UUIDs (`0000110b-0000-1000-8000-00805f9b34fb` → `0x110b`).
+fn short_uuid(u: &str) -> Option<u16> {
+    let u = u.to_ascii_lowercase();
+    if !u.ends_with("-0000-1000-8000-00805f9b34fb") || !u.starts_with("0000") {
+        return None;
+    }
+    u16::from_str_radix(u.get(4..8)?, 16).ok()
+}
+
+/// Profile family of a service class.
+fn family(uuid: u16) -> Option<&'static str> {
+    match uuid {
+        0x110a | 0x110b | 0x110d => Some("A2DP"),
+        0x111e | 0x111f => Some("HFP"),
+        0x1108 | 0x1112 => Some("HSP"),
+        0x1124 => Some("HID"),
+        0x1812 => Some("HID · low energy"),
+        _ => None,
+    }
+}
+
+/// `Codec` (+ the vendor id in `Configuration`) of an A2DP transport.
+pub fn codec_name(codec: u8, config: &[u8]) -> Option<&'static str> {
+    match codec {
+        0x00 => Some("SBC"),
+        0x01 => Some("MP3"),
+        0x02 => Some("AAC"),
+        0xff if config.len() >= 6 => {
+            let vendor = u32::from_le_bytes([config[0], config[1], config[2], config[3]]);
+            let id = u16::from_le_bytes([config[4], config[5]]);
+            match (vendor, id) {
+                (0x4f, 0x01) => Some("aptX"),
+                (0xd7, 0x24) => Some("aptX HD"),
+                (0x0a, 0x02) => Some("aptX LL"),
+                (0x12d, 0xaa) => Some("LDAC"),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// What the link is used for: from an audio transport (`A2DP · AAC · 34 ms`), else from the
+/// device's service classes (A2DP, then HFP / HSP, then HID).
+pub fn profile_of(objects: &Objects, path: &str, device: &Props) -> Option<String> {
+    let prefix = format!("{path}/");
+    let transports: Vec<&Props> = objects.iter().filter(|(p, _)| p.starts_with(&prefix)).filter_map(|(_, ifs)| ifs.get(TRANSPORT)).collect();
+    let active = transports.iter().find(|t| text(t, "State").as_deref() == Some("active")).or(transports.first());
+    if let Some(t) = active {
+        let fam = text(t, "UUID").as_deref().and_then(short_uuid).and_then(family);
+        let codec = t.get("Codec").and_then(|v| v.downcast_ref::<u8>().ok());
+        let config: Vec<u8> = t.get("Configuration").and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<u8>::try_from(v).ok()).unwrap_or_default();
+        let delay = t.get("Delay").and_then(|v| v.downcast_ref::<u16>().ok()).filter(|d| *d > 0);
+        let mut parts: Vec<String> = Vec::new();
+        parts.extend(fam.map(str::to_string));
+        if fam == Some("A2DP") {
+            parts.extend(codec.and_then(|c| codec_name(c, &config)).map(str::to_string));
+        }
+        // `Delay` is in 1/10 ms
+        parts.extend(delay.map(|d| format!("{} ms", (f32::from(d) / 10.0).round() as u32)));
+        if !parts.is_empty() {
+            return Some(parts.join(" · "));
+        }
+    }
+    let uuids: Vec<String> = device.get("UUIDs").and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<String>::try_from(v).ok()).unwrap_or_default();
+    let fams: Vec<&str> = uuids.iter().filter_map(|u| short_uuid(u)).filter_map(family).collect();
+    ["A2DP", "HFP", "HSP", "HID · low energy", "HID"].into_iter().find(|f| fams.contains(f)).map(str::to_string)
+}
+
 pub fn devices_of(objects: &Objects, adapter_path: &str, busy: &HashMap<String, Busy>) -> Vec<Device> {
+    devices_with(objects, adapter_path, busy, &[])
+}
+
+/// [`devices_of`] with UPower's devices merged in (charging state, a level BlueZ lacks).
+pub fn devices_with(objects: &Objects, adapter_path: &str, busy: &HashMap<String, Busy>, upower: &[UpDevice]) -> Vec<Device> {
     let prefix = format!("{adapter_path}/");
     let mut v: Vec<Device> = objects
         .iter()
@@ -94,11 +171,17 @@ pub fn devices_of(objects: &Objects, adapter_path: &str, busy: &HashMap<String, 
             let p = ifs.get(DEVICE)?;
             let icon = text(p, "Icon");
             let class = p.get("Class").and_then(|v| v.downcast_ref::<u32>().ok());
-            let battery = ifs.get(BATTERY).and_then(|b| b.get("Percentage")).and_then(|v| v.downcast_ref::<u8>().ok());
+            let address = text(p, "Address").unwrap_or_default();
+            let up = ashd_svc_upower::for_address(upower, &address);
+            let battery = ifs.get(BATTERY).and_then(|b| b.get("Percentage")).and_then(|v| v.downcast_ref::<u8>().ok()).or_else(|| up.and_then(|u| u.level()));
             let name = text(p, "Name").unwrap_or_default();
+            let connected = flag(p, "Connected");
             Some(Device {
                 path: path.clone(),
-                address: text(p, "Address").unwrap_or_default(),
+                profile: if connected { profile_of(objects, path, p) } else { None },
+                charging: connected && up.is_some_and(|u| u.charging()),
+                buds: None,
+                address,
                 alias: text(p, "Alias").unwrap_or_else(|| name.clone()),
                 name,
                 kind: kind_of(icon.as_deref(), class),
@@ -106,7 +189,7 @@ pub fn devices_of(objects: &Objects, adapter_path: &str, busy: &HashMap<String, 
                 class,
                 paired: flag(p, "Paired"),
                 trusted: flag(p, "Trusted"),
-                connected: flag(p, "Connected"),
+                connected,
                 blocked: flag(p, "Blocked"),
                 rssi: p.get("RSSI").and_then(|v| v.downcast_ref::<i16>().ok()),
                 battery,
@@ -127,8 +210,13 @@ pub fn devices_of(objects: &Objects, adapter_path: &str, busy: &HashMap<String, 
 
 /// `available` = an adapter exists.
 pub fn state_of(objects: &Objects, busy: &HashMap<String, Busy>) -> BluetoothState {
+    state_with(objects, busy, &[])
+}
+
+/// [`state_of`] with UPower's devices merged in.
+pub fn state_with(objects: &Objects, busy: &HashMap<String, Busy>, upower: &[UpDevice]) -> BluetoothState {
     let adapter = adapter_of(objects);
-    let devices = adapter.as_ref().map(|a| devices_of(objects, &a.path, busy)).unwrap_or_default();
+    let devices = adapter.as_ref().map(|a| devices_with(objects, &a.path, busy, upower)).unwrap_or_default();
     BluetoothState { available: adapter.is_some(), adapter, devices, ..Default::default() }
 }
 
@@ -229,6 +317,42 @@ mod tests {
         let s = state_of(&Objects::new(), &HashMap::new());
         assert!(!s.available);
         assert!(s.devices.is_empty());
+    }
+
+    #[test]
+    fn profiles_from_transports_and_service_classes() {
+        let mut o = adapter_objects();
+        add_device(&mut o, "11:22:33:44:55:01", "WH-1000XM5", "audio-headphones", true, true, None, Some(82));
+        add_device(&mut o, "11:22:33:44:55:02", "MX Master 3S", "input-mouse", true, true, None, Some(9));
+        let hp = "/org/bluez/hci0/dev_11_22_33_44_55_01";
+        o.insert(
+            format!("{hp}/sep1/fd0"),
+            HashMap::from([(
+                TRANSPORT.to_string(),
+                props(vec![("UUID", v("0000110b-0000-1000-8000-00805f9b34fb")), ("Codec", v(2u8)), ("State", v("active")), ("Delay", v(340u16))]),
+            )]),
+        );
+        let mouse = "/org/bluez/hci0/dev_11_22_33_44_55_02";
+        o.get_mut(mouse).unwrap().get_mut(DEVICE).unwrap().insert("UUIDs".into(), v(vec!["00001812-0000-1000-8000-00805f9b34fb".to_string()]));
+        let up = [UpDevice { native_path: "hid-11:22:33:44:55:02-battery".into(), kind: ashd_svc_upower::kind::MOUSE, state: ashd_svc_upower::state::CHARGING, percentage: 9.0, is_present: true, ..Default::default() }];
+        let s = state_with(&o, &HashMap::new(), &up);
+        let by = |n: &str| s.devices.iter().find(|d| d.label() == n).unwrap();
+        assert_eq!(by("WH-1000XM5").profile.as_deref(), Some("A2DP · AAC · 34 ms"));
+        assert!(!by("WH-1000XM5").charging);
+        assert_eq!(by("MX Master 3S").profile.as_deref(), Some("HID · low energy"));
+        assert!(by("MX Master 3S").charging, "UPower says it is charging");
+        assert_eq!(codec_name(0xff, &[0x2d, 0x01, 0, 0, 0xaa, 0]), Some("LDAC"));
+        assert_eq!(codec_name(0x00, &[]), Some("SBC"));
+        assert_eq!(codec_name(0xff, &[1]), None);
+    }
+
+    #[test]
+    fn upower_fills_a_missing_level() {
+        let mut o = adapter_objects();
+        add_device(&mut o, "11:22:33:44:55:04", "DualSense", "input-gaming", true, true, None, None);
+        let up = [UpDevice { native_path: "ps-controller-battery-11:22:33:44:55:04".into(), kind: ashd_svc_upower::kind::GAMING_INPUT, percentage: 46.0, is_present: true, ..Default::default() }];
+        assert_eq!(state_with(&o, &HashMap::new(), &up).devices[0].battery, Some(46));
+        assert_eq!(state_of(&o, &HashMap::new()).devices[0].battery, None);
     }
 
     #[test]

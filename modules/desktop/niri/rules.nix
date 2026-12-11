@@ -12,17 +12,39 @@ let
     }
   '';
 
+  # Chromium/Electron apps shrink their window when told a fractional scale below 1 (what
+  # crisp zoom sends on a zoomed canvas); `rescale-on-canvas false` makes them keep the
+  # output scale from the start. The regexes are compiled by the Rust `regex` crate, so a
+  # leading `(?i)` is valid. One `match` per entry: several matches in a rule are OR-ed.
+  noCanvasRescale = lib.optionalString (cfg.windowRules.noCanvasRescale != [ ]) ''
+    // Crisp zoom: Chromium/Electron apps keep the output scale on a zoomed canvas.
+    window-rule {
+    ${lib.concatMapStringsSep "\n" (re: "    match app-id=r#\"${re}\"#") cfg.windowRules.noCanvasRescale}
+        rescale-on-canvas false
+    }
+  '';
+
   static = ''
+    // Electron/Chromium apps (Dolphin Anty and the like) restore a saved "maximized" state
+    // and ask for it before their first frame. niri honours that as maximized-to-edges:
+    // the whole non-exclusive zone, over the strip header's strut and without gaps, so the
+    // window opens stretched under the shell UI. Every window opens at the layout's sizes
+    // instead (default column width, or the client's own size on a canvas); maximizing
+    // later still works.
+    window-rule {
+        open-maximized-to-edges false
+    }
+
     // Picture-in-Picture (Firefox, Zen) floats instead of tiling.
     window-rule {
         match app-id=r#"^(firefox|zen|zen-twilight|zen-beta)$"# title="^Picture-in-Picture$"
         open-floating true
     }
 
-    // fm in file-chooser mode (xdg-desktop-portal-termfilechooser -> fm --pick),
-    // app-id set by fm itself.
+    // ashd-fm in file-chooser mode (xdg-desktop-portal-termfilechooser -> ashd-fm --pick),
+    // app-id set by ashd-fm itself (src/main.rs).
     window-rule {
-        match app-id="^fm-picker$"
+        match app-id="^ashd-fm-picker$"
         open-floating true
     }
 
@@ -34,14 +56,18 @@ let
         open-floating true
     }
 
-    // No layer rules yet: the ashd shell's layer surfaces set their own namespaces and
-    // will get rules here once they exist.
+    // The ashd scratchpad panel: a window dropped on it at the end of a move (Mod+drag,
+    // title strip) is hidden to the scratchpad workspace (fork: `hide-dropped-windows`).
+    layer-rule {
+        match namespace="^ashd-scratchpad$"
+        hide-dropped-windows true
+    }
 
     debug {
         // Discord, Telegram and friends request focus with fresh xdg-activation tokens
-        // whose serial is invalid; honour them so tray icons and notifications focus.
+        // whose serial is invalid; honour them so notification clicks focus.
         honor-xdg-activation-with-invalid-serial
     }
   '';
 in
-noTitleBar + static
+noTitleBar + noCanvasRescale + static

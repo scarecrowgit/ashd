@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "am-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796940417,
+        "narHash": "sha256-SJnhcgw1mpTE61/yNa7zt8Y4VDwgLC63+kkk7nJUnWI=",
+        "owner": "scarecrowgit",
+        "repo": "ashd-am",
+        "rev": "a772ab2d490ce194a902780b5a5ec84b46642b26",
+        "type": "github"
+      },
+      "original": {
+        "owner": "scarecrowgit",
+        "repo": "ashd-am",
+        "type": "github"
+      }
+    },
     "betterfox": {
       "flake": false,
       "locked": {
@@ -85,16 +101,16 @@
     "fm-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1794579957,
-        "narHash": "sha256-Z9gXiDtJge5SUZisfRN6+1z8G+YEk1t+8EISy73HBxg=",
+        "lastModified": 1795344764,
+        "narHash": "sha256-zBCMHVd18Fl0jEPY0CDHE8bo1dUUhdjAsetq87jMpn4=",
         "owner": "scarecrowgit",
-        "repo": "fm",
-        "rev": "a7de8a5963405d29292ba1d00189369764945814",
+        "repo": "ashd-fm",
+        "rev": "85bc3799ddca558d5313a36aaf224b4b9d942b35",
         "type": "github"
       },
       "original": {
         "owner": "scarecrowgit",
-        "repo": "fm",
+        "repo": "ashd-fm",
         "type": "github"
       }
     },
@@ -115,6 +131,38 @@
       "original": {
         "owner": "nix-community",
         "repo": "home-manager",
+        "type": "github"
+      }
+    },
+    "jcode-desktop-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796774470,
+        "narHash": "sha256-bxDi9p+tmM3FGCvXi75vnseTEGPFbm8eeh6LiNcJYzU=",
+        "owner": "1jehuang",
+        "repo": "jcode-desktop",
+        "rev": "af902bc219884b6858eb5c95a56084ed3799061f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "1jehuang",
+        "repo": "jcode-desktop",
+        "type": "github"
+      }
+    },
+    "jcode-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796902575,
+        "narHash": "sha256-qkN8TguL5q7zzZfP1cNnp80bOxfxCP0GZog8gG4pQck=",
+        "owner": "1jehuang",
+        "repo": "jcode",
+        "rev": "90fbb4625560ce8610c5ca83ccc31b158c9b123f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "1jehuang",
+        "repo": "jcode",
         "type": "github"
       }
     },
@@ -149,11 +197,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1794693435,
-        "narHash": "sha256-0MEWMweyQsjgzBLvsBCv2PbrbVzG2LV0b0lTaEjl/xo=",
+        "lastModified": 1796975892,
+        "narHash": "sha256-P9x0MIcyVOu/6my2je/Y1aE687Ft/guZiMQyW8gprtk=",
         "owner": "scarecrowgit",
         "repo": "niri",
-        "rev": "7b307863835a84141218dd02dc54420ca48e837d",
+        "rev": "8507d1adb2f65493f5f5a6d73bf5f969b2785c46",
         "type": "github"
       },
       "original": {
@@ -203,11 +251,14 @@
     },
     "root": {
       "inputs": {
+        "am-src": "am-src",
         "betterfox": "betterfox",
         "claude-desktop": "claude-desktop",
         "crane": "crane",
         "fm-src": "fm-src",
         "home-manager": "home-manager",
+        "jcode-desktop-src": "jcode-desktop-src",
+        "jcode-src": "jcode-src",
         "lanzaboote": "lanzaboote",
         "niri": "niri",
         "nixpkgs": "nixpkgs",

@@ -4,7 +4,8 @@
 //! Source of truth: `ashd/tokens/tokens.json` (embedded at compile time), whose values
 //! come from `docs/design/TOKENS.md`. Layout constants live in [`metrics`], motion in
 //! [`motion`], theme-file renderers (kitty, starship, nvim, GTK, niri) in [`render`],
-//! the persisted current theme + `theme apply` file writer in [`state`].
+//! the persisted current theme + `theme apply` file writer in [`state`], the user's edited
+//! dock pins in [`dock_pins`].
 //!
 //! ```
 //! use ashd_tokens::{ThemeName, tokens};
@@ -12,7 +13,9 @@
 //! assert_eq!(ash.colors.accent.hex(), "#E0A458");
 //! ```
 
+pub mod canvas_views;
 mod color;
+pub mod dock_pins;
 pub mod metrics;
 pub mod motion;
 mod parse;
@@ -150,6 +153,36 @@ impl Colors {
     }
 }
 
+/// The terminal and editor colours that are not among the 17 semantic tokens
+/// (docs/design/TOKENS.md §10, board det-14): the second text step, the blue / magenta /
+/// cyan hues, the string and type colours, the selection and search tints and the 16 ANSI
+/// colours kitty and Neovim's `:terminal` share. `red`, `green`, `yellow` are
+/// [`Colors::err`], [`Colors::ok`], [`Colors::warn`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CodeColors {
+    pub fg_2: Rgba,
+    pub blue: Rgba,
+    pub magenta: Rgba,
+    pub cyan: Rgba,
+    pub string: Rgba,
+    pub ty: Rgba,
+    pub selection: Rgba,
+    pub search: Rgba,
+    pub ansi: [Rgba; 16],
+}
+
+impl CodeColors {
+    /// Names as in tokens.json (`themes.<t>.code`), without `ansi`.
+    pub const NAMES: [&'static str; 8] = ["fg-2", "blue", "magenta", "cyan", "string", "type", "selection", "search"];
+
+    /// `(json-name, colour)` in [`Self::NAMES`] order.
+    pub fn iter(&self) -> impl Iterator<Item = (&'static str, Rgba)> + '_ {
+        Self::NAMES.into_iter().zip([
+            self.fg_2, self.blue, self.magenta, self.cyan, self.string, self.ty, self.selection, self.search,
+        ])
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Fonts {
     /// UI text (`Inter` in Ash).
@@ -232,6 +265,7 @@ pub struct Shape {
 pub struct Tokens {
     pub name: ThemeName,
     pub colors: Colors,
+    pub code: CodeColors,
     pub fonts: Fonts,
     pub radius: Radii,
     pub shape: Shape,
@@ -400,6 +434,61 @@ mod tests {
     }
 
     #[test]
+    fn every_theme_has_the_code_colours() {
+        let raw: serde_json::Value = serde_json::from_str(TOKENS_JSON).unwrap();
+        for name in ThemeName::ALL {
+            let code = raw["themes"][name.label()]["code"].as_object().unwrap();
+            assert_eq!(code.len(), CodeColors::NAMES.len() + 1, "{name}");
+            for key in CodeColors::NAMES {
+                assert!(code.contains_key(key), "{name} lacks code.{key}");
+            }
+            assert_eq!(code["ansi"].as_array().unwrap().len(), 16, "{name}");
+            let k = &tokens(name).code;
+            for ((key, col), json) in k.iter().zip(CodeColors::NAMES.map(|n| code[n].as_str().unwrap())) {
+                assert_eq!(col.hex(), json.to_uppercase(), "{name} {key}");
+            }
+            // the first nine ANSI colours are the semantic tokens (docs/design/TOKENS.md section 11)
+            let c = &tokens(name).colors;
+            assert_eq!(
+                k.ansi[..9],
+                [c.line, c.err, c.ok, c.warn, k.blue, k.magenta, k.cyan, k.fg_2, c.syn_comment],
+                "{name}"
+            );
+        }
+    }
+
+    /// The tokens are the board's palettes: every `c_*` and `a0..a15` of the script `D` in
+    /// docs/design/pages/det-14 (skipped when the docs are not next to the crate).
+    #[test]
+    fn colours_match_the_det_14_board() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../docs/design/pages/det-14-terminal-and-lazyvim-themes-interactive.html");
+        let Ok(html) = std::fs::read_to_string(&path) else {
+            eprintln!("det-14 board not found, skipping");
+            return;
+        };
+        let body = html.split("const D = ").nth(1).expect("script D");
+        let board: serde_json::Value = serde_json::Deserializer::from_str(body).into_iter().next().unwrap().unwrap();
+        for name in ThemeName::ALL {
+            let (t, d) = (tokens(name), &board[name.label()]);
+            let (c, k) = (&t.colors, &t.code);
+            let want = |key: &str| Rgba::parse(d[key].as_str().unwrap_or_else(|| panic!("{name} {key}"))).unwrap();
+            for (key, got) in [
+                ("c_bg", c.bg), ("c_bg1", c.surface), ("c_bg2", c.surface_2), ("c_line", c.line), ("c_frame", c.frame),
+                ("c_fg", c.fg), ("c_fg2", k.fg_2), ("c_mute", c.fg_muted), ("c_comment", c.syn_comment),
+                ("c_accent", c.accent), ("c_on_accent", c.on_accent), ("c_red", c.err), ("c_green", c.ok),
+                ("c_yellow", c.warn), ("c_blue", k.blue), ("c_magenta", k.magenta), ("c_cyan", k.cyan),
+                ("c_string", k.string), ("c_type", k.ty), ("c_sel", k.selection), ("c_search", k.search),
+            ] {
+                assert_eq!(got, want(key), "{name} {key}");
+            }
+            for i in 0..16 {
+                assert_eq!(k.ansi[i], want(&format!("a{i}")), "{name} a{i}");
+            }
+        }
+    }
+
+    #[test]
     fn ash_reference_values() {
         let ash = tokens(ThemeName::Ash);
         assert_eq!(ash.colors.accent, Rgba::rgb(0xE0A458));
@@ -502,6 +591,19 @@ mod tests {
             assert_eq!(row[6], format!("{}px", sh.gap), "{name} gap");
             let mode = if sh.default_mode == WindowMode::Canvas { "canvas" } else { "niri" };
             assert_eq!(row[7], mode, "{name} mode");
+        }
+        // 11. terminal and editor colours: `fg-2` | role | 5 values; `ansi N` rows
+        for row in rows("11.") {
+            for (i, name) in themes.into_iter().enumerate() {
+                let hex = row[2 + i].to_uppercase();
+                let k = &tokens(name).code;
+                let got = match row[0].as_str() {
+                    "ansi" => unreachable!(),
+                    key if key.starts_with("ansi ") => k.ansi[key[5..].parse::<usize>().unwrap()],
+                    key => k.iter().find(|(n, _)| *n == key).unwrap_or_else(|| panic!("code.{key}")).1,
+                };
+                assert_eq!(got.hex(), hex, "{name} {}", row[0]);
+            }
         }
         // 9. springs
         let sp = shared().spring;

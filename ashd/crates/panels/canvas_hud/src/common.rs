@@ -3,12 +3,12 @@
 //! `keybinds.json`, label/button styling, sticky-hover-free hover tracking, and running a
 //! niri action on a specific workspace.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use gpui::{
     App, AppContext as _, Bounds, Context, Div, ElementId, Entity, Global, Hsla, InteractiveElement as _, IntoElement,
-    MouseExitEvent, ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas,
-    div, point, px, size,
+    MouseExitEvent, ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _, Task, Window,
+    canvas, div, point, px, size,
 };
 use ashd_niri::{
     LiveViews, NiriHandle, NiriState,
@@ -23,6 +23,8 @@ use ashd_ui::{
     presence::{Presence, Timing},
 };
 use serde::Deserialize;
+
+use crate::visibility::{Frame, Timings, Visibility};
 
 // ── geometry ──────────────────────────────────────────────────────────────────
 
@@ -432,6 +434,66 @@ pub fn hover_reset<T: 'static>(get: fn(&mut T) -> &mut Hover, cx: &mut Context<T
     )
     .absolute()
     .size_0()
+}
+
+// ── idle hide ─────────────────────────────────────────────────────────────────
+
+/// Idle hide of a passive canvas card ([`crate::visibility`]) with its one wake-up timer for
+/// the end of the hold. The owner [`Self::poke`]s it on every change worth showing, calls
+/// [`Self::frame`] once per render and draws at its opacity.
+pub struct IdleHide {
+    vis: Visibility,
+    wake: Option<(Instant, Task<()>)>,
+}
+
+impl Default for IdleHide {
+    fn default() -> Self {
+        Self { vis: Visibility::new(Timings::current(), Instant::now()), wake: None }
+    }
+}
+
+impl IdleHide {
+    /// Something changed: show (again) and restart the hold.
+    pub fn poke(&mut self) {
+        self.vis.poke(Instant::now());
+    }
+
+    /// The pointer is over the card: it stays shown; leaving starts a new hold.
+    pub fn set_hovered(&mut self, on: bool) {
+        self.vis.set_hovered(on, Instant::now());
+    }
+
+    /// Nothing is shown: drop the pending wake-up.
+    pub fn disarm(&mut self) {
+        self.wake = None;
+    }
+
+    /// What to draw now. Asks for frames while the opacity moves and keeps one timer while
+    /// it holds; `get` finds this state in the panel (the timer clears it before notifying,
+    /// so a wake-up that comes early re-arms from the next render).
+    pub fn frame<T: 'static>(&mut self, get: fn(&mut T) -> &mut IdleHide, window: &mut Window, cx: &mut Context<T>) -> Frame {
+        self.vis.set_timings(Timings::current());
+        let frame = self.vis.frame(Instant::now());
+        if frame.animating {
+            window.request_animation_frame();
+        }
+        match (frame.wake_at, self.wake.as_ref().map(|w| w.0)) {
+            (None, _) => self.wake = None,
+            (Some(a), Some(b)) if a == b => {}
+            (Some(a), _) => {
+                let delay = a.saturating_duration_since(Instant::now());
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |this, cx| {
+                        get(this).wake = None;
+                        cx.notify();
+                    });
+                });
+                self.wake = Some((a, task));
+            }
+        }
+        frame
+    }
 }
 
 #[cfg(test)]

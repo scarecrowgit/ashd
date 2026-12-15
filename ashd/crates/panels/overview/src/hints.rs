@@ -8,20 +8,24 @@
 //! A passive panel per display (`PanelId("canvas-edge-hints")`): only the chips take input
 //! ([`hit_area`]); it follows the live view while a pan runs, steps aside like the other canvas
 //! chrome (overview open, fullscreen: [`common::suppressed`]) and fades with the mode
-//! ([`ModeFade`]). The corner radar of the board is the existing minimap
+//! ([`ModeFade`]). Idle hide like the minimap ([`ashd_panel_canvas_hud::visibility`]): the
+//! chips show while the view moves (or the set of chips changes) and for 1.5 s afterwards,
+//! then fade out; they stay while the pointer is on one, and leave the input region once
+//! (nearly) transparent. The corner radar of the board is the existing minimap
 //! (`ashd-panel-minimap`, idle-hide after a pan).
 
 use std::{collections::HashMap, sync::Arc};
 
 use gpui::{
-    App, ClickEvent, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    App, ClickEvent, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, MouseExitEvent,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use ashd_niri::{
     LiveViews, PlaneRect,
     canvas::{fit_zoom, visible_plane_rect},
+    niri_ipc::CanvasViewState,
 };
-use ashd_panel_canvas_hud::common::{self, ModeFade, SWAP_TRAVEL};
+use ashd_panel_canvas_hud::common::{self, IdleHide, ModeFade, SWAP_TRAVEL};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
 use ashd_ui::{Icon, alpha, icon, theme};
 
@@ -124,9 +128,42 @@ pub struct EdgeHintsPanel {
     views: Entity<Arc<LiveViews>>,
     model: Option<HintsModel>,
     fade: ModeFade<HintsModel>,
+    idle: IdleHide,
+    /// The view the idle hide was last poked for.
+    seen_view: Option<CanvasViewState>,
+    /// The chip under the pointer.
+    hovered: Option<usize>,
+}
+
+fn idle_of(this: &mut EdgeHintsPanel) -> &mut IdleHide {
+    &mut this.idle
 }
 
 impl EdgeHintsPanel {
+    fn current_view(&self, cx: &App) -> Option<CanvasViewState> {
+        let ws = self.model.as_ref()?.ws;
+        self.views.read(cx).canvas(ws).or_else(|| self.ctx.niri.read(cx).canvas_view(ws)).cloned()
+    }
+
+    fn set_hovered(&mut self, chip: usize, inside: bool, cx: &mut Context<Self>) {
+        let next = if inside {
+            Some(chip)
+        } else if self.hovered == Some(chip) {
+            None
+        } else {
+            self.hovered
+        };
+        self.apply_hovered(next, cx);
+    }
+
+    fn apply_hovered(&mut self, next: Option<usize>, cx: &mut Context<Self>) {
+        if next.is_some() != self.hovered.is_some() {
+            self.idle.set_hovered(next.is_some());
+            cx.notify();
+        }
+        self.hovered = next;
+    }
+
     fn compute(&self, cx: &App) -> Option<HintsModel> {
         let t = theme(cx);
         let d = common::display_ctx(&self.ctx, t, cx)?;
@@ -205,14 +242,30 @@ impl EdgeHintsPanel {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let next = self.compute(cx);
+        let mut poke = false;
         if next != self.model {
             let flips = next.is_some() != self.model.is_some();
+            // a new set of chips (not just a chip moving with a pan) is worth showing
+            poke = next.as_ref().map(|m| (m.ws, m.hints.iter().map(|h| &h.name).collect::<Vec<_>>()))
+                != self.model.as_ref().map(|m| (m.ws, m.hints.iter().map(|h| &h.name).collect::<Vec<_>>()));
             self.model = next;
             self.fade.sync(self.model.as_ref());
             cx.notify();
             if flips {
                 self.ctx.shell.refresh_overlays(cx);
             }
+        }
+        if self.model.is_none() {
+            self.apply_hovered(None, cx);
+        }
+        let view = self.current_view(cx);
+        if view != self.seen_view {
+            poke |= view.is_some();
+            self.seen_view = view;
+        }
+        if poke && self.model.is_some() {
+            self.idle.poke();
+            cx.notify();
         }
     }
 }
@@ -229,9 +282,21 @@ impl Panel for EdgeHintsPanel {
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |this, _, cx| this.refresh(cx)).detach();
         }
-        let mut this = Self { ctx, views, model: None, fade: ModeFade::new(None) };
+        let mut this = Self {
+            ctx,
+            views,
+            model: None,
+            fade: ModeFade::new(None),
+            idle: IdleHide::default(),
+            seen_view: None,
+            hovered: None,
+        };
         this.model = this.compute(cx);
         this.fade = ModeFade::new(this.model.clone());
+        this.seen_view = this.current_view(cx);
+        if this.model.is_some() {
+            this.idle.poke();
+        }
         this
     }
 
@@ -250,11 +315,19 @@ impl Render for EdgeHintsPanel {
         if self.fade.take_gone() {
             self.ctx.shell.refresh_overlays(cx);
         }
-        let Some(common::Shown { content: m, fade, travel, .. }) = shown else { return root };
+        let Some(common::Shown { content: m, fade, travel, leaving }) = shown else {
+            self.idle.disarm();
+            return root;
+        };
+        let idle = self.idle.frame(idle_of, window, cx);
+        if !idle.drawn() {
+            return root;
+        }
+        let interactive = idle.interactive() && !leaving;
         let t = theme(cx).clone();
         let ws = m.ws;
         let focused = m.focused;
-        root.children(m.hints.into_iter().enumerate().map(|(i, h)| {
+        root.child(exit_reset(cx)).children(m.hints.into_iter().enumerate().map(|(i, h)| {
             let flight = Flight { ws, center: h.center, zoom: h.zoom };
             let chip = div()
                 .id(("edge-hint", i))
@@ -292,17 +365,36 @@ impl Render for EdgeHintsPanel {
                         .whitespace_nowrap()
                         .child(SharedString::from(h.distance.clone())),
                 )
+                .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.set_hovered(i, *inside, cx)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     nav::fly(&this.ctx.niri_handle, !focused, flight, cx);
                 }));
-            div()
+            let at = div()
                 .absolute()
                 .left(px(h.x - h.w / 2.0))
                 .top(px(h.y - geom::HINT_H / 2.0 + SWAP_TRAVEL * (1.0 - travel)))
-                .opacity(fade)
-                .child(hit_area(chip))
+                .opacity(fade * idle.opacity);
+            // (nearly) transparent chips leave the input region: an invisible chip eats no click
+            if interactive { at.child(hit_area(chip)) } else { at.child(chip) }
         }))
     }
+}
+
+/// Clears the chip hover when the pointer leaves the surface (no `on_hover(false)` reaches
+/// the chip then, GPUI-NOTES G8).
+fn exit_reset(cx: &mut Context<EdgeHintsPanel>) -> impl IntoElement {
+    let this = cx.entity().downgrade();
+    canvas(
+        |_, _, _| {},
+        move |_, _, window: &mut Window, _| {
+            let this = this.clone();
+            window.on_mouse_event(move |_: &MouseExitEvent, _, _, cx| {
+                let _ = this.update(cx, |t, cx| t.apply_hovered(None, cx));
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 #[cfg(test)]

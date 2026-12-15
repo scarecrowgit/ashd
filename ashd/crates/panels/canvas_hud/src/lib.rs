@@ -1,7 +1,9 @@
 //! Canvas HUD (desk-05 canvas branch, `left 14px; top 12px`): a chip at the top-left of
 //! the main area while the display's active workspace is a canvas — workspace label ·
 //! "canvas" · "focus: <window>" · zoom percent, plus the real zoom/fit keys from
-//! `keybinds.json` when they exist. Not interactive (no hit area: click-through).
+//! `keybinds.json` when they exist. Not interactive (no hit area: click-through). Idle hide
+//! like the minimap ([`visibility`]): shown on a switch to the workspace, a pan or zoom, or a
+//! focus change, and for 1.5 s afterwards, then it fades out.
 //!
 //! Also handles `Request::Canvas(..)` (`ashd canvas toggle|zoom-in|zoom-out|fit|home` and
 //! the bar's mode switch) by sending the niri actions for the focused workspace.
@@ -12,16 +14,20 @@
 //! Owner: canvas UI.
 
 pub mod common;
+pub mod visibility;
 
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
 use ashd_ipc::{CanvasOp, Request, Response};
-use ashd_niri::{LiveViews, niri_ipc::Action};
+use ashd_niri::{
+    LiveViews,
+    niri_ipc::{Action, CanvasViewState},
+};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement};
 use ashd_ui::theme;
 
-use common::{KeyBinds, ModeFade, SWAP_TRAVEL};
+use common::{IdleHide, KeyBinds, ModeFade, SWAP_TRAVEL};
 
 /// Chip offset inside the main area (desk-05 `left 14px; top 12px`).
 pub const HUD_LEFT: f32 = 14.0;
@@ -60,6 +66,13 @@ pub struct CanvasHudPanel {
     model: Option<HudModel>,
     /// The chip comes and goes with the mode (280 ms out-cubic).
     fade: ModeFade<HudModel>,
+    /// Idle hide, and what it was last poked for: workspace, focused window, live view.
+    idle: IdleHide,
+    seen: Option<(u64, Option<u64>, Option<CanvasViewState>)>,
+}
+
+fn idle_of(this: &mut CanvasHudPanel) -> &mut IdleHide {
+    &mut this.idle
 }
 
 impl CanvasHudPanel {
@@ -95,6 +108,15 @@ impl CanvasHudPanel {
         })
     }
 
+    /// What a change worth showing the chip for is measured against.
+    fn activity(&self, cx: &App) -> Option<(u64, Option<u64>, Option<CanvasViewState>)> {
+        let ws = self.model.as_ref()?.workspace;
+        let niri = self.ctx.niri.read(cx);
+        let focus = niri.workspaces.get(&ws).and_then(|w| common::focus_window(niri, w)).map(|w| w.id);
+        let view = self.views.read(cx).canvas(ws).or_else(|| niri.canvas_view(ws)).cloned();
+        Some((ws, focus, view))
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let next = self.compute(cx);
         if next != self.model {
@@ -105,6 +127,16 @@ impl CanvasHudPanel {
             if flips {
                 self.ctx.shell.refresh_overlays(cx);
             }
+        }
+        // Live views change every frame of a pan: poke (and redraw) only when this
+        // display's workspace, its focus or its view moved.
+        let seen = self.activity(cx);
+        if seen != self.seen {
+            if seen.is_some() {
+                self.idle.poke();
+                cx.notify();
+            }
+            self.seen = seen;
         }
     }
 }
@@ -117,16 +149,21 @@ impl Panel for CanvasHudPanel {
         let views = common::live_views(&ctx.niri_handle, cx);
         let binds = common::keybinds(cx);
         cx.observe(&ctx.niri, |this, _, cx| this.refresh(cx)).detach();
-        // Live views change every frame of a pan: `refresh` only notifies when the
-        // rounded zoom of this display's canvas changed.
+        // Live views change every frame of a pan: `refresh` notifies when the rounded zoom
+        // changed and pokes the idle hide.
         cx.observe(&views, |this, _, cx| this.refresh(cx)).detach();
         cx.observe(&binds, |this, _, cx| this.refresh(cx)).detach();
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |this, _, cx| this.refresh(cx)).detach();
         }
-        let mut this = Self { ctx, views, binds, model: None, fade: ModeFade::new(None) };
+        let mut this =
+            Self { ctx, views, binds, model: None, fade: ModeFade::new(None), idle: IdleHide::default(), seen: None };
         this.model = this.compute(cx);
         this.fade = ModeFade::new(this.model.clone());
+        this.seen = this.activity(cx);
+        if this.seen.is_some() {
+            this.idle.poke();
+        }
         this
     }
 
@@ -154,14 +191,21 @@ impl Render for CanvasHudPanel {
             // the exit is over: the overlay host may drop the surface
             self.ctx.shell.refresh_overlays(cx);
         }
-        let Some(common::Shown { content: m, fade, travel, .. }) = shown else { return root };
+        let Some(common::Shown { content: m, fade, travel, .. }) = shown else {
+            self.idle.disarm();
+            return root;
+        };
         let t = theme(cx).clone();
         let Some(d) = common::display_ctx(&self.ctx, &t, cx) else { return root };
+        let idle = self.idle.frame(idle_of, window, cx);
+        if !idle.drawn() {
+            return root;
+        }
         let chip = common::card(&t, t.radius_control)
             .absolute()
             .left(d.area.origin.x + px(HUD_LEFT))
             .top(d.area.origin.y + px(HUD_TOP) - px(SWAP_TRAVEL * (1.0 - travel)))
-            .opacity(fade)
+            .opacity(fade * idle.opacity)
             .flex()
             .items_center()
             .gap(px(GAP))

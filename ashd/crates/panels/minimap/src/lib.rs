@@ -25,7 +25,9 @@
 //!
 //! Owner: canvas UI.
 
-pub mod visibility;
+/// The idle-hide state machine; it lives in the canvas HUD crate, shared with the HUD chip and
+/// the edge hints.
+pub use ashd_panel_canvas_hud::visibility;
 
 use std::{
     cell::Cell,

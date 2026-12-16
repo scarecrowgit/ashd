@@ -1,0 +1,18 @@
+--- a/crates/gpui_linux/src/linux/wayland/window.rs	2026-12-16 23:38:37.606047587 +0400
++++ b/crates/gpui_linux/src/linux/wayland/window.rs	2026-12-16 23:38:37.622238935 +0400
+@@ -1557,7 +1557,14 @@
+ 
+         let state = self.state.borrow_mut();
+         if let Some(viewport) = &state.viewport {
+-            viewport.set_destination(f32::from(size.width) as i32, f32::from(size.height) as i32);
++            // ashd patch: a layer surface asks for 0 on an axis the compositor fills, and the
++            // preferred scale can arrive before the first configure; wp_viewport treats a zero
++            // destination as a protocol error (bad_value), which kills the whole connection.
++            // The configure that follows sets the real size and lands here again.
++            let (w, h) = (f32::from(size.width) as i32, f32::from(size.height) as i32);
++            if w > 0 && h > 0 {
++                viewport.set_destination(w, h);
++            }
+         }
+         update_window(state);
+     }

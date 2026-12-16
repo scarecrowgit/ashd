@@ -53,9 +53,25 @@ let
     libGL # wgpu's GL fallback (libEGL)
   ];
 
+  # Local fixes to gpui, applied to the vendored Zed checkout (the gpui crates come from Zed's
+  # git repo at the rev in Cargo.lock). Only the Nix build gets them; a plain `cargo` in the
+  # dev shell builds gpui unpatched (docs/GPUI-NOTES.md, "Patched in the Nix build").
+  #   gpui-viewport-zero-size: at any output scale other than 1, the scale event before a
+  #   layer surface's first configure sent wp_viewport.set_destination(0, h), a protocol
+  #   error that cut the shell off from the compositor (seen on the Surface's 1.5 screen).
+  gpuiPatches = [ ./gpui-viewport-zero-size.patch ];
+  cargoVendorDir = craneLib.vendorCargoDeps {
+    inherit src;
+    overrideVendorGitCheckout = ps: drv:
+      if lib.any (p: lib.hasPrefix "git+https://github.com/zed-industries/zed?" (p.source or "")) ps then
+        drv.overrideAttrs (old: { patches = (old.patches or [ ]) ++ gpuiPatches; })
+      else
+        drv;
+  };
+
   commonArgs = {
     pname = "ashd";
-    inherit src;
+    inherit src cargoVendorDir;
     strictDeps = true;
 
     nativeBuildInputs = [

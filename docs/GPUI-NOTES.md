@@ -357,3 +357,20 @@ render node; no lavapipe needed). `shot-check` and `smoke` drive the same sessio
   relatively.
 - The compositor keeps a revealed panel while the pointer is over *any* revealed panel (the rail stays
   while the pointer is on the revealed bar).
+
+## Patched in the Nix build (packages/ashd)
+
+`packages/ashd/default.nix` applies local patches to the vendored Zed checkout
+(`overrideVendorGitCheckout`), so they exist only in the Nix build: `cargo` in the dev shell and
+Relax still compile gpui unpatched. Re-check each one when bumping the gpui rev; drop it once
+upstream has the fix.
+
+- **`gpui-viewport-zero-size.patch`** (`gpui_linux/src/linux/wayland/window.rs`,
+  `set_size_and_scale`). The shell's layer surfaces ask for 0 on the axis the compositor fills
+  (bar `size(0, bar_h)`, rail `size(rail_w, 0)`, …). At any output scale other than 1 the
+  preferred-scale event arrives before the first configure, and gpui then called
+  `wp_viewport.set_destination(0, h)`: `bad_value`, a protocol error that kills the whole Wayland
+  connection. The shell process kept running with nothing on screen. Seen on the Surface Laptop 4
+  (2496x1664, niri picks 1.5; 2 fails the same way); at scale 1 the scale never changes, so the
+  desktop never hit it. The patch skips `set_destination` until both sides are at least 1 px; the
+  configure that follows sets the real size.

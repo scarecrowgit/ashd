@@ -34,6 +34,20 @@ in
     };
 
     services.gnome.gnome-keyring.enable = true;
+
+    # gnome-keyring's SSH agent (gcr-ssh-agent) loads every key pair in ~/.ssh by itself, and
+    # ssh offers agent keys before IdentityFile: with 14 keys a server gave up after its 6
+    # tries ("Too many authentication failures") before the right one came. The plain OpenSSH
+    # agent starts empty and holds a key only once it was used (AddKeysToAgent), so a
+    # connection offers the host's IdentityFile and the defaults (id_ed25519). A host with no
+    # IdentityFile in ~/.ssh/config that needs another key wants one added there.
+    services.gnome.gcr-ssh-agent.enable = false;
+    programs.ssh.startAgent = true;
+    programs.ssh.extraConfig = lib.mkBefore ''
+      Host *
+        AddKeysToAgent yes
+    '';
+
     security.polkit.enable = true;
     programs.dconf.enable = true;
 

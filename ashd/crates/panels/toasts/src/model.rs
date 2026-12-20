@@ -6,8 +6,13 @@ use std::time::{Duration, Instant};
 use ashd_svc_notifications::{Notification, NotificationsState, Urgency};
 use ashd_tokens::motion::timing::TOAST_OUT;
 
-/// Cards on screen at once; the rest wait their turn.
-pub const MAX_VISIBLE: usize = 4;
+/// Ordinary (non-critical) cards on screen at once. A newer one pushes the oldest into the
+/// [`Tail`]: nothing waits for a slot, so a burst (a laptop waking up to a backlog) never
+/// turns into minutes of cards popping one after another. Critical cards are not counted.
+pub const MAX_CARDS: usize = 2;
+
+/// How long the tail stays once no timed card is left above it.
+pub const TAIL_LINGER: Duration = Duration::from_secs(6);
 
 /// How long a card keeps fading out before it is removed.
 pub const EXIT: Duration = Duration::from_millis(TOAST_OUT);
@@ -19,18 +24,21 @@ pub struct Toast {
     pub total: Option<Duration>,
     /// Time left as of `running_since` (or right now while paused / not started).
     pub remaining: Option<Duration>,
-    /// The timer is running since this instant (`None`: queued, hovered or untimed).
+    /// The timer is running since this instant (`None`: hovered or untimed).
     pub running_since: Option<Instant>,
     pub hovered: bool,
     pub exiting_since: Option<Instant>,
     /// Bumped whenever the timer (re)starts: keys the timer-bar animation.
     pub generation: u32,
+    /// Arrived in the call that is settling now: never drawn yet, so folding it into the
+    /// tail removes it at once instead of fading out a card nobody saw.
+    fresh: bool,
 }
 
 impl Toast {
     fn new(n: Notification) -> Self {
         let total = n.timeout();
-        Self { n, total, remaining: total, running_since: None, hovered: false, exiting_since: None, generation: 0 }
+        Self { n, total, remaining: total, running_since: None, hovered: false, exiting_since: None, generation: 0, fresh: true }
     }
 
     pub fn exiting(&self) -> bool {
@@ -53,23 +61,86 @@ impl Toast {
     }
 }
 
+/// The notifications pushed off the stack, summed up in one row ("+15 more": per app, how
+/// many). It stays while timed cards are above it, then lingers [`TAIL_LINGER`]; when it
+/// goes, its notifications are expired like timed-out cards (they stay in the centre).
+#[derive(Clone, Debug, Default)]
+pub struct Tail {
+    /// Latest version of each folded notification, in folding order.
+    pub items: Vec<Notification>,
+    pub remaining: Duration,
+    pub running_since: Option<Instant>,
+    pub hovered: bool,
+    pub exiting_since: Option<Instant>,
+    pub generation: u32,
+}
+
+/// One app in the tail: its name, how many, and its newest notification (for the icon).
+#[derive(Clone, Debug)]
+pub struct TailGroup<'a> {
+    pub app: &'a str,
+    pub count: usize,
+    pub latest: &'a Notification,
+}
+
+impl Tail {
+    pub fn exiting(&self) -> bool {
+        self.exiting_since.is_some()
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Per app, most notifications first (ties: the most recent first).
+    pub fn groups(&self) -> Vec<TailGroup<'_>> {
+        let mut groups: Vec<TailGroup<'_>> = Vec::new();
+        for n in &self.items {
+            match groups.iter_mut().find(|g| g.app == n.app_name) {
+                Some(g) => {
+                    g.count += 1;
+                    if n.seq > g.latest.seq {
+                        g.latest = n;
+                    }
+                }
+                None => groups.push(TailGroup { app: &n.app_name, count: 1, latest: n }),
+            }
+        }
+        groups.sort_by_key(|g| (std::cmp::Reverse(g.count), std::cmp::Reverse(g.latest.seq)));
+        groups
+    }
+
+    fn remaining_at(&self, now: Instant) -> Duration {
+        match self.running_since {
+            Some(since) => self.remaining.saturating_sub(now.saturating_duration_since(since)),
+            None => self.remaining,
+        }
+    }
+
+    /// Fraction of the linger left when its timer (re)started.
+    pub fn bar_fraction(&self) -> f32 {
+        (self.remaining.as_secs_f32() / TAIL_LINGER.as_secs_f32()).clamp(0.0, 1.0)
+    }
+}
+
 #[derive(Default)]
 pub struct Queue {
     pub toasts: Vec<Toast>,
+    pub tail: Option<Tail>,
     /// Highest `seq` handled; only newer notifications pop up.
     pub seen_seq: u64,
 }
 
 impl Queue {
     pub fn new(seen_seq: u64) -> Self {
-        Self { toasts: Vec::new(), seen_seq }
+        Self { toasts: Vec::new(), tail: None, seen_seq }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.toasts.is_empty()
+        self.toasts.is_empty() && self.tail.is_none()
     }
 
-    /// Reconcile with the service snapshot. Returns whether anything visible may have changed.
+    /// Reconcile with the service snapshot.
     pub fn sync(&mut self, st: &NotificationsState, now: Instant) {
         for t in self.toasts.iter_mut().filter(|t| !t.exiting()) {
             match st.notifications.iter().find(|n| n.id == t.n.id) {
@@ -77,9 +148,22 @@ impl Queue {
                 Some(n) if !n.toast_allowed(st.dnd) => t.exiting_since = Some(now),
                 Some(n) if n.seq != t.n.seq => {
                     // Replaced in place: new content, timer starts over.
-                    *t = Toast { exiting_since: None, hovered: t.hovered, generation: t.generation + 1, ..Toast::new(n.clone()) };
+                    *t = Toast {
+                        exiting_since: None,
+                        hovered: t.hovered,
+                        generation: t.generation + 1,
+                        fresh: false,
+                        ..Toast::new(n.clone())
+                    };
                 }
                 Some(_) => {}
+            }
+        }
+        if let Some(tail) = self.tail.as_mut().filter(|t| !t.exiting()) {
+            // Dismissed in the centre, or hidden by do-not-disturb: out of the count.
+            tail.items.retain(|f| st.notifications.iter().any(|n| n.id == f.id && n.seq == f.seq && n.toast_allowed(st.dnd)));
+            if tail.items.is_empty() {
+                self.tail = None;
             }
         }
         for n in st.notifications.iter().filter(|n| n.seq > self.seen_seq && n.toast_allowed(st.dnd)) {
@@ -87,39 +171,29 @@ impl Queue {
                 continue;
             }
             self.toasts.retain(|t| t.n.id != n.id);
+            // A folded one that was replaced pops up again as a card.
+            if let Some(tail) = self.tail.as_mut().filter(|t| !t.exiting()) {
+                tail.items.retain(|f| f.id != n.id);
+            }
             self.toasts.push(Toast::new(n.clone()));
+        }
+        if self.tail.as_ref().is_some_and(|t| t.items.is_empty()) {
+            self.tail = None;
         }
         self.seen_seq = self.seen_seq.max(st.last_seq);
         self.settle(now);
     }
 
-    /// Ids of the cards to draw, top to bottom (newest first). Exiting cards stay until
-    /// their fade is over; waiting ones are not included.
+    /// The cards to draw, top to bottom (newest first). Exiting cards stay until their
+    /// fade is over.
     pub fn display(&self) -> Vec<&Toast> {
-        let mut shown: Vec<&Toast> = self.toasts.iter().filter(|t| self.is_shown(t)).collect();
+        let mut shown: Vec<&Toast> = self.toasts.iter().collect();
         shown.sort_by_key(|t| std::cmp::Reverse(t.n.seq));
         shown
     }
 
-    /// Notifications waiting for a free slot.
-    pub fn queued(&self) -> usize {
-        self.toasts.iter().filter(|t| !self.is_shown(t)).count()
-    }
-
-    fn is_shown(&self, t: &Toast) -> bool {
-        if t.exiting() {
-            return true;
-        }
-        let exiting = self.toasts.iter().filter(|t| t.exiting()).count();
-        let slots = MAX_VISIBLE.saturating_sub(exiting);
-        // Critical first, then arrival order.
-        let mut waiting: Vec<&Toast> = self.toasts.iter().filter(|t| !t.exiting()).collect();
-        waiting.sort_by_key(|t| (t.n.urgency != Urgency::Critical, t.n.seq));
-        waiting.iter().take(slots).any(|w| w.n.id == t.n.id)
-    }
-
-    /// Start timers of cards that just became visible, expire / remove what is due.
-    /// Returns the ids whose time ran out (tell the service: `Handle::expire`).
+    /// Expire / remove what is due. Returns the ids whose time ran out (tell the service:
+    /// `Handle::expire`), the tail's included when it goes.
     pub fn tick(&mut self, now: Instant) -> Vec<u32> {
         let mut expired = Vec::new();
         for t in &mut self.toasts {
@@ -129,6 +203,14 @@ impl Queue {
             }
         }
         self.toasts.retain(|t| t.exiting_since.is_none_or(|s| now.saturating_duration_since(s) < EXIT));
+        if let Some(tail) = self.tail.as_mut() {
+            if !tail.exiting() && tail.running_since.is_some() && tail.remaining_at(now).is_zero() {
+                expired.extend(Self::begin_tail_exit(tail, now));
+            }
+            if tail.exiting_since.is_some_and(|s| now.saturating_duration_since(s) >= EXIT) {
+                self.tail = None;
+            }
+        }
         self.settle(now);
         expired
     }
@@ -152,11 +234,25 @@ impl Queue {
         self.toasts.iter().any(|t| t.n.id == id && t.hovered)
     }
 
+    /// Hover over the tail pauses its linger, like a card's timer.
+    pub fn set_tail_hover(&mut self, hovered: bool, now: Instant) -> bool {
+        let Some(tail) = self.tail.as_mut().filter(|t| !t.exiting() && t.hovered != hovered) else {
+            return false;
+        };
+        tail.hovered = hovered;
+        self.settle(now);
+        true
+    }
+
     /// The pointer left the surface: nothing is hovered any more. Returns whether it changed.
     pub fn clear_hover(&mut self, now: Instant) -> bool {
-        let any = self.toasts.iter().any(|t| t.hovered);
+        let tail = self.tail.as_ref().is_some_and(|t| t.hovered);
+        let any = tail || self.toasts.iter().any(|t| t.hovered);
         if any {
             for t in &mut self.toasts {
+                t.hovered = false;
+            }
+            if let Some(t) = self.tail.as_mut() {
                 t.hovered = false;
             }
             self.settle(now);
@@ -172,11 +268,30 @@ impl Queue {
         self.settle(now);
     }
 
-    /// Start the timers that should run.
+    /// Fade the tail out now (closed, or the centre was opened from it). Returns the ids it
+    /// summed up, to expire.
+    pub fn close_tail(&mut self, now: Instant) -> Vec<u32> {
+        let ids = match self.tail.as_mut().filter(|t| !t.exiting()) {
+            Some(tail) => Self::begin_tail_exit(tail, now),
+            None => Vec::new(),
+        };
+        self.settle(now);
+        ids
+    }
+
+    fn begin_tail_exit(tail: &mut Tail, now: Instant) -> Vec<u32> {
+        tail.exiting_since = Some(now);
+        tail.running_since = None;
+        tail.hovered = false;
+        tail.items.iter().map(|n| n.id).collect()
+    }
+
+    /// Fold what does not fit into the tail, then start / stop the timers that should run.
     fn settle(&mut self, now: Instant) {
-        let shown: Vec<u32> = self.toasts.iter().filter(|t| self.is_shown(t) && !t.exiting()).map(|t| t.n.id).collect();
+        self.fold(now);
         for t in &mut self.toasts {
-            let run = shown.contains(&t.n.id) && !t.hovered && t.total.is_some() && !t.exiting();
+            t.fresh = false;
+            let run = !t.hovered && t.total.is_some() && !t.exiting();
             if run && t.running_since.is_none() {
                 t.running_since = Some(now);
                 t.generation += 1;
@@ -185,16 +300,79 @@ impl Queue {
                 t.running_since = None;
             }
         }
+        // The tail waits while timed cards are above it (critical / untimed ones would keep
+        // it forever), and starts its full linger once they are gone.
+        let cards_up = self.toasts.iter().any(|t| !t.exiting() && t.total.is_some());
+        if let Some(tail) = self.tail.as_mut().filter(|t| !t.exiting()) {
+            if cards_up {
+                tail.remaining = TAIL_LINGER;
+                tail.running_since = None;
+            } else if tail.hovered {
+                if tail.running_since.is_some() {
+                    tail.remaining = tail.remaining_at(now);
+                    tail.running_since = None;
+                }
+            } else if tail.running_since.is_none() {
+                tail.running_since = Some(now);
+                tail.generation += 1;
+            }
+        }
+    }
+
+    /// Keep the [`MAX_CARDS`] newest ordinary cards (and any hovered one: it does not move
+    /// away under the pointer); the older ones go into the tail.
+    fn fold(&mut self, now: Instant) {
+        let mut live: Vec<(u64, u32, bool)> = self
+            .toasts
+            .iter()
+            .filter(|t| !t.exiting() && t.n.urgency != Urgency::Critical)
+            .map(|t| (t.n.seq, t.n.id, t.hovered))
+            .collect();
+        live.sort_by_key(|&(seq, ..)| std::cmp::Reverse(seq));
+        let mut kept = 0;
+        let mut folded = Vec::new();
+        for (_, id, hovered) in live {
+            if hovered || kept < MAX_CARDS {
+                kept += 1;
+            } else {
+                folded.push(id);
+            }
+        }
+        if folded.is_empty() {
+            return;
+        }
+        let tail = self.tail.get_or_insert_with(Tail::default);
+        if tail.exiting() {
+            *tail = Tail::default();
+        }
+        // Oldest first, so the tail keeps folding order.
+        folded.reverse();
+        for id in folded {
+            let Some(ix) = self.toasts.iter().position(|t| t.n.id == id) else { continue };
+            tail.items.push(self.toasts[ix].n.clone());
+            if self.toasts[ix].fresh {
+                self.toasts.remove(ix);
+            } else {
+                let t = &mut self.toasts[ix];
+                t.exiting_since = Some(now);
+                t.running_since = None;
+            }
+        }
     }
 
     /// When [`Queue::tick`] next has work to do.
     pub fn next_deadline(&self, now: Instant) -> Option<Instant> {
+        let tail = self.tail.as_ref().and_then(|t| match t.exiting_since {
+            Some(s) => Some(s + EXIT),
+            None => t.running_since.map(|_| now + t.remaining_at(now)),
+        });
         self.toasts
             .iter()
             .filter_map(|t| match t.exiting_since {
                 Some(s) => Some(s + EXIT),
                 None => t.running_since.map(|_| now + t.remaining_at(now).unwrap_or_default()),
             })
+            .chain(tail)
             .min()
     }
 }
@@ -266,38 +444,160 @@ mod tests {
         assert_eq!(ids(&q), [2]);
     }
 
-    #[test]
-    fn excess_toasts_wait_and_only_then_start_their_timers() {
-        let t0 = Instant::now();
-        let mut q = Queue::new(0);
-        let ns: Vec<_> = (1..=6).map(|i| notif(i, i as u64, Urgency::Normal)).collect();
-        q.sync(&state(ns, false), t0);
-        assert_eq!(ids(&q), [4, 3, 2, 1]);
-        assert_eq!(q.queued(), 2);
-        assert!(q.toasts.iter().filter(|t| t.running_since.is_none()).count() == 2);
-        // the oldest times out: it fades, the next one takes its slot once the fade is over
-        let t1 = t0 + Duration::from_secs(6);
-        assert_eq!(q.tick(t1), [1, 2, 3, 4]);
-        assert_eq!(q.queued(), 2);
-        let t2 = t1 + EXIT;
-        assert!(q.tick(t2).is_empty());
-        assert_eq!(ids(&q), [6, 5]);
-        let five = q.toasts.iter().find(|t| t.n.id == 5).unwrap();
-        assert_eq!(five.running_since, Some(t2));
+    fn normals(range: std::ops::RangeInclusive<u32>) -> Vec<Notification> {
+        range.map(|i| notif(i, i as u64, Urgency::Normal)).collect()
+    }
+
+    fn tail_ids(q: &Queue) -> Vec<u32> {
+        q.tail.as_ref().map(|t| t.items.iter().map(|n| n.id).collect()).unwrap_or_default()
     }
 
     #[test]
-    fn critical_jumps_the_queue_and_has_no_timer() {
+    fn a_burst_shows_two_cards_and_folds_the_rest_without_fading_them() {
         let t0 = Instant::now();
         let mut q = Queue::new(0);
-        let mut ns: Vec<_> = (1..=4).map(|i| notif(i, i as u64, Urgency::Normal)).collect();
-        q.sync(&state(ns.clone(), false), t0);
-        ns.push(notif(5, 5, Urgency::Critical));
+        q.sync(&state(normals(1..=17), false), t0);
+        assert_eq!(ids(&q), [17, 16]);
+        assert!(q.toasts.iter().all(|t| !t.exiting() && t.running_since == Some(t0)));
+        assert_eq!(tail_ids(&q), (1..=15).collect::<Vec<_>>());
+        // the tail waits while the cards are up
+        let tail = q.tail.as_ref().unwrap();
+        assert_eq!((tail.running_since, tail.remaining), (None, TAIL_LINGER));
+    }
+
+    #[test]
+    fn a_newer_card_pushes_the_oldest_into_the_tail() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        q.sync(&state(normals(1..=2), false), t0);
+        let t1 = t0 + Duration::from_secs(1);
+        q.sync(&state(normals(1..=3), false), t1);
+        // the card that was on screen fades out; it is not expired, only folded
+        assert_eq!(ids(&q), [3, 2, 1]);
+        assert!(q.toasts.iter().find(|t| t.n.id == 1).unwrap().exiting());
+        assert_eq!(tail_ids(&q), [1]);
+        assert!(q.tick(t1 + EXIT).is_empty());
+        assert_eq!(ids(&q), [3, 2]);
+    }
+
+    #[test]
+    fn critical_is_outside_the_limit_and_has_no_timer() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        let mut ns = normals(1..=2);
+        ns.push(notif(3, 3, Urgency::Critical));
         q.sync(&state(ns, false), t0);
-        assert_eq!(ids(&q), [5, 3, 2, 1]);
-        let crit = q.toasts.iter().find(|t| t.n.id == 5).unwrap();
+        assert_eq!(ids(&q), [3, 2, 1]);
+        assert!(q.tail.is_none());
+        let crit = q.toasts.iter().find(|t| t.n.id == 3).unwrap();
         assert_eq!((crit.total, crit.running_since), (None, None));
-        assert_eq!(q.queued(), 1);
+    }
+
+    #[test]
+    fn the_tail_lingers_after_the_cards_then_expires_what_it_summed_up() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        q.sync(&state(normals(1..=4), false), t0);
+        assert_eq!(tail_ids(&q), [1, 2]);
+        let t1 = t0 + Duration::from_secs(6);
+        assert_eq!(q.tick(t1), [3, 4]);
+        // no timed card left: the full linger starts now
+        assert_eq!(q.tail.as_ref().unwrap().running_since, Some(t1));
+        assert_eq!(q.next_deadline(t1), Some(t1 + EXIT));
+        q.tick(t1 + EXIT);
+        assert_eq!(q.next_deadline(t1 + EXIT), Some(t1 + TAIL_LINGER));
+        let t2 = t1 + TAIL_LINGER;
+        assert_eq!(q.tick(t2), [1, 2]);
+        assert!(q.tail.as_ref().unwrap().exiting());
+        q.tick(t2 + EXIT);
+        assert!(q.is_empty());
+    }
+
+    #[test]
+    fn a_critical_card_does_not_hold_the_tail_forever() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        let mut ns = normals(1..=3);
+        ns.push(notif(9, 9, Urgency::Critical));
+        q.sync(&state(ns, false), t0);
+        let t1 = t0 + Duration::from_secs(6);
+        q.tick(t1);
+        assert_eq!(q.tail.as_ref().unwrap().running_since, Some(t1));
+    }
+
+    #[test]
+    fn the_tail_counts_per_app_most_first() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        let apps = ["mail", "tg", "tg", "cal", "tg", "x", "y"];
+        let ns: Vec<_> = apps
+            .iter()
+            .enumerate()
+            .map(|(i, app)| Notification { app_name: (*app).into(), ..notif(i as u32 + 1, i as u64 + 1, Urgency::Normal) })
+            .collect();
+        q.sync(&state(ns, false), t0);
+        let tail = q.tail.as_ref().unwrap();
+        let groups: Vec<_> = tail.groups().iter().map(|g| (g.app.to_string(), g.count, g.latest.id)).collect();
+        // x and y are the two cards; ties go to the most recent
+        assert_eq!(groups, [("tg".into(), 3, 5), ("cal".into(), 1, 4), ("mail".into(), 1, 1)]);
+    }
+
+    #[test]
+    fn the_tail_follows_the_centre_and_replacements() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        let ns = normals(1..=5);
+        q.sync(&state(ns.clone(), false), t0);
+        assert_eq!(tail_ids(&q), [1, 2, 3]);
+        // 2 dismissed in the centre
+        let mut st = state(ns.iter().filter(|n| n.id != 2).cloned().collect(), false);
+        q.sync(&st, t0);
+        assert_eq!(tail_ids(&q), [1, 3]);
+        // 1 replaced by its app: it pops up again as a card, 4 is folded in its place
+        st.notifications.retain(|n| n.id != 1);
+        st.notifications.push(notif(1, 6, Urgency::Normal));
+        st.last_seq = 6;
+        q.sync(&st, t0);
+        assert_eq!(tail_ids(&q), [3, 4]);
+        assert!(ids(&q).starts_with(&[1, 5]));
+        // do-not-disturb empties it
+        st.dnd = true;
+        q.sync(&st, t0);
+        assert!(q.tail.is_none());
+    }
+
+    #[test]
+    fn a_hovered_card_is_not_folded_and_closing_the_tail_expires_it() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        q.sync(&state(normals(1..=2), false), t0);
+        q.set_hover(1, true, t0);
+        q.sync(&state(normals(1..=3), false), t0);
+        assert_eq!(ids(&q), [3, 2, 1]);
+        assert!(!q.toasts.iter().any(|t| t.exiting()));
+        assert!(q.tail.is_none());
+        // the pointer leaves: back to two cards
+        q.clear_hover(t0);
+        q.sync(&state(normals(1..=4), false), t0);
+        assert_eq!(tail_ids(&q), [1, 2]);
+        assert_eq!(q.close_tail(t0), [1, 2]);
+        assert!(q.close_tail(t0).is_empty());
+    }
+
+    #[test]
+    fn hovering_the_tail_pauses_its_linger() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        q.sync(&state(normals(1..=3), false), t0);
+        let t1 = t0 + Duration::from_secs(6);
+        q.tick(t1);
+        let t2 = t1 + Duration::from_secs(2);
+        assert!(q.set_tail_hover(true, t2));
+        assert!(!q.set_tail_hover(true, t2));
+        assert!(q.tick(t1 + Duration::from_secs(60)).is_empty());
+        let t3 = t1 + Duration::from_secs(60);
+        assert!(q.clear_hover(t3));
+        assert_eq!(q.next_deadline(t3), Some(t3 + Duration::from_secs(4)));
     }
 
     #[test]

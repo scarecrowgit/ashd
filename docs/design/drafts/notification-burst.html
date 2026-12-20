@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Notification burst — three drafts</title>
+<style>
+body{margin:0;background:#0C0C0B;color:#DAD7CF;font-family:'Inter',sans-serif;-webkit-font-smoothing:antialiased}
+.board{padding:48px;display:flex;flex-direction:column;gap:28px}
+h1{margin:0;font-size:28px;font-weight:600;letter-spacing:-.015em}
+.lead{margin:6px 0 0;font-size:13px;line-height:1.55;color:#96938B;max-width:900px}
+.row3{display:flex;flex-wrap:wrap;gap:40px 28px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:14px;width:600px}
+.tag{font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#E0A458}
+.title{font-size:17px;font-weight:600}
+.note{font-size:12.5px;line-height:1.55;color:#96938B;margin:0;padding-left:16px}
+.note li{margin:2px 0}
+.note b{color:#DAD7CF;font-weight:500}
+.scr{position:relative;width:600px;height:640px;background:#1E1E1C;border:1px solid #2A2A27;overflow:hidden}
+.win{position:absolute;left:64px;top:12px;right:12px;bottom:58px;background:#232321;border:1px solid #2A2A27}
+.win pre{margin:8px;font-family:'JetBrains Mono',monospace;font-size:11px;color:#7FAF6F}
+.rail{position:absolute;left:0;top:0;bottom:46px;width:52px;background:#161615;border-right:1px solid #2A2A27}
+.bar{position:absolute;left:0;right:0;bottom:0;height:46px;background:#161615;border-top:1px solid #2A2A27;display:flex;align-items:center;gap:16px;padding:0 14px;font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#96938B;text-transform:uppercase}
+.clock{display:flex;flex-direction:column;line-height:1.1}
+.clock b{font-size:15px;color:#DAD7CF;font-weight:400}
+.bell{width:30px;height:30px;display:flex;align-items:center;justify-content:center;color:#DAD7CF;position:relative}
+.stack{position:absolute;left:10px;bottom:56px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.card{width:380px;background:#161615;border:1px solid #2A2A27;box-shadow:0 24px 60px rgba(0,0,0,.45);overflow:hidden}
+.card.err{border-color:#E07A62}
+.in{padding:14px;display:flex;gap:12px}
+.ib{width:32px;height:32px;flex:none;border:1px solid #2A2A27;display:flex;align-items:center;justify-content:center;color:#DAD7CF}
+.ib.s{width:22px;height:22px}
+.txt{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.hd{display:flex;justify-content:space-between;gap:8px;font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#96938B}
+.sum{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.body{font-size:12.5px;line-height:1.45;color:#96938B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb{height:2px;background:#2A2A27}.tb i{display:block;height:100%;background:#E0A458}
+.btn{height:26px;padding:0 12px;display:inline-flex;align-items:center;border:1px solid #2A2A27;font-size:11.5px;font-weight:500;color:#DAD7CF;white-space:nowrap}
+.btn.g{border-color:transparent}
+.n{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#DAD7CF;min-width:18px;height:18px;padding:0 5px;border:1px solid #2A2A27;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+.chip{display:inline-flex;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#96938B}
+.chip b{color:#DAD7CF;font-weight:400}
+.dim{opacity:.55;transform:scale(.97);transform-origin:left bottom}
+.ann{position:absolute;z-index:2;font-family:'JetBrains Mono',monospace;font-size:10px;color:#E0A458;letter-spacing:.06em;text-transform:uppercase}
+.ann:before{content:"";position:absolute;left:-14px;top:6px;width:10px;height:1px;background:#E0A458}
+.dr{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #222220}
+.dr:first-child{border-top:0}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+<symbol id="chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="mail" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14"/><path d="m3 7 9 6 9-6"/></g></symbol>
+<symbol id="dl" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12m-5-5 5 5 5-5M5 20h14"/></g></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g></symbol>
+<symbol id="bat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="7" width="18" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/><rect x="4.5" y="9.5" width="3" height="5" fill="currentColor" stroke="none"/></g></symbol>
+<symbol id="cal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/></g></symbol>
+</svg>
+
+<div class="board">
+<div>
+<h1>Notification burst — три драфта</h1>
+<p class="lead">Сценарий: ноут проснулся после ночи, за ~2 с пришло 17 уведомлений (Telegram 9, Mail 4, Calendar 2, Downloads 2) плюс одно критичное. Сейчас <code>MAX_VISIBLE = 4</code>, остальные ждут в очереди («+13 waiting») и выходят по одному по мере таймаутов — отсюда несколько минут тостов поверх контента. Во всех трёх драфтах: поток = больше 3 за 10 с или всё, что пришло за время сна или лока; критичные всегда отдельной карточкой; всё лежит в notification centre.</p>
+</div>
+
+<div class="row3">
+
+<!-- ============ A ============ -->
+<div class="col">
+<div><div class="tag">Draft A</div><div class="title">Стопка + хвост</div></div>
+<div class="scr">
+ <div class="rail"></div>
+ <div class="win"><pre>[vxwwx@surface:~/nix-new]$ ▍</pre></div>
+ <div class="stack">
+  <div class="card" style="border-color:#2A2A27">
+   <div style="padding:10px 14px;display:flex;flex-direction:column;gap:8px">
+    <div class="hd"><span style="color:#DAD7CF">+15 more</span><span>open ›</span></div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap">
+     <span class="chip"><svg width="13" height="13"><use href="#chat"/></svg>telegram <b>8</b></span>
+     <span class="chip"><svg width="13" height="13"><use href="#mail"/></svg>mail <b>3</b></span>
+     <span class="chip"><svg width="13" height="13"><use href="#cal"/></svg>calendar <b>2</b></span>
+     <span class="chip"><svg width="13" height="13"><use href="#dl"/></svg>downloads <b>2</b></span>
+    </div>
+   </div>
+  </div>
+  <div class="card dim">
+   <div class="in"><span class="ib"><svg width="15" height="15"><use href="#mail"/></svg></span>
+    <div class="txt"><div class="hd"><span>mail · github</span><span>2h</span></div><span class="sum">CI failed on master</span><span class="body">ashd: test ashd-panel-toasts failed</span></div></div>
+  </div>
+  <div class="card">
+   <div class="in"><span class="ib"><svg width="15" height="15"><use href="#chat"/></svg></span>
+    <div class="txt"><div class="hd"><span>telegram · аня</span><span>now</span></div><span class="sum">Аня</span><span class="body">ну ты где, мы уже выходим</span></div></div>
+   <div class="tb"><i style="width:70%"></i></div>
+  </div>
+  <div class="card err">
+   <div class="in"><span class="ib" style="color:#E07A62"><svg width="15" height="15"><use href="#bat"/></svg></span>
+    <div class="txt"><div class="hd"><span>battery</span><span>now</span></div><span class="sum">Battery 7%</span><span class="body">Plug in a charger.</span></div></div>
+  </div>
+ </div>
+ <div class="ann" style="left:410px;bottom:432px">хвост: одна строка,<br>растёт счётчиками</div>
+ <div class="ann" style="left:410px;bottom:262px">2 последних —<br>полные карточки</div>
+ <div class="ann" style="left:410px;bottom:95px">критичное —<br>вне лимита</div>
+ <div class="bar"><div class="clock"><b>08:14</b><span>sun 20 dec</span></div><span>cpu 6%</span><span>mem 9.9g</span><span>en</span><span class="bell"><svg width="15" height="15"><use href="#bell"/></svg></span></div>
+</div>
+<ul class="note">
+<li>Видно <b>не больше 2 обычных карточек</b> + одна строка-хвост «+15 more» с иконкой и числом по приложению.</li>
+<li>Новое уведомление встаёт карточкой, а самая старая уезжает в хвост (счётчик +1) — без очереди «по одному».</li>
+<li>Таймер у хвоста не тикает, пока есть карточки; когда они ушли — хвост гаснет за 6 с. Клик → notification centre.</li>
+<li>Плюс: ближе всего к нынешнему, правка в основном в <code>model.rs</code>. Минус: при потоке всё ещё ~3 карточки на экране.</li>
+</ul>
+</div>
+
+<!-- ============ B ============ -->
+<div class="col">
+<div><div class="tag">Draft B · рекомендую</div><div class="title">Одна карточка-дайджест</div></div>
+<div class="scr">
+ <div class="rail"></div>
+ <div class="win"><pre>[vxwwx@surface:~/nix-new]$ ▍</pre></div>
+ <div class="stack">
+  <div class="card">
+   <div style="padding:14px 14px 10px">
+    <div class="hd" style="margin-bottom:6px"><span style="color:#DAD7CF">while you were away · 17</span><span>9h</span></div>
+    <div>
+     <div class="dr"><span class="ib s"><svg width="12" height="12"><use href="#chat"/></svg></span><span class="hd" style="width:84px;flex:none">telegram</span><span class="body" style="flex:1;color:#DAD7CF">Аня: ну ты где, мы уже выходим</span><span class="n">9</span></div>
+     <div class="dr"><span class="ib s"><svg width="12" height="12"><use href="#mail"/></svg></span><span class="hd" style="width:84px;flex:none">mail</span><span class="body" style="flex:1;color:#DAD7CF">CI failed on master</span><span class="n">4</span></div>
+     <div class="dr"><span class="ib s"><svg width="12" height="12"><use href="#cal"/></svg></span><span class="hd" style="width:84px;flex:none">calendar</span><span class="body" style="flex:1;color:#DAD7CF">Standup · 10:00</span><span class="n">2</span></div>
+     <div class="dr"><span class="ib s"><svg width="12" height="12"><use href="#dl"/></svg></span><span class="hd" style="width:84px;flex:none">downloads</span><span class="body" style="flex:1;color:#DAD7CF">nixos-25.11.iso</span><span class="n">2</span></div>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:8px"><span class="btn">Open all</span><span class="btn g">Dismiss</span></div>
+   </div>
+   <div class="tb"><i style="width:85%"></i></div>
+  </div>
+  <div class="card err">
+   <div class="in"><span class="ib" style="color:#E07A62"><svg width="15" height="15"><use href="#bat"/></svg></span>
+    <div class="txt"><div class="hd"><span>battery</span><span>now</span></div><span class="sum">Battery 7%</span><span class="body">Plug in a charger.</span></div></div>
+  </div>
+ </div>
+ <div class="ann" style="left:410px;bottom:290px">строка = приложение,<br>последний текст + число</div>
+ <div class="ann" style="left:410px;bottom:360px">обновляется на месте,<br>без новых карточек</div>
+ <div class="ann" style="left:410px;bottom:95px">критичное —<br>своей карточкой</div>
+ <div class="bar"><div class="clock"><b>08:14</b><span>sun 20 dec</span></div><span>cpu 6%</span><span>mem 9.9g</span><span>en</span><span class="bell"><svg width="15" height="15"><use href="#bell"/></svg></span></div>
+</div>
+<ul class="note">
+<li>При потоке <b>отдельных тостов нет вообще</b> — одна карточка 380 px, max 4 строки (приложения по числу, остальное «+N apps»).</li>
+<li>Новые уведомления меняют числа и текст строки на месте (flip, без въезда). Заголовок: «while you were away» после сна/лока, «17 new» при обычном потоке.</li>
+<li>Клик по строке → centre, раскрытый на этой группе; Open all → centre; один таймер 8 с, hover — пауза.</li>
+<li>Плюс: одна прямоугольная зона, предсказуемая высота, ничего не мигает минутами. Минус: текст отдельных сообщений виден только последний.</li>
+</ul>
+</div>
+
+<!-- ============ C ============ -->
+<div class="col">
+<div><div class="tag">Draft C</div><div class="title">Только счётчик в баре</div></div>
+<div class="scr">
+ <div class="rail"></div>
+ <div class="win"><pre>[vxwwx@surface:~/nix-new]$ ▍</pre></div>
+ <div class="stack">
+  <div class="card" style="width:auto">
+   <div style="padding:8px 12px;display:flex;align-items:center;gap:14px">
+    <span class="hd" style="color:#DAD7CF">17 new</span>
+    <span class="chip"><svg width="13" height="13"><use href="#chat"/></svg><b>9</b></span>
+    <span class="chip"><svg width="13" height="13"><use href="#mail"/></svg><b>4</b></span>
+    <span class="chip"><b>+4</b></span>
+   </div>
+   <div class="tb"><i style="width:40%"></i></div>
+  </div>
+  <div class="card err">
+   <div class="in"><span class="ib" style="color:#E07A62"><svg width="15" height="15"><use href="#bat"/></svg></span>
+    <div class="txt"><div class="hd"><span>battery</span><span>now</span></div><span class="sum">Battery 7%</span><span class="body">Plug in a charger.</span></div></div>
+  </div>
+ </div>
+ <div class="ann" style="left:270px;bottom:174px">чип на 3 с,<br>потом только бар</div>
+ <div class="ann" style="left:410px;bottom:95px">критичное —<br>своей карточкой</div>
+ <div class="ann" style="left:400px;bottom:16px">колокол → счётчик</div>
+ <div class="bar"><div class="clock"><b>08:14</b><span>sun 20 dec</span></div><span>cpu 6%</span><span>mem 9.9g</span><span>en</span>
+  <span style="display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 8px;border:1px solid #E0A458;color:#E0A458"><svg width="14" height="14"><use href="#bell"/></svg>17</span></div>
+</div>
+<ul class="note">
+<li>При потоке <b>карточек нет</b>: на 3 с появляется узкий чип «17 new» с топ-2 приложениями, потом остаётся только колокол с числом в amber-рамке.</li>
+<li>Колокол держит число непрочитанного, пока не откроешь centre.</li>
+<li>Плюс: контент не перекрывается вообще. Минус: легко пропустить важное сообщение, бар меняет ширину (нужен фиксированный слот под число).</li>
+</ul>
+</div>
+
+</div>
+</div>
+</body>
+</html>

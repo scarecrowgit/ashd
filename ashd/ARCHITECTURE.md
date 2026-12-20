@@ -455,6 +455,12 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   layer, stacked in creation order, so a passive surface created before a modal sits under
   it: toasts stand aside while the notification centre is open (they are in its list) and
   come back when it closes; network/link notices are compact 340 px toasts (`network.*`).
+  At most `MAX_CARDS` (2) ordinary cards are up; a newer one folds the oldest into the
+  **tail** row above them ("+15 more", one chip per app with its count), so nothing waits
+  for a slot and a burst (resume, unlock) is one row instead of minutes of cards. Critical
+  cards are outside the limit. The tail waits while timed cards are up, then lingers 6 s
+  (hover pauses); when it goes, or is closed, what it summed up is expired like timed-out
+  cards (still in the centre). Clicking it opens the centre.
 - **Modal** (launcher, quick settings, session, popups, dialogs): one at a time, on the
   focused display, keyboard Exclusive; opening another closes the current one (`on_close`).
   Dismissed by mouse-down outside the panel's `.occlude()`d content, Escape (`ModalDismiss`

@@ -19,8 +19,8 @@ never committed: a rebuild took the pinned niri without it and dropped the binds
 - **Many windows**: the zoom adapts so that more workspaces and long strips fit.
 - **Labels**: every workspace shows its number, name and window count.
 - **Search**: typing dims everything that does not match; Enter goes to the match.
-- **Keys**: arrows select, Shift+arrows and Shift+1–9 move the window, 1–9 go to a workspace, `o`
-  sends to the other monitor, `x` closes, Tab opens the canvas map.
+- **Keys**: arrows select, Shift+arrows and Shift+1–9 move the window, 1–9 go to a workspace,
+  Ctrl+←→ send it to the monitor on that side, `x` or Delete closes, Tab opens the canvas map.
 - Look: Lumen values from the user's mockup, through theme tokens (all themes keep working).
 
 ## Non-goals
@@ -66,7 +66,8 @@ never committed: a rebuild took the pinned niri without it and dropped the binds
 ## Calls made here, not by the user
 
 - Selection is niri's active window, so the ring and the keyboard agree with the desktop.
-- `x`, `o` and `m` stay command keys and do not start a search, as in the old board.
+- `o` and `m` are no longer command keys: on the old board typing "obsidian" sent the window to
+  the other monitor. Only `x` still is one, and only while the search is empty.
 - Esc clears a search first, then closes.
 - Without the shell niri's overview works alone, with its built-in keys.
 

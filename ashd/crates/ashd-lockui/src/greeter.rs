@@ -22,14 +22,31 @@
 //!
 //! A password typed *before* greetd asked for it (name, Tab, password, Enter) is held back
 //! and answers the first secret prompt.
+//!
+//! Face sign-in ([`GreeterUi::enable_face`], machines with an IR camera): a conversation
+//! opened with [`GreeterAction::Scan`] runs the face module first. Unlike `Opening` the
+//! fields stay live meanwhile (`Conv::Scanning`): it ends in `Done` (recognised), in a
+//! password prompt (missed; the conversation waits there with the camera off) or, for a
+//! held password, in `Answering`. The scan starts by itself once after a boot, on a key
+//! after a log out, for a new name when the name field is left, and on a click on the
+//! avatar; never on its own after a miss.
+//!
+//! greetd cannot interrupt a running scan, so a cancelled conversation may still report
+//! back, a success included. Everything up to the worker's [`GreetdEvent::Cancelled`] is
+//! dropped (`stale`): the name on screen is always the one that signs in.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ashd_gfx::{Draw, Text, vello};
-use ashd_tokens::ThemeName;
+use ashd_tokens::{ThemeName, motion::DUR_INSTANT};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::{LockAction, LockPointer, LockUi, Phase, PowerAction, greeter_draw, size_key};
+use crate::{
+    LockAction, LockPointer, LockUi, Phase, PowerAction, greeter_draw,
+    greeter_draw::GreeterIcons,
+    greeter_face::{FaceReason, FaceState, FaceUi, Notice, notice},
+    size_key,
+};
 
 /// Longest user name accepted by the field.
 pub const MAX_NAME_CHARS: usize = 64;
@@ -79,8 +96,11 @@ pub enum GreeterInput {
 pub enum GreeterAction {
     None,
     Redraw,
-    /// greetd `create_session` for this user.
+    /// greetd `create_session` for this user, password only.
     CreateSession(String),
+    /// The same with a face scan first. When it cannot run, answer with
+    /// [`GreeterUi::face_unavailable`] and leave greetd alone.
+    Scan(String),
     /// greetd `post_auth_message_response` with this answer (zeroized on drop).
     Answer(Zeroizing<String>),
     /// greetd `cancel_session`.
@@ -101,11 +121,15 @@ pub enum GreetdEvent {
     /// greetd refused (`auth` = `auth_error`, i.e. wrong password) or `start_session` failed.
     /// The conversation is over; the next Enter opens a new one.
     Failed { auth: bool, text: String },
+    /// A [`GreeterAction::Cancel`] went through: what follows belongs to newer requests.
+    Cancelled,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Conv {
     Closed,
+    /// `create_session` sent, the face module runs; the fields stay live.
+    Scanning,
     /// `create_session` sent.
     Opening,
     Prompting {
@@ -161,6 +185,9 @@ impl Field {
 pub(crate) struct UiHits {
     pub name: [f64; 4],
     pub field: [f64; 4],
+    /// The arrow button at the end of the field.
+    pub submit: [f64; 4],
+    pub avatar: [f64; 4],
     pub session: Option<[f64; 4]>,
 }
 
@@ -178,6 +205,14 @@ pub struct GreeterUi {
     pending_len: usize,
     fatal: bool,
     started: bool,
+    /// Enter was pressed during a scan: the answer goes in when the scan ends.
+    held: bool,
+    /// Cancels the worker has not confirmed yet.
+    stale: u32,
+    /// The prompt field was used (or is needed): bright border and caret.
+    engaged: bool,
+    pub(crate) face: FaceUi,
+    pub(crate) icons: GreeterIcons,
     ui_hits: Vec<((u32, u32), UiHits)>,
 }
 
@@ -211,8 +246,92 @@ impl GreeterUi {
             pending_len: 0,
             fatal: false,
             started: false,
+            held: false,
+            stale: 0,
+            engaged: false,
+            face: FaceUi::new(),
+            icons: GreeterIcons::load(),
             ui_hits: Vec::new(),
         }
+    }
+
+    /// Movement off, short fades only (`reduceMotion`).
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        self.face.reduce_motion = on;
+        self.lock.fade_out = if on { Duration::from_millis(DUR_INSTANT) } else { crate::FADE_OUT };
+    }
+
+    // ── face sign-in ─────────────────────────────────────────────────────────
+
+    /// This machine can sign in by face. After a boot (`after_logout` false) the returned
+    /// action scans for the remembered user at once; after a log out the screen waits for
+    /// a key, or the scan would sign the user straight back in.
+    pub fn enable_face(&mut self, after_logout: bool, now: Instant) -> GreeterAction {
+        self.face.enabled = true;
+        if self.name.is_empty() {
+            return GreeterAction::None;
+        }
+        if after_logout {
+            self.face.set(FaceState::Waiting, now);
+            return GreeterAction::Redraw;
+        }
+        self.scan(now)
+    }
+
+    pub fn face(&self) -> FaceState {
+        self.face.state()
+    }
+
+    /// Any key went down (modifiers included); call it before [`GreeterUi::input`].
+    pub fn any_key(&mut self, now: Instant) -> GreeterAction {
+        if self.face.state() == FaceState::Waiting { self.scan(now) } else { GreeterAction::None }
+    }
+
+    /// The scan asked for by [`GreeterAction::Scan`] cannot run.
+    pub fn face_unavailable(&mut self, reason: FaceReason, now: Instant) {
+        self.conv = Conv::Closed;
+        self.face.set(FaceState::Unavailable(reason), now);
+        self.engaged = true;
+    }
+
+    fn scan(&mut self, now: Instant) -> GreeterAction {
+        let user = self.name.text.trim().to_string();
+        let busy = matches!(self.conv, Conv::Scanning | Conv::Opening | Conv::Answering | Conv::Done);
+        if !self.face.enabled || self.fatal || busy || user.is_empty() || self.penalty_active(now) {
+            return GreeterAction::None;
+        }
+        self.conv = Conv::Scanning;
+        self.held = false;
+        self.lock.message = None;
+        self.lock.info = None;
+        self.lock.phase = Phase::Idle;
+        self.face.scanned_for = Some(user.clone());
+        self.face.trouble = None;
+        self.face.scanned = false;
+        self.face.set(FaceState::Scanning, now);
+        GreeterAction::Scan(user)
+    }
+
+    /// The name field was left: look for the face of a name that was not scanned yet.
+    fn left_name(&mut self, now: Instant) -> GreeterAction {
+        let user = self.name.text.trim();
+        if self.conv == Conv::Closed && self.answer.is_empty() && self.face.scanned_for.as_deref() != Some(user) {
+            let a = self.scan(now);
+            if a != GreeterAction::None {
+                return a;
+            }
+        }
+        GreeterAction::Redraw
+    }
+
+    /// Give up the open conversation; its late events are dropped.
+    fn cancel(&mut self, now: Instant) -> GreeterAction {
+        self.conv = Conv::Closed;
+        self.answer.clear();
+        self.held = false;
+        self.stale += 1;
+        self.face.set(FaceState::Off, now);
+        GreeterAction::Cancel
     }
 
     // ── read access ──────────────────────────────────────────────────────────
@@ -291,6 +410,19 @@ impl GreeterUi {
         self.name.selected
     }
 
+    pub(crate) fn engaged(&self) -> bool {
+        self.engaged
+    }
+
+    pub(crate) fn held(&self) -> bool {
+        self.held
+    }
+
+    /// Signed in: the session starts after the fade.
+    pub fn is_authenticated(&self) -> bool {
+        self.conv == Conv::Done
+    }
+
     pub(crate) fn answer_selected(&self) -> bool {
         self.answer.selected
     }
@@ -308,6 +440,9 @@ impl GreeterUi {
         self.fatal = true;
         self.conv = Conv::Closed;
         self.queued = None;
+        self.held = false;
+        self.face.set(FaceState::Off, Instant::now());
+        self.face.set_camera(false, Instant::now());
         self.lock.phase = Phase::Idle;
         self.lock.checking_since = None;
         self.lock.message = Some(message.into());
@@ -336,10 +471,10 @@ impl GreeterUi {
                 self.lock.message = None;
                 self.lock.info = None;
                 let max = if self.focus == Focus::Name { MAX_NAME_CHARS } else { MAX_ANSWER_CHARS };
-                self.edit(|f| f.push(c, max))
+                self.edit(now, |f| f.push(c, max))
             }
-            GreeterInput::Backspace => self.edit(Field::backspace),
-            GreeterInput::ClearLine => self.edit(Field::clear),
+            GreeterInput::Backspace => self.edit(now, Field::backspace),
+            GreeterInput::ClearLine => self.edit(now, Field::clear),
             GreeterInput::SelectAll => {
                 let f = self.focused_mut();
                 f.selected = !f.is_empty();
@@ -352,11 +487,15 @@ impl GreeterUi {
                 };
                 self.name.selected = false;
                 self.answer.selected = false;
+                if self.focus == Focus::Prompt {
+                    self.engaged = true;
+                    return self.left_name(now);
+                }
                 GreeterAction::Redraw
             }
             GreeterInput::NextSession => self.cycle_session(1),
             GreeterInput::PrevSession => self.cycle_session(-1),
-            GreeterInput::Escape => self.escape(),
+            GreeterInput::Escape => self.escape(now),
             GreeterInput::Submit => self.submit(now),
         }
     }
@@ -369,19 +508,22 @@ impl GreeterUi {
     }
 
     /// Edit the focused field. Editing the *name* while greetd is asking about the old
-    /// one cancels that conversation.
-    fn edit(&mut self, f: impl FnOnce(&mut Field)) -> GreeterAction {
+    /// one, or looking for the old face, cancels that conversation.
+    fn edit(&mut self, now: Instant, f: impl FnOnce(&mut Field)) -> GreeterAction {
         match self.focus {
             Focus::Name => {
                 f(&mut self.name);
-                if matches!(self.conv, Conv::Prompting { .. }) {
-                    self.conv = Conv::Closed;
-                    self.answer.clear();
-                    return GreeterAction::Cancel;
+                self.face.scanned_for = None;
+                if matches!(self.conv, Conv::Prompting { .. } | Conv::Scanning) {
+                    return self.cancel(now);
                 }
+                // A verdict about the previous name.
+                self.face.set(FaceState::Off, now);
                 GreeterAction::Redraw
             }
             Focus::Prompt => {
+                self.engaged = true;
+                self.held = false;
                 f(&mut self.answer);
                 GreeterAction::Redraw
             }
@@ -397,13 +539,12 @@ impl GreeterUi {
         GreeterAction::Redraw
     }
 
-    fn escape(&mut self) -> GreeterAction {
+    fn escape(&mut self, now: Instant) -> GreeterAction {
         self.lock.message = None;
         self.lock.info = None;
+        self.held = false;
         if matches!(self.conv, Conv::Prompting { .. }) {
-            self.conv = Conv::Closed;
-            self.answer.clear();
-            return GreeterAction::Cancel;
+            return self.cancel(now);
         }
         match self.focus {
             Focus::Prompt if !self.answer.is_empty() => self.answer.clear(),
@@ -421,6 +562,7 @@ impl GreeterUi {
     }
 
     fn begin_check(&mut self, now: Instant) {
+        self.face.set(FaceState::Off, now);
         self.lock.phase = Phase::Checking;
         self.lock.checking_since = Some(now);
         self.lock.message = None;
@@ -450,6 +592,15 @@ impl GreeterUi {
                     self.focus = Focus::Name;
                     return GreeterAction::Redraw;
                 }
+                if self.face.enabled && self.answer.is_empty() {
+                    // Enter on the name leaves it; Enter on an empty password does
+                    // nothing (there is no question to fetch: the password is the
+                    // fallback of the scan).
+                    let from_name = self.focus == Focus::Name;
+                    self.focus = Focus::Prompt;
+                    self.engaged = true;
+                    return if from_name { self.left_name(now) } else { GreeterAction::Redraw };
+                }
                 if !self.answer.is_empty() {
                     if self.penalty_active(now) {
                         return GreeterAction::Redraw;
@@ -460,6 +611,12 @@ impl GreeterUi {
                 self.begin_check(now);
                 self.conv = Conv::Opening;
                 GreeterAction::CreateSession(user)
+            }
+            Conv::Scanning => {
+                self.focus = Focus::Prompt;
+                self.engaged = true;
+                self.held = !self.answer.is_empty();
+                GreeterAction::Redraw
             }
             // Checking / Unlocked are filtered before.
             Conv::Opening | Conv::Answering | Conv::Done => GreeterAction::None,
@@ -476,7 +633,75 @@ impl GreeterUi {
         if self.fatal {
             return GreeterAction::None;
         }
+        // The lamp tells about the camera, whoever it is looking for.
+        match &event {
+            GreetdEvent::Message { text, .. } => {
+                if notice(text) == Some(Notice::Scan) {
+                    self.face.set_camera(true, now);
+                }
+            }
+            _ => self.face.set_camera(false, now),
+        }
+        if self.stale > 0 {
+            if event == GreetdEvent::Cancelled {
+                self.stale -= 1;
+            }
+            return GreeterAction::Redraw;
+        }
+        let scanning = self.conv == Conv::Scanning;
         match event {
+            GreetdEvent::Cancelled => GreeterAction::Redraw,
+            GreetdEvent::Prompt { kind, text } if scanning => {
+                // No match: the password is next.
+                let held = std::mem::take(&mut self.held);
+                if kind == PromptKind::Secret && held && !self.answer.is_empty() {
+                    self.pending_len = self.answer.len();
+                    self.begin_check(now);
+                    self.conv = Conv::Answering;
+                    return GreeterAction::Answer(self.answer.take());
+                }
+                if kind == PromptKind::Visible {
+                    // Typed as a password: never show it in a readable field.
+                    self.answer.clear();
+                }
+                self.conv = Conv::Prompting { kind, text };
+                self.engaged = true;
+                self.lock.last_input = now;
+                self.face.set(
+                    match self.face.trouble {
+                        Some(reason) => FaceState::Unavailable(reason),
+                        None if self.face.scanned => FaceState::Missed,
+                        None => FaceState::Unavailable(FaceReason::Camera),
+                    },
+                    now,
+                );
+                GreeterAction::Redraw
+            }
+            GreetdEvent::Message { text, .. } if scanning && notice(&text).is_some() => {
+                match notice(&text) {
+                    Some(Notice::Scan) => self.face.scanned = true,
+                    Some(Notice::Trouble(reason)) => self.face.trouble = Some(reason),
+                    Some(Notice::Chatter) | None => {}
+                }
+                GreeterAction::Redraw
+            }
+            GreetdEvent::Authenticated if scanning => {
+                self.conv = Conv::Done;
+                self.held = false;
+                self.answer.clear();
+                self.face.set(FaceState::Recognized, now);
+                // The check stays for a moment before the fade.
+                self.lock.auth_result_at(true, None, now + self.face.hold());
+                GreeterAction::Redraw
+            }
+            GreetdEvent::Failed { auth: true, .. } if scanning => {
+                // A stack without a password after the face: no attempt was made.
+                self.conv = Conv::Closed;
+                self.held = false;
+                self.engaged = true;
+                self.face.set(FaceState::Missed, now);
+                GreeterAction::Redraw
+            }
             GreetdEvent::Prompt { kind, text } => {
                 match self.queued.take() {
                     Some(pw) if kind == PromptKind::Secret => {
@@ -490,6 +715,7 @@ impl GreeterUi {
                 self.conv = Conv::Prompting { kind, text };
                 self.answer.clear();
                 self.focus = Focus::Prompt;
+                self.engaged = true;
                 self.pending_len = 0;
                 self.lock.phase = Phase::Idle;
                 self.lock.checking_since = None;
@@ -513,8 +739,11 @@ impl GreeterUi {
             GreetdEvent::Failed { auth, text } => {
                 self.conv = Conv::Closed;
                 self.queued = None;
+                self.held = false;
                 self.started = false;
                 self.answer.clear();
+                self.engaged = true;
+                self.face.set(FaceState::Off, now);
                 self.lock.unlocked_at = None;
                 self.focus = if self.name.is_empty() { Focus::Name } else { Focus::Prompt };
                 self.lock.last_input = now;
@@ -526,6 +755,12 @@ impl GreeterUi {
                     Some(text)
                 };
                 self.lock.auth_result_at(false, message, now);
+                if auth {
+                    self.lock.message = Some("Incorrect password".to_string());
+                }
+                if self.face.reduce_motion {
+                    self.lock.shake = None;
+                }
                 GreeterAction::Redraw
             }
         }
@@ -561,10 +796,22 @@ impl GreeterUi {
                 self.lock.last_input = now;
                 return GreeterAction::Redraw;
             }
-            if inside(h.field) {
+            if inside(h.avatar) && self.face.enabled {
+                return match self.scan(now) {
+                    GreeterAction::None => GreeterAction::Redraw,
+                    a => a,
+                };
+            }
+            if inside(h.submit) && !self.answer.is_empty() {
                 self.focus = Focus::Prompt;
+                return self.input_at(GreeterInput::Submit, now);
+            }
+            if inside(h.field) {
+                let from_name = self.focus == Focus::Name;
+                self.focus = Focus::Prompt;
+                self.engaged = true;
                 self.lock.last_input = now;
-                return GreeterAction::Redraw;
+                return if from_name { self.left_name(now) } else { GreeterAction::Redraw };
             }
             if let Some(s) = h.session
                 && inside(s)
@@ -602,12 +849,15 @@ impl GreeterUi {
     }
 
     pub fn animating_at(&self, now: Instant) -> bool {
-        self.lock.animating_at(now)
+        // Not `LockUi::animating_at`: waiting for greetd shows a still line, no spinner.
+        self.lock.shake.is_some_and(|s| !s.settled(now))
+            || (self.lock.phase == Phase::Unlocked && !self.lock.unlock_ready(now))
+            || self.face.animating(now)
     }
 
     /// Next instant a static frame changes (see [`LockUi::next_wakeup`]).
     pub fn next_wakeup(&self, now: Instant) -> Option<Instant> {
-        self.lock.next_wakeup(now)
+        [self.lock.next_wakeup(now), self.face.next_wakeup(now)].into_iter().flatten().min()
     }
 
     pub fn set_clock(&mut self, at: Option<chrono::NaiveDateTime>) {
@@ -633,8 +883,6 @@ impl Draw for GreeterUi {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
     use crate::{FADE_OUT, MAX_ATTEMPTS};
 
@@ -785,7 +1033,7 @@ mod tests {
         let GreeterAction::Answer(_) = prompt(&mut ui, PromptKind::Secret, "Password:", t0) else { panic!() };
         ui.greetd_event_at(GreetdEvent::Failed { auth: true, text: "pam_authenticate: AUTH_ERR".into() }, t0);
         assert_eq!(ui.lock.phase, Phase::Failed);
-        assert_eq!(ui.lock.error_text(t0).as_deref(), Some("Wrong password · attempt 1 of 5"));
+        assert_eq!(ui.lock.error_text(t0).as_deref(), Some("Incorrect password"));
         assert_eq!(ui.lock.failures, 1);
         assert!(ui.animating_at(t0 + Duration::from_millis(50)), "shake");
         assert!(!ui.conversation_open());
@@ -994,15 +1242,219 @@ mod tests {
     }
 
     #[test]
-    fn spinner_runs_while_waiting_and_wakeups_follow_the_caret() {
+    fn waiting_is_still_and_wakeups_follow_the_caret() {
         let t0 = Instant::now();
         let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("jo".into()));
         ui.set_clock(Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 13).unwrap().and_hms_opt(14, 51, 0).unwrap()));
         ui.input_at(GreeterInput::Char('a'), t0);
         assert_eq!(ui.next_wakeup(t0), Some(t0 + crate::CARET_HALF_PERIOD));
         ui.input_at(GreeterInput::Submit, t0);
-        assert!(ui.animating_at(t0), "spinner");
+        assert!(!ui.animating_at(t0), "a still prism line, no spinner");
         ui.set_pending_len_for_tests(3);
         assert_eq!(ui.shown_len(), 3);
+    }
+
+    // ── face sign-in ─────────────────────────────────────────────────────────
+
+    const NOTICE: &str = "Attempting facial authentication";
+
+    fn say(ui: &mut GreeterUi, text: &str, now: Instant) {
+        ui.greetd_event_at(GreetdEvent::Message { error: false, text: text.into() }, now);
+    }
+
+    /// Booted, scanning for ivan, the camera is on.
+    fn scanning(t0: Instant) -> GreeterUi {
+        let mut ui = ui_with(Some("ivan"));
+        assert_eq!(ui.enable_face(false, t0), GreeterAction::Scan("ivan".into()));
+        assert!(!ui.face.camera(), "not before howdy says so");
+        say(&mut ui, NOTICE, t0);
+        assert!(ui.face.camera());
+        assert_eq!(ui.face(), FaceState::Scanning);
+        ui
+    }
+
+    #[test]
+    fn without_a_camera_nothing_scans() {
+        let t0 = Instant::now();
+        let mut ui = ui_with(Some("ivan"));
+        assert_eq!(ui.any_key(t0), GreeterAction::None);
+        assert_eq!(ui.input_at(GreeterInput::Submit, t0), GreeterAction::CreateSession("ivan".into()));
+        assert_eq!(ui.face(), FaceState::Off);
+    }
+
+    #[test]
+    fn a_recognised_face_signs_in_after_the_check() {
+        let t0 = Instant::now();
+        let ms = |v| t0 + Duration::from_millis(v);
+        let mut ui = scanning(t0);
+        say(&mut ui, "Identified face as ivan", ms(1000));
+        assert_eq!(ui.lock.info, None, "howdy's chatter is not shown");
+        ui.greetd_event_at(GreetdEvent::Authenticated, ms(1000));
+        assert_eq!(ui.face(), FaceState::Recognized);
+        assert!(!ui.face.camera());
+        assert_eq!(ui.lock.content_alpha(ms(1600)), 1.0, "the check stays 500 ms after the frame closed");
+        assert!(ui.lock.content_alpha(ms(1800)) < 1.0);
+        assert_eq!(ui.take_start(ms(1900)), None);
+        assert_eq!(ui.take_start(ms(1980)), Some(0));
+    }
+
+    #[test]
+    fn a_miss_waits_for_the_password_and_never_scans_again_by_itself() {
+        let t0 = Instant::now();
+        let mut ui = scanning(t0);
+        typed(&mut ui, "hun");
+        say(&mut ui, "Failure, timeout reached", t0);
+        assert_eq!(prompt(&mut ui, PromptKind::Secret, "Password:", t0), GreeterAction::Redraw);
+        assert_eq!(ui.face(), FaceState::Missed);
+        assert!(!ui.face.camera());
+        assert_eq!(ui.answer_len(), 3, "typing over the scan is kept");
+        typed(&mut ui, "ter2");
+        let GreeterAction::Answer(pw) = ui.input_at(GreeterInput::Submit, t0) else { panic!() };
+        assert_eq!(pw.as_str(), "hunter2");
+        ui.greetd_event_at(GreetdEvent::Failed { auth: true, text: String::new() }, t0);
+        assert_eq!(ui.face(), FaceState::Off);
+        typed(&mut ui, "again");
+        assert_eq!(ui.input_at(GreeterInput::Submit, t0), GreeterAction::CreateSession("ivan".into()), "no camera for a retry");
+    }
+
+    #[test]
+    fn enter_during_a_scan_is_held_then_sent() {
+        let t0 = Instant::now();
+        let mut ui = scanning(t0);
+        assert_eq!(ui.input_at(GreeterInput::Submit, t0), GreeterAction::Redraw);
+        assert!(!ui.held(), "nothing to hold");
+        typed(&mut ui, "hunter2");
+        ui.input_at(GreeterInput::Submit, t0);
+        assert!(ui.held());
+        assert_eq!(ui.shown_len(), 7);
+        typed(&mut ui, "3");
+        assert!(!ui.held(), "editing takes it back");
+        ui.input_at(GreeterInput::Submit, t0);
+        let GreeterAction::Answer(pw) = prompt(&mut ui, PromptKind::Secret, "Password:", t0) else { panic!() };
+        assert_eq!(pw.as_str(), "hunter23");
+        assert_eq!(ui.face(), FaceState::Off, "the letter is back while the password is checked");
+    }
+
+    #[test]
+    fn a_password_typed_during_a_scan_never_lands_in_a_visible_field() {
+        let t0 = Instant::now();
+        for enter in [false, true] {
+            let mut ui = scanning(t0);
+            typed(&mut ui, "hunter2");
+            if enter {
+                ui.input_at(GreeterInput::Submit, t0);
+            }
+            assert_eq!(prompt(&mut ui, PromptKind::Visible, "Code:", t0), GreeterAction::Redraw);
+            assert_eq!(ui.answer_text(), "");
+        }
+    }
+
+    #[test]
+    fn a_late_success_for_the_old_name_does_not_sign_in() {
+        let t0 = Instant::now();
+        let mut ui = scanning(t0);
+        ui.input_at(GreeterInput::Tab, t0);
+        assert_eq!(ui.face(), FaceState::Scanning, "looking at the name does not stop it");
+        assert_eq!(ui.input_at(GreeterInput::Char('x'), t0), GreeterAction::Cancel);
+        assert_eq!(ui.face(), FaceState::Off);
+        assert!(ui.face.camera(), "greetd cannot stop howdy: the lamp says so");
+        // the new name is scanned when the field is left, before the old scan ended
+        assert_eq!(ui.input_at(GreeterInput::Tab, t0), GreeterAction::Scan("ivanx".into()));
+        ui.greetd_event_at(GreetdEvent::Authenticated, t0);
+        assert!(!ui.is_authenticated(), "that was ivan's face");
+        assert!(!ui.face.camera());
+        ui.greetd_event_at(GreetdEvent::Cancelled, t0);
+        assert_eq!(ui.face(), FaceState::Scanning);
+        say(&mut ui, NOTICE, t0);
+        ui.greetd_event_at(GreetdEvent::Authenticated, t0);
+        assert!(ui.is_authenticated());
+    }
+
+    #[test]
+    fn a_late_prompt_for_the_old_name_gets_no_password() {
+        let t0 = Instant::now();
+        let mut ui = scanning(t0);
+        ui.input_at(GreeterInput::Tab, t0);
+        ui.input_at(GreeterInput::ClearLine, t0);
+        typed(&mut ui, "root");
+        ui.input_at(GreeterInput::Tab, t0);
+        typed(&mut ui, "toor");
+        ui.input_at(GreeterInput::Submit, t0);
+        assert_eq!(prompt(&mut ui, PromptKind::Secret, "Password:", t0), GreeterAction::Redraw, "ivan's prompt");
+        assert_eq!(ui.answer_len(), 4);
+        ui.greetd_event_at(GreetdEvent::Cancelled, t0);
+        assert!(matches!(prompt(&mut ui, PromptKind::Secret, "Password:", t0), GreeterAction::Answer(_)));
+    }
+
+    #[test]
+    fn after_a_log_out_a_key_starts_the_scan_and_is_typed() {
+        let t0 = Instant::now();
+        let mut ui = ui_with(Some("ivan"));
+        assert_eq!(ui.enable_face(true, t0), GreeterAction::Redraw);
+        assert_eq!(ui.face(), FaceState::Waiting);
+        assert_eq!(ui.any_key(t0), GreeterAction::Scan("ivan".into()));
+        ui.input_at(GreeterInput::Char('h'), t0);
+        assert_eq!(ui.answer_len(), 1);
+        assert_eq!(ui.any_key(t0), GreeterAction::None, "once");
+    }
+
+    #[test]
+    fn unavailable_says_why() {
+        let t0 = Instant::now();
+        let mut ui = ui_with(Some("ivan"));
+        ui.enable_face(false, t0);
+        ui.face_unavailable(FaceReason::NoModel, t0);
+        assert_eq!(ui.face(), FaceState::Unavailable(FaceReason::NoModel));
+        typed(&mut ui, "pw");
+        assert_eq!(ui.input_at(GreeterInput::Submit, t0), GreeterAction::CreateSession("ivan".into()));
+        // the camera is busy: the notice, then howdy's error
+        let mut ui = scanning(t0);
+        say(&mut ui, "Failure, not possible to open camera at configured path", t0);
+        prompt(&mut ui, PromptKind::Secret, "Password:", t0);
+        assert_eq!(ui.face(), FaceState::Unavailable(FaceReason::Camera));
+        // howdy left without a word
+        let mut ui = ui_with(Some("ivan"));
+        ui.enable_face(false, t0);
+        prompt(&mut ui, PromptKind::Secret, "Password:", t0);
+        assert_eq!(ui.face(), FaceState::Unavailable(FaceReason::Camera));
+    }
+
+    #[test]
+    fn a_click_on_the_avatar_scans_again() {
+        let t0 = Instant::now();
+        let size = (1920.0, 1080.0);
+        let mut ui = scanning(t0);
+        prompt(&mut ui, PromptKind::Secret, "Password:", t0);
+        let (mut scene, mut text) = (vello::Scene::new(), Text::new());
+        ui.draw(&mut scene, &mut text, size, 1.0, t0);
+        let [x, y, w, h] = ui.hits_at(size).unwrap().avatar;
+        let p = LockPointer::Press { x: x + w / 2.0, y: y + h / 2.0 };
+        assert_eq!(ui.pointer_at(p, size, t0), GreeterAction::Scan("ivan".into()));
+        assert_eq!(ui.pointer_at(p, size, t0), GreeterAction::Redraw, "already looking");
+        let mut plain = ui_with(Some("ivan"));
+        plain.draw(&mut scene, &mut text, size, 1.0, t0);
+        assert_eq!(plain.pointer_at(p, size, t0), GreeterAction::None, "just an avatar without a camera");
+    }
+
+    #[test]
+    fn an_unknown_user_scans_once_the_name_is_given() {
+        let t0 = Instant::now();
+        let mut ui = ui();
+        assert_eq!(ui.enable_face(false, t0), GreeterAction::None);
+        typed(&mut ui, "ivan");
+        assert_eq!(ui.input_at(GreeterInput::Submit, t0), GreeterAction::Scan("ivan".into()));
+        assert_eq!(ui.focus(), Focus::Prompt);
+    }
+
+    #[test]
+    fn the_arrow_submits() {
+        let t0 = Instant::now();
+        let size = (1920.0, 1080.0);
+        let mut ui = ui_with(Some("ivan"));
+        typed(&mut ui, "pw");
+        ui.draw(&mut vello::Scene::new(), &mut Text::new(), size, 1.0, t0);
+        let [x, y, w, h] = ui.hits_at(size).unwrap().submit;
+        let p = LockPointer::Press { x: x + w / 2.0, y: y + h / 2.0 };
+        assert_eq!(ui.pointer_at(p, size, t0), GreeterAction::CreateSession("ivan".into()));
     }
 }

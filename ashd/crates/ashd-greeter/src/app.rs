@@ -3,7 +3,7 @@
 //! fullscreen), keyboard (xkbcommon through sctk) and pointer input, frame-callback-driven
 //! rendering with ashd-gfx. Same structure as `ashd-lock/src/app.rs`.
 
-use std::{ffi::c_void, num::NonZeroU32, ptr::NonNull, sync::mpsc};
+use std::{ffi::c_void, num::NonZeroU32, path::Path, ptr::NonNull, sync::mpsc};
 
 use ashd_gfx::{
     Gfx, SurfaceTarget, Text,
@@ -38,6 +38,7 @@ use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::
 
 use crate::{
     config::{SessionDef, State},
+    face::{FaceConfig, LID_DIR},
     greetd, keyboard,
     logind::Logind,
 };
@@ -117,6 +118,7 @@ pub struct App {
     logind: Logind,
     sessions: Vec<SessionDef>,
     state_path: Option<std::path::PathBuf>,
+    face: Option<FaceConfig>,
     pub exit: Option<Exit>,
     presented: bool,
     /// Set when the UI went fatal; the main loop exits non-zero after a delay.
@@ -133,11 +135,12 @@ pub struct AppInit {
     pub logind: Logind,
     pub sessions: Vec<SessionDef>,
     pub state_path: Option<std::path::PathBuf>,
+    pub face: Option<FaceConfig>,
 }
 
 impl App {
     pub fn new(init: AppInit) -> anyhow::Result<Self> {
-        let AppInit { conn, globals, qh, loop_handle, ui, cmd_tx, logind, sessions, state_path } = init;
+        let AppInit { conn, globals, qh, loop_handle, ui, cmd_tx, logind, sessions, state_path, face } = init;
         let compositor = CompositorState::bind(&globals, &qh).map_err(|e| anyhow::anyhow!("wl_compositor: {e}"))?;
         let shell = match LayerShell::bind(&globals, &qh) {
             Ok(l) => {
@@ -174,6 +177,7 @@ impl App {
             logind,
             sessions,
             state_path,
+            face,
             exit: None,
             presented: false,
             fatal_since: None,
@@ -242,12 +246,26 @@ impl App {
         self.mark_all_dirty();
     }
 
-    fn apply(&mut self, action: GreeterAction) {
+    pub fn apply(&mut self, action: GreeterAction) {
         match action {
             GreeterAction::None => {}
             GreeterAction::Redraw => self.mark_all_dirty(),
             GreeterAction::CreateSession(user) => {
-                self.send(greetd::Cmd::Create(user));
+                self.send(greetd::Cmd::Create { user, face: false });
+                self.mark_all_dirty();
+            }
+            GreeterAction::Scan(user) => {
+                // `--demo-face` has no configuration to check.
+                match self.face.as_ref().map_or(Ok(()), |f| f.check(&user, Path::new(LID_DIR))) {
+                    Ok(()) => {
+                        tracing::info!("looking for the face of {user}");
+                        self.send(greetd::Cmd::Create { user, face: true });
+                    }
+                    Err(why) => {
+                        tracing::info!("no face scan for {user}: {why:?}");
+                        self.ui.face_unavailable(why, std::time::Instant::now());
+                    }
+                }
                 self.mark_all_dirty();
             }
             GreeterAction::Answer(pw) => {
@@ -272,18 +290,24 @@ impl App {
                 self.mark_all_dirty();
             }
             Msg::Greetd(greetd::Event::Greetd(ev)) => {
-                if ev == GreetdEvent::Authenticated {
-                    tracing::info!("authenticated as {}", self.ui.user().trim());
-                    self.remember();
-                } else if let GreetdEvent::Failed { auth, text } = &ev {
+                let authenticated = ev == GreetdEvent::Authenticated;
+                if let GreetdEvent::Failed { auth, text } = &ev {
                     tracing::info!("login failed (wrong password: {auth}): {text}");
                 }
                 let a = self.ui.greetd_event(ev);
+                // Not for a late success of a cancelled conversation.
+                if authenticated && self.ui.is_authenticated() {
+                    tracing::info!("authenticated as {}", self.ui.user().trim());
+                    self.remember();
+                }
                 self.apply(a);
                 self.mark_all_dirty();
             }
             Msg::Greetd(greetd::Event::Started) => {
                 tracing::info!("session started by greetd");
+                if let Some(Err(e)) = self.face.as_ref().map(FaceConfig::mark_signed_in) {
+                    tracing::warn!("cannot remember the sign-in, the next login screen will scan at once: {e}");
+                }
                 self.exit = Some(Exit::Started);
             }
             Msg::Greetd(greetd::Event::Disconnected(why)) => {
@@ -369,6 +393,8 @@ impl App {
     }
 
     fn key(&mut self, event: &KeyEvent) {
+        let a = self.ui.any_key(std::time::Instant::now());
+        self.apply(a);
         if let Some(input) = keyboard::translate(event, &self.mods) {
             let a = self.ui.input(input);
             self.apply(a);

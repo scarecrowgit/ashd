@@ -137,6 +137,8 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
 | `ashd.shell.enable` | `false` (Ivant-main sets `true`) | `false`: no `ashd-shell` service, no shell binds (the ones with a niri equivalent keep it), no `/etc/ashd/keybinds.json`; niri and the static config still work |
 | `ashd.polkitAgent` | `soteria` | `ashd` selects the shell's built-in agent (needs the shell) |
 | `ashd.greeter.kind` | `tuigreet` | `ashd` opts into the graphical ashd-greeter; never seen working end to end yet (the VM test cannot show it), so enable it after a first successful login and keep Ctrl+Alt+F2 in mind |
+| `ashd.greeter.theme` | `lumen` | theme of the graphical login screen, separate from `ashd.theme` |
+| `ashd.greeter.face.enable` | `false` (surface sets `true`) | face sign-in on the graphical login screen (Howdy); the password always works, the login keyring stays locked after a face |
 | `ashd.scratchpad.enable` | `true` | `false`: no hidden workspace (Super+N is `focus-workspace N` either way, the fork skips hidden workspaces when counting) |
 | `ashd.fm.enable` | `true` | `false` if `packages/fm` does not build |
 

@@ -100,9 +100,24 @@ pub fn fit(size: (f64, f64)) -> f64 {
 
 pub const MIN_FIT: f64 = 0.75;
 
+/// The greeter's factor: its centred column needs little width, so the height decides
+/// (the Surface, 1504×1003, gets 0.93 instead of 0.78) unless the screen is very narrow.
+pub fn fit_height(size: (f64, f64)) -> f64 {
+    (size.1 / BOARD_H).min(size.0 / 800.0).clamp(MIN_FIT, 3.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fit_height_ignores_the_width_of_normal_screens() {
+        assert_eq!(fit_height((1920.0, 1080.0)), 1.0);
+        assert_eq!(fit_height((1504.0, 1003.0)), 1003.0 / 1080.0);
+        assert_eq!(fit_height((3440.0, 1440.0)), 1440.0 / 1080.0);
+        assert_eq!(fit_height((1080.0, 1920.0)), 1080.0 / 800.0, "portrait");
+        assert_eq!(fit_height((640.0, 360.0)), MIN_FIT);
+    }
 
     #[test]
     fn fit_is_proportional_and_clamped() {

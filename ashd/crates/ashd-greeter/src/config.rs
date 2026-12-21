@@ -8,6 +8,8 @@ use std::{
 use ashd_tokens::ThemeName;
 use serde::{Deserialize, Serialize};
 
+use crate::face::FaceConfig;
+
 /// One session the greeter can start: the name on the session line and the argv handed to
 /// greetd's `start_session`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -35,11 +37,16 @@ fn name_of(cmd: &[String]) -> String {
 pub struct Config {
     pub sessions: Vec<SessionDef>,
     pub default_user: Option<String>,
+    /// Theme of the login screen; `None`: the system theme.
+    pub theme: Option<ThemeName>,
+    pub reduce_motion: bool,
+    /// Face sign-in; `None`: password only.
+    pub face: Option<FaceConfig>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { sessions: vec![SessionDef { name: "niri".into(), cmd: vec!["niri-session".into()], env: Vec::new() }], default_user: None }
+        Self { sessions: vec![SessionDef { name: "niri".into(), cmd: vec!["niri-session".into()], env: Vec::new() }], default_user: None, theme: None, reduce_motion: false, face: None }
     }
 }
 
@@ -48,6 +55,9 @@ impl Default for Config {
 struct FileConfig {
     sessions: Vec<SessionDef>,
     default_user: Option<String>,
+    theme: Option<String>,
+    reduce_motion: bool,
+    face: Option<FaceConfig>,
 }
 
 impl Config {
@@ -66,6 +76,9 @@ impl Config {
             cfg.sessions = sessions;
         }
         cfg.default_user = f.default_user.map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
+        cfg.theme = f.theme.as_deref().and_then(ThemeName::from_label);
+        cfg.reduce_motion = f.reduce_motion;
+        cfg.face = f.face;
         Ok(cfg)
     }
 
@@ -141,6 +154,19 @@ mod tests {
         assert_eq!(cfg.sessions.len(), 2);
         assert_eq!(cfg.sessions[1], SessionDef { name: "sway".into(), cmd: vec!["sway".into()], env: vec!["A=b".into()] });
         assert_eq!(cfg.default_user.as_deref(), Some("alice"));
+    }
+
+    #[test]
+    fn look_and_face_are_optional() {
+        let cfg = Config::parse(r#"{ "theme": "lumen", "reduce_motion": true, "face": { "device": "/dev/video2" } }"#).unwrap();
+        assert_eq!(cfg.theme, Some(ThemeName::Lumen));
+        assert!(cfg.reduce_motion);
+        let face = cfg.face.unwrap();
+        assert_eq!(face.models, Path::new("/var/lib/howdy/models"));
+        assert_eq!(face.run, Path::new("/run/ashd-greeter"));
+        assert_eq!(face.device.as_deref(), Some(Path::new("/dev/video2")));
+        let cfg = Config::parse(r#"{ "theme": "dusk", "face": null }"#).unwrap();
+        assert_eq!((cfg.theme, cfg.face), (None, None), "an unknown theme is the system one");
     }
 
     #[test]

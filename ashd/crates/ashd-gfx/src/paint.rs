@@ -4,7 +4,7 @@
 use vello::{
     Scene,
     kurbo::{Affine, BezPath, Cap, Circle, Join, Point, Rect, RoundedRect, Stroke},
-    peniko::{Fill, Mix},
+    peniko::{Fill, Gradient, Mix},
 };
 
 use crate::{color, icon::Icon, text::TextLayout};
@@ -42,6 +42,24 @@ impl<'a> Painter<'a> {
     pub fn fill_rect(&mut self, x: f64, y: f64, w: f64, h: f64, c: Rgba) {
         let r = self.snap_rect(x, y, w, h);
         self.scene.fill(Fill::NonZero, Affine::IDENTITY, color(c), None, &r);
+    }
+
+    /// Filled box with a horizontal gradient of evenly spaced `stops` that runs from `gx0`
+    /// to `gx1` (so several boxes can share one gradient, like a frame's four sides).
+    /// Interpolated in sRGB, as CSS does. No stops: nothing is drawn.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fill_rect_gradient(&mut self, x: f64, y: f64, w: f64, h: f64, gx0: f64, gx1: f64, stops: &[Rgba]) {
+        match stops {
+            [] => {}
+            [one] => self.fill_rect(x, y, w, h, *one),
+            _ => {
+                let r = self.snap_rect(x, y, w, h);
+                let last = (stops.len() - 1) as f32;
+                let stops: Vec<(f32, vello::peniko::Color)> = stops.iter().enumerate().map(|(i, c)| (i as f32 / last, color(*c))).collect();
+                let g = Gradient::new_linear((gx0 * self.scale, 0.0), (gx1 * self.scale, 0.0)).with_stops(stops.as_slice());
+                self.scene.fill(Fill::NonZero, Affine::IDENTITY, &g, None, &r);
+            }
+        }
     }
 
     pub fn fill_round_rect(&mut self, x: f64, y: f64, w: f64, h: f64, radius: f64, c: Rgba) {
@@ -96,6 +114,16 @@ impl<'a> Painter<'a> {
     pub fn circle(&mut self, cx: f64, cy: f64, r: f64, c: Rgba) {
         let circle = Circle::new((cx * self.scale, cy * self.scale), r * self.scale);
         self.scene.fill(Fill::NonZero, Affine::IDENTITY, color(c), None, &circle);
+    }
+
+    /// Filled polygon of logical points (not snapped).
+    pub fn fill_polygon(&mut self, points: &[(f64, f64)], c: Rgba) {
+        let mut path = BezPath::new();
+        for (i, &pt) in points.iter().enumerate() {
+            if i == 0 { path.move_to(pt) } else { path.line_to(pt) }
+        }
+        path.close_path();
+        self.scene.fill(Fill::NonZero, Affine::scale(self.scale), color(c), None, &path);
     }
 
     /// Stroke an arbitrary logical-px path.

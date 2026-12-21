@@ -31,10 +31,33 @@ let
   greeterBin = "${cfg.package}/bin/ashd-greeter";
   niriBin = "${cfg.niriPackage}/bin/niri";
 
-  greeterJson = builtins.toJSON {
+  greeterJson = builtins.toJSON ({
     sessions = map (s: { inherit (s) name; cmd = s.command; }) gcfg.sessions;
     default_user = gcfg.defaultUser;
-  };
+    inherit (gcfg) theme;
+    reduce_motion = cfg.shell.reduceMotion;
+  } // lib.optionalAttrs gcfg.face.enable {
+    face = {
+      run = faceRun;
+      device = config.services.howdy.settings.video.device_path;
+    };
+  });
+
+  # The greeter's own directory: scan requests and "someone signed in since the boot".
+  faceRun = "/run/ashd-greeter";
+
+  # Was a face scan asked for, for this very user? One request is one scan: greetd runs the
+  # PAM stack anew for every password attempt, and without this each of them would switch
+  # the camera on. Run by pam_exec as root; the file belongs to the greeter user, who can
+  # ask for a scan this way but has no say in its result.
+  faceRequested = pkgs.writeShellScript "ashd-greeter-face-requested" ''
+    PATH=${lib.makeBinPath [ pkgs.coreutils ]}
+    request=${faceRun}/scan
+    [ -f "$request" ] || exit 1
+    user=$(head -c 256 "$request")
+    rm -f "$request"
+    [ -n "$user" ] && [ "$user" = "$PAM_USER" ]
+  '';
 
   # Input, output and cursor settings exactly as in the session's niri config. The
   # rest of that config (binds, rules, layout, the generated theme include) is not used.
@@ -106,6 +129,22 @@ in
       '';
     };
 
+    theme = mkOption {
+      type = types.enum [ "ash" "ink" "midnight" "moss" "lumen" ];
+      default = "lumen";
+      description = ''
+        Theme of the graphical login screen, separate from `ashd.theme`: its layout is the
+        Lumen board (docs/design/pages/lumen-login.html).
+      '';
+    };
+
+    face.enable = lib.mkEnableOption ''
+      signing in by face on the graphical login screen (needs `services.howdy` and a
+      recorded face). It scans once after a boot, on a key after a log out, and on a click
+      on the avatar; the password always works. The tty stays password only. The login
+      keyring stays locked after a face sign-in, since PAM never sees the password
+    '';
+
     defaultUser = mkOption {
       type = types.nullOr types.str;
       default = null;
@@ -122,8 +161,42 @@ in
       assertions = [{
         assertion = gcfg.sessions != [ ];
         message = "ashd.greeter.sessions must not be empty.";
+      } {
+        assertion = gcfg.face.enable -> gcfg.kind == "ashd" && config.services.howdy.enable;
+        message = "ashd.greeter.face.enable needs ashd.greeter.kind = \"ashd\" and services.howdy.enable.";
       }];
     }
+
+    (lib.mkIf gcfg.face.enable {
+      systemd.tmpfiles.rules = [ "d ${faceRun} 0755 greeter greeter - -" ];
+
+      # greetd's stack is only `substack login` (nixpkgs); the face goes in front of it here,
+      # not in `login`, which the tty uses too.
+      #   requested   not asked for: skip howdy
+      #   howdy       a match skips the password (a jump over the whole substack)
+      #   login       everything as without the face
+      #   done        the jump needs a module to land on, one that also answers
+      #               pam_setcred; after a refused `login` it changes nothing
+      security.pam.services.greetd.rules.auth =
+        let login = config.security.pam.services.greetd.rules.auth.login.order; in {
+          face-requested = {
+            order = login - 50;
+            control = "[success=ignore default=1]";
+            modulePath = "${pkgs.linux-pam}/lib/security/pam_exec.so";
+            args = [ "quiet" "seteuid" "${faceRequested}" ];
+          };
+          howdy = {
+            order = login - 40;
+            control = "[success=1 default=ignore]";
+            modulePath = "${config.services.howdy.package}/lib/security/pam_howdy.so";
+          };
+          face-done = {
+            order = login + 50;
+            control = "required";
+            modulePath = "${pkgs.linux-pam}/lib/security/pam_permit.so";
+          };
+        };
+    })
 
     (lib.mkIf (gcfg.kind == "ashd") {
       services.greetd = {

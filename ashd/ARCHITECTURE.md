@@ -624,7 +624,15 @@ only on input; one that ran a face scan is not restarted. Wrong password: error 
 a fresh transaction. The worker is detached (dies
 with the process even while blocked); dropping its handle fails a blocked prompt.
 `ASHD_LOCK_TEST_FACE=ok|fail|quick` (test-auth) fakes a face scan before the prompt.
-`ashd-greeter`: greetd client. The shell spawns `ashd-lock` through
+`ashd-greeter`: greetd client with a look of its own (`ashd-lockui/src/greeter_draw.rs`,
+boards `docs/design/pages/lumen-login*.html`; theme from `greeter.json`, not the system's).
+Face sign-in (`greeter_face.rs`, `face` in `greeter.json`): `GreeterAction::Scan` opens a
+conversation whose fields stay live while howdy looks, once after a boot, on a key after a
+log out (`/run/ashd-greeter/signed-in`), for a new name, on a click on the avatar. greetd
+runs PAM anew for every password attempt, so howdy only runs when the greeter left the user
+name in `/run/ashd-greeter/scan` (a PAM rule consumes it). greetd cannot interrupt a scan:
+events up to the worker's `Cancelled` belong to the cancelled conversation and are dropped,
+a success included. `--demo-face ok|miss` plays a scan without greetd. The shell spawns `ashd-lock` through
 niri on `Request::Lock` and on the power bridge's lock events.
 
 ## 13. Test harness and environment switches

@@ -17,10 +17,10 @@ use greetd_ipc::{AuthMessageType, ErrorType, Request, Response, codec::SyncCodec
 pub enum Step {
     /// A question; `expect` is the only accepted answer (`None` accepts anything).
     Prompt { secret: bool, text: String, expect: Option<String> },
-    #[cfg_attr(not(test), allow(dead_code))]
     Info(String),
-    #[cfg_attr(not(test), allow(dead_code))]
     Error(String),
+    /// PAM is busy (a face scan).
+    Pause(Duration),
 }
 
 impl Step {
@@ -68,6 +68,17 @@ impl FakeGreetd {
         Self::new(vec![Step::password("demo")]).with_delay(Duration::from_millis(900))
     }
 
+    /// `--demo-face`: the same with a face scan of 2.4 s first (when asked for, like the
+    /// real stack; the fake sees no request and scans every time).
+    pub fn demo_face(recognised: bool) -> Self {
+        let mut steps = vec![Step::Info("Attempting facial authentication".into()), Step::Pause(Duration::from_millis(2400))];
+        if !recognised {
+            steps.push(Step::Error("Failure, timeout reached".into()));
+            steps.push(Step::password("demo"));
+        }
+        Self::new(steps)
+    }
+
     pub fn with_delay(mut self, delay: Duration) -> Self {
         self.delay = delay;
         self
@@ -88,6 +99,10 @@ impl FakeGreetd {
         let Some(s) = self.session.as_mut() else {
             return Response::Error { error_type: ErrorType::Error, description: "no session".into() };
         };
+        while let Some(Step::Pause(d)) = s.steps.get(s.pos) {
+            std::thread::sleep(*d);
+            s.pos += 1;
+        }
         match s.steps.get(s.pos).cloned() {
             None => {
                 s.pending = false;
@@ -102,6 +117,7 @@ impl FakeGreetd {
                     },
                     Step::Info(t) => Response::AuthMessage { auth_message_type: AuthMessageType::Info, auth_message: t },
                     Step::Error(t) => Response::AuthMessage { auth_message_type: AuthMessageType::Error, auth_message: t },
+                    Step::Pause(_) => unreachable!("skipped above"),
                 }
             }
         }

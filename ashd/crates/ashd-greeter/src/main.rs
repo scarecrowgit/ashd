@@ -30,6 +30,7 @@
 
 mod app;
 mod config;
+mod face;
 mod fake;
 mod greetd;
 mod keyboard;
@@ -57,15 +58,16 @@ use crate::{
 /// How long a screen that cannot log anybody in stays up before exiting 1.
 pub const FATAL_DELAY: Duration = Duration::from_secs(20);
 
-const USAGE: &str = "usage: ashd-greeter [--demo] [--cmd COMMAND] [--theme ash|ink|midnight|moss|lumen] [--config FILE]
+const USAGE: &str = "usage: ashd-greeter [--demo] [--demo-face ok|miss] [--cmd COMMAND] [--theme ash|ink|midnight|moss|lumen] [--config FILE]
 
 Graphical greetd greeter. Run by greetd (inside a compositor); talks to $GREETD_SOCK.
 
   --demo          run without greetd against a built-in fake (any user, password \"demo\");
                   power buttons only log
+  --demo-face R   --demo with a face scan that recognises you (ok) or not (miss)
   --cmd COMMAND   session command for start_session (shell-quoted); replaces the
                   sessions of the config file
-  --theme NAME    theme (default: /etc/ashd/theme, else ash)
+  --theme NAME    theme (default: the config file, then /etc/ashd/theme, else ash)
   --config FILE   greeter.json (default: /etc/ashd/greeter.json)
 
 Environment: GREETD_SOCK, ASHD_GREETER_STATE (last-user file), ASHD_ETC_DIR,
@@ -74,6 +76,8 @@ ASHD_FAKE_POWER=1 / ASHD_NESTED=1 (power buttons only log).";
 #[derive(Default)]
 struct Args {
     demo: bool,
+    /// Outcome of the pretended scan.
+    demo_face: Option<bool>,
     cmd: Option<Vec<String>>,
     theme: Option<ashd_tokens::ThemeName>,
     config: Option<PathBuf>,
@@ -84,6 +88,14 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--demo" => out.demo = true,
+            "--demo-face" => {
+                out.demo = true;
+                out.demo_face = Some(match args.next().as_deref() {
+                    Some("ok") => true,
+                    Some("miss") => false,
+                    _ => return Err("--demo-face needs ok|miss".into()),
+                });
+            }
             "--cmd" => {
                 let text = args.next().ok_or("--cmd needs a command")?;
                 let cmd = shlex::split(&text).filter(|c| !c.is_empty()).ok_or("--cmd: cannot parse the command")?;
@@ -158,9 +170,9 @@ fn hostname() -> String {
 }
 
 /// The greetd connection, or why there is none.
-fn connect_greetd(demo: bool) -> Result<std::os::unix::net::UnixStream, String> {
+fn connect_greetd(demo: bool, demo_face: Option<bool>) -> Result<std::os::unix::net::UnixStream, String> {
     if demo {
-        let (client, _server) = fake::FakeGreetd::demo().spawn();
+        let (client, _server) = demo_face.map_or_else(fake::FakeGreetd::demo, fake::FakeGreetd::demo_face).spawn();
         tracing::info!("demo mode: fake greetd, any user, password \"demo\"");
         return Ok(client);
     }
@@ -181,10 +193,13 @@ fn run(args: Args) -> anyhow::Result<Outcome> {
     let state_path = config::state_path(demo);
     let state = state_path.as_deref().map(State::load).unwrap_or_default();
     let user = state.user.clone().filter(|u| !u.trim().is_empty()).or(cfg.default_user);
-    let theme = args.theme.unwrap_or_else(config::system_theme);
+    let theme = args.theme.or(cfg.theme).unwrap_or_else(config::system_theme);
 
     let mut ui = GreeterUi::new(theme, sessions.iter().map(|s| s.name.clone()).collect(), user);
     ui.lock.host = hostname();
+    ui.set_reduce_motion(cfg.reduce_motion);
+    // A demo never touches the real models and requests.
+    let face = cfg.face.filter(|_| !demo);
     if let Some(i) = state.session.as_deref().and_then(|n| sessions.iter().position(|s| s.name == n)) {
         ui.set_session(i);
     }
@@ -205,11 +220,11 @@ fn run(args: Args) -> anyhow::Result<Outcome> {
         .map_err(|e| anyhow::anyhow!("channel source: {e}"))?;
 
     let greetd_error;
-    let cmd_tx = match connect_greetd(demo) {
+    let cmd_tx = match connect_greetd(demo, args.demo_face) {
         Ok(stream) => {
             greetd_error = None;
             let tx = msg_tx.clone();
-            let (cmd_tx, _worker) = greetd::spawn(stream, move |e| {
+            let (cmd_tx, _worker) = greetd::spawn(stream, face.as_ref().map(|f| f.run.clone()), move |e| {
                 let _ = tx.send(Msg::Greetd(e));
             });
             Some(cmd_tx)
@@ -234,12 +249,16 @@ fn run(args: Args) -> anyhow::Result<Outcome> {
         logind,
         sessions,
         state_path,
+        face: face.clone(),
     })?;
     WaylandSource::new(conn.clone(), event_queue)
         .insert(event_loop.handle())
         .map_err(|e| anyhow::anyhow!("wayland source: {e}"))?;
     if let Some(e) = greetd_error {
         app.go_fatal(&e);
+    } else if face.is_some() || args.demo_face.is_some() {
+        let a = app.ui.enable_face(face.as_ref().is_some_and(face::FaceConfig::after_logout), Instant::now());
+        app.apply(a);
     }
     app.ensure_surfaces();
 
@@ -285,7 +304,9 @@ mod tests {
         assert_eq!(a.theme, Some(ashd_tokens::ThemeName::Lumen));
         assert_eq!(a.config, Some(PathBuf::from("/x/g.json")));
         assert!(parse_args(args(&[])).unwrap().cmd.is_none());
-        for bad in [&["--cmd"][..], &["--cmd", ""], &["--theme", "nope"], &["--bogus"], &["--config"]] {
+        let a = parse_args(args(&["--demo-face", "miss"])).unwrap();
+        assert_eq!((a.demo, a.demo_face), (true, Some(false)));
+        for bad in [&["--cmd"][..], &["--cmd", ""], &["--theme", "nope"], &["--bogus"], &["--config"], &["--demo-face"], &["--demo-face", "x"]] {
             assert!(parse_args(args(bad)).is_err(), "{bad:?}");
         }
     }
@@ -297,7 +318,7 @@ mod tests {
         if std::env::var_os("GREETD_SOCK").is_some() {
             return;
         }
-        let Err(e) = connect_greetd(false) else { panic!("expected an error") };
+        let Err(e) = connect_greetd(false, None) else { panic!("expected an error") };
         assert!(e.contains("GREETD_SOCK is not set"), "{e}");
     }
 }

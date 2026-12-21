@@ -107,6 +107,16 @@ in
         default = false;
         description = "Focus windows when the pointer hovers over them (only fully visible ones).";
       };
+      swipeGestureBinds = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Bind the fork's four-finger swipe triggers (TouchpadSwipe4Up/Down,
+          TouchscreenSwipe4Up/Down) to the shell's overview. Only a niri that knows these
+          triggers parses the binds, so a host turns this on when its niri input has them
+          (see hosts/surface/desktop.nix). Without the binds such a niri opens its own overview.
+        '';
+      };
     };
 
     outputs = mkOption {

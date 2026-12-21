@@ -182,7 +182,7 @@ Things only real hardware can show:
 - `ashd.polkitAgent = "ashd"`: `pkexec true` must show the built-in dialog; the default
   stays on the third-party agent until that works.
 - Night light, DDC brightness (`ashd.brightness.ddc.enable`), Bluetooth pairing.
-- Fullscreen: Super+Ctrl+F puts the window on its own workspace (an app entry in the rail)
+- Fullscreen: Super+F puts the window on its own workspace (an app entry in the rail)
   and back; holding the pointer at the left or bottom edge for 150 ms slides the rail or
   the bar over it. In a game that locks the pointer the edges must do nothing.
 - Canvas: Super+wheel zooms continuously at the pointer (`wheel-zoom-factor` in

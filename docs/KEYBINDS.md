@@ -41,8 +41,8 @@ leaves them. Not while a game holds the pointer, a button is held or a menu grab
 Pointer (built in, not in the table): Super+left-drag moves a window, Super+right-drag
 resizes it, Super+middle-drag pans a canvas, Super+left-drag on the empty plane pans it,
 a title-strip drag moves the window, a double click on a strip maximizes the column (strip)
-or zooms to 100% / fits all windows (canvas), a touchpad three-finger swipe pans the canvas,
-and a pinch zooms it.
+or zooms to 100% / fits all windows (canvas). Touchpad and touchscreen gestures are in
+[Gestures](#gestures) below.
 
 ## Apps
 
@@ -53,7 +53,7 @@ and a pinch zooms it.
 | Super+Return | terminal (`ashd.apps.terminal`, kitty) | |
 | Super+E | file manager (`ashd.apps.fileManager`, ashd-fm) | |
 | Super+B | browser (`ashd.apps.browser`, zen-twilight) | |
-| Super+Alt+R | `meetrec toggle`: start / stop a meeting recording; on stop it is transcribed into `~/Meetings/<date>/transcript.md` | the `meetrec-watch` user service does this by itself for Zoom meetings |
+| Super+Alt+R | `meetrec toggle`: start / stop a meeting recording; on stop it is transcribed into `~/Meetings/<date>/transcript.md` | for a Zoom meeting the `meetrec-watch` user service asks with a notification (Записывать / Не записывать) and stops what it started when the meeting ends |
 
 ## Windows
 
@@ -66,10 +66,12 @@ and a pinch zooms it.
 | Super+Down | `focus-window-down` | |
 | Super+Shift+Up | `move-window-up` | |
 | Super+Shift+Down | `move-window-down` | |
-| Super+Ctrl+F | `fullscreen-window` | the window gets a workspace of its own after the current one (no number); again: back to its place |
-| Super+Escape | `ashd overview` | **shell**; every output, workspace and window; type to search, Tab opens the canvas map; fallback `toggle-overview` |
+| Super+F | `fullscreen-window` | the window gets a workspace of its own after the current one (no number); again: back to its place |
+| Super+Escape | `ashd overview` | **shell**; every output, workspace and window; type to search, a click or a tap on a window goes to it (the right button only selects), Tab opens the canvas map; fallback `toggle-overview` |
 | Super+Shift+Escape | `ashd overview --map` | **shell**; the canvas map |
 | Super+Ctrl+Escape | `ashd overview --find` | **shell**; opens on the search field |
+| TouchpadSwipe4Up, TouchscreenSwipe4Up | `ashd overview --open` | **shell**; four fingers up. Only on a host whose niri has the swipe triggers (`ashd.input.swipeGestureBinds`, the laptop); fallback `open-overview` |
+| TouchpadSwipe4Down, TouchscreenSwipe4Down | `ashd overview --close` | **shell**; four fingers down; closes the overview only, never another panel; fallback `close-overview` |
 | Super+Tab | `next-window scope="all"` (recent windows) | tap: previous window; hold Super and tap Tab: walk the list |
 | Super+Shift+Tab | `previous-window scope="all"` (recent windows) | |
 | Super+grave | `next-window scope="all" filter="app-id"` (recent windows) | windows of the focused app |
@@ -84,7 +86,7 @@ and a pinch zooms it.
 | Super+Shift+Left | `move-column-left` | |
 | Super+Shift+Right | `move-column-right` | |
 | Super+R | `switch-preset-column-width` | |
-| Super+F | `maximize-column` | |
+| Super+Ctrl+F | `maximize-column` | |
 | Super+BracketLeft | `consume-or-expel-window-left` | |
 | Super+BracketRight | `consume-or-expel-window-right` | |
 | Super+C | `center-column` | |
@@ -184,3 +186,29 @@ Drag and drop (pointer, with the panel open):
 | Super+Ctrl+Q | `ashd lock` | **shell** |
 | Super+Alt+Escape | `ashd session` | **shell** |
 | Ctrl+Space | `switch-layout "next"` | `ashd.input.layoutSwitchKey`; also in the greeter and on the lock screen |
+
+## Gestures
+
+Built into the niri fork (`ASHD-FORK.md`, "Touchpad and touchscreen gestures"); only the two
+four-finger vertical swipes are binds (in the Windows table above). "Plane" is the empty
+place of a canvas: no window and no panel under the fingers or the pointer. Super is decided
+when the gesture starts.
+
+| Gesture | Canvas, over the plane | Canvas, over a window | Strip workspace |
+| --- | --- | --- | --- |
+| Touchpad two-finger scroll | pans the canvas | to the app | to the app |
+| Touchpad pinch | zooms the canvas at the pointer | to the app | to the app |
+| Touchpad Super+pinch | zooms the canvas at the pointer | resizes that window, both sides together (the touchpad reports only a scale) | resizes the window under the pointer, else the focused one, both sides together |
+| Touchpad three-finger swipe | pans the canvas | pans the canvas | horizontal: scrolls the strip; vertical: switches workspaces |
+| Touchpad Super+three-finger swipe | resizes the window under the pointer, else the focused one, one side at a time (right: wider, down: taller) | same | same |
+| Touchpad four-finger swipe up / down | opens / closes the overview | same | same |
+| Touchpad four-finger swipe left / right | next / previous workspace (with natural scrolling, as on the laptop) | same | same |
+| Touchscreen one-finger drag | pans the canvas (not from within 100 px of a screen edge) | to the app | to the app |
+| Touchscreen two fingers | pan and pinch zoom | to the app | to the app |
+| Touchscreen Super+two fingers on a window, moving together | pan | drags the edge or corner nearest to where the fingers landed, like Super+right-button drag | same |
+| Touchscreen Super+two-finger pinch (fingers spreading or closing) | pan and pinch zoom | resizes the window: the width follows the fingers' horizontal distance, the height their vertical distance; a clearly sideways or vertical start locks to that side | same |
+| Touchscreen tap or drag on the shell (bar, rail, dock, overview, quick settings) and other apps without touch support | acts as the mouse: press, drag, release | same | same |
+| Touchscreen three-finger drag | pans the canvas; spreading the fingers zooms | same | horizontal: scrolls the strip; vertical: switches workspaces |
+| Touchscreen four-finger swipe up / down | opens / closes the overview | same | same |
+| Touchscreen four-finger swipe left / right | next / previous workspace | same | same |
+| Touchscreen one-finger swipe from an edge | shell panels (lisgd, the laptop only): left overview, bottom launcher, right notifications, top quick settings | same | same |

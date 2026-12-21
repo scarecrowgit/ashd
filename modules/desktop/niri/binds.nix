@@ -56,7 +56,7 @@ let
       (b "Apps" "Mod+E" "File manager"
         (if shellOn && apps.fileManager == "ashd-fm" then ashd [ "fm" ] else spawn [ apps.fileManager ]))
       (b "Apps" "Mod+B" "Browser" (spawn [ apps.browser ]))
-      # modules/apps/meetrec.nix; the Zoom watcher does this by itself.
+      # modules/apps/meetrec.nix; the Zoom watcher asks with a notification instead.
       (b "Apps" "Mod+Alt+R" "Record / stop meeting (transcript in ~/Meetings)" (spawn [ "meetrec" "toggle" ]))
 
       # ---- windows ----
@@ -71,7 +71,7 @@ let
       (b "Windows" "Mod+Down" "Focus window down" "focus-window-down")
       (b "Windows" "Mod+Shift+Up" "Move window up" "move-window-up")
       (b "Windows" "Mod+Shift+Down" "Move window down" "move-window-down")
-      (b "Windows" "Mod+Ctrl+F" "Fullscreen" "fullscreen-window")
+      (b "Windows" "Mod+F" "Fullscreen" "fullscreen-window")
       # ashd's overview (panels/overview): every output, workspace and window; Tab inside it
       # opens the canvas map. Without the shell, niri's own overview.
       (b "Windows" "Mod+Escape" "Overview" (ifShell (ashd [ "overview" ]) "toggle-overview"))
@@ -93,7 +93,7 @@ let
       (b "Columns" "Mod+Shift+Left" "Move column left" "move-column-left")
       (b "Columns" "Mod+Shift+Right" "Move column right" "move-column-right")
       (b "Columns" "Mod+R" "Cycle column width" "switch-preset-column-width")
-      (b "Columns" "Mod+F" "Maximize column" "maximize-column")
+      (b "Columns" "Mod+Ctrl+F" "Maximize column" "maximize-column")
       (b "Columns" "Mod+BracketLeft" "Consume or expel left" "consume-or-expel-window-left")
       (b "Columns" "Mod+BracketRight" "Consume or expel right" "consume-or-expel-window-right")
       (b "Columns" "Mod+C" "Center column" "center-column")
@@ -187,6 +187,15 @@ let
     # switch-layout while locked on its own.
     ++ lib.optional (cfg.input.layoutSwitchKey != null)
       (b "Session" cfg.input.layoutSwitchKey "Next keyboard layout" ''switch-layout "next"'')
+    # Four-finger swipes (the fork's gesture triggers, see ashd.input.swipeGestureBinds). Up
+    # opens the overview and down closes it, like Mission Control; four fingers left and right
+    # switch workspaces inside niri and need no bind.
+    ++ lib.optionals cfg.input.swipeGestureBinds [
+      (b "Windows" "TouchpadSwipe4Up" "Overview (touchpad, 4 fingers up)" (ifShell (ashd [ "overview" "--open" ]) "open-overview"))
+      (b "Windows" "TouchpadSwipe4Down" "Close overview (touchpad, 4 fingers down)" (ifShell (ashd [ "overview" "--close" ]) "close-overview"))
+      (b "Windows" "TouchscreenSwipe4Up" "Overview (touchscreen, 4 fingers up)" (ifShell (ashd [ "overview" "--open" ]) "open-overview"))
+      (b "Windows" "TouchscreenSwipe4Down" "Close overview (touchscreen, 4 fingers down)" (ifShell (ashd [ "overview" "--close" ]) "close-overview"))
+    ]
   );
 
   renderBind = e:

@@ -193,6 +193,9 @@ fn label_texts() {
   - The panel opens on the focused display when `overview_open` turns true and closes when it turns false. A gesture taken back does both, so opening is idempotent and closing never sends `CloseOverview` again.
   - Look: 420 × 34 field, top centre, 20 px from the edge, result count on the right, up to six results under it while searching (glyph, title, workspace label); `t.surface`, `t.line`, mono and sans from the theme. It fades with the host's motion.
   - Every query change sends `SetOverviewHighlight` with the matches, `None` for an empty query. Submit: `FocusWindow` of the first match (plus `CanvasFlyToWindow` on a canvas), then `CloseOverview`; with an empty query just `CloseOverview`. Back: clear the query, else `CloseOverview`.
+  - Two panels, because the input area is fixed per panel: `OverviewPanel` (id `overview`, `ModalInput::Hits`) is the search surface, `CanvasMapPanel` (id `canvas-map`, `ModalInput::Full`) is today's map page. Register both in `ashd-shell/src/main.rs`.
+  - If the search surface is dismissed or replaced by another modal while niri's overview is still open, it sends `CloseOverview` once.
+  - With a query, digits and Shift+digits search; the workspace commands need an empty query.
   - `Request::Overview`: `Windows` and `Find` send `ToggleOverview` / `OpenOverview` / `CloseOverview` by `op`; `Map` closes niri's overview first, then opens the map page as today, and Esc there closes it.
 - [ ] **Step 4: Run** `cargo test -p ashd-panel-overview`, clippy as in Task 6. Expected: PASS.
 - [ ] **Step 5: Commit** `overview: a search surface over niri's overview replaces the board`.

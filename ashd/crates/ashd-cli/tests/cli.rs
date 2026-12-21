@@ -328,7 +328,7 @@ fn usage_errors_exit_1_not_2() {
         assert!(!run.stderr().is_empty());
     }
     let run = env.run(&["theme", "set", "neon"]);
-    assert!(run.stderr().contains("ash") && run.stderr().contains("dusk"), "lists the themes: {}", run.stderr());
+    assert!(run.stderr().contains("ash") && run.stderr().contains("lumen"), "lists the themes: {}", run.stderr());
 }
 
 #[test]
@@ -445,8 +445,8 @@ fn theme_set_persists_and_writes_files_without_a_shell() {
 
     // `get` falls back to the persisted theme; --json wraps it like the shell would.
     assert_eq!(env.run(&["theme", "get"]).stdout().trim(), "moss");
-    assert_eq!(env.run(&["--json", "theme", "set", "dusk", "--no-reload"]).stdout().trim(), r#"{"theme":"dusk"}"#);
-    assert_eq!(env.run(&["theme", "get"]).stdout().trim(), "dusk");
+    assert_eq!(env.run(&["--json", "theme", "set", "lumen", "--no-reload"]).stdout().trim(), r#"{"theme":"lumen"}"#);
+    assert_eq!(env.run(&["theme", "get"]).stdout().trim(), "lumen");
 }
 
 #[test]

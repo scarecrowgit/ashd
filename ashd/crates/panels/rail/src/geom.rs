@@ -1,6 +1,6 @@
 //! Rail geometry measured on the desktop boards (line numbers of
-//! `docs/design/pages/desk-0N-*.html`): desk-05 Ash / desk-08 Moss (`num`), desk-06 Ink /
-//! desk-09 Dusk (`thumb`), desk-07 Midnight (`pill`). The rail width comes from the theme
+//! `docs/design/pages/desk-0N-*.html`): desk-05 Ash / desk-08 Moss / desk-10 Lumen (`num`),
+//! desk-06 Ink (`thumb`), desk-07 Midnight (`pill`). The rail width comes from the theme
 //! (`t.rail_w`); the button height from the theme's [`RailVariant`].
 
 use ashd_tokens::{LayoutVariant, RailVariant, metrics};
@@ -27,6 +27,18 @@ pub const MAX_DOTS: usize = 8;
 /// Active marker: 2px bar at the left edge, inset 10 top/bottom (l.32).
 pub const ACTIVE_BAR_W: f32 = 2.0;
 pub const ACTIVE_BAR_INSET: f32 = 10.0;
+
+// ── num with a prism (desk-10 Lumen l.19): a coloured dot per workspace and the window count
+/// 6 px round dot in the workspace's prism colour (`prism[(idx - 1) % 5]`), at 55 % opacity
+/// unless active; the window count beside it in mono 9.5 `fg-muted`, 6 px apart.
+pub const PRISM_DOT: f32 = 6.0;
+pub const PRISM_DOT_DIM: f32 = 0.55;
+pub const PRISM_COUNT_SIZE: f32 = 9.5;
+pub const PRISM_ROW_GAP: f32 = 6.0;
+/// Instead of the bar, the active workspace sits on a `surface-2` plate with a 1 px `line`
+/// border, inset 8 px left/right and 2 px top/bottom.
+pub const PRISM_PLATE_INSET_X: f32 = 8.0;
+pub const PRISM_PLATE_INSET_Y: f32 = 2.0;
 
 // ── thumb (desk-06 l.25–47, desk-09 l.24–46): 92 × 74 ──
 pub const THUMB_BUTTON_H: f32 = 74.0;
@@ -68,7 +80,7 @@ pub const NEW_BUTTON_BOTTOM: f32 = 14.0;
 pub const NEW_ICON: f32 = 14.0;
 
 /// Flyout (l.79–80): wrapper at `left: rail_w; padding-left: 16px` (floating: gap + 6 —
-/// Ink/Midnight 16, Moss 14, Dusk 18), card 268 wide, padding 12, gap 10, top = button
+/// Ink/Midnight 16, Moss 14), card 268 wide, padding 12, gap 10, top = button
 /// top − 4.
 pub const FLYOUT_OFFSET_ATTACHED: f32 = 16.0;
 pub const FLYOUT_OFFSET_FLOATING_EXTRA: f32 = 6.0;
@@ -199,8 +211,8 @@ mod tests {
     fn flyout_offsets_match_the_boards() {
         let off = |n| flyout_offset_x(&Theme::get(n));
         assert_eq!(
-            [ThemeName::Ash, ThemeName::Ink, ThemeName::Midnight, ThemeName::Moss, ThemeName::Dusk].map(off),
-            [16.0, 16.0, 16.0, 14.0, 18.0]
+            [ThemeName::Ash, ThemeName::Ink, ThemeName::Midnight, ThemeName::Moss, ThemeName::Lumen].map(off),
+            [16.0, 16.0, 16.0, 14.0, 16.0]
         );
         assert_eq!(FLYOUT_W, 268.0);
         assert_eq!(button_h(Theme::get(ThemeName::Ash).rail), 56.0);

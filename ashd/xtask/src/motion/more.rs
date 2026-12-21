@@ -370,8 +370,8 @@ pub(super) fn mode(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result
 pub(super) fn shape(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== shape ==");
     let before = run.settled(&run.path("shape", "before", 0), settle)?;
-    let (dusk, _) = step(run, table, settle, "shape", "recreated frame surfaces fade in (ash to dusk)", BAR, &before, BIG, &mut |r| ashd(r, &["theme", "set", "dusk", "--no-reload"]))?;
-    let (back, _) = step(run, table, settle, "shape", "and back (dusk to ash)", BAR, &dusk, BIG, &mut |r| ashd(r, &["theme", "set", "ash", "--no-reload"]))?;
+    let (midnight, _) = step(run, table, settle, "shape", "recreated frame surfaces fade in (ash to midnight)", BAR, &before, BIG, &mut |r| ashd(r, &["theme", "set", "midnight", "--no-reload"]))?;
+    let (back, _) = step(run, table, settle, "shape", "and back (midnight to ash)", BAR, &midnight, BIG, &mut |r| ashd(r, &["theme", "set", "ash", "--no-reload"]))?;
     restored(table, "shape: the bar is back as it was", &before, &back, BAR);
     Ok(())
 }

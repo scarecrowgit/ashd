@@ -57,7 +57,7 @@ use crate::{
 /// How long a screen that cannot log anybody in stays up before exiting 1.
 pub const FATAL_DELAY: Duration = Duration::from_secs(20);
 
-const USAGE: &str = "usage: ashd-greeter [--demo] [--cmd COMMAND] [--theme ash|ink|midnight|moss|dusk] [--config FILE]
+const USAGE: &str = "usage: ashd-greeter [--demo] [--cmd COMMAND] [--theme ash|ink|midnight|moss|lumen] [--config FILE]
 
 Graphical greetd greeter. Run by greetd (inside a compositor); talks to $GREETD_SOCK.
 
@@ -91,7 +91,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             }
             "--theme" => {
                 let name = args.next().ok_or("--theme needs a name")?;
-                out.theme = Some(ashd_tokens::ThemeName::from_label(&name).ok_or("--theme needs ash|ink|midnight|moss|dusk")?);
+                out.theme = Some(ashd_tokens::ThemeName::from_label(&name).ok_or("--theme needs ash|ink|midnight|moss|lumen")?);
             }
             "--config" => out.config = Some(PathBuf::from(args.next().ok_or("--config needs a file")?)),
             other => return Err(format!("unknown argument `{other}`")),
@@ -279,10 +279,10 @@ mod tests {
 
     #[test]
     fn arguments() {
-        let a = parse_args(args(&["--demo", "--cmd", "niri-session --flag 'a b'", "--theme", "dusk", "--config", "/x/g.json"])).unwrap();
+        let a = parse_args(args(&["--demo", "--cmd", "niri-session --flag 'a b'", "--theme", "lumen", "--config", "/x/g.json"])).unwrap();
         assert!(a.demo);
         assert_eq!(a.cmd.unwrap(), ["niri-session", "--flag", "a b"]);
-        assert_eq!(a.theme, Some(ashd_tokens::ThemeName::Dusk));
+        assert_eq!(a.theme, Some(ashd_tokens::ThemeName::Lumen));
         assert_eq!(a.config, Some(PathBuf::from("/x/g.json")));
         assert!(parse_args(args(&[])).unwrap().cmd.is_none());
         for bad in [&["--cmd"][..], &["--cmd", ""], &["--theme", "nope"], &["--bogus"], &["--config"]] {

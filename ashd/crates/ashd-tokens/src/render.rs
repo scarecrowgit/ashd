@@ -497,6 +497,23 @@ pub fn niri_canvas_grid(t: &Tokens) -> (&'static str, f32, f32, Rgba) {
     }
 }
 
+/// The focus ring's `active-gradient` line of a theme with a prism (Lumen): left to right
+/// from its first to its last colour the long way round the OKLCH hue circle, which passes
+/// the colours in between (violet, blue, teal, amber, red). desk-10 draws that spectrum as a
+/// 1 px line along the top of a grey ring; niri can only colour the whole ring, so the ring
+/// carries it. On canvases the window border takes it (`canvas-style "border"`). Empty for
+/// the other themes.
+pub fn niri_ring_gradient(t: &Tokens) -> String {
+    match t.prism {
+        Some(p) => format!(
+            "        active-gradient from=\"{}\" to=\"{}\" angle=90 in=\"oklch longer hue\"\n",
+            p[0].hex(),
+            p[4].hex()
+        ),
+        None => String::new(),
+    }
+}
+
 /// niri's `default-workspace-mode` value for a theme.
 pub fn niri_default_mode(t: &Tokens) -> &'static str {
     match t.shape.default_mode {
@@ -541,7 +558,7 @@ pub fn niri_kdl(t: &Tokens) -> String {
         width 1
         gap 4
         active-color "{accent}"
-        inactive-color "{frame}"
+{gradient}        inactive-color "{frame}"
         urgent-color "{err}"
         canvas-style "border"
     }}
@@ -599,6 +616,7 @@ window-rule {{
         mono = t.fonts.mono,
         grid_color = grid_color.hex(),
         radius = t.radius.window,
+        gradient = niri_ring_gradient(t),
     ));
     s
 }
@@ -639,8 +657,9 @@ mod tests {
         }
     }
 
-    /// `a0..a15` of every theme, copied from the board (docs/design/pages/det-14, script `D`).
-    const BOARD_ANSI: [(&str, [&str; 16]); 5] = [
+    /// `a0..a15` of the board's themes, copied from docs/design/pages/det-14 (script `D`).
+    /// Lumen is not on that board (`ansi_is_sensible_in_every_theme` covers it).
+    const BOARD_ANSI: [(&str, [&str; 16]); 4] = [
         ("ash", [
             "#2A2A27", "#E07A62", "#9DBF86", "#E6C25A", "#8DB0D6", "#C99BC4", "#86C1B9", "#C2BEB4",
             "#8A877F", "#E6927E", "#AFCB9C", "#EACD78", "#A2BEDD", "#D3ADCF", "#9CCCC6", "#E7E5E0",
@@ -656,10 +675,6 @@ mod tests {
         ("moss", [
             "#262C26", "#E0806A", "#C2D98A", "#E3C266", "#8EB8D2", "#C9A3C6", "#8FCCB8", "#C3CABF",
             "#7E887B", "#E69785", "#CDE09F", "#E8CD82", "#A2C5DA", "#D3B4D0", "#A3D5C5", "#E8ECE6",
-        ]),
-        ("dusk", [
-            "#2C2734", "#F08A9A", "#92CDA6", "#E9C878", "#8FB7F0", "#D4A4E8", "#8BD0D8", "#CBC4D6",
-            "#8A8296", "#F39FAC", "#A6D6B6", "#EDD290", "#A3C4F3", "#DCB4EC", "#A0D8DF", "#EFECF4",
         ]),
     ];
 
@@ -1044,9 +1059,15 @@ mod tests {
         assert!(ash.contains(&format!("gap {}\n", metrics::WINDOW_RING_GAP)), "the ring gap the strut accounts for");
         assert!(ash.contains(&format!("focus-ring {{\n        on\n        width {}\n", metrics::WINDOW_RING_W)));
         assert_eq!(niri_top_strut(tokens(ThemeName::Ash)), metrics::STRIP_HEADER_STRUT);
-        let dusk = niri_kdl(tokens(ThemeName::Dusk));
-        assert!(dusk.contains("gaps 12") && dusk.contains("geometry-corner-radius 8"));
-        assert!(dusk.contains("top 58"));
+        let lumen = niri_kdl(tokens(ThemeName::Lumen));
+        assert!(lumen.contains("gaps 12") && lumen.contains("geometry-corner-radius 0"));
+        assert!(lumen.contains("active-color \"#FFFFFF\"") && lumen.contains("top 39"));
+        assert!(lumen.contains(
+            "        active-color \"#FFFFFF\"\n        active-gradient from=\"#9B87F5\" to=\"#FF6B5B\" angle=90 in=\"oklch longer hue\"\n        inactive-color"
+        ));
+        for name in ThemeName::ALL.into_iter().filter(|n| *n != ThemeName::Lumen) {
+            assert!(!niri_kdl(tokens(name)).contains("gradient"), "{name}");
+        }
         let moss = niri_kdl(tokens(ThemeName::Moss));
         assert!(moss.contains("gaps 8") && moss.contains("geometry-corner-radius 3"));
         let midnight = niri_kdl(tokens(ThemeName::Midnight));
@@ -1066,7 +1087,7 @@ mod tests {
             (ThemeName::Ink, "dots", "40", "#2A2E34", "IBM Plex Mono", "canvas", "54"),
             (ThemeName::Midnight, "lines", "80", "#12151C", "Geist Mono", "strip", "54"),
             (ThemeName::Moss, "dots", "40", "#262C26", "Geist Mono", "canvas", "50"),
-            (ThemeName::Dusk, "lines", "80", "#16131B", "JetBrains Mono", "strip", "58"),
+            (ThemeName::Lumen, "lines", "80", "#111111", "Geist Mono", "strip", "39"),
         ];
         for (name, grid, spacing, grid_color, mono, mode, strut) in rows {
             let t = tokens(name);
@@ -1124,10 +1145,11 @@ mod tests {
                 assert!(!out.contains("outline") && !out.contains("clip true"), "{name}");
             }
         }
-        // spot values (docs/design TOKENS: panel radius 12 / 8 / 4, line colours)
+        // spot values (docs/design TOKENS: panel radius 8 / 4, line colours)
         let ink = niri_kdl(tokens(ThemeName::Ink));
         assert!(ink.contains(&format!("outline-color \"{}\"", tokens(ThemeName::Ink).colors.line.hex())));
-        assert!(niri_kdl(tokens(ThemeName::Dusk)).contains("corner-radius 12\n        clip true"));
+        assert!(niri_kdl(tokens(ThemeName::Midnight)).contains("corner-radius 8\n        clip true"));
+        assert_eq!(niri_work_area(tokens(ThemeName::Lumen)), "");
         assert_eq!(niri_work_area(tokens(ThemeName::Ash)), "");
     }
 

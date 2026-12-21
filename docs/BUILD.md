@@ -27,7 +27,7 @@ subcommand of `ashd` or `cargo xtask`.
 nix build .#niri      # the compositor fork at the revision pinned in flake.lock
 nix build .#ashd      # bin/{ashd,ashd-shell,ashd-lock,ashd-greeter} + shell completions
 nix build .#fm        # the file manager (github:scarecrowgit/ashd-fm; bin/ashd-fm)
-nix build .#ashd-cursors   # share/icons/ashd-{ash,ink,midnight,moss,dusk}: the 27 cursors of the design board
+nix build .#ashd-cursors   # share/icons/ashd-{ash,ink,midnight,moss,lumen}: the 27 cursors of the design board
 ```
 
 `.#ashd-cursors` is small (rsvg-convert + xcursorgen, a few seconds, no network) and is the one

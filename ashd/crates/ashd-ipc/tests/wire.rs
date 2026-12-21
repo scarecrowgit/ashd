@@ -191,7 +191,7 @@ fn bad_requests_are_rejected() {
 fn status() -> ShellStatus {
     ShellStatus {
         version: "0.1.0".into(),
-        theme: ThemeName::Dusk,
+        theme: ThemeName::Lumen,
         niri_connected: true,
         modal: Some("launcher".into()),
         surfaces: vec![
@@ -213,7 +213,7 @@ fn every_response_roundtrips() {
         (Response::Error("no panel handles `clipboard` yet".into()), r#"{"error":"no panel handles `clipboard` yet"}"#),
         (
             Response::Status(ShellStatus { surfaces: vec![], modal: None, ..status() }),
-            r#"{"status":{"version":"0.1.0","theme":"dusk","niri_connected":true,"modal":null,"surfaces":[]}}"#,
+            r#"{"status":{"version":"0.1.0","theme":"lumen","niri_connected":true,"modal":null,"surfaces":[]}}"#,
         ),
     ];
     for (resp, json) in cases {

@@ -56,7 +56,7 @@ is SIGKILLed; `nested gc` cleans the leftover roots.
 
 ## shot-check
 
-`cargo xtask shot-check [--theme ash|ink|midnight|moss|dusk|all] [--no-build] [--niri-config F] [--keep]`
+`cargo xtask shot-check [--theme ash|ink|midnight|moss|lumen|all] [--no-build] [--niri-config F] [--keep]`
 
 Builds `ashd-shell` and `ashd`, starts a session and the shell, waits for `ashd ping`, and
 asserts, per theme (`all` switches live with `ashd theme set <t> --no-reload`, also
@@ -192,7 +192,7 @@ Second batch (shell crates; each judges a *region* of the screenshot, same in-be
 | `launcher-ui` | the selection plate glides to the hovered row and back, the mode chip swaps (click on it), an inline `>` command's output enters (`wlrctl keyboard type`), closing the card while `sleep` runs still animates and leaves the shell alive and the process cleaned up |
 | `osd` | fade in, fade out, the volume to brightness cross-fade, two requests 300 ms apart settle to nothing |
 | `mode` | with a `kitty` window: Scroll to Canvas (strip header leaves, minimap card shows around the switch and is hidden when idle), a settled Canvas desktop draws no frames, the minimap card collapses into its chip and expands again, back to Scroll |
-| `shape` | `theme set dusk` / `ash` (another frame shape: the frame surfaces are recreated and fade in) |
+| `shape` | `theme set midnight` / `ash` (another frame shape: the frame surfaces are recreated and fade in) |
 
 The live status block of the bar (clock, cpu, mem, network) is excluded from the first
 batch's comparisons. Frames are `target-notes/motion-<scenario>-<phase>-<n>.png`, the shell log

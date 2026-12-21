@@ -224,7 +224,7 @@ impl Render for BarEndPanel {
                 .child(modes)
                 .child(sep(&t))
                 .child(session),
-            // Midnight / Dusk (desk-07 l.1690): the tail of the dock pill (shell-core draws
+            // Midnight (desk-07 l.1690): the tail of the dock pill (shell-core draws
             // the pill and the separator before this).
             DockVariant::Pill => div()
                 .h_full()

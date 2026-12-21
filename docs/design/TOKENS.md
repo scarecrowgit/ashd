@@ -1,5 +1,7 @@
 # TOKENS — design-system values (5 themes)
 
+Lumen (desk-10, `pages/desk-10-lumen-mono-prism.html`) replaced Dusk later: its column comes from that board (monochrome, white accent, the prism `#9B87F5 #5B9DFF #4FD1B5 #F2C14E #FF6B5B` for status and syntax colour); the sys-0x and det-14 boards still show Dusk. The prism is also its own token, `themes.lumen.prism` (5 colours, only Lumen has one): one dot per workspace on the `num` rail (01 violet … 05 red, then round again, 55 % unless active, window count beside it; the active workspace on a `surface-2` plate instead of the bar), and the niri focus ring as `active-gradient` violet → red `in="oklch longer hue"`, which passes the three colours between (the board's grey ring with a 1 px spectrum line on top is not something niri draws).
+
 Copied verbatim from the decoded design pages in `pages/`. Ash is the reference/default theme.
 Contrast ratios in parentheses are as printed on the mock (text vs `--surface`; `--on-accent` vs `--accent`; `--syn-comment` vs surface).
 Keybindings that appear in the mockups are illustrative only; see `INDEX.md`.
@@ -10,25 +12,25 @@ Sources: `pages/sys-00-overview-and-principles.html`, `sys-01-color-5-themes.htm
 
 Source: `pages/sys-01-color-5-themes.html` ("Color tokens", 1840x1300). Semantic tokens are the same in every theme; only values change.
 
-| token | role | Ash | Ink | Midnight | Moss | Dusk |
+| token | role | Ash | Ink | Midnight | Moss | Lumen |
 |---|---|---|---|---|---|---|
-| `--bg` | wallpaper, canvas, behind panels | #111110 | #0E0F11 | #0B0D12 | #0C0E0C | #0F0D13 |
-| `--surface` | rail, dock, status bar, scratchpad | #161615 | #15171A | #12151C | #121512 | #16131B |
-| `--surface-2` | windows, cards, raised rows | #1B1B19 | #1A1D21 | #171B24 | #171B17 | #1C1822 |
-| `--line` | dividers, inactive borders | #2A2A27 | #2A2E34 | #252B38 | #262C26 | #2C2734 |
-| `--frame` | panel and window frames | #2A2A27 | #4A4F57 | #252B38 | #2E352E | #2C2734 |
-| `--fg` | primary text and icons | #DAD7CF (12.6:1) | #E6E2D9 (13.9:1) | #E3E6EE (14.6:1) | #DCE2D8 (13.9:1) | #E7E2EE (14.4:1) |
-| `--fg-muted` | labels, metadata, secondary text | #96938B (5.9:1) | #9C998F (6.3:1) | #9098A9 (6.3:1) | #8F998C (6.2:1) | #A098AB (6.6:1) |
-| `--accent` | focus, active, live data | #E0A458 | #FF5B3A | #7088FF | #A6D1A4 | #B7A4FF |
-| `--on-accent` | text and icons on accent | #161615 (8.3:1) | #0E0F11 (6.2:1) | #0B0D12 (6.2:1) | #0C0E0C (11.3:1) | #120F18 (8.8:1) |
-| `--ok` | success, connected, charging | #9DBF86 | #8FC48C | #8CCB9E | #C2D98A | #92CDA6 |
-| `--warn` | warning, low space | #E6C25A | #E7C35E | #E7C46A | #E3C266 | #E9C878 |
-| `--err` | error, delete, critical | #E07A62 | #F2667A | #F07A7A | #E0806A | #F08A9A |
-| `--info` | help, network, sync | #8DB0D6 | #8DB4E2 | #7FC6E8 | #8EB8D2 | #8FB7F0 |
-| `--syn-keyword` | code keywords | #E0A458 | #FF6D4F | #8095FF | #A6D1A4 | #B7A4FF |
-| `--syn-string` | strings | #C2BEB4 | #C9C5BC | #B7BDCB | #C3CABF | #CBC4D6 |
-| `--syn-number` | numbers | #DAD7CF | #E6E2D9 | #E3E6EE | #DCE2D8 | #E7E2EE |
-| `--syn-comment` | comments, line numbers | #8A877F (5.0:1) | #8C8982 (5.1:1) | #7D8496 (4.9:1) | #7E887B (5.0:1) | #8A8296 (5.0:1) |
+| `--bg` | wallpaper, canvas, behind panels | #111110 | #0E0F11 | #0B0D12 | #0C0E0C | #0A0A0A |
+| `--surface` | rail, dock, status bar, scratchpad | #161615 | #15171A | #12151C | #121512 | #111111 |
+| `--surface-2` | windows, cards, raised rows | #1B1B19 | #1A1D21 | #171B24 | #171B17 | #161616 |
+| `--line` | dividers, inactive borders | #2A2A27 | #2A2E34 | #252B38 | #262C26 | #222222 |
+| `--frame` | panel and window frames | #2A2A27 | #4A4F57 | #252B38 | #2E352E | #2E2E2E |
+| `--fg` | primary text and icons | #DAD7CF (12.6:1) | #E6E2D9 (13.9:1) | #E3E6EE (14.6:1) | #DCE2D8 (13.9:1) | #EDEDED (16.1:1) |
+| `--fg-muted` | labels, metadata, secondary text | #96938B (5.9:1) | #9C998F (6.3:1) | #9098A9 (6.3:1) | #8F998C (6.2:1) | #A1A1A1 (7.3:1) |
+| `--accent` | focus, active, live data | #E0A458 | #FF5B3A | #7088FF | #A6D1A4 | #FFFFFF |
+| `--on-accent` | text and icons on accent | #161615 (8.3:1) | #0E0F11 (6.2:1) | #0B0D12 (6.2:1) | #0C0E0C (11.3:1) | #0A0A0A (19.8:1) |
+| `--ok` | success, connected, charging | #9DBF86 | #8FC48C | #8CCB9E | #C2D98A | #4FD1B5 |
+| `--warn` | warning, low space | #E6C25A | #E7C35E | #E7C46A | #E3C266 | #F2C14E |
+| `--err` | error, delete, critical | #E07A62 | #F2667A | #F07A7A | #E0806A | #FF6B5B |
+| `--info` | help, network, sync | #8DB0D6 | #8DB4E2 | #7FC6E8 | #8EB8D2 | #5B9DFF |
+| `--syn-keyword` | code keywords | #E0A458 | #FF6D4F | #8095FF | #A6D1A4 | #FFFFFF |
+| `--syn-string` | strings | #C2BEB4 | #C9C5BC | #B7BDCB | #C3CABF | #A1A1A1 |
+| `--syn-number` | numbers | #DAD7CF | #E6E2D9 | #E3E6EE | #DCE2D8 | #EDEDED |
+| `--syn-comment` | comments, line numbers | #8A877F (5.0:1) | #8C8982 (5.1:1) | #7D8496 (4.9:1) | #7E887B (5.0:1) | #808080 (4.8:1) |
 
 Note: `--accent` of each theme is also what the desktop pages use for the focus ring (`niri focus-ring active-color`), e.g. Ash `"#E0A458"`, Ink `"#FF5B3A"`, Midnight `"#7088FF"` (sys-05, desk-05..09).
 
@@ -42,7 +44,7 @@ Source: `sys-01-color-5-themes.html` (column headers), `sys-02-typography.html` 
 | Ink | IBM Plex Sans | IBM Plex Mono |
 | Midnight | Inter Tight | Geist Mono |
 | Moss | Geist | Geist Mono |
-| Dusk | Manrope | JetBrains Mono |
+| Lumen | Geist | Geist Mono |
 
 Typography page notes (sys-02):
 - Caps only for labels, and only in mono.
@@ -94,9 +96,9 @@ Source: `pages/sys-03-shape-and-layout.html`, section "Radii". "Radius comes fro
 | Ink | 0 | 0 | 0 |
 | Midnight | 8 | 6 | 4 |
 | Moss | 4 | 3 | 2 |
-| Dusk | 12 | 8 | 6 |
+| Lumen | 0 | 0 | 0 |
 
-Cross-check against desktop pages: desk-07 Midnight rail `border-radius: 8px`, windows `6px`; desk-08 Moss rail `4px`, windows `3px`; desk-09 Dusk rail/panels `12px`, windows `8px`.
+Cross-check against desktop pages: desk-07 Midnight rail `border-radius: 8px`, windows `6px`; desk-08 Moss rail `4px`, windows `3px`; desk-10 Lumen: square everywhere, like Ash.
 
 ## 6. Theme structure table
 
@@ -108,11 +110,11 @@ Source: `pages/sys-03-shape-and-layout.html`, section "Theme structure". The "Ra
 | Ink | floating | thumb . 92px | split . 52px | tabs | 0px | 10px | canvas |
 | Midnight | floating | pill . 60px | pill . 54px | stack | 8px | 10px | niri |
 | Moss | floating | num . 64px | split . 52px | tabs | 4px | 8px | canvas |
-| Dusk | floating | thumb . 92px | pill . 54px | stack | 12px | 12px | niri |
+| Lumen | attached | num . 64px | bar . 52px | stack | 0px | 0px | niri |
 
 Screen grid (same page, Ash, 1920x1080, labelled "1:4"): rail 64 | scratch 340 | main (strip / canvas) | status 560 | dock 46 (raised to 52 in the build: room for the window indicator under the 40 px app tiles).
 Measured in `desk-05` (Ash): rail `left 0, top 0, 64 x 1034`; main area `left 64, 1516 x 1034`; scratchpad `left 1580, 340 x 1034`; bottom bar `top 1034, 1920 x 46`.
-Measured in floating themes (rail box / bar): Ink `left 10 top 10, 92 x 998` (desk-06); Midnight `left 10 top 10, 60 x 996` (desk-07); Moss `left 8 top 8, 64 x 1004` (desk-08); Dusk `left 12 top 12, 92 x 990` (desk-09).
+Measured in floating themes (rail box / bar): Ink `left 10 top 10, 92 x 998` (desk-06); Midnight `left 10 top 10, 60 x 996` (desk-07); Moss `left 8 top 8, 64 x 1004` (desk-08). Lumen (desk-10) measures as Ash: rail `left 0, top 0, 64 x 1034`, main `left 64, 1516 x 1034`, scratchpad `left 1580, 340 x 1034`, bottom bar `top 1034, 1920 x 46` (52 in the build).
 
 Layers (same page):
 
@@ -233,31 +235,31 @@ Counts printed: 5 themes, 17 colour tokens, 4 durations. System summary: "A syst
 
 Source: `pages/det-14-terminal-and-lazyvim-themes-interactive.html` (script `D`). Stored in tokens.json as `themes.<t>.code`. The rest of the board palette is already a semantic token: `c_bg` = `--bg`, `c_bg1` = `--surface`, `c_bg2` = `--surface-2`, `c_mute` = `--fg-muted`, `c_comment` = `--syn-comment`, `c_red` = `--err`, `c_green` = `--ok`, `c_yellow` = `--warn` (`c_blue` equals `--info` in every theme except Midnight, where `--info` is the board's cyan). `ansi` is `a0..a15`, shared by kitty `color0..15`, Neovim `terminal_color_0..15` and starship.
 
-| token | role | Ash | Ink | Midnight | Moss | Dusk |
+| token | role | Ash | Ink | Midnight | Moss | Lumen |
 |---|---|---|---|---|---|---|
-| `fg-2` | second text step: object keys, parameters | #C2BEB4 | #C9C5BC | #B7BDCB | #C3CABF | #CBC4D6 |
-| `blue` | types, diagnostics (info), ANSI 4 | #8DB0D6 | #8DB4E2 | #8DA0FF | #8EB8D2 | #8FB7F0 |
-| `magenta` | numbers, constants, booleans, ANSI 5 | #C99BC4 | #C9A0DC | #C49BF0 | #C9A3C6 | #D4A4E8 |
-| `cyan` | hints, ANSI 6 | #86C1B9 | #7FC9C4 | #7FC6E8 | #8FCCB8 | #8BD0D8 |
-| `string` | strings | #9DBF86 | #8FC48C | #8CCB9E | #D9C08A | #92CDA6 |
-| `type` | types | #8DB0D6 | #8DB4E2 | #8CCBC0 | #8EB8D2 | #8FB7F0 |
-| `selection` | kitty / Visual selection tint | #463927 | #4C2B26 | #2B3354 | #364336 | #3E3753 |
-| `search` | search match tint | #594429 | #622A1F | #2E3865 | #425241 | #4A4266 |
-| `ansi 0` | ANSI 0 | #2A2A27 | #2A2E34 | #252B38 | #262C26 | #2C2734 |
-| `ansi 1` | ANSI 1 | #E07A62 | #F2667A | #F07A7A | #E0806A | #F08A9A |
-| `ansi 2` | ANSI 2 | #9DBF86 | #8FC48C | #8CCB9E | #C2D98A | #92CDA6 |
-| `ansi 3` | ANSI 3 | #E6C25A | #E7C35E | #E7C46A | #E3C266 | #E9C878 |
-| `ansi 4` | ANSI 4 | #8DB0D6 | #8DB4E2 | #8DA0FF | #8EB8D2 | #8FB7F0 |
-| `ansi 5` | ANSI 5 | #C99BC4 | #C9A0DC | #C49BF0 | #C9A3C6 | #D4A4E8 |
-| `ansi 6` | ANSI 6 | #86C1B9 | #7FC9C4 | #7FC6E8 | #8FCCB8 | #8BD0D8 |
-| `ansi 7` | ANSI 7 | #C2BEB4 | #C9C5BC | #B7BDCB | #C3CABF | #CBC4D6 |
-| `ansi 8` | ANSI 8 | #8A877F | #8C8982 | #7D8496 | #7E887B | #8A8296 |
-| `ansi 9` | ANSI 9 | #E6927E | #F48292 | #F39292 | #E69785 | #F39FAC |
-| `ansi 10` | ANSI 10 | #AFCB9C | #A3CFA1 | #A1D4AF | #CDE09F | #A6D6B6 |
-| `ansi 11` | ANSI 11 | #EACD78 | #EBCE7B | #EBCF85 | #E8CD82 | #EDD290 |
-| `ansi 12` | ANSI 12 | #A2BEDD | #A2C2E7 | #A2B1FF | #A2C5DA | #A3C4F3 |
-| `ansi 13` | ANSI 13 | #D3ADCF | #D3B1E2 | #CFADF3 | #D3B4D0 | #DCB4EC |
-| `ansi 14` | ANSI 14 | #9CCCC6 | #96D3CF | #96D0EC | #A3D5C5 | #A0D8DF |
-| `ansi 15` | ANSI 15 | #E7E5E0 | #EFECE6 | #EDEFF4 | #E8ECE6 | #EFECF4 |
+| `fg-2` | second text step: object keys, parameters | #C2BEB4 | #C9C5BC | #B7BDCB | #C3CABF | #C2C2C2 |
+| `blue` | types, diagnostics (info), ANSI 4 | #8DB0D6 | #8DB4E2 | #8DA0FF | #8EB8D2 | #5B9DFF |
+| `magenta` | numbers, constants, booleans, ANSI 5 | #C99BC4 | #C9A0DC | #C49BF0 | #C9A3C6 | #9B87F5 |
+| `cyan` | hints, ANSI 6 | #86C1B9 | #7FC9C4 | #7FC6E8 | #8FCCB8 | #67D3E0 |
+| `string` | strings | #9DBF86 | #8FC48C | #8CCB9E | #D9C08A | #A1A1A1 |
+| `type` | types | #8DB0D6 | #8DB4E2 | #8CCBC0 | #8EB8D2 | #5B9DFF |
+| `selection` | kitty / Visual selection tint | #463927 | #4C2B26 | #2B3354 | #364336 | #333333 |
+| `search` | search match tint | #594429 | #622A1F | #2E3865 | #425241 | #474747 |
+| `ansi 0` | ANSI 0 | #2A2A27 | #2A2E34 | #252B38 | #262C26 | #222222 |
+| `ansi 1` | ANSI 1 | #E07A62 | #F2667A | #F07A7A | #E0806A | #FF6B5B |
+| `ansi 2` | ANSI 2 | #9DBF86 | #8FC48C | #8CCB9E | #C2D98A | #4FD1B5 |
+| `ansi 3` | ANSI 3 | #E6C25A | #E7C35E | #E7C46A | #E3C266 | #F2C14E |
+| `ansi 4` | ANSI 4 | #8DB0D6 | #8DB4E2 | #8DA0FF | #8EB8D2 | #5B9DFF |
+| `ansi 5` | ANSI 5 | #C99BC4 | #C9A0DC | #C49BF0 | #C9A3C6 | #9B87F5 |
+| `ansi 6` | ANSI 6 | #86C1B9 | #7FC9C4 | #7FC6E8 | #8FCCB8 | #67D3E0 |
+| `ansi 7` | ANSI 7 | #C2BEB4 | #C9C5BC | #B7BDCB | #C3CABF | #C2C2C2 |
+| `ansi 8` | ANSI 8 | #8A877F | #8C8982 | #7D8496 | #7E887B | #808080 |
+| `ansi 9` | ANSI 9 | #E6927E | #F48292 | #F39292 | #E69785 | #FF8A7D |
+| `ansi 10` | ANSI 10 | #AFCB9C | #A3CFA1 | #A1D4AF | #CDE09F | #74DDC6 |
+| `ansi 11` | ANSI 11 | #EACD78 | #EBCE7B | #EBCF85 | #E8CD82 | #F5CF72 |
+| `ansi 12` | ANSI 12 | #A2BEDD | #A2C2E7 | #A2B1FF | #A2C5DA | #7DB2FF |
+| `ansi 13` | ANSI 13 | #D3ADCF | #D3B1E2 | #CFADF3 | #D3B4D0 | #B2A2F8 |
+| `ansi 14` | ANSI 14 | #9CCCC6 | #96D3CF | #96D0EC | #A3D5C5 | #89DDE8 |
+| `ansi 15` | ANSI 15 | #E7E5E0 | #EFECE6 | #EDEFF4 | #E8ECE6 | #F5F5F5 |
 
 ANSI 0..8 are `--line`, red, green, yellow, blue, magenta, cyan, `fg-2`, `--syn-comment`; the bright colours 9..15 are listed as drawn.

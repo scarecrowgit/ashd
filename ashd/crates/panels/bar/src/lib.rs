@@ -143,7 +143,7 @@ pub(crate) fn hover_layer(t: &Theme) -> ashd_ui::HoverWash {
 }
 
 /// Mono label text (labels, values) at `size`: caps, or as written in themes without
-/// label caps (Midnight, Dusk).
+/// label caps (Midnight).
 pub(crate) fn caps(text: impl Into<SharedString>, size: f32, color: Hsla, t: &Theme) -> Div {
     let text: SharedString = text.into();
     div()

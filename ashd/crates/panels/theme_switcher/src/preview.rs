@@ -285,27 +285,30 @@ mod tests {
 
     #[test]
     fn attached_has_no_gaps_floating_has() {
-        let ash = geo(ThemeName::Ash);
-        assert!(!ash.floating);
-        assert_eq!((ash.inset, ash.gap), (0.0, 0.0));
-        for name in [ThemeName::Ink, ThemeName::Midnight, ThemeName::Moss, ThemeName::Dusk] {
+        for name in [ThemeName::Ash, ThemeName::Lumen] {
+            let g = geo(name);
+            assert!(!g.floating, "{name}");
+            assert_eq!((g.inset, g.gap), (0.0, 0.0), "{name}");
+        }
+        for name in [ThemeName::Ink, ThemeName::Midnight, ThemeName::Moss] {
             let g = geo(name);
             assert!(g.floating && g.inset > 0.0 && g.gap > 0.0, "{name}");
         }
-        // gap order follows the tokens: Dusk 12 > Ink 10 = Midnight 10 > Moss 8
-        assert!(geo(ThemeName::Dusk).gap > geo(ThemeName::Ink).gap);
+        // gap order follows the tokens: Ink 10 = Midnight 10 > Moss 8
+        assert_eq!(geo(ThemeName::Ink).gap, geo(ThemeName::Midnight).gap);
         assert!(geo(ThemeName::Ink).gap > geo(ThemeName::Moss).gap);
     }
 
     #[test]
     fn rail_and_bar_follow_the_shape() {
-        // thumb rails (Ink, Dusk) are wider than num (Ash, Moss) and pill (Midnight)
+        // thumb rails (Ink) are wider than num (Ash, Moss, Lumen) and pill (Midnight)
         assert!(geo(ThemeName::Ink).rail_w > geo(ThemeName::Ash).rail_w);
-        assert_eq!(geo(ThemeName::Ink).rail_w, geo(ThemeName::Dusk).rail_w);
+        assert_eq!(geo(ThemeName::Lumen).rail_w, geo(ThemeName::Ash).rail_w);
         assert!(geo(ThemeName::Midnight).rail_w < geo(ThemeName::Ash).rail_w);
-        // split / pill docks are at least as tall as the bar dock (Ash 52 = Moss 52 < Dusk 54)
+        // split / pill docks are at least as tall as the bar dock (Ash 52 = Lumen 52 = Moss 52 < Midnight 54)
         assert!(geo(ThemeName::Moss).bar_h >= geo(ThemeName::Ash).bar_h);
-        assert!(geo(ThemeName::Dusk).bar_h > geo(ThemeName::Moss).bar_h);
+        assert_eq!(geo(ThemeName::Lumen).bar_h, geo(ThemeName::Ash).bar_h);
+        assert!(geo(ThemeName::Midnight).bar_h > geo(ThemeName::Moss).bar_h);
     }
 
     #[test]

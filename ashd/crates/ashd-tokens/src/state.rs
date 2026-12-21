@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(before(Target::Kitty), kitty_ash, "kitty keeps Ash");
         assert_eq!(before(Target::Nvim), nvim_ash, "nvim keeps Ash");
         // Nothing selected: nothing written.
-        assert!(apply_selected_to_in(ThemeName::Dusk, out.path(), etc.path(), &[]).unwrap().is_empty());
+        assert!(apply_selected_to_in(ThemeName::Lumen, out.path(), etc.path(), &[]).unwrap().is_empty());
         assert_eq!(before(Target::Kitty), kitty_ash);
         // A missing directory is created for the first write.
         let fresh = out.path().join("nested").join("generated");
@@ -246,8 +246,8 @@ mod tests {
         assert_eq!(resolve_theme(&state, &system), ThemeName::Ash, "nothing stored");
         fs::write(&system, "midnight\n").unwrap();
         assert_eq!(resolve_theme(&state, &system), ThemeName::Midnight, "system file");
-        fs::write(&state, " Dusk \n").unwrap();
-        assert_eq!(resolve_theme(&state, &system), ThemeName::Dusk, "state wins");
+        fs::write(&state, " Lumen \n").unwrap();
+        assert_eq!(resolve_theme(&state, &system), ThemeName::Lumen, "state wins");
         fs::write(&state, "garbage").unwrap();
         assert_eq!(resolve_theme(&state, &system), ThemeName::Midnight, "invalid state skipped");
         fs::write(&system, "garbage").unwrap();
@@ -258,13 +258,13 @@ mod tests {
     fn apply_to_writes_starship_config_with_and_without_base() {
         let (out, etc) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         // no base file
-        apply_to_in(ThemeName::Dusk, out.path(), etc.path()).unwrap();
+        apply_to_in(ThemeName::Lumen, out.path(), etc.path()).unwrap();
         let minimal = fs::read_to_string(out.path().join("starship.toml")).unwrap();
-        assert!(minimal.starts_with("palette = \"ashd\"\n") && minimal.contains("accent = \"#B7A4FF\""));
+        assert!(minimal.starts_with("palette = \"ashd\"\n") && minimal.contains("accent = \"#FFFFFF\""));
         assert!(out.path().join("starship-palette.toml").exists());
         // with the NixOS base
         fs::write(etc.path().join("starship-base.toml"), "format = \"$directory\"\n[directory]\nstyle = \"fg:accent\"\n").unwrap();
-        let written = apply_to_in(ThemeName::Dusk, out.path(), etc.path()).unwrap();
+        let written = apply_to_in(ThemeName::Lumen, out.path(), etc.path()).unwrap();
         assert!(written.iter().any(|p| p.ends_with("starship.toml")));
         let full = fs::read_to_string(out.path().join("starship.toml")).unwrap();
         assert!(full.contains("style = \"fg:accent\"") && full.contains("[palettes.ashd]"));

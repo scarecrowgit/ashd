@@ -91,9 +91,9 @@ fn main() -> anyhow::Result<()> {
     typed(&mut small, "hunter2", t0);
     shots.push(("greeter-1366x768", small, (1366.0, 768.0), 1.0, ms(100)));
     shots.push(("greeter-hidpi-1.5", greeter(ThemeName::Ash, &["niri"], Some("alice")), (1280.0, 720.0), 1.5, ms(10)));
-    let mut dusk = greeter(ThemeName::Dusk, &["niri"], Some("alice"));
-    typed(&mut dusk, "hunter2", t0);
-    shots.push(("greeter-dusk", dusk, full, 1.0, ms(100)));
+    let mut lumen = greeter(ThemeName::Lumen, &["niri"], Some("alice"));
+    typed(&mut lumen, "hunter2", t0);
+    shots.push(("greeter-lumen", lumen, full, 1.0, ms(100)));
 
     for (name, mut ui, size, scale, at) in shots {
         // draw once to learn the hit rects like a live run would

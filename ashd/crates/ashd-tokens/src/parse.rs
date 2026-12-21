@@ -50,6 +50,9 @@ struct RawTheme {
     font: RawFont,
     radius: BTreeMap<String, String>,
     shape: RawShape,
+    /// Lumen's five spectrum colours (desk-10); absent in the other themes.
+    #[serde(default)]
+    prism: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -81,7 +84,7 @@ struct RawShape {
     dock: RawDock,
     scratchpad: crate::ScratchpadVariant,
     default_mode: crate::WindowMode,
-    /// Label role in caps (Ash, Ink, Moss) or as written (Midnight, Dusk); default caps.
+    /// Label role in caps (Ash, Ink, Moss, Lumen) or as written (Midnight); default caps.
     #[serde(default = "label_caps_default")]
     label_caps: bool,
 }
@@ -245,8 +248,18 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
                 ansi,
             }
         };
+        let prism = match &t.prism {
+            None => None,
+            Some(v) => {
+                let v: Vec<Rgba> = v.iter().map(|c| Rgba::parse(c)).collect::<Result<_, _>>()?;
+                Some(v.try_into().map_err(|v: Vec<Rgba>| {
+                    TokenError::Value(format!("{path}.prism: expected 5 colours, found {}", v.len()))
+                })?)
+            }
+        };
         Ok(Tokens {
             name,
+            prism,
             colors: Colors {
                 bg: c("bg")?,
                 surface: c("surface")?,
@@ -291,7 +304,7 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
             theme(ThemeName::Ink)?,
             theme(ThemeName::Midnight)?,
             theme(ThemeName::Moss)?,
-            theme(ThemeName::Dusk)?,
+            theme(ThemeName::Lumen)?,
         ],
     })
 }

@@ -11,7 +11,7 @@ ties them together. No scripts: every helper is the `ashd` binary.
 | --- | --- |
 | ![Ash theme](docs/screenshots/desktop-ash.png) | ![Canvas mode](docs/screenshots/canvas.png) |
 | ![Launcher](docs/screenshots/launcher.png) | ![Quick settings](docs/screenshots/quick-settings.png) |
-| ![Scratchpad](docs/screenshots/scratch-shown.png) | ![Dusk theme](docs/screenshots/theme-dusk.png) |
+| ![Scratchpad](docs/screenshots/scratch-shown.png) | ![Notifications](docs/screenshots/notifications.png) |
 | ![Activity Monitor](docs/screenshots/activity-monitor.png) | ![File Manager](docs/screenshots/file-manager.png) |
 | ![Overview](docs/screenshots/overview.png) | ![Midnight theme](docs/screenshots/theme-midnight.png) |
 
@@ -107,7 +107,7 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
 
 ## Theme and keybinds
 
-- **Theme.** `ashd.theme` (ash, ink, midnight, moss, dusk) is the configured default and
+- **Theme.** `ashd.theme` (ash, ink, midnight, moss, lumen) is the configured default and
   lands in `/etc/ashd/theme`. `ashd theme set|cycle|pick|apply` switches at runtime and
   writes `~/.local/state/ashd/generated/` (`kitty.conf`, `starship-palette.toml`,
   `nvim.lua`, `gtk.css`, `niri.kdl`; contract in `ashd/ARCHITECTURE.md` section 8).

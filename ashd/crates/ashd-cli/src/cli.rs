@@ -179,7 +179,7 @@ pub enum Cmd {
     },
     /// Lock the session.
     Lock,
-    /// Themes (ash ink midnight moss dusk).
+    /// Themes (ash ink midnight moss lumen).
     Theme {
         #[command(subcommand)]
         cmd: ThemeCmd,

@@ -1,4 +1,4 @@
-# The ashd cursor themes (ashd-ash, ashd-ink, ashd-midnight, ashd-moss, ashd-dusk): 27 cursors
+# The ashd cursor themes (ashd-ash, ashd-ink, ashd-midnight, ashd-moss, ashd-lumen): 27 cursors
 # drawn on docs/design/pages/det-16-cursors-hover-to-try.html, as Xcursor files at 24/32/48/64 px,
 # one theme per accent. svg/ holds the shapes in the Ash colours, manifest.json the hotspots,
 # alias names, animation timing and the colours of the five themes; build.py recolours,
@@ -34,7 +34,7 @@ stdenvNoCC.mkDerivation {
   '';
 
   meta = {
-    description = "ashd Xcursor themes in five accent variants (ashd-ash, ashd-ink, ashd-midnight, ashd-moss, ashd-dusk)";
+    description = "ashd Xcursor themes in five accent variants (ashd-ash, ashd-ink, ashd-midnight, ashd-moss, ashd-lumen)";
     platforms = lib.platforms.all;
   };
 }

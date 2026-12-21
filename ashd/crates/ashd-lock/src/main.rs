@@ -44,7 +44,7 @@ use wayland_client::{Connection, globals::registry_queue_init};
 
 use crate::app::{App, AppInit, Exit};
 
-const USAGE: &str = "usage: ashd-lock [--theme ash|ink|midnight|moss|dusk]
+const USAGE: &str = "usage: ashd-lock [--theme ash|ink|midnight|moss|lumen]
 
 Locks the Wayland session (ext-session-lock-v1) until the current user's password is
 accepted by PAM (service `ashd-lock`). Killing ashd-lock does NOT unlock the session.";
@@ -83,7 +83,7 @@ fn main() -> ExitCode {
             "--theme" => match args.next().as_deref().and_then(ashd_tokens::ThemeName::from_label) {
                 Some(t) => theme = Some(t),
                 None => {
-                    eprintln!("ashd-lock: --theme needs ash|ink|midnight|moss|dusk\n{USAGE}");
+                    eprintln!("ashd-lock: --theme needs ash|ink|midnight|moss|lumen\n{USAGE}");
                     return ExitCode::from(2);
                 }
             },

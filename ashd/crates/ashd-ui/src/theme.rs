@@ -53,8 +53,10 @@ pub struct Theme {
     pub bar_h: Pixels,
     pub scratchpad: ScratchpadVariant,
     pub default_mode: WindowMode,
-    /// Label role in caps (Ash, Ink, Moss) or as written (Midnight, Dusk).
+    /// Label role in caps (Ash, Ink, Moss, Lumen) or as written (Midnight).
     pub label_caps: bool,
+    /// Spectrum colours of themes that have them (Lumen): the rail's workspace dots.
+    pub prism: Option<[Hsla; 5]>,
 }
 
 impl Global for Theme {}
@@ -116,6 +118,7 @@ impl Theme {
             scratchpad: t.shape.scratchpad,
             default_mode: t.shape.default_mode,
             label_caps: t.shape.label_caps,
+            prism: t.prism.map(|p| p.map(color)),
         }
     }
 
@@ -131,7 +134,7 @@ impl Theme {
     }
 
     /// The theme with its font families swapped for installed ones (e.g. `JetBrains Mono`
-    /// → `JetBrainsMono Nerd Font`, Manrope → Inter). Use this, not `get`, at runtime.
+    /// → `JetBrainsMono Nerd Font`, a missing sans → Inter). Use this, not `get`, at runtime.
     pub fn resolved(name: ThemeName, cx: &App) -> Self {
         let mut theme = Self::get(name);
         let installed = cx.text_system().all_font_names();
@@ -324,7 +327,7 @@ mod tests {
 
     #[test]
     fn crossfade_lerp_endpoints_and_midpoint_swap() {
-        let (a, b) = (Theme::get(ThemeName::Ash), Theme::get(ThemeName::Dusk));
+        let (a, b) = (Theme::get(ThemeName::Ash), Theme::get(ThemeName::Midnight));
         assert_eq!(a.lerp(&b, 0.0).bg, a.bg);
         assert_eq!(a.lerp(&b, 1.0).accent, b.accent);
         let before = a.lerp(&b, 0.49);

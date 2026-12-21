@@ -53,6 +53,9 @@ struct Session {
     pos: usize,
     /// The step greetd is waiting on.
     pending: bool,
+    /// Authentication failed. Like greetd, the session stays "under configuration" until
+    /// `cancel_session`: a new `create_session` is refused meanwhile.
+    failed: bool,
 }
 
 impl FakeGreetd {
@@ -108,12 +111,15 @@ impl FakeGreetd {
         match req {
             Request::CreateSession { username } => {
                 self.log.lock().unwrap().created.push(username.clone());
+                if self.session.is_some() {
+                    return Response::Error { error_type: ErrorType::Error, description: "a session is already being configured".into() };
+                }
                 let steps = self.flows.get(&username).unwrap_or(&self.default_flow).clone();
-                self.session = Some(Session { steps, pos: 0, pending: false });
+                self.session = Some(Session { steps, pos: 0, pending: false, failed: false });
                 self.advance()
             }
             Request::PostAuthMessageResponse { response } => {
-                let Some(s) = self.session.as_mut().filter(|s| s.pending) else {
+                let Some(s) = self.session.as_mut().filter(|s| s.pending && !s.failed) else {
                     return Response::Error { error_type: ErrorType::Error, description: "no pending auth message".into() };
                 };
                 if !self.delay.is_zero() {
@@ -122,15 +128,16 @@ impl FakeGreetd {
                 if let Some(Step::Prompt { expect: Some(e), .. }) = s.steps.get(s.pos)
                     && response.as_deref() != Some(e.as_str())
                 {
-                    // like greetd: the failed session is gone
-                    self.session = None;
+                    // like greetd: the failed session lingers until cancel_session
+                    s.failed = true;
+                    s.pending = false;
                     return Response::Error { error_type: ErrorType::AuthError, description: "pam_authenticate: AUTH_ERR".into() };
                 }
                 s.pos += 1;
                 self.advance()
             }
             Request::StartSession { cmd, env } => match &self.session {
-                Some(s) if !s.pending && s.pos >= s.steps.len() => {
+                Some(s) if !s.pending && !s.failed && s.pos >= s.steps.len() => {
                     self.log.lock().unwrap().started.push((cmd, env));
                     self.session = None;
                     Response::Success

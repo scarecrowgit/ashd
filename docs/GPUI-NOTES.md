@@ -157,7 +157,7 @@ input.focus_handle(cx).focus(window, cx);
   is embedded. `ashd_ui::Theme::resolved` maps token fonts to installed families
   (`JetBrains Mono` → `JetBrainsMono Nerd Font` …). The dev shell sets `FONTCONFIG_FILE` to
   Inter, JetBrains Mono, IBM Plex, Geist, DejaVu, Noto Color Emoji so screenshots are
-  deterministic; **Manrope (Dusk) is not in nixpkgs** and falls back to Inter. The NixOS
+  deterministic (Inter Tight is not in that set and falls back to Inter). The NixOS
   module must install the same families (`fonts.packages`). Embedding is possible if ever
   needed: `cx.text_system().add_fonts(vec![Cow::Borrowed(include_bytes!(…))])`.
 - **SVG icons**: `ashd_ui::Assets` (rust-embed of `ashd/assets/**`) registered with
@@ -289,7 +289,7 @@ Verified in the nested session (`cargo xtask motion`, `ASHD_FRAME_LOG=1`); sourc
 the modal (typing reaches its input, Escape closes it); `ashd quick-settings` twice
 opens/closes; `ashd osd volume +5` creates the passive overlay, which is destroyed again
 after 1.2 s; `ashd clipboard` → exit 1 "no panel handles `clipboard` yet"; `ashd scratch
-toggle` removes/re-adds the scratchpad; `{"theme":{"set":"dusk"}}` crossfades all surfaces;
+toggle` removes/re-adds the scratchpad; `{"theme":{"set":"lumen"}}` crossfades all surfaces;
 `ashd quit-shell` exits. Screenshots: `ashd/target-notes/shell-*.png`.
 
 ## 7. Headless nested session (how all of the above is run)

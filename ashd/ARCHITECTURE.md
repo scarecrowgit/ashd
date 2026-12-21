@@ -103,7 +103,7 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 ## 5. ashd-tokens (no GPUI)
 
 ```rust
-pub enum ThemeName { Ash, Ink, Midnight, Moss, Dusk }   // serde/FromStr/Display "ash" …; ALL, label(), title(), next(), from_label()
+pub enum ThemeName { Ash, Ink, Midnight, Moss, Lumen }   // serde/FromStr/Display "ash" …; ALL, label(), title(), next(), from_label()
 pub struct Rgba { r, g, b, a: u8 }                      // hex(), alpha(), with_alpha(), contrast() …
 pub struct Colors { bg, surface, surface_2, line, frame, fg, fg_muted, accent, on_accent, ok, warn, err, info,
                     syn_keyword, syn_string, syn_number, syn_comment: Rgba }
@@ -260,7 +260,7 @@ shell, `Request::Theme(Set)` from the CLI. `<state>` = `$ASHD_STATE_DIR`, else
 | (fm) | fm | use **`ashd fm`** as the file-manager command (it passes `--theme`) |
 
 Fonts the themes name (Inter, JetBrains Mono, IBM Plex Sans/Mono, Inter Tight, Geist, Geist
-Mono, Manrope) must be in `fonts.packages`; missing ones fall back (GPUI-NOTES §4).
+Mono) must be in `fonts.packages`; missing ones fall back (GPUI-NOTES §4).
 
 ## 9. ashd-niri (no GPUI)
 
@@ -370,7 +370,7 @@ themes (Ash) have no margins. A theme switch that changes the frame `ShapeKey` (
 rail width, bar height) recreates bar/rail/scratchpad; everything else is a re-render
 (300 ms crossfade). The bar draws per `DockVariant`: `Bar` (Ash: one bar, status block with a
 border, dock centred on `DOCK_CENTER_X`), `Split` (Ink, Moss: status pill + three pills),
-`Pill` (Midnight, Dusk: status pill + one centred pill). The status block hugs its content, at
+`Pill` (Midnight: status pill + one centred pill). The status block hugs its content, at
 most `STATUS_W` (560): shell-core puts it in a fixed `STATUS_W` wrapper, so the dock and the
 other pills never move when the set of indicators changes. In floating layouts the row ends at
 the main area's right edge while the scratchpad is shown. Every surface root also carries
@@ -455,12 +455,6 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   layer, stacked in creation order, so a passive surface created before a modal sits under
   it: toasts stand aside while the notification centre is open (they are in its list) and
   come back when it closes; network/link notices are compact 340 px toasts (`network.*`).
-  At most `MAX_CARDS` (2) ordinary cards are up; a newer one folds the oldest into the
-  **tail** row above them ("+15 more", one chip per app with its count), so nothing waits
-  for a slot and a burst (resume, unlock) is one row instead of minutes of cards. Critical
-  cards are outside the limit. The tail waits while timed cards are up, then lingers 6 s
-  (hover pauses); when it goes, or is closed, what it summed up is expired like timed-out
-  cards (still in the centre). Clicking it opens the centre.
 - **Modal** (launcher, quick settings, session, popups, dialogs): one at a time, on the
   focused display, keyboard Exclusive; opening another closes the current one (`on_close`).
   Dismissed by mouse-down outside the panel's `.occlude()`d content, Escape (`ModalDismiss`

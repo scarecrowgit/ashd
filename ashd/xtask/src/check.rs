@@ -31,7 +31,7 @@ use crate::{
 
 #[derive(Args)]
 pub struct CheckArgs {
-    /// Theme to check: ash ink midnight moss dusk, or `all` (cycles them live through
+    /// Theme to check: ash ink midnight moss lumen, or `all` (cycles them live through
     /// `ashd theme set --no-reload`).
     #[arg(long, default_value = "ash")]
     pub theme: String,
@@ -654,16 +654,16 @@ mod tests {
         assert_eq!(g(ThemeName::Ink).rail, Rect { x: 10, y: 10, w: 92, h: 998 });
         assert_eq!(g(ThemeName::Midnight).rail, Rect { x: 10, y: 10, w: 60, h: 996 });
         assert_eq!(g(ThemeName::Moss).rail, Rect { x: 8, y: 8, w: 64, h: 1004 });
-        assert_eq!(g(ThemeName::Dusk).rail, Rect { x: 12, y: 12, w: 92, h: 990 });
-        // desk-06..09: full-height floating scratchpads and the status pills.
+        // desk-10 Lumen: the Ash frame.
+        let lumen = g(ThemeName::Lumen);
+        assert_eq!((lumen.rail, lumen.bar, lumen.scratch), (ash.rail, ash.bar, ash.scratch));
+        // desk-06..08: full-height floating scratchpads and the status pills.
         assert_eq!(g(ThemeName::Ink).scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
         assert_eq!(g(ThemeName::Midnight).scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
         assert_eq!(g(ThemeName::Moss).scratch, Rect { x: 1572, y: 8, w: 340, h: 1064 });
-        assert_eq!(g(ThemeName::Dusk).scratch, Rect { x: 1568, y: 12, w: 340, h: 1056 });
         assert_eq!(g(ThemeName::Ink).status, Rect { x: 10, y: 1018, w: 560, h: 52 });
         assert_eq!(g(ThemeName::Midnight).status, Rect { x: 10, y: 1016, w: 560, h: 54 });
         assert_eq!(g(ThemeName::Moss).status, Rect { x: 8, y: 1020, w: 560, h: 52 });
-        assert_eq!(g(ThemeName::Dusk).status, Rect { x: 12, y: 1014, w: 560, h: 54 });
     }
 
     #[test]

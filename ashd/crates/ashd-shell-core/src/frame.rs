@@ -1,13 +1,13 @@
 //! Frame geometry shared by shell-core (surfaces) and the frame panels (rail, bar, dock):
 //! the per-theme shape of the bottom row and the fullscreen signal.
 //!
-//! Bottom row per `DockVariant` (desk-05..09):
-//! - `Bar` (Ash): one full-width bar `bar_h` high, status block 560 with a right border,
+//! Bottom row per `DockVariant` (desk-05..08, desk-10):
+//! - `Bar` (Ash, Lumen): one full-width bar `bar_h` high, status block 560 with a right border,
 //!   dock centred on `DOCK_CENTER_X`, workspace label + mode switch + session right.
 //! - `Split` (Ink, Moss): a 560 status pill, then — between the status pill and the right
 //!   edge of the main area — three pills spread with `space-between`: launcher + workspace
 //!   label, dock apps, mode switch + session.
-//! - `Pill` (Midnight, Dusk): the 560 status pill, then one pill (radius = 2 × panel
+//! - `Pill` (Midnight): the 560 status pill, then one pill (radius = 2 × panel
 //!   radius) centred in the rest of the row: launcher │ apps │ mode switch │ session.
 //!
 //! Floating layouts inset everything by the theme gap; the main area (windows) is the
@@ -37,12 +37,12 @@ pub fn frame_box(t: &Theme) -> Div {
     div().bg(t.surface).border_1().border_color(t.frame).rounded(t.radius_panel)
 }
 
-/// Corner radius of the `Pill` dock (desk-07 `16px` = 2 × 8, desk-09 `24px` = 2 × 12).
+/// Corner radius of the `Pill` dock (desk-07 `16px` = 2 × 8).
 pub fn dock_pill_radius(t: &Theme) -> Pixels {
     t.radius_panel * 2.
 }
 
-/// Dock app button (desk-05 `34`, raised to 40 in the 52 bar so the indicator clears the glyph; desk-06..09 `38`).
+/// Dock app button (desk-05 `34`, raised to 40 in the 52 bar so the indicator clears the glyph; desk-06..08 `38`).
 pub fn dock_app_size(t: &Theme) -> f32 {
     match t.dock {
         DockVariant::Bar => 40.0,
@@ -52,7 +52,7 @@ pub fn dock_app_size(t: &Theme) -> f32 {
 
 /// Inner radius of a control nested in a bordered control (segment in the mode switch,
 /// column in a rail thumbnail): the control radius minus the 1px border (desk-07 `3px`
-/// in `4px`, desk-09 `5px` in `6px`).
+/// in `4px`).
 pub fn nested_radius(t: &Theme) -> Pixels {
     (t.radius_control - px(1.)).max(px(0.))
 }
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn label_caps_per_theme() {
         use ashd_tokens::ThemeName::*;
-        for (name, caps) in [(Ash, true), (Ink, true), (Midnight, false), (Moss, true), (Dusk, false)] {
+        for (name, caps) in [(Ash, true), (Ink, true), (Midnight, false), (Moss, true), (Lumen, true)] {
             let t = Theme::get(name);
             assert_eq!(t.label_caps, caps, "{name}");
             assert_eq!(t.label_text("scroll · 2 cols").as_ref(), if caps { "SCROLL · 2 COLS" } else { "scroll · 2 cols" });
@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(bar_row_right_pad(&ink, true), px(350.));
         assert_eq!(bar_row_right_pad(&ink, false), px(0.));
         assert_eq!(bar_row_right_pad(&Theme::get(ashd_tokens::ThemeName::Ash), true), px(0.));
-        assert_eq!(dock_pill_radius(&Theme::get(ashd_tokens::ThemeName::Dusk)), px(24.));
+        assert_eq!(dock_pill_radius(&Theme::get(ashd_tokens::ThemeName::Midnight)), px(16.));
         assert_eq!(nested_radius(&Theme::get(ashd_tokens::ThemeName::Midnight)), px(3.));
     }
 }

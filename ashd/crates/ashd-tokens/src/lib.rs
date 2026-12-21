@@ -51,11 +51,11 @@ pub enum ThemeName {
     Ink,
     Midnight,
     Moss,
-    Dusk,
+    Lumen,
 }
 
 impl ThemeName {
-    pub const ALL: [ThemeName; 5] = [Self::Ash, Self::Ink, Self::Midnight, Self::Moss, Self::Dusk];
+    pub const ALL: [ThemeName; 5] = [Self::Ash, Self::Ink, Self::Midnight, Self::Moss, Self::Lumen];
 
     /// Lowercase name as used in tokens.json, file names and the CLI (`ash`).
     pub fn label(self) -> &'static str {
@@ -64,7 +64,7 @@ impl ThemeName {
             Self::Ink => "ink",
             Self::Midnight => "midnight",
             Self::Moss => "moss",
-            Self::Dusk => "dusk",
+            Self::Lumen => "lumen",
         }
     }
 
@@ -75,7 +75,7 @@ impl ThemeName {
             Self::Ink => "Ink",
             Self::Midnight => "Midnight",
             Self::Moss => "Moss",
-            Self::Dusk => "Dusk",
+            Self::Lumen => "Lumen",
         }
     }
 
@@ -99,7 +99,7 @@ impl FromStr for ThemeName {
     type Err = TokenError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::from_label(s).ok_or_else(|| {
-            TokenError::Value(format!("unknown theme `{s}` (expected ash|ink|midnight|moss|dusk)"))
+            TokenError::Value(format!("unknown theme `{s}` (expected ash|ink|midnight|moss|lumen)"))
         })
     }
 }
@@ -199,8 +199,8 @@ pub struct Radii {
     pub control: f32,
 }
 
-/// `attached`: panels touch the screen edges (Ash). `floating`: panels are inset by
-/// `gap` and rounded (Ink, Midnight, Moss, Dusk).
+/// `attached`: panels touch the screen edges (Ash, Lumen). `floating`: panels are inset by
+/// `gap` and rounded (Ink, Midnight, Moss).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LayoutVariant {
@@ -208,7 +208,7 @@ pub enum LayoutVariant {
     Floating,
 }
 
-/// Rail look: numbers (Ash, Moss), thumbnails (Ink, Dusk), pills (Midnight).
+/// Rail look: numbers (Ash, Moss, Lumen), thumbnails (Ink), pills (Midnight).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RailVariant {
@@ -217,8 +217,8 @@ pub enum RailVariant {
     Pill,
 }
 
-/// Bottom row look: one full-width bar (Ash), split status/dock (Ink, Moss), pills
-/// (Midnight, Dusk).
+/// Bottom row look: one full-width bar (Ash, Lumen), split status/dock (Ink, Moss), pills
+/// (Midnight).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DockVariant {
@@ -255,8 +255,8 @@ pub struct Shape {
     pub dock_height: f32,
     pub scratchpad: ScratchpadVariant,
     pub default_mode: WindowMode,
-    /// Label role (mono 10.5) in caps — Ash, Ink, Moss — or lower case as written with
-    /// +0.01em tracking — Midnight, Dusk (desk-07/09: no `text-transform`).
+    /// Label role (mono 10.5) in caps — Ash, Ink, Moss, Lumen — or lower case as written with
+    /// +0.01em tracking — Midnight (desk-07: no `text-transform`).
     pub label_caps: bool,
 }
 
@@ -269,6 +269,9 @@ pub struct Tokens {
     pub fonts: Fonts,
     pub radius: Radii,
     pub shape: Shape,
+    /// Spectrum colours (violet, blue, teal, amber, red) of themes that have them (Lumen,
+    /// desk-10): workspace dots on the rail, the gradient of the niri focus ring.
+    pub prism: Option<[Rgba; 5]>,
 }
 
 // ── shared tokens ─────────────────────────────────────────────────────────────
@@ -458,7 +461,8 @@ mod tests {
     }
 
     /// The tokens are the board's palettes: every `c_*` and `a0..a15` of the script `D` in
-    /// docs/design/pages/det-14 (skipped when the docs are not next to the crate).
+    /// docs/design/pages/det-14 (skipped when the docs are not next to the crate). Lumen came
+    /// later (desk-10) and is not on that board: its palette is tokens.json alone.
     #[test]
     fn colours_match_the_det_14_board() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -469,7 +473,7 @@ mod tests {
         };
         let body = html.split("const D = ").nth(1).expect("script D");
         let board: serde_json::Value = serde_json::Deserializer::from_str(body).into_iter().next().unwrap().unwrap();
-        for name in ThemeName::ALL {
+        for name in ThemeName::ALL.into_iter().filter(|n| *n != ThemeName::Lumen) {
             let (t, d) = (tokens(name), &board[name.label()]);
             let (c, k) = (&t.colors, &t.code);
             let want = |key: &str| Rgba::parse(d[key].as_str().unwrap_or_else(|| panic!("{name} {key}"))).unwrap();
@@ -500,7 +504,16 @@ mod tests {
         assert_eq!(ash.shape.layout, LayoutVariant::Attached);
         assert_eq!(ash.shape.rail_width, metrics::RAIL_W);
         assert_eq!(ash.shape.dock_height, metrics::BAR_H);
-        assert_eq!(tokens(ThemeName::Dusk).radius.panel, 12.0);
+        assert_eq!(tokens(ThemeName::Midnight).radius.panel, 8.0);
+        let lumen = tokens(ThemeName::Lumen);
+        assert_eq!((lumen.colors.accent.hex(), lumen.colors.bg.hex()), ("#FFFFFF".into(), "#0A0A0A".into()));
+        assert_eq!(lumen.shape.layout, LayoutVariant::Attached);
+        // desk-10: the rail dots and the focus-ring top line, violet → red.
+        let prism = lumen.prism.expect("Lumen has a prism").map(|c| c.hex());
+        assert_eq!(prism, ["#9B87F5", "#5B9DFF", "#4FD1B5", "#F2C14E", "#FF6B5B"].map(String::from));
+        for name in ThemeName::ALL.into_iter().filter(|n| *n != ThemeName::Lumen) {
+            assert!(tokens(name).prism.is_none(), "{name}");
+        }
     }
 
     #[test]
@@ -624,7 +637,7 @@ mod tests {
             assert_eq!(n.label().parse::<ThemeName>().unwrap(), n);
             assert_eq!(serde_json::to_string(&n).unwrap(), format!("\"{}\"", n.label()));
         }
-        assert_eq!(ThemeName::Dusk.next(), ThemeName::Ash);
+        assert_eq!(ThemeName::Lumen.next(), ThemeName::Ash);
         assert!("nope".parse::<ThemeName>().is_err());
     }
 }

@@ -127,7 +127,7 @@ fn steps() -> Vec<Step> {
         step("theme-get", &["theme", "get"], Nothing, 100),
         step("theme-cycle", &["theme", "cycle", "--no-reload"], ThemeNext, 900),
         step("theme-set-moss", &["theme", "set", "moss", "--no-reload"], ThemeIs(ThemeName::Moss), 900),
-        step("theme-set-dusk", &["theme", "set", "dusk", "--no-reload"], ThemeIs(ThemeName::Dusk), 900),
+        step("theme-set-lumen", &["theme", "set", "lumen", "--no-reload"], ThemeIs(ThemeName::Lumen), 900),
         step("theme-set-ash", &["theme", "set", "ash", "--no-reload"], ThemeIs(ThemeName::Ash), 900),
         // popups and overlays added after M1
         step("calendar", &["calendar"], ModalOpen, 500),
@@ -501,7 +501,7 @@ mod tests {
         st.modal = Some("launcher".into());
         assert!(check_after(After::ModalClosed, true, ThemeName::Ash, false, &st).is_some());
         assert!(check_after(After::ThemeNext, true, ThemeName::Moss, false, &st).is_some());
-        st.theme = ThemeName::Dusk;
+        st.theme = ThemeName::Lumen;
         assert!(check_after(After::ThemeNext, true, ThemeName::Moss, false, &st).is_none());
     }
 }

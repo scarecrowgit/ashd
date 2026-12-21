@@ -5,8 +5,8 @@
 let
   cfg = config.ashd;
 
-  # Not in nixpkgs any more (manrope was removed upstream) or only inside the
-  # 1.5 GB google-fonts tree: take the variable TTFs straight from google/fonts.
+  # Only inside the 1.5 GB google-fonts tree in nixpkgs: take the variable TTFs
+  # straight from google/fonts.
   googleRev = "5174b3333331c966c38f4355d50b03ca1c1df2f9";
   googleFont = name: family: file: hash: pkgs.fetchurl {
     inherit name hash;
@@ -17,7 +17,6 @@ let
     mkdir -p $dest
     cp ${googleFont "InterTight.ttf" "intertight" "InterTight%5Bwght%5D.ttf" "sha256-uBtz3LZN88IwyrreffbFdzv4YyM/JMnuUQh1GfH4i28="} $dest/InterTight-Variable.ttf
     cp ${googleFont "InterTight-Italic.ttf" "intertight" "InterTight-Italic%5Bwght%5D.ttf" "sha256-FdPt8MPSVgZYUpuMTHOY0GxzCkaVSExoC2ycqeQ4W+I="} $dest/InterTight-Italic-Variable.ttf
-    cp ${googleFont "Manrope.ttf" "manrope" "Manrope%5Bwght%5D.ttf" "sha256-0GOb5F0K8255gXJBnXvRc8S9Tynit2y7adsdEb+LCkA="} $dest/Manrope-Variable.ttf
   '';
 in
 {
@@ -28,8 +27,8 @@ in
       pkgs.jetbrains-mono
       pkgs.nerd-fonts.jetbrains-mono
       pkgs.ibm-plex
-      pkgs.geist-font # Geist and Geist Mono
-      extraFonts # Inter Tight, Manrope
+      pkgs.geist-font # Geist and Geist Mono (Moss, Lumen)
+      extraFonts # Inter Tight
     ];
 
     fonts.fontconfig.defaultFonts = {

@@ -202,6 +202,12 @@ pub(crate) fn canvas_map(windows: &[CanvasWindow], w: f32, h: f32, lit: bool, t:
 }
 
 /// "02 · code" — index and name as in the flyout title.
+/// Prism colour of the workspace numbered `idx` (1-based): 01 violet, 02 blue, 03 teal,
+/// 04 amber, 05 red, then round again (desk-10).
+pub fn prism_color<C: Copy>(prism: &[C; 5], idx: u8) -> C {
+    prism[usize::from(idx.saturating_sub(1)) % prism.len()]
+}
+
 pub fn workspace_title(idx: u8, name: Option<&str>) -> String {
     match name {
         Some(n) if !n.is_empty() => format!("{idx:02} · {n}"),
@@ -279,10 +285,13 @@ impl Panel for RailPanel {
 
 impl RailPanel {
     /// Content of a `num` button (desk-05): number and window-count dots; the active bar is
-    /// the rail's sliding marker. `lit` (active or hovered) eases the colours (120 ms).
+    /// the rail's sliding marker. With a prism (desk-10 Lumen) the dots give way to one dot in
+    /// the workspace's prism colour and the window count. `lit` (active or hovered) eases the
+    /// colours (120 ms).
     fn num_content(ws: &RailWorkspace, lit: bool, t: &Theme) -> Vec<AnyElement> {
         let (fg, muted, accent) = (t.fg, t.fg_muted, t.accent);
         let (active, windows, idx) = (ws.active, ws.windows, ws.idx);
+        let prism = t.prism.map(|p| prism_color(&p, idx));
         let (mono, id) = (t.font_mono.clone(), ws.id);
         let fx = follow(
             gpui::ElementId::NamedInteger("rail-num-fx".into(), id),
@@ -300,19 +309,35 @@ impl RailPanel {
                     .text_color(mix(muted, fg, p))
                     .child(
                         div()
-                            .font_family(mono)
+                            .font_family(mono.clone())
                             .text_size(px(geom::NUMBER_SIZE))
                             .line_height(px(geom::NUMBER_SIZE * 1.2))
                             .font_weight(if active { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                             .child(format!("{idx:02}")),
                     )
-                    .child(
-                        div()
+                    .child(match prism {
+                        Some(c) => {
+                            let dim = if active { 1.0 } else { geom::PRISM_DOT_DIM + (1.0 - geom::PRISM_DOT_DIM) * p };
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(geom::PRISM_ROW_GAP))
+                                .child(div().size(px(geom::PRISM_DOT)).rounded_full().bg(c.opacity(dim)))
+                                .child(
+                                    div()
+                                        .font_family(mono)
+                                        .text_size(px(geom::PRISM_COUNT_SIZE))
+                                        .line_height(px(geom::PRISM_DOT))
+                                        .text_color(muted)
+                                        .child(windows.to_string()),
+                                )
+                        }
+                        None => div()
                             .flex()
                             .h(px(geom::DOT))
                             .gap(px(geom::DOT_GAP))
                             .children((0..windows.min(geom::MAX_DOTS)).map(|_| div().size(px(geom::DOT)).bg(dot))),
-                    )
+                    })
             },
         )
         .fade();
@@ -496,7 +521,13 @@ impl Render for RailPanel {
             .flatten()
             .map(|ix| {
                 let (top, h) = boxes[ix];
-                let inset = if workspaces[ix].is_fullscreen() { geom::FS_BAR_INSET } else { geom::ACTIVE_BAR_INSET };
+                let inset = if t.prism.is_some() {
+                    geom::PRISM_PLATE_INSET_Y
+                } else if workspaces[ix].is_fullscreen() {
+                    geom::FS_BAR_INSET
+                } else {
+                    geom::ACTIVE_BAR_INSET
+                };
                 (top + inset, h - 2.0 * inset)
             });
         let marker = match (marker_target, self.state.marker.as_mut(), self.state.marker_h.as_mut()) {
@@ -569,6 +600,29 @@ impl Render for RailPanel {
                 }))
         });
 
+        // The active marker: a bar on top of the buttons, or (prism) a plate under them.
+        let (bar, plate) = match (marker, t.prism.is_some()) {
+            (Some((y, h)), false) => {
+                (Some(div().absolute().left_0().top(px(y)).w(px(geom::ACTIVE_BAR_W)).h(px(h.max(0.0))).bg(t.accent)), None)
+            }
+            (Some((y, h)), true) => (
+                None,
+                Some(
+                    div()
+                        .absolute()
+                        .left(px(geom::PRISM_PLATE_INSET_X))
+                        .right(px(geom::PRISM_PLATE_INSET_X))
+                        .top(px(y))
+                        .h(px(h.max(0.0)))
+                        .bg(t.surface_2)
+                        .border_1()
+                        .border_color(t.line)
+                        .rounded(t.radius_control),
+                ),
+            ),
+            (None, _) => (None, None),
+        };
+
         let new_ws = div()
             .id("rail-new-workspace")
             .size(px(geom::NEW_BUTTON))
@@ -612,6 +666,7 @@ impl Render for RailPanel {
                     .text_color(t.fg)
                     .child(output.unwrap_or_else(|| "—".into())),
             )
+            .children(plate)
             .child(
                 div()
                     .absolute()
@@ -623,7 +678,7 @@ impl Render for RailPanel {
                     .gap(px(geom::BUTTON_GAP))
                     .children(buttons),
             )
-            .children(marker.map(|(y, h)| div().absolute().left_0().top(px(y)).w(px(geom::ACTIVE_BAR_W)).h(px(h.max(0.0))).bg(t.accent)))
+            .children(bar)
             .child(div().absolute().left_0().right_0().bottom(px(geom::NEW_BUTTON_BOTTOM)).flex().justify_center().child(new_ws))
     }
 }
@@ -673,6 +728,13 @@ mod tests {
             focus_timestamp: None,
             hidden_from_workspace_id: None,
         }
+    }
+
+    #[test]
+    fn prism_colours_cycle_from_the_first_workspace() {
+        let p = [1, 2, 3, 4, 5];
+        assert_eq!([1u8, 2, 5, 6, 10, 11].map(|i| prism_color(&p, i)), [1, 2, 5, 1, 5, 1]);
+        assert_eq!(prism_color(&p, 0), 1);
     }
 
     #[test]

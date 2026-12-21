@@ -90,10 +90,10 @@ fn main() -> anyhow::Result<()> {
 
     shots.push(("lock-offscreen-1366x768", ui(ThemeName::Ash), (1366.0, 768.0), 1.0, ms(10)));
     shots.push(("lock-offscreen-hidpi-1.5", ui(ThemeName::Ash), (1280.0, 720.0), 1.5, ms(10)));
-    let mut dusk = ui(ThemeName::Dusk);
-    typed(&mut dusk, 5, t0);
-    dusk.caps_lock = true;
-    shots.push(("lock-offscreen-dusk", dusk, (1920.0, 1080.0), 1.0, ms(10)));
+    let mut lumen = ui(ThemeName::Lumen);
+    typed(&mut lumen, 5, t0);
+    lumen.caps_lock = true;
+    shots.push(("lock-offscreen-lumen", lumen, (1920.0, 1080.0), 1.0, ms(10)));
 
     for (name, mut ui, size, scale, at) in shots {
         if name == "lock-offscreen-armed" {

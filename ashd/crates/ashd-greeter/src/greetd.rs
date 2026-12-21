@@ -12,7 +12,9 @@
 //!   `error` messages are shown ([`GreetdEvent::Message`]) and acknowledged here, `visible`
 //!   / `secret` ones become a [`GreetdEvent::Prompt`] and wait for [`Cmd::Answer`]; a final
 //!   `success` is [`GreetdEvent::Authenticated`], an `error` response is
-//!   [`GreetdEvent::Failed`] (greetd has cancelled the session itself by then).
+//!   [`GreetdEvent::Failed`]. greetd keeps a failed session "under configuration" until it
+//!   is cancelled (the next `create_session` would get "a session is already being
+//!   configured"), so the worker sends `cancel_session` right after any error, like agreety.
 //! - [`Cmd::Cancel`] → `cancel_session` (no event).
 //! - [`Cmd::Start`] → `start_session`: [`Event::Started`] on success, `Failed` otherwise.
 //! - an I/O error or EOF ends the thread with [`Event::Disconnected`].
@@ -106,7 +108,8 @@ impl<S: Read + Write> Worker<S> {
                     return Ok(());
                 }
                 Response::Error { error_type, description } => {
-                    self.open = false;
+                    // greetd does not drop the failed session on its own.
+                    self.cancel()?;
                     self.emit(GreetdEvent::Failed { auth: matches!(error_type, ErrorType::AuthError), text: description });
                     return Ok(());
                 }
@@ -161,7 +164,7 @@ impl<S: Read + Write> Worker<S> {
                         (self.notify)(Event::Started);
                     }
                     Response::Error { description, .. } => {
-                        self.open = false;
+                        self.cancel()?;
                         self.emit(GreetdEvent::Failed { auth: false, text: description });
                     }
                     Response::AuthMessage { .. } => {
@@ -355,12 +358,14 @@ mod tests {
         r.prompt(true, "Password: ");
         r.answer("wrong");
         assert_eq!(r.next(), Event::Greetd(GreetdEvent::Failed { auth: true, text: "pam_authenticate: AUTH_ERR".into() }));
-        // greetd cancelled the session itself: no cancel_session is sent before the retry
+        // greetd keeps the failed session until it is cancelled: the worker did that, so
+        // the retry is not refused with "a session is already being configured"
+        assert_eq!(r.log.lock().unwrap().cancels, 1);
         r.create("alice");
         r.prompt(true, "Password: ");
         r.answer("right");
         assert_eq!(r.next(), Event::Greetd(GreetdEvent::Authenticated));
-        assert_eq!(r.log.lock().unwrap().cancels, 0);
+        assert_eq!(r.log.lock().unwrap().cancels, 1);
         assert_eq!(r.log.lock().unwrap().created.len(), 2);
     }
 

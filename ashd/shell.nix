@@ -77,7 +77,7 @@ p.mkShell {
   # e.g. to keep the ~20 GB of artefacts on another disk.
   # Fonts for headless runs (the nested test session has no user fontconfig).
   FONTCONFIG_FILE = p.makeFontsConf {
-    # Theme fonts (tokens.json). Manrope (Dusk) is not in nixpkgs: it falls back to Inter.
+    # Theme fonts (tokens.json).
     fontDirectories = with p; [ inter jetbrains-mono ibm-plex geist-font dejavu_fonts noto-fonts-color-emoji ];
   };
   # GPU-less machines: export VK_ICD_FILENAMES=${p.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json

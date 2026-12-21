@@ -35,11 +35,11 @@
    "onAccent": "#0C0E0C",
    "err": "#E0806A"
   },
-  "dusk": {
-   "fill": "#F2EFF6",
-   "accent": "#B7A4FF",
-   "onAccent": "#120F18",
-   "err": "#F08A9A"
+  "lumen": {
+   "fill": "#F2F2F2",
+   "accent": "#5B9DFF",
+   "onAccent": "#0A0A0A",
+   "err": "#FF6B5B"
   }
  },
  "cursors": {

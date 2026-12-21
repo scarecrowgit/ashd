@@ -755,7 +755,7 @@ impl Render for DockPanel {
                     .when(has_apps, |d| d.child(pill().child(apps)))
                     .child(div().flex_1().mr(-t.gap))
             }
-            // Midnight / Dusk (desk-07 l.1631): launcher │ apps inside the dock pill that
+            // Midnight (desk-07 l.1631): launcher │ apps inside the dock pill that
             // shell-core draws around this view and the mode switch.
             DockVariant::Pill => div()
                 .h_full()

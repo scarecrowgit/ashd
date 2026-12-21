@@ -11,7 +11,7 @@ use ashd_gfx::{
 };
 use ashd_tokens::{Rgba, tokens};
 
-use crate::{Button, LockUi, Phase, StatusIcon, layout as L};
+use crate::{Button, Face, LockUi, Phase, StatusIcon, layout as L};
 
 pub(crate) struct Ctx<'a> {
     pub(crate) text: &'a mut Text,
@@ -105,6 +105,19 @@ fn auth(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64
     let top = dh - L::AUTH_BOTTOM - block_h;
     let x0 = L::AUTH_X;
 
+    // ── face unlock row (only once PAM ran a face module) ────────────────────
+    if let Some(line) = ui.face.text() {
+        let (glyph, text) = match ui.face {
+            Face::Scanning => (c.accent, c.fg),
+            Face::NotRecognized => (c.fg, c.fg_muted),
+            _ => (c.fg_muted, c.fg_muted),
+        };
+        let gy = top - L::FACE_ABOVE - L::FACE_GLYPH;
+        p.icon(&ui.icons().face, x0, gy, L::FACE_GLYPH, glyph);
+        let l = cx.layout(line, &cx.sans(L::FACE_TEXT_SIZE, text));
+        p.text(&l, x0 + L::FACE_GLYPH + L::FACE_GAP, gy + (L::FACE_GLYPH - l.height()) / 2.0);
+    }
+
     // ── avatar + name ─────────────────────────────────────────────────────────
     p.border(x0, top, L::AVATAR, L::AVATAR, 1.0, radius, c.accent);
     let initial: String = ui.display_name.chars().next().map(String::from).unwrap_or_default();
@@ -182,10 +195,10 @@ fn auth(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64
         p.text(&l, bx, bcy - l.height() / 2.0);
     }
 
-    // ── hint line (PAM info) ──────────────────────────────────────────────────
-    if let Some(info) = &ui.info {
+    // ── hint line (PAM info, or "Press any key to unlock") ───────────────────
+    if let Some(hint) = ui.hint() {
         let hy = by + L::BADGE_H + L::AUTH_GAP;
-        let l = cx.layout(info, &hint_style);
+        let l = cx.layout(hint, &hint_style);
         p.text(&l, x0, hy);
     }
 

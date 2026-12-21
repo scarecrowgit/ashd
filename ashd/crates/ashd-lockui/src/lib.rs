@@ -12,6 +12,13 @@
 //! then [`LockUi::unlock_ready`]) or `Failed` (shake + err border ≈1 s, error text,
 //! then back to `Idle`). From the 5th failure on, a growing delay blocks submitting.
 //!
+//! Face unlock (`ashd-lock`'s `flow.rs` drives it): [`LockUi::face`] adds the face glyph
+//! and a line above the name row ("Looking for you…" while howdy scans); the password
+//! field stays usable underneath. [`Face::Off`] (no face module in the stack) draws
+//! nothing extra. Before any authentication runs ([`LockUi::awaiting_input`], a lock
+//! from the idle timer or `ashd lock` waits for input) the hint line reads
+//! [`AWAIT_INPUT_HINT`].
+//!
 //! Owner: lock.
 
 use std::time::{Duration, Instant};
@@ -50,6 +57,35 @@ pub enum Phase {
     Failed,
     Unlocked,
 }
+
+/// Face unlock line above the name row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Face {
+    /// No face module ran (or it is not relevant any more): nothing drawn.
+    #[default]
+    Off,
+    /// The IR camera is scanning.
+    Scanning,
+    /// A scan ran and did not match.
+    NotRecognized,
+    /// The face module gave up at once (no model, lid closed, no camera).
+    Unavailable,
+}
+
+impl Face {
+    /// Line under the glyph.
+    pub fn text(self) -> Option<&'static str> {
+        match self {
+            Face::Off => None,
+            Face::Scanning => Some("Looking for you…"),
+            Face::NotRecognized => Some("Not recognized · type your password"),
+            Face::Unavailable => Some("Face unlock unavailable · type your password"),
+        }
+    }
+}
+
+/// Hint line while the lock waits for input before it starts authentication.
+pub const AWAIT_INPUT_HINT: &str = "Press any key to unlock";
 
 /// Keyboard input already translated by the xkb state of the binary.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,7 +195,12 @@ pub(crate) struct Icons {
     pub reboot: Icon,
     pub power_off: Icon,
     pub music: Icon,
+    pub face: Icon,
 }
+
+/// The design board's face-scan glyph (LT-States, "Lock — face unlock"): corner brackets
+/// and a face, 48 viewBox, stroke 1.6.
+const FACE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"><path d="M4 14V6h8M36 6h8v8M44 34v8h-8M12 42H4v-8"/><path d="M18 19v3M30 19v3M24 21v7h-2M18 33c3.5 3 8.5 3 12 0"/></svg>"##;
 
 impl Icons {
     fn load() -> Self {
@@ -179,6 +220,7 @@ impl Icons {
             reboot: icon!("reboot"),
             power_off: icon!("power"),
             music: icon!("music"),
+            face: Icon::embedded("face", FACE_SVG),
         }
     }
 }
@@ -211,6 +253,11 @@ pub struct LockUi {
     pub status: Vec<StatusItem>,
     /// What is playing (det-07 media card); `None`: no card.
     pub media: Option<Media>,
+    /// Face unlock state (set by the binary from PAM's messages).
+    pub face: Face,
+    /// No authentication runs yet: the lock waits for a key, click or tap before it
+    /// starts one (the hint line says so, [`AWAIT_INPUT_HINT`]).
+    pub awaiting_input: bool,
     password: Zeroizing<String>,
     pending_len: usize,
     selected_all: bool,
@@ -244,6 +291,8 @@ impl LockUi {
             can_suspend: false,
             status: Vec::new(),
             media: None,
+            face: Face::Off,
+            awaiting_input: false,
             password: Zeroizing::default(),
             pending_len: 0,
             selected_all: false,
@@ -393,6 +442,15 @@ impl LockUi {
         self.info = info;
     }
 
+    /// The hint line under the field: PAM's info text, else how to get in while nothing
+    /// runs yet.
+    pub fn hint(&self) -> Option<&str> {
+        if let Some(info) = &self.info {
+            return Some(info);
+        }
+        (self.awaiting_input && self.phase != Phase::Unlocked).then_some(AWAIT_INPUT_HINT)
+    }
+
     /// Footer pointer handling; `size` is the logical size of the surface it happened on.
     pub fn pointer(&mut self, ev: LockPointer, size: (f64, f64)) -> LockAction {
         self.pointer_at(ev, size, Instant::now())
@@ -437,6 +495,11 @@ impl LockUi {
                 }
             },
         }
+    }
+
+    /// The footer button under a point (logical px of a surface of `size`), as last drawn.
+    pub fn button_at(&self, size: (f64, f64), x: f64, y: f64) -> Option<Button> {
+        self.hit(size, x, y)
     }
 
     fn hit(&self, size: (f64, f64), x: f64, y: f64) -> Option<Button> {
@@ -724,6 +787,43 @@ mod tests {
         assert_eq!(ui.next_wakeup(t0), Some(t0 + CARET_HALF_PERIOD));
         assert!(ui.caret_visible(t0 + Duration::from_millis(100)));
         assert!(!ui.caret_visible(t0 + Duration::from_millis(600)));
+    }
+
+    #[test]
+    fn hint_line_says_how_to_get_in_while_nothing_runs() {
+        let mut ui = LockUi::new(ThemeName::Ash, "me".into());
+        assert_eq!(ui.hint(), None, "nothing by default (the greeter-style desktop field)");
+        ui.awaiting_input = true;
+        assert_eq!(ui.hint(), Some(AWAIT_INPUT_HINT));
+        assert_eq!(AWAIT_INPUT_HINT, "Press any key to unlock");
+        ui.set_info(Some("Password expires in 3 days".into()));
+        assert_eq!(ui.hint(), Some("Password expires in 3 days"), "PAM's own text wins");
+        ui.set_info(None);
+        ui.phase = Phase::Unlocked;
+        assert_eq!(ui.hint(), None, "not while fading out");
+        let t0 = Instant::now();
+        let mut ui = LockUi::new(ThemeName::Ash, "me".into());
+        ui.awaiting_input = true;
+        let mut scene = vello::Scene::new();
+        ui.draw(&mut scene, &mut Text::new(), (1504.0, 1003.0), 1.5, t0);
+        assert!(!ui.animating_at(t0), "a static hint draws no frames");
+    }
+
+    #[test]
+    fn face_row_only_when_a_face_module_ran() {
+        assert_eq!(Face::default(), Face::Off);
+        assert_eq!(Face::Off.text(), None, "desktop: nothing extra");
+        assert_eq!(Face::Scanning.text(), Some("Looking for you…"));
+        let t0 = Instant::now();
+        let mut text = Text::new();
+        for face in [Face::Off, Face::Scanning, Face::NotRecognized, Face::Unavailable] {
+            let mut ui = LockUi::new(ThemeName::Ash, "me".into());
+            ui.face = face;
+            let mut scene = vello::Scene::new();
+            ui.draw(&mut scene, &mut text, (1504.0, 1003.0), 1.5, t0);
+            assert!(!ui.animating_at(t0), "a static face row draws no frames");
+            assert_eq!(ui.button_at((1504.0, 1003.0), 1.0, 1.0), None);
+        }
     }
 
     #[test]

@@ -1,8 +1,10 @@
 //! Wayland side: ext-session-lock-v1 via smithay-client-toolkit, one lock surface per
 //! output (created/destroyed on hotplug), keyboard (xkbcommon through sctk) and pointer
-//! input, frame-callback-driven rendering with ashd-gfx.
+//! and touch input, frame-callback-driven rendering with ashd-gfx. Authentication: [`Flow`]
+//! decides, the PAM worker (`pam.rs`) executes ([`App::exec`]). Keys, clicks and taps reach
+//! the flow as [`Input`] (it starts PAM on the first one); pointer motion does not.
 
-use std::{ffi::c_void, ptr::NonNull, sync::mpsc};
+use std::{ffi::c_void, ptr::NonNull, time::Instant};
 
 use ashd_gfx::{
     Gfx, SurfaceTarget, Text,
@@ -19,19 +21,23 @@ use smithay_client_toolkit::{
         Capability, SeatHandler, SeatState,
         keyboard::{KeyEvent, KeyboardHandler, Keymap, Keysym, Modifiers, RawModifiers},
         pointer::{PointerEvent, PointerEventKind, PointerHandler, cursor_shape::CursorShapeManager},
+        touch::TouchHandler,
     },
     session_lock::{SessionLock, SessionLockHandler, SessionLockState, SessionLockSurface, SessionLockSurfaceConfigure},
 };
 use wayland_client::{
     Connection, Proxy, QueueHandle,
-    protocol::{wl_keyboard::WlKeyboard, wl_output::WlOutput, wl_pointer::WlPointer, wl_seat::WlSeat, wl_surface::WlSurface},
+    protocol::{
+        wl_keyboard::WlKeyboard, wl_output::WlOutput, wl_pointer::WlPointer, wl_seat::WlSeat, wl_surface::WlSurface,
+        wl_touch::WlTouch,
+    },
 };
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1};
-use zeroize::Zeroizing;
-
 use crate::{
+    flow::{Cmd, Flow, Input},
     keyboard,
     logind::{self, Logind},
+    pam::{AuthEvent, AuthOutcome, Worker},
 };
 
 /// One lock surface. Field order = drop order: the wgpu surface goes before the
@@ -78,10 +84,17 @@ pub struct App {
     locked: bool,
     keyboard: Option<WlKeyboard>,
     pointer: Option<(WlPointer, Option<WpCursorShapeDeviceV1>)>,
+    touch: Option<WlTouch>,
     mods: Modifiers,
     layouts: Vec<String>,
     layout_index: u32,
-    auth_tx: mpsc::Sender<Zeroizing<String>>,
+    auth: Worker,
+    flow: Flow,
+    /// Deadline of the armed retry timer (`Flow::next_wakeup`).
+    retry_timer: Option<Instant>,
+    /// A resume / lid opening reported before the lock was established (the locker was
+    /// started for a suspend and the machine slept before `locked`): applied on `locked`.
+    wake_pending: bool,
     pub logind: Logind,
     pub exit: Option<Exit>,
     gfx_failed: bool,
@@ -93,13 +106,23 @@ pub struct AppInit {
     pub qh: QueueHandle<App>,
     pub loop_handle: LoopHandle<'static, App>,
     pub ui: LockUi,
-    pub auth_tx: mpsc::Sender<Zeroizing<String>>,
+    /// The PAM worker (`pam::spawn_worker`).
+    pub auth_tx: Worker,
     pub logind: Logind,
 }
 
 impl App {
     pub fn new(init: AppInit) -> anyhow::Result<Self> {
-        let AppInit { conn, globals, qh, loop_handle, ui, auth_tx, logind } = init;
+        let AppInit { conn, globals, qh, loop_handle, ui, auth_tx, mut logind } = init;
+        if let Some(wake) = logind.take_wake()
+            && let Err(e) = loop_handle.insert_source(wake, |ev, _, app: &mut App| {
+                if let smithay_client_toolkit::reexports::calloop::channel::Event::Msg(()) = ev {
+                    app.wake();
+                }
+            })
+        {
+            tracing::warn!("wake events unavailable: {e}");
+        }
         let compositor = CompositorState::bind(&globals, &qh).map_err(|e| anyhow::anyhow!("wl_compositor: {e}"))?;
         let lock_state = SessionLockState::new(&globals, &qh);
         // GPU before locking; without it the lock still works, just undrawn (typing blind
@@ -133,10 +156,14 @@ impl App {
             locked: false,
             keyboard: None,
             pointer: None,
+            touch: None,
             mods: Modifiers::default(),
             layouts: Vec::new(),
             layout_index: 0,
-            auth_tx,
+            auth: auth_tx,
+            flow: Flow::new(),
+            retry_timer: None,
+            wake_pending: false,
             logind,
             exit: None,
             gfx_failed: false,
@@ -200,10 +227,8 @@ impl App {
             LockAction::None => {}
             LockAction::Redraw => self.mark_all_dirty(),
             LockAction::Authenticate(pw) => {
-                if self.auth_tx.send(pw).is_err() {
-                    tracing::error!("auth worker is gone");
-                    self.ui.auth_result(false, Some("Authentication unavailable".into()));
-                }
+                let cmds = self.flow.submit(pw);
+                self.exec(cmds);
                 self.mark_all_dirty();
             }
             LockAction::Power(a) => {
@@ -213,27 +238,114 @@ impl App {
         }
     }
 
-    pub fn on_auth(&mut self, event: crate::pam::AuthEvent) {
-        use crate::pam::{AuthEvent, AuthOutcome};
-        match event {
-            AuthEvent::Info(text) => self.ui.set_info(Some(text)),
-            AuthEvent::Done(outcome) => {
-                match outcome {
-                    AuthOutcome::Ok => {
-                        tracing::info!("authenticated");
-                        self.ui.auth_result(true, None);
+    /// Run the flow's commands on the PAM worker.
+    fn exec(&mut self, cmds: Vec<Cmd>) {
+        for cmd in cmds {
+            tracing::debug!("auth: {cmd:?}");
+            let alive = match cmd {
+                Cmd::Start(id) => {
+                    let ok = self.auth.start(id);
+                    if !ok {
+                        tracing::error!("auth worker is gone");
+                        // Counts as a transaction that ended at once: bounded retries.
+                        let outcome = AuthOutcome::Error("Authentication unavailable".into());
+                        let more = self.flow.event(AuthEvent::Done { id, outcome }, &mut self.ui, Instant::now());
+                        self.exec(more);
                     }
-                    AuthOutcome::Denied => {
-                        tracing::info!("authentication failed");
-                        self.ui.auth_result(false, None);
-                    }
-                    AuthOutcome::Error(m) => {
-                        tracing::warn!("authentication error: {m}");
-                        self.ui.auth_result(false, Some(m));
-                    }
+                    ok
+                }
+                Cmd::Answer(id, pw) => self.auth.answer(id, pw),
+                Cmd::Cancel(id) => self.auth.cancel(id),
+            };
+            if !alive {
+                tracing::error!("auth worker is gone");
+            }
+        }
+        // "Press any key to unlock" while nothing runs.
+        let awaiting = self.flow.awaiting_input();
+        if awaiting != self.ui.awaiting_input {
+            self.ui.awaiting_input = awaiting;
+            self.mark_all_dirty();
+        }
+        // Backoff restarts: wake the loop when the flow wants to retry.
+        let next = self.flow.next_wakeup();
+        if next.is_some() && next != self.retry_timer {
+            self.retry_timer = next;
+            if let Some(at) = next {
+                let timer = smithay_client_toolkit::reexports::calloop::timer::Timer::from_deadline(at);
+                let r = self.loop_handle.insert_source(timer, |_, _, app: &mut App| {
+                    app.retry_timer = None;
+                    let cmds = app.flow.tick(Instant::now());
+                    app.exec(cmds);
+                    app.mark_all_dirty();
+                    smithay_client_toolkit::reexports::calloop::timer::TimeoutAction::Drop
+                });
+                if let Err(e) = r {
+                    tracing::error!("retry timer: {e}");
                 }
             }
         }
+    }
+
+    /// The session lock is established. Nothing starts by itself (`flow.rs`): the lock
+    /// waits for input, unless the machine already resumed from the sleep it was taken for.
+    fn begin_auth(&mut self) {
+        let cmds = self.flow.begin();
+        self.exec(cmds);
+        if std::mem::take(&mut self.wake_pending) {
+            tracing::info!("resumed before the lock was established: face check");
+            self.wake();
+        } else {
+            tracing::info!("waiting for input before starting authentication");
+        }
+    }
+
+    /// Resume or lid opened.
+    fn wake(&mut self) {
+        // The footer's battery level was read before the sleep (the lock comes up on
+        // PrepareForSleep), and the periodic refresh in `main` runs on a clock that stands
+        // still while suspended: after a night on the charger it still said 25 %.
+        self.ui.status = crate::status::read();
+        self.mark_all_dirty();
+        if !self.locked {
+            self.wake_pending = true;
+        } else if self.ui.phase != ashd_lockui::Phase::Unlocked {
+            let cmds = self.flow.wake(&self.ui);
+            self.exec(cmds);
+            self.mark_all_dirty();
+        }
+    }
+
+    /// Hand user input to the flow (before the UI sees the same input).
+    fn user_input(&mut self, input: Input) {
+        if input != Input::Passive && self.ui.phase != ashd_lockui::Phase::Unlocked {
+            let cmds = self.flow.input(&self.ui, input);
+            self.exec(cmds);
+        }
+    }
+
+    /// A left click or a tap at (`x`, `y`) on surface `i`: a footer button, or a wish to
+    /// get in (starts / repeats the face check).
+    fn press(&mut self, i: usize, x: f64, y: f64) {
+        let Some((w, h)) = self.surfaces[i].size else { return };
+        let size = (f64::from(w), f64::from(h));
+        let kind = if self.ui.button_at(size, x, y).is_some() { Input::Passive } else { Input::Rescan };
+        self.user_input(kind);
+        let a = self.ui.pointer(LockPointer::Press { x, y }, size);
+        self.apply(a);
+    }
+
+    pub fn on_auth(&mut self, event: AuthEvent) {
+        match &event {
+            AuthEvent::Info { .. } | AuthEvent::Prompt { .. } => {}
+            AuthEvent::Done { outcome: AuthOutcome::Ok, .. } => tracing::info!("authenticated"),
+            AuthEvent::Done { outcome: AuthOutcome::Denied, .. } => {
+                tracing::info!("PAM: not authenticated (wrong password, no face match or cancelled prompt)");
+            }
+            AuthEvent::Done { outcome: AuthOutcome::Error(m), .. } => tracing::warn!("authentication error: {m}"),
+        }
+        let cmds = self.flow.event(event, &mut self.ui, Instant::now());
+        self.exec(cmds);
         self.mark_all_dirty();
     }
 
@@ -314,7 +426,12 @@ impl App {
     }
 
     fn key(&mut self, event: &KeyEvent) {
-        if let Some(input) = keyboard::translate(event, &self.mods) {
+        let input = keyboard::translate(event, &self.mods);
+        // Every key counts (modifiers too): the first one starts the face check. Escape on
+        // an empty field asks for another scan.
+        let kind = if input == Some(ashd_lockui::LockInput::Escape) { Input::Rescan } else { Input::Press };
+        self.user_input(kind);
+        if let Some(input) = input {
             let a = self.ui.input(input);
             self.apply(a);
         } else if matches!(event.keysym, Keysym::Caps_Lock) {
@@ -334,6 +451,7 @@ impl SessionLockHandler for App {
         tracing::info!("session locked");
         self.locked = true;
         self.logind.send(logind::Command::SetLockedHint(true));
+        self.begin_auth();
     }
 
     fn finished(&mut self, _: &Connection, _: &QueueHandle<Self>, _: SessionLock) {
@@ -462,6 +580,12 @@ impl SeatHandler for App {
                 Err(e) => tracing::error!("pointer: {e}"),
             }
         }
+        if capability == Capability::Touch && self.touch.is_none() {
+            match self.seats.get_touch(qh, &seat) {
+                Ok(t) => self.touch = Some(t),
+                Err(e) => tracing::error!("touch: {e}"),
+            }
+        }
     }
 
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat, capability: Capability) {
@@ -477,6 +601,11 @@ impl SeatHandler for App {
                 s.destroy();
             }
             p.release();
+        }
+        if capability == Capability::Touch
+            && let Some(t) = self.touch.take()
+        {
+            t.release();
         }
     }
 
@@ -544,6 +673,8 @@ impl PointerHandler for App {
             let Some((w, h)) = self.surfaces[i].size else { continue };
             let size = (f64::from(w), f64::from(h));
             let (x, y) = ev.position;
+            // Enter / motion / scrolling never start authentication (a nudged touchpad, the
+            // cursor under the new surface); buttons do.
             let input = match ev.kind {
                 PointerEventKind::Enter { serial } => {
                     if let Some((_, Some(shape))) = &self.pointer {
@@ -553,14 +684,38 @@ impl PointerHandler for App {
                 }
                 PointerEventKind::Leave { .. } => LockPointer::Leave,
                 PointerEventKind::Motion { .. } => LockPointer::Motion { x, y },
-                // BTN_LEFT
-                PointerEventKind::Press { button: 0x110, .. } => LockPointer::Press { x, y },
+                // BTN_LEFT: a footer button, or a wish to get in.
+                PointerEventKind::Press { button: 0x110, .. } => {
+                    self.press(i, x, y);
+                    continue;
+                }
+                PointerEventKind::Press { .. } => {
+                    let kind = if self.ui.button_at(size, x, y).is_some() { Input::Passive } else { Input::Press };
+                    self.user_input(kind);
+                    self.mark_all_dirty();
+                    continue;
+                }
                 _ => continue,
             };
             let a = self.ui.pointer(input, size);
             self.apply(a);
         }
     }
+}
+
+impl TouchHandler for App {
+    /// A tap is a click: footer buttons, or start / repeat the face check.
+    fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch, _: u32, _: u32, surface: WlSurface, _: i32, position: (f64, f64)) {
+        if let Some(i) = self.surface_index(&surface) {
+            self.press(i, position.0, position.1);
+        }
+    }
+
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch, _: u32, _: u32, _: i32) {}
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch, _: u32, _: i32, _: (f64, f64)) {}
+    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch, _: i32, _: f64, _: f64) {}
+    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch, _: i32, _: f64) {}
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch) {}
 }
 
 impl ProvidesRegistryState for App {

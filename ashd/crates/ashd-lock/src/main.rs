@@ -23,6 +23,7 @@
 //! 2 usage / refused to start.
 
 mod app;
+mod flow;
 mod keyboard;
 mod logind;
 mod media;

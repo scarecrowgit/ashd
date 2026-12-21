@@ -61,6 +61,12 @@ pub const BADGE_GAP: f64 = 14.0;
 pub const ERROR_SIZE: f32 = 12.5;
 /// Hint line (det-07: the fingerprint hint; here PAM info text): sans 12, fg-muted.
 pub const HINT_SIZE: f32 = 12.0;
+/// Face unlock row above the avatar (LT-States "Lock — face unlock"): glyph 40, gap 14 to
+/// the line (sans 14), 24 above the avatar row.
+pub const FACE_GLYPH: f64 = 40.0;
+pub const FACE_GAP: f64 = 14.0;
+pub const FACE_ABOVE: f64 = 24.0;
+pub const FACE_TEXT_SIZE: f32 = 14.0;
 /// Wrong-password shake: first excursion.
 pub const SHAKE_PX: f64 = 10.0;
 

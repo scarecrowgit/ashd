@@ -7,7 +7,7 @@
 use std::{path::PathBuf, time::Duration};
 
 use ashd_gfx::{Gfx, Text};
-use ashd_lockui::{Art, LockInput, LockPointer, LockUi, Media, StatusIcon, StatusItem};
+use ashd_lockui::{Art, Face, LockInput, LockPointer, LockUi, Media, StatusIcon, StatusItem};
 use ashd_tokens::ThemeName;
 
 fn ui(theme: ThemeName) -> LockUi {
@@ -64,6 +64,37 @@ fn main() -> anyhow::Result<()> {
     typed(&mut checking, 9, t0);
     checking.input_at(LockInput::Submit, t0);
     shots.push(("lock-offscreen-checking", checking, (1920.0, 1080.0), 1.0, ms(300)));
+
+    // Face unlock (LT-States "Lock — face unlock"): waiting for input (idle / manual lock),
+    // scanning after a key or a resume, typing during the scan (held password, spinner),
+    // not recognised, and unavailable (no model).
+    let mut waiting = ui(ThemeName::Ash);
+    waiting.awaiting_input = true;
+    waiting.status = vec![StatusItem { icon: StatusIcon::Battery, text: "64%".into() }];
+    shots.push(("lock-offscreen-awaiting-input", waiting, (1920.0, 1080.0), 1.0, ms(10)));
+    let mut waiting_surface = ui(ThemeName::Ash);
+    waiting_surface.awaiting_input = true;
+    shots.push(("lock-offscreen-awaiting-input-surface-1.5", waiting_surface, (1504.0, 1003.0), 1.5, ms(10)));
+    let mut face = ui(ThemeName::Ash);
+    face.face = Face::Scanning;
+    face.status = vec![StatusItem { icon: StatusIcon::Battery, text: "64%".into() }];
+    shots.push(("lock-offscreen-face-scanning", face, (1920.0, 1080.0), 1.0, ms(10)));
+    let mut held = ui(ThemeName::Ash);
+    held.face = Face::Scanning;
+    typed(&mut held, 9, t0);
+    held.input_at(LockInput::Submit, t0);
+    shots.push(("lock-offscreen-face-typed-during-scan", held, (1920.0, 1080.0), 1.0, ms(300)));
+    let mut nope = ui(ThemeName::Ash);
+    nope.face = Face::NotRecognized;
+    shots.push(("lock-offscreen-face-not-recognized", nope, (1920.0, 1080.0), 1.0, ms(10)));
+    let mut unavailable = ui(ThemeName::Ash);
+    unavailable.face = Face::Unavailable;
+    unavailable.set_info(Some("There is no face model known".into()));
+    shots.push(("lock-offscreen-face-unavailable", unavailable, (1920.0, 1080.0), 1.0, ms(10)));
+    // Surface Laptop 4: 2256×1504 at scale 1.5 → 1504×1003 logical.
+    let mut surface = ui(ThemeName::Ash);
+    surface.face = Face::Scanning;
+    shots.push(("lock-offscreen-face-surface-1.5", surface, (1504.0, 1003.0), 1.5, ms(10)));
 
     // det-07 right column: the media card, with a cover and with the music glyph.
     let cover = image::RgbaImage::from_fn(300, 300, |x, y| image::Rgba([(x * 255 / 300) as u8, 60, (y * 255 / 300) as u8, 255]));

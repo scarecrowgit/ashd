@@ -11,6 +11,7 @@
 //! This crate also hosts what the session panel shares with it: [`power`] (countdown +
 //! session buttons), [`identity`] (`user@host`, uptime strings) and [`themes`].
 
+mod battery;
 mod bluetooth;
 mod display;
 mod network;
@@ -68,6 +69,8 @@ pub struct QuickSettingsPanelState {
     pending_brightness: HashMap<String, (f32, Instant)>,
     /// Network / Wi-Fi / Bluetooth sections ([`network::ConnState`]).
     conn: network::ConnState,
+    /// The Battery view replaces the main view (LT-Desktop `vBat`).
+    battery_view: bool,
     pub countdown: Entity<PowerCountdown>,
 }
 
@@ -90,6 +93,7 @@ impl Panel for QuickSettingsPanel {
         cx.observe(&ctx.services.brightness.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.network.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.bluetooth.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.power_profiles.state, |_, _, cx| cx.notify()).detach();
         let countdown = cx.new(|cx| PowerCountdown::new(ctx.clone(), false, cx));
         cx.observe(&countdown, |_, _, cx| cx.notify()).detach();
         let state = QuickSettingsPanelState {
@@ -106,6 +110,7 @@ impl Panel for QuickSettingsPanel {
             pending_temp: None,
             pending_brightness: HashMap::new(),
             conn: network::ConnState::default(),
+            battery_view: false,
             countdown,
         };
         Self { ctx, state }
@@ -143,6 +148,21 @@ impl Panel for QuickSettingsPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.focus.focus(window, cx);
+        // nested session only (screenshots): open at the Battery view (`ASHD_QS_VIEW=battery`),
+        // with the Wi-Fi list open (`wifi`), or with it open and scrolled to the end (`wifi-end`)
+        if std::env::var_os("ASHD_NESTED").is_some_and(|v| v == "1") {
+            match std::env::var("ASHD_QS_VIEW").as_deref() {
+                Ok("battery") => self.state.battery_view = true,
+                Ok(v @ ("wifi" | "wifi-end")) => {
+                    self.set_section(Some(network::ConnSection::Wifi), cx);
+                    if v == "wifi-end" {
+                        // clamped to the end at the next layout
+                        self.state.conn.wifi_scroll.set_offset(gpui::point(px(0.), px(-100_000.)));
+                    }
+                }
+                _ => {}
+            }
+        }
         // Re-read the displays (rate-limited in the service) in case a monitor's own buttons were used.
         self.ctx.services.brightness.handle.refresh();
         self.state.identity = Identity::current();
@@ -167,6 +187,7 @@ impl Panel for QuickSettingsPanel {
         self.state.pending_brightness.clear();
         self.state.night_open = false;
         self.state.night_view = None;
+        self.state.battery_view = false;
         self.connectivity_on_close(cx);
     }
 }
@@ -238,9 +259,27 @@ fn effective(device: f32, pending: Option<(f32, Instant)>) -> f32 {
     }
 }
 
+/// What sits at the right end of a tile's content row, built with the tile's current text
+/// colour.
+pub(crate) type Trailing = Box<dyn FnOnce(gpui::Hsla) -> gpui::AnyElement>;
+
+/// The glyph of a tile that opens a section (LT-Desktop tile: a 13 px chevron at 75 %),
+/// pointing down while the section is open.
+pub(crate) fn chevron_glyph(open: bool, fg: gpui::Hsla) -> gpui::AnyElement {
+    icon(if open { Icon::ChevronDown } else { Icon::ChevronRight }, 13.).text_color(fg).opacity(0.75).into_any_element()
+}
+
+/// [`tile`]'s trailing chevron.
+pub(crate) fn chevron(open: bool) -> Option<Trailing> {
+    Some(Box::new(move |fg| chevron_glyph(open, fg)))
+}
+
 /// A tile of the 2-column grid (54 high; on = accent fill with on-accent text). Flipping
-/// `on` cross-fades fill, border and text (120 ms).
-fn tile(id: impl Into<ElementId>, ic: Icon, title: &str, sub: &str, on: bool, cx: &App) -> Stateful<Div> {
+/// `on` cross-fades fill, border and text (120 ms). `trailing` (the chevron of a tile that
+/// opens a section) is part of the tile's content row: anything appended to the tile itself
+/// is laid out *under* that full-size row, outside the tile (the stray chevron on its own
+/// line under the Wi-Fi tile).
+fn tile(id: impl Into<ElementId>, ic: Icon, title: &str, sub: &str, on: bool, trailing: Option<Trailing>, cx: &App) -> Stateful<Div> {
     let t = theme(cx).clone();
     let (s2, accent, on_accent, line, fg_off) = (t.surface_2, t.accent, t.on_accent, t.line, t.fg);
     let clear = gpui::transparent_black();
@@ -254,7 +293,8 @@ fn tile(id: impl Into<ElementId>, ic: Icon, title: &str, sub: &str, on: bool, cx
             let fg = mix(fg_off, on_accent, p);
             div()
                 .size_full()
-                .px(px(12.))
+                .pl(px(12.))
+                .pr(px(10.))
                 .flex()
                 .items_center()
                 .gap(px(10.))
@@ -274,8 +314,9 @@ fn tile(id: impl Into<ElementId>, ic: Icon, title: &str, sub: &str, on: bool, cx
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(title),
                         )
-                        .child(div().font_family(font_mono).text_size(px(10.5)).opacity(0.8).child(sub)),
+                        .child(div().truncate().font_family(font_mono).text_size(px(10.5)).opacity(0.8).child(sub)),
                 )
+                .when_some(trailing, |d, build| d.child(build(fg)))
         },
     )
     .fade();
@@ -438,9 +479,31 @@ impl Render for QuickSettingsPanel {
         let left = anchor.map(|a| f32::from(a.origin.x)).unwrap_or(margin);
         let left = left.min(output_w - metrics::QUICK_SETTINGS_W - margin).max(margin);
 
+        // ── Battery view: replaces everything below (back returns to the main view) ──
+        let battery_view = if self.state.battery_view { self.battery_view(cx) } else { None };
+        if let Some(view) = battery_view {
+            let panel = ashd_ui::overlay_panel(cx)
+                .occlude()
+                .track_focus(&self.state.focus)
+                .key_context("QuickSettings")
+                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| {
+                    if matches!(ev.keystroke.key.as_str(), "escape" | "backspace") {
+                        cx.stop_propagation();
+                        this.open_battery_view(false, cx);
+                    }
+                }))
+                .absolute()
+                .left(px(left))
+                .bottom(px(bottom))
+                .w(px(metrics::QUICK_SETTINGS_W))
+                .text_color(t.fg)
+                .child(div().p(px(14.)).child(view));
+            return div().size_full().relative().child(panel);
+        }
+
         // ── tiles ──
         let mut tiles = div().grid().grid_cols(2).gap(px(6.)).child(
-            tile("tile-dnd", Icon::Pause, "Do not disturb", if dnd { "on" } else { "off" }, dnd, cx).on_click({
+            tile("tile-dnd", Icon::Pause, "Do not disturb", if dnd { "on" } else { "off" }, dnd, None, cx).on_click({
                 let notifications = self.ctx.services.notifications.handle.clone();
                 move |_, _, _| notifications.set_dnd(!dnd)
             }),
@@ -457,7 +520,16 @@ impl Render for QuickSettingsPanel {
         }
 
         // ── audio ──
-        let mut card = div().p(px(14.)).flex().flex_col().gap(px(12.)).child(tiles);
+        let mut card = div().p(px(14.)).flex().flex_col().gap(px(12.));
+        // laptops: the battery card and the power mode first (LT-Desktop main view); a
+        // machine without a battery shows neither
+        if let Some(battery) = self.battery_card(cx) {
+            card = card.child(battery);
+            if let Some(profiles) = self.profile_block("qs-profile", cx) {
+                card = card.child(profiles);
+            }
+        }
+        card = card.child(tiles);
         if let Some(banner) = self.apply_banner(window, cx) {
             card = card.child(banner);
         }
@@ -617,6 +689,13 @@ impl Render for QuickSettingsPanel {
             div().pt(px(12.)).border_t_1().border_color(t.line).child(footer),
         );
 
+        // Never taller than the screen: the panel stops `POPUP_GAP` under the top edge and
+        // its content scrolls (the Wi-Fi list keeps the wheel while it has more of its own).
+        // The card is laid out at its natural height inside the scroll box; a flex column
+        // squeezed into less room shrinks its rows and draws them over each other instead.
+        // The modal surface covers the whole output: its viewport is the screen.
+        let output_h = f32::from(window.viewport_size().height);
+        let max_h = (output_h - bottom - margin - metrics::POPUP_GAP).max(200.0);
         let panel = ashd_ui::overlay_panel(cx)
             .occlude()
             .track_focus(&self.state.focus)
@@ -634,8 +713,11 @@ impl Render for QuickSettingsPanel {
             .left(px(left))
             .bottom(px(bottom))
             .w(px(metrics::QUICK_SETTINGS_W))
+            .max_h(px(max_h))
+            .flex()
+            .flex_col()
             .text_color(t.fg)
-            .child(card);
+            .child(div().id("qs-scroll").min_h(px(0.)).overflow_y_scroll().flex().flex_col().child(card.flex_none()));
         div().size_full().relative().child(panel)
     }
 }

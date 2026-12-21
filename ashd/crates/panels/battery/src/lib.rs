@@ -9,8 +9,10 @@
 //! N% — sleeping in 60 s", "Sleep now" and, when logind can, "Hibernate". Plugging in a
 //! charger closes it and cancels the countdown; Escape / dismissing closes it and skips
 //! the automatic sleep for this discharge (re-armed after the next charge). When the
-//! countdown ends the session suspends through logind (logged only under
-//! `ASHD_FAKE_POWER=1`). Hosts without a battery never see it.
+//! countdown ends the session goes to sleep through logind (logged only under
+//! `ASHD_FAKE_POWER=1`): it hibernates when logind can ([`auto_sleep`]; the title then
+//! says "hibernating in 60 s"), because a suspended laptop keeps drawing power and the last
+//! 5 % do not last a night; it suspends otherwise. Hosts without a battery never see it.
 
 use std::time::{Duration, Instant};
 
@@ -49,6 +51,19 @@ pub enum Tick {
     Nothing,
     /// The countdown ran out: suspend now.
     Sleep,
+}
+
+/// What the countdown does when it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoSleep {
+    Suspend,
+    Hibernate,
+}
+
+/// Hibernate when logind can: nothing is drawn from the battery then, so the session
+/// survives until a charger turns up. Suspend is the fallback.
+pub fn auto_sleep(can_hibernate: bool) -> AutoSleep {
+    if can_hibernate { AutoSleep::Hibernate } else { AutoSleep::Suspend }
 }
 
 pub fn is_critical(b: Option<&BatteryInfo>) -> bool {
@@ -152,7 +167,7 @@ impl BatteryPanel {
                 let go_on = this
                     .update(cx, |this, cx| {
                         if this.state.watch.tick(Instant::now()) == Tick::Sleep {
-                            this.suspend(cx);
+                            this.sleep(cx);
                         }
                         cx.notify();
                         let go_on = this.state.watch.visible();
@@ -166,6 +181,23 @@ impl BatteryPanel {
             }
         })
         .detach();
+    }
+
+    /// The countdown ran out.
+    fn sleep(&mut self, cx: &mut Context<Self>) {
+        if auto_sleep(self.ctx.services.logind.state.read(cx).can_hibernate) == AutoSleep::Suspend {
+            return self.suspend(cx);
+        }
+        if ashd_svc_logind::fake_power() {
+            tracing::warn!(target: "ashd::power", "ASHD_FAKE_POWER: critical battery hibernate (nothing is done)");
+        }
+        // Not `hibernate()`: that one is the button and dismisses the dialog for this
+        // discharge; after an automatic sleep the countdown may start again (cooldown).
+        self.ctx.services.logind.handle.hibernate();
+        self.state.watch.deadline = None;
+        if self.is_open(cx) {
+            self.ctx.shell.close_modal(cx);
+        }
     }
 
     fn suspend(&mut self, cx: &mut Context<Self>) {
@@ -216,7 +248,9 @@ impl Render for BatteryPanel {
         let logind = self.ctx.services.logind.state.read(cx).clone();
         let percent = self.state.watch.percent.unwrap_or(0);
         let remaining = self.state.watch.remaining(Instant::now());
-        let title = if logind.can_suspend || !logind.available {
+        let title = if logind.can_hibernate {
+            format!("Battery {percent}% — hibernating in {remaining} s")
+        } else if logind.can_suspend || !logind.available {
             format!("Battery {percent}% — sleeping in {remaining} s")
         } else {
             format!("Battery {percent}% — plug in a charger")
@@ -271,7 +305,7 @@ mod tests {
     use super::*;
 
     fn bat(percent: u8, status: BatteryStatus) -> Option<BatteryInfo> {
-        Some(BatteryInfo { percent, status })
+        Some(BatteryInfo { percent, status, ..Default::default() })
     }
 
     #[test]
@@ -299,6 +333,12 @@ mod tests {
         assert!(!w.visible());
         w.update(bat(3, BatteryStatus::Discharging).as_ref(), t0 + Duration::from_secs(61) + COOLDOWN);
         assert!(w.visible());
+    }
+
+    #[test]
+    fn the_countdown_hibernates_when_logind_can() {
+        assert_eq!(auto_sleep(true), AutoSleep::Hibernate);
+        assert_eq!(auto_sleep(false), AutoSleep::Suspend);
     }
 
     #[test]

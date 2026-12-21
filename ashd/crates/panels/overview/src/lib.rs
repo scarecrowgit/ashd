@@ -10,8 +10,8 @@
 //!   is a drop target. Header: type-to-search (matches stay lit, the rest fades; a results list;
 //!   Enter focuses), output and mode filters, the canvas-map button. Aside: the selected window
 //!   (workspace, output, where, size, visible, state, pid) and its actions.
-//! - **Keys** (overview): ←→ windows of the workspace, ↑↓ workspaces, Enter / double click
-//!   focus (and close the overview), Shift+↑↓ move to the workspace above / below, Shift+←→
+//! - **Keys** (overview): ←→ windows of the workspace, ↑↓ workspaces, Enter / a click on a
+//!   window focus it (and close the overview; the right button only selects), Shift+↑↓ move to the workspace above / below, Shift+←→
 //!   move the column, `o` to the next output, `x` / Delete close, 1–9 jump to workspace N of the
 //!   selection's output, Shift+1–9 send there, letters search, Tab / `m` canvas map, Esc clears
 //!   the search, then closes.
@@ -780,7 +780,10 @@ impl Panel for OverviewPanel {
                 let open = self.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID);
                 let want = if *page == OverviewPage::Map { Page::Map } else { Page::Overview };
                 match (op, open) {
-                    (PanelOp::Close, _) => self.close(cx),
+                    (PanelOp::Close, true) => self.close(cx),
+                    // `--close` while something else is open (or nothing): leave it alone. The
+                    // four-finger swipe down runs this; it must not close the launcher.
+                    (PanelOp::Close, false) => {}
                     (PanelOp::Toggle, true) if want == self.page && *page != OverviewPage::Find => self.close(cx),
                     (_, true) => {
                         self.set_page(want, cx);

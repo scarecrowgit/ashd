@@ -12,6 +12,12 @@
 //! sprite path (`Window::paint_svg`) on a device-pixel-aligned box. The mask is tinted at
 //! draw time, so theme switches never re-rasterise; a new scale factor is a new device size.
 //!
+//! Glyphs that stand next to text (the bar's status row, tiles, the lock screen) are drawn
+//! with their ink centred on the grid's middle row (y = 12): the bar centres the boxes on the
+//! text, so an off-centre drawing shows as a glyph sitting high or low. The Wi-Fi set
+//! (`wifi`, `wifi_0`, `wifi_1`, `wifi_off`) once had its ink at y ≈ 8.8–20.8 (centre 14.8,
+//! 1.6 px low at 14 px) and was moved up by 3 units to 5.8–17.8.
+//!
 //! Adding an icon (additive edit, list it in your report): drop `name.svg` into
 //! `ashd/assets/icons/` (stroke `#000`, it is recoloured) and add a line below.
 

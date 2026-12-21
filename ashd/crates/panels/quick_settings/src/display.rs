@@ -14,7 +14,7 @@
 use std::time::Instant;
 
 use gpui::{
-    ClickEvent, Context, Div, ElementId, InteractiveElement as _, ParentElement as _, SharedString,
+    ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use ashd_svc_nightlight::{Mode, NightlightState};
@@ -90,8 +90,9 @@ impl QuickSettingsPanel {
         }
         let t = theme(cx).clone();
         let on = s.enabled && s.available;
-        let fg = if on { t.on_accent } else { t.fg_muted };
         let open = self.state.night_open;
+        // Its own hit target: a click on the tile toggles night light, one on the chevron
+        // opens the settings.
         let chevron = div()
             .id("qs-night-expand")
             .flex_none()
@@ -106,14 +107,10 @@ impl QuickSettingsPanel {
                 this.state.night_open = !this.state.night_open;
                 crate::fold::set(&mut this.state.night_view, this.state.night_open, std::time::Instant::now());
                 cx.notify();
-            }))
-            .child(icon(if open { Icon::ChevronDown } else { Icon::ChevronRight }, 12.).text_color(fg));
+            }));
+        let trailing: crate::Trailing = Box::new(move |fg| chevron.child(crate::chevron_glyph(open, fg)).into_any_element());
         let handle = self.ctx.services.nightlight.handle.clone();
-        Some(
-            tile("tile-night", Icon::Moon, "Night light", &night_light_label(&s), on, cx)
-                .on_click(move |_, _, _| handle.toggle())
-                .child(chevron),
-        )
+        Some(tile("tile-night", Icon::Moon, "Night light", &night_light_label(&s), on, Some(trailing), cx).on_click(move |_, _, _| handle.toggle()))
     }
 
     /// The expanded settings under the tile grid.

@@ -142,8 +142,8 @@ pub(crate) struct TileLook {
     pub badge_glyph: Icon,
 }
 
-/// A window tile: schematic thumbnail, app badge, title on hover / when selected. Click selects,
-/// a double click focuses.
+/// A window tile: schematic thumbnail, app badge, title on hover / when selected. A click
+/// focuses the window (and closes the overview); the right button selects it.
 pub(crate) fn tile(
     panel: &OverviewPanel,
     id: u64,
@@ -221,13 +221,15 @@ pub(crate) fn tile(
                     .child(SharedString::from(w.label().to_string())),
             )
         })
-        .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+        // A click (or a tap) goes to the window; the right button only selects it, for the
+        // aside's actions.
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             cx.stop_propagation();
-            if ev.click_count() >= 2 {
-                this.focus_window(id, cx);
-            } else {
-                this.select(id, cx);
-            }
+            this.focus_window(id, cx);
+        }))
+        .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.select(id, cx);
         }))
         .into_any_element()
 }
@@ -768,9 +770,8 @@ impl OverviewPanel {
                                 .child(mono(w.label().to_string(), 12., t.fg, t).truncate())
                                 .child(mono(format!("{ws_label} · {}", self.model.result_where(id)), 10.5, t.fg_muted, t).truncate()),
                         )
-                        .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-                            if ev.click_count() >= 2 { this.focus_window(id, cx) } else { this.select(id, cx) }
-                        })),
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.focus_window(id, cx)))
+                        .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.select(id, cx))),
                 );
             }
             aside = aside.child(list);
@@ -938,5 +939,5 @@ fn legend(t: &Theme) -> Div {
         .child(line(&["⇧", "←→"], "move column"))
         .child(line(&["1–9"], "jump to workspace · ⇧ sends"))
         .child(line(&["a–z"], "typing searches"))
-        .child(line(&["dbl"], "double-click focuses"))
+        .child(line(&["click"], "focuses · right-click selects"))
 }

@@ -24,8 +24,10 @@
 //! * `ASHD_NET_MOCK=<scenario>` — serve a canned state instead of reading the machine, so
 //!   the UI can be screenshotted in each state: `connected`, `connecting`, `limited`,
 //!   `unplugged`, `offline`, `vpn`, `nm` (NetworkManager-style with profiles and Wi-Fi),
-//!   `wifi`, `wifi-password` (connecting with the inline password field), `apply` (the
-//!   "Keep these network settings?" banner), `empty`. With a mock nothing is read.
+//!   `wifi`, `wifi-password` (connecting with the inline password field), `wifi-few` (3
+//!   networks), `wifi-many` (24 access points: hidden ones, twins, long names),
+//!   `wifi-disconnected`, `wifi-off`, `apply` (the "Keep these network settings?" banner),
+//!   `empty`. With a mock nothing is read.
 //! * `ASHD_NESTED=1` / `ASHD_FAKE_POWER=1` — commands are *logged*
 //!   (`ashd_svc_network::fake`), never sent to NetworkManager.
 //!

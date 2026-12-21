@@ -122,6 +122,27 @@ pub fn battery_chart(points: Vec<(f32, f32)>, stroke_color: Hsla, guide: Hsla) -
     .h(px(BATTERY_HEIGHT))
 }
 
+/// The battery draw chart (quick settings, Battery view and card): line segments in
+/// fractions of the box (x left → right, y 0 at the bottom, 1 at the top), 1.3 px, filling
+/// the parent, `h` high.
+pub fn power_chart(segments: Vec<Vec<(f32, f32)>>, color: Hsla, h: f32) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds: Bounds<Pixels>, (), window, _| {
+            let (w, ht) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+            let inset = 1.0;
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                for seg in &segments {
+                    let pts: Vec<(f32, f32)> = seg.iter().map(|(x, y)| (x * w, inset + (1.0 - y) * (ht - 2.0 * inset))).collect();
+                    stroke(&pts, bounds.origin, 1.3, color, window);
+                }
+            });
+        },
+    )
+    .w_full()
+    .h(px(h))
+}
+
 /// The chart element: fills its parent's width, [`HEIGHT`] high.
 pub fn chart(history: Vec<Sample>, frac: f32, scale: f32, rx: Hsla, tx: Hsla) -> impl IntoElement {
     canvas(

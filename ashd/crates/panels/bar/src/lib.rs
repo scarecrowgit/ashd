@@ -4,7 +4,7 @@
 //! - [`BarPanel`] (`Slot::BarStart`, `STATUS_W` 560 at most, hugging its content): clock + date,
 //!   cpu/mem meters (a flip slot that alternates with Bluetooth device batteries while an
 //!   audio device is connected or a device is pinned: [`flip`], `btface`), the network +
-//!   volume control, battery (if any), keyboard layout chip, the now-playing
+//!   volume control (with the battery, if any), keyboard layout chip, the now-playing
 //!   control (only while a player is active), bell. Controls
 //!   open popups owned by other panels through `ShellHandle::request` with their own
 //!   bounds as anchor (`DisplayInfo::bar_to_output`), and show the "open" look

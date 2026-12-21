@@ -10,12 +10,13 @@
 
 pub mod net;
 pub mod power;
+pub mod uevents;
 
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 pub use net::{LinkKind, NetState, NetworkSummary};
-pub use power::{BatteryInfo, BatteryStatus};
+pub use power::{BatteryInfo, BatteryStatus, PowerSample, RaplPower, Share};
 use sysinfo::{Components, System};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -38,6 +39,11 @@ pub struct SysinfoState {
     pub network: NetworkSummary,
     /// System battery, if the machine has one.
     pub battery: Option<BatteryInfo>,
+    /// The machine's draw over the last [`power::HISTORY`] (battery discharge watts, or
+    /// RAPL `psys` on the charger), oldest first. Empty without a battery.
+    pub power_history: Vec<PowerSample>,
+    /// The RAPL split from the root helper, when its file is there and fresh.
+    pub rapl: Option<RaplPower>,
 }
 
 impl SysinfoState {
@@ -102,6 +108,11 @@ pub fn start() -> (Handle, Receiver<SysinfoState>) {
         .name("ashd-svc-sysinfo".into())
         .spawn(move || smol::block_on(run(rx, state_tx)))
         .expect("spawn ashd-svc-sysinfo");
+    // The charger is not polled for: its uevent asks for a sample at once (see `uevents`).
+    let kick = tx.clone();
+    uevents::watch(move || {
+        let _ = kick.try_send(Command::RefreshNow);
+    });
     (Handle { tx }, state_rx)
 }
 
@@ -109,6 +120,7 @@ pub fn start() -> (Handle, Receiver<SysinfoState>) {
 struct Sampler {
     sys: Option<System>,
     components: Option<Components>,
+    power: power::PowerHistory,
 }
 
 impl Sampler {
@@ -116,7 +128,7 @@ impl Sampler {
         let sys = System::new().map_err(|e| tracing::warn!("sysinfo: no system info: {e}")).ok();
         let components =
             Components::new_with_refreshed_list().map_err(|e| tracing::debug!("sysinfo: no sensors: {e}")).ok();
-        let mut s = Self { sys, components };
+        let mut s = Self { sys, components, power: power::PowerHistory::default() };
         // CPU usage is a delta: prime the first refresh so the first sample is real.
         if let Some(sys) = s.sys.as_mut() {
             sys.refresh_cpu_usage();
@@ -148,6 +160,17 @@ impl Sampler {
         }
         st.network = net::sample();
         st.battery = power::sample();
+        let now_ms = power::unix_ms();
+        if let Some(b) = &st.battery {
+            st.rapl = power::rapl_at(&power::rapl_path(), now_ms);
+            // the machine's draw: from the battery while discharging, else the platform
+            // counter if the helper publishes one (charge power is not the draw)
+            match b.draw_w().or(st.rapl.and_then(|r| r.psys_w)) {
+                Some(w) => self.power.push(now_ms, w),
+                None => self.power.trim(now_ms),
+            }
+            st.power_history = self.power.samples();
+        }
         st
     }
 }

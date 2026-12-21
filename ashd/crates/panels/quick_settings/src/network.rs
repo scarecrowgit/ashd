@@ -54,6 +54,8 @@ pub(crate) struct ConnState {
     /// SSID whose inline password field is open.
     pub wifi_pick: Option<String>,
     pub wifi_input: Option<Entity<TextInput>>,
+    /// Scroll position of the Wi-Fi list (a fresh one each time the list opens).
+    pub wifi_scroll: gpui::ScrollHandle,
     pub editor: Option<Editor>,
     /// Copy button that was just used (flips its icon to a check for a moment).
     pub copied: Option<(&'static str, Instant)>,
@@ -362,6 +364,12 @@ impl QuickSettingsPanel {
         cs.bt_view = None;
         let net = &self.ctx.services.network.handle;
         net.set_sampling(section == Some(ConnSection::Network));
+        // Opening the Wi-Fi list asks NetworkManager for a fresh scan (the service sends at
+        // most one every 10 s and re-reads the list either way).
+        if section == Some(ConnSection::Wifi) && previous != Some(ConnSection::Wifi) {
+            net.wifi_scan();
+            cs.wifi_scroll = gpui::ScrollHandle::new();
+        }
         if previous == Some(ConnSection::Bluetooth) && section != Some(ConnSection::Bluetooth) {
             self.ctx.services.bluetooth.handle.stop_discovery();
         }
@@ -392,11 +400,6 @@ impl QuickSettingsPanel {
         cx.notify();
     }
 
-    fn chevron(&self, open: bool, on: bool, cx: &gpui::App) -> impl IntoElement {
-        let t = theme(cx);
-        icon(if open { Icon::ChevronDown } else { Icon::ChevronRight }, 12.).text_color(if on { t.on_accent } else { t.fg_muted })
-    }
-
     /// The network tile (and the Wi-Fi tile when there is a Wi-Fi device besides it).
     pub(crate) fn network_tiles(&mut self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let net = self.ctx.services.network.state.read(cx).clone();
@@ -408,9 +411,8 @@ impl QuickSettingsPanel {
         let target = if wifi_primary { ConnSection::Wifi } else { ConnSection::Network };
         let on = tile_on(&net);
         let mut out = vec![
-            tile("tile-network", tile_icon(&net), net.tile_title(), &net.tile_subtitle(), on, cx)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_section(target, cx)))
-                .child(self.chevron(section == Some(target), on, cx)),
+            tile("tile-network", tile_icon(&net), net.tile_title(), &net.tile_subtitle(), on, crate::chevron(section == Some(target)), cx)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_section(target, cx))),
         ];
         if let (Some(w), false) = (net.wifi.as_ref(), wifi_primary) {
             let wifi_on = w.enabled && w.active().is_some();
@@ -422,9 +424,8 @@ impl QuickSettingsPanel {
             };
             let ic = if w.enabled { Icon::wifi(w.active().map(|a| f32::from(a.strength) / 100.0).or(Some(1.0))) } else { Icon::WifiOff };
             out.push(
-                tile("tile-wifi", ic, "Wi-Fi", &sub, wifi_on, cx)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_section(ConnSection::Wifi, cx)))
-                    .child(self.chevron(section == Some(ConnSection::Wifi), wifi_on, cx)),
+                tile("tile-wifi", ic, "Wi-Fi", &sub, wifi_on, crate::chevron(section == Some(ConnSection::Wifi)), cx)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_section(ConnSection::Wifi, cx))),
             );
         }
         out

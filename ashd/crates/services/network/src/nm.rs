@@ -379,28 +379,20 @@ pub fn overlay(state: &mut NetworkState, nm: &NmSnapshot, ov: &Overlay) {
         }
     }
 
-    // Wi-Fi.
+    // Wi-Fi. The row marked "connected" and the tile come from this one picture: an access
+    // point is only "connected" while NetworkManager says the device is activated *and* the
+    // kernel side (the primary connection, when it is this interface) has a link. A device
+    // that is deactivating (suspend, roaming) still reports its old `ActiveAccessPoint`
+    // while the kernel already says "no carrier": without this rule the tile said "not
+    // connected" next to a row saying "connected".
     state.wifi = nm.wifi.as_ref().map(|w| {
         let known: Vec<&str> = nm.profiles.iter().filter(|(_, p)| p.kind == ProfileKind::Wifi).map(|(_, p)| p.id.as_str()).collect();
-        let mut aps: Vec<AccessPoint> = Vec::new();
-        for ap in w.aps.iter().filter(|a| !a.ssid.is_empty()) {
-            let item = AccessPoint {
-                path: ap.path.clone(),
-                ssid: ap.ssid.clone(),
-                strength: ap.strength,
-                security: security_of(ap.flags, ap.wpa, ap.rsn),
-                freq_mhz: ap.freq,
-                active: w.active_ap.as_deref() == Some(&ap.path),
-                known: known.contains(&ap.ssid.as_str()),
-            };
-            // Same SSID on several radios/BSSIDs: keep the strongest (the active one wins).
-            match aps.iter_mut().find(|a| a.ssid == item.ssid) {
-                Some(existing) if item.active || (!existing.active && item.strength > existing.strength) => *existing = item,
-                Some(_) => {}
-                None => aps.push(item),
-            }
-        }
-        aps.sort_by(|a, b| b.active.cmp(&a.active).then(b.strength.cmp(&a.strength)).then_with(|| a.ssid.cmp(&b.ssid)));
+        let kernel_down = state.primary.as_ref().is_some_and(|p| {
+            p.ifname == w.ifname && matches!(p.status, LinkStatus::Unplugged | LinkStatus::Disconnected | LinkStatus::Unknown)
+        });
+        let linked = w.state == DEV_ACTIVATED && !kernel_down;
+        let connected_ap = if linked { w.active_ap.as_deref() } else { None };
+        let aps = merge_access_points(&w.aps, connected_ap, &known);
         WifiState {
             device: w.ifname.clone(),
             enabled: nm.wireless_enabled,
@@ -414,6 +406,54 @@ pub fn overlay(state: &mut NetworkState, nm: &NmSnapshot, ov: &Overlay) {
             failed: ov.failed.clone().or_else(|| (w.state == DEV_FAILED).then(|| "connection failed".to_string())),
         }
     });
+}
+
+/// The SSID as the list shows it; `None` for a hidden network (an empty SSID, or one made
+/// of NUL bytes / blanks only: hidden access points broadcast either). Trailing NUL padding
+/// is dropped and control characters are replaced, so a hostile name cannot break a row.
+pub fn display_ssid(raw: &str) -> Option<String> {
+    let s = raw.trim_end_matches('\0');
+    if s.chars().all(|c| c == '\0' || c.is_whitespace()) {
+        return None;
+    }
+    Some(s.chars().map(|c| if c.is_control() { '\u{FFFD}' } else { c }).collect())
+}
+
+/// The Wi-Fi list from NetworkManager's access points: hidden networks left out (they
+/// cannot be joined from a list without asking for their name), one row per SSID (several
+/// access points of one network merge into the row with the strongest signal; the row is
+/// the connected one if any of them is), the connected network first, then by signal, then
+/// by name. `connected_ap` is the access point the device is associated with right now.
+pub fn merge_access_points(aps: &[NmAp], connected_ap: Option<&str>, known: &[&str]) -> Vec<AccessPoint> {
+    let mut out: Vec<AccessPoint> = Vec::new();
+    for ap in aps {
+        let Some(ssid) = display_ssid(&ap.ssid) else { continue };
+        let item = AccessPoint {
+            path: ap.path.clone(),
+            known: known.contains(&ssid.as_str()),
+            ssid,
+            strength: ap.strength.min(100),
+            security: security_of(ap.flags, ap.wpa, ap.rsn),
+            freq_mhz: ap.freq,
+            active: connected_ap == Some(ap.path.as_str()),
+        };
+        match out.iter_mut().find(|a| a.ssid == item.ssid) {
+            Some(row) => {
+                let strength = row.strength.max(item.strength);
+                // The access point the row stands for (path, band, security): the connected
+                // one, else the strongest.
+                if item.active || (!row.active && item.strength > row.strength) {
+                    *row = item;
+                }
+                row.strength = strength;
+            }
+            None => out.push(item),
+        }
+    }
+    out.sort_by(|a, b| {
+        b.active.cmp(&a.active).then(b.strength.cmp(&a.strength)).then_with(|| a.ssid.to_lowercase().cmp(&b.ssid.to_lowercase()))
+    });
+    out
 }
 
 fn connecting_steps(dev: &NmDevice, kind: IfKind) -> Vec<Step> {
@@ -818,6 +858,7 @@ mod tests {
                     NmAp { path: "/a/5".into(), ssid: "".into(), strength: 99, ..Default::default() },
                 ],
                 active_ap: Some("/a/2".into()),
+                state: DEV_ACTIVATED,
                 ..Default::default()
             }),
             profiles: vec![("/p/1".into(), Profile { id: "home".into(), uuid: "u".into(), kind: ProfileKind::Wifi, ..Default::default() })],
@@ -833,5 +874,108 @@ mod tests {
         assert_eq!(w.aps[0].bars(), 4);
         assert_eq!(w.aps[2].security, Security::Open);
         assert_eq!(w.active().unwrap().ssid, "home");
+    }
+
+    fn nm_ap(path: &str, ssid: &str, strength: u8) -> NmAp {
+        NmAp { path: path.into(), ssid: ssid.into(), strength, flags: 1, wpa: 0, rsn: AP_SEC_KEY_MGMT_PSK, freq: 2412 }
+    }
+
+    #[test]
+    fn list_merges_duplicates_into_the_strongest_row() {
+        let aps = vec![
+            nm_ap("/a/1", "office", 40),
+            nm_ap("/a/2", "office", 91),
+            nm_ap("/a/3", "office", 12),
+            // The connected access point of a network is weaker than its neighbour: the row
+            // is the connected one and shows the network's best signal.
+            nm_ap("/a/4", "cafe", 35),
+            NmAp { freq: 5200, ..nm_ap("/a/5", "cafe", 70) },
+        ];
+        let list = merge_access_points(&aps, Some("/a/4"), &[]);
+        assert_eq!(list.iter().map(|a| (a.ssid.as_str(), a.strength, a.active)).collect::<Vec<_>>(), vec![("cafe", 70, true), ("office", 91, false)]);
+        assert_eq!(list[0].path, "/a/4", "commands go to the access point in use");
+        assert_eq!(list[0].band(), "2.4 GHz");
+        assert_eq!(list[1].path, "/a/2", "else the strongest one");
+    }
+
+    #[test]
+    fn list_leaves_hidden_networks_out_and_cleans_names() {
+        let aps = vec![
+            nm_ap("/a/1", "", 99),
+            nm_ap("/a/2", "\0\0\0\0\0\0", 80),
+            nm_ap("/a/3", "   ", 70),
+            nm_ap("/a/4", "padded\0\0", 60),
+            nm_ap("/a/5", "bad\nname\t", 50),
+            nm_ap("/a/6", "Кафе «Ёлка» ☕", 40),
+        ];
+        let list = merge_access_points(&aps, None, &["padded"]);
+        assert_eq!(list.iter().map(|a| a.ssid.as_str()).collect::<Vec<_>>(), vec!["padded", "bad\u{FFFD}name\u{FFFD}", "Кафе «Ёлка» ☕"]);
+        assert!(list[0].known);
+        assert_eq!(display_ssid("\0"), None);
+        // 32 bytes (the 802.11 maximum) are kept whole: the row truncates, the model never does.
+        let long = "x".repeat(32);
+        assert_eq!(display_ssid(&long).as_deref(), Some(long.as_str()));
+    }
+
+    #[test]
+    fn list_order_is_connected_then_signal_then_name() {
+        let aps = vec![nm_ap("/a/1", "beta", 50), nm_ap("/a/2", "Alpha", 50), nm_ap("/a/3", "gamma", 90), nm_ap("/a/4", "weak", 5)];
+        let names = |c| merge_access_points(&aps, c, &[]).into_iter().map(|a| a.ssid).collect::<Vec<_>>();
+        assert_eq!(names(None), vec!["gamma", "Alpha", "beta", "weak"]);
+        assert_eq!(names(Some("/a/4")), vec!["weak", "gamma", "Alpha", "beta"]);
+    }
+
+    fn wifi_world(dev_state: u32) -> NmSnapshot {
+        NmSnapshot {
+            connectivity: 4,
+            wireless_enabled: true,
+            devices: vec![NmDevice {
+                path: "/d/2".into(),
+                ifname: "wlan0".into(),
+                dtype: DEVICE_TYPE_WIFI,
+                state: dev_state,
+                active_id: Some("SVETA".into()),
+                active_uuid: Some("u-s".into()),
+            }],
+            wifi: Some(NmWifi {
+                device_path: "/d/2".into(),
+                ifname: "wlan0".into(),
+                aps: vec![nm_ap("/a/1", "SVETA", 100), nm_ap("/a/2", "WIFI-1806", 40)],
+                active_ap: Some("/a/1".into()),
+                last_scan: 1,
+                state: dev_state,
+            }),
+            profiles: vec![],
+        }
+    }
+
+    fn wifi_primary(status: LinkStatus) -> NetworkState {
+        NetworkState {
+            available: true,
+            primary: Some(crate::model::Primary { ifname: "wlan0".into(), kind: IfKind::Wifi, status, profile: None, steps: vec![], hint: None }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn tile_and_list_come_from_one_picture() {
+        // Connected: the row and the tile agree.
+        let mut st = wifi_primary(LinkStatus::Connected);
+        overlay(&mut st, &wifi_world(DEV_ACTIVATED), &Overlay::default());
+        assert_eq!(st.wifi.as_ref().unwrap().active().map(|a| a.ssid.as_str()), Some("SVETA"));
+        assert!(st.tile_subtitle().starts_with("SVETA"), "{}", st.tile_subtitle());
+
+        // Going to sleep: NM is deactivating (110) and still names the old access point, the
+        // kernel has no carrier any more. Neither may say "connected".
+        for dev_state in [110, DEV_DISCONNECTED, DEV_UNAVAILABLE] {
+            let mut st = wifi_primary(LinkStatus::Unplugged);
+            overlay(&mut st, &wifi_world(dev_state), &Overlay::default());
+            assert_eq!(st.tile_subtitle(), "not connected", "state {dev_state}");
+            assert!(st.wifi.as_ref().unwrap().active().is_none(), "state {dev_state}: a row says connected");
+        }
+        // The kernel still has a link but NM let go of the device: not connected either.
+        let mut st = wifi_primary(LinkStatus::Connected);
+        overlay(&mut st, &wifi_world(DEV_DISCONNECTED), &Overlay::default());
+        assert_eq!((st.status(), st.wifi.as_ref().unwrap().active().is_some()), (LinkStatus::Unplugged, false));
     }
 }

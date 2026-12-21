@@ -1,5 +1,5 @@
 //! Status block (desk-05 l.1590–1658, det-12 network states): clock + date │ cpu, mem │
-//! network + volume, battery │ layout chip, bell. The cpu / mem pair is the flip slot (board
+//! network + volume + battery (one control) │ layout chip, bell. The cpu / mem pair is the flip slot (board
 //! "Status bar — flip slot"): with a Bluetooth audio device connected (or a device pinned)
 //! it rolls to the device batteries every 10 s, on a click or a wheel notch; a right click
 //! opens quick settings at the Bluetooth section.
@@ -13,7 +13,7 @@ use gpui::{
 use ashd_ipc::{PanelOp, Request};
 use ashd_niri::niri_ipc::{Action, LayoutSwitchTarget};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Slot};
-use ashd_svc_sysinfo::{BatteryStatus, LinkKind, NetState};
+use ashd_svc_sysinfo::{BatteryInfo, LinkKind, NetState, RaplPower};
 use ashd_svc_network::barview::{Glyph, Tone, bar_net};
 use ashd_ui::{Icon, icon, theme};
 
@@ -68,6 +68,52 @@ pub fn cpu_label(fraction: f32) -> String {
 /// Volume readout next to the glyph: `0`..`150`, or `mute`.
 pub fn volume_label(percent: u32, muted: bool) -> String {
     if muted { "mute".to_string() } else { percent.min(150).to_string() }
+}
+
+/// The draw shown next to the battery: the battery's own watts while discharging, the
+/// platform counter (RAPL `psys`, from the root helper) on the charger, else nothing.
+pub fn battery_watts(b: &BatteryInfo, rapl: Option<&RaplPower>) -> Option<f32> {
+    b.draw_w().or_else(|| rapl.and_then(|r| r.psys_w)).filter(|w| w.is_finite() && *w > 0.0)
+}
+
+/// `6.2W`, `14W` (never wider than [`geom::WATTS_CHARS`]).
+pub fn watts_label(w: f32) -> String {
+    format!("{}W", ashd_svc_sysinfo::power::format_watts(w))
+}
+
+/// The percent next to the battery glyph: `9%`, `91%`, `100%`.
+pub fn percent_label(b: &BatteryInfo) -> String {
+    format!("{}%", b.percent.min(100))
+}
+
+/// The bar's battery glyph (the icon set's, LT-Desktop): the level in quarters, or on the
+/// charger (charging, held at the charge limit, full) the bolt in place of the fill
+/// (LT-States "Charging", "Held at 80%"). The power profile is not drawn on it: quick
+/// settings shows it.
+pub fn battery_icon(b: &BatteryInfo) -> Icon {
+    if b.plugged() { Icon::BatteryCharging } else { Icon::battery(f32::from(b.percent.min(100)) / 100.0, false) }
+}
+
+/// The third group of the network + volume control: glyph, percent, the draw, at the
+/// volume group's rhythm (see [`geom::battery_width`]). Colour only when it needs you: `warn`
+/// at ≤ 20 %, `err` at ≤ 10 %, never while charging; the glyph is `accent` on the charger.
+fn battery_indicator(b: &BatteryInfo, percent: bool, watts: Option<f32>, t: &ashd_ui::Theme) -> Div {
+    let tone = ashd_ui::BatteryTone::of(b.percent, b.charging());
+    let color = tone.text(t);
+    let glyph_color = match tone {
+        ashd_ui::BatteryTone::Low | ashd_ui::BatteryTone::Critical => color,
+        _ if b.plugged() => t.accent,
+        _ => color,
+    };
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(geom::ICON_GAP))
+        .child(icon(battery_icon(b), geom::STATUS_ICON).text_color(glyph_color))
+        .when(percent, |d| d.child(caps(percent_label(b), geom::VALUE_SIZE, color, t)))
+        // the draw changes every few seconds: a box of its common width, the text centred
+        .children(watts.map(|w| caps(watts_label(w), geom::VALUE_SIZE, t.fg_muted, t).min_w(px(geom::text_w(geom::WATTS_CHARS))).flex().justify_center()))
 }
 
 #[derive(Default)]
@@ -444,20 +490,26 @@ impl Render for BarPanel {
         // tightest gap is left out, and the now-playing control gets what the other items
         // leave.
         let net_chars = net_text.as_ref().map(|s| s.chars().count());
-        let has_battery = sys.battery.is_some();
+        let watts = sys.battery.as_ref().and_then(|b| battery_watts(b, sys.rapl.as_ref()));
         let media_present = self.media_present(cx);
         if !media_present {
             self.np.animating = false;
         }
         let base = geom::Parts {
-            battery: has_battery,
+            battery: sys.battery.as_ref().map(|b| percent_label(b).chars().count()),
+            volume: sink.map(|(pct, m)| volume_label(pct, m).chars().count()),
+            watts: watts.is_some(),
             net_text: net_chars,
             vpn_label: None,
             media: media_present.then_some(geom::NOW_PLAYING_BOX),
         };
         let vpn = vpn.filter(|_| geom::vpn_fits(base, geom::BLOCK_MAX_W));
         let has_vpn = vpn.is_some();
-        let parts = geom::Parts { vpn_label: has_vpn.then_some(0.0), ..base };
+        let parts = geom::fit_row(geom::Parts { vpn_label: has_vpn.then_some(0.0), ..base }, geom::BLOCK_MAX_W);
+        let watts = watts.filter(|_| parts.watts);
+        // what the fit gave up: the network text, then the watts, then the percent
+        let net_text = net_text.filter(|_| parts.net_text.is_some());
+        let show_percent = parts.battery != Some(0);
         let row_gap = geom::row_gap(parts, geom::BLOCK_MAX_W);
         // ── now playing (nothing at all without a player) ──
         let media_room = geom::media_avail(parts, row_gap);
@@ -512,6 +564,7 @@ impl Render for BarPanel {
                             .text_ellipsis()
                     }))
             }));
+        // the value hugs the speaker (no slot: what follows moves when it gains a digit)
         let vol_el = sink.map(|(pct, is_muted)| {
             let (ic, color) = if is_muted || pct == 0 {
                 (Icon::VolumeMute, muted)
@@ -528,8 +581,10 @@ impl Render for BarPanel {
                 .items_center()
                 .gap(px(geom::ICON_GAP))
                 .child(icon(ic, geom::STATUS_ICON).text_color(color))
-                .child(slot(volume_label(pct, is_muted), geom::VOLUME_CHARS, geom::VALUE_SIZE, color, &t))
+                .child(caps(volume_label(pct, is_muted), geom::VALUE_SIZE, color, &t))
         });
+        // ── battery (only if there is one): part of the same control ──
+        let battery = sys.battery.as_ref().map(|b| battery_indicator(b, show_percent, watts, &t));
         let qs_open = is_open(ids::QUICK_SETTINGS, &self.ctx, cx);
         let netvol = div()
                 .id("bar-netvol")
@@ -543,30 +598,18 @@ impl Render for BarPanel {
                 .px(px(geom::CONTROL_PAD_X))
                 .flex()
                 .items_center()
-                .gap(px(geom::GAP))
+                .gap(px(geom::control_gap(row_gap)))
                 .cursor_pointer()
                 .child(open_layer(qs_open, &t))
                 .when(!qs_open, |d| d.child(hover_layer(&t)))
                 .child(net_el)
                 .children(vol_el)
+                .children(battery)
                 .child(self.bounds.track("netvol"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     let anchor = this.bounds.anchor("netvol", &this.ctx, cx);
                     this.ctx.shell.request(Request::QuickSettings { op: PanelOp::Toggle }, anchor, cx);
                 }));
-
-        // ── battery (only if there is one) ──
-        let battery = sys.battery.as_ref().map(|b| {
-            let charging = b.status == BatteryStatus::Charging;
-            let color = if b.percent <= 10 && !charging { t.err } else { fg };
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(geom::ICON_GAP))
-                .child(icon(Icon::battery(b.percent as f32 / 100.0, charging), geom::STATUS_ICON).text_color(color))
-                .child(slot(format!("{}%", b.percent), geom::BATTERY_CHARS, geom::VALUE_SIZE, color, &t))
-        });
 
         // ── layout chip (click: next layout) ──
         let chip = layout.map(|code| {
@@ -651,7 +694,6 @@ impl Render for BarPanel {
             .child(flip_slot)
             .child(sep(&t))
             .child(netvol)
-            .children(battery)
             .when(has_chip, |d| d.child(sep(&t)))
             .children(chip)
             // the bell follows the chip at the row's gap, or the now-playing control at the
@@ -678,6 +720,37 @@ mod tests {
         assert_eq!(volume_label(62, true), "mute");
         for text in [cpu_label(1.0), volume_label(150, false), volume_label(0, true)] {
             assert!(text.chars().count() <= geom::VOLUME_CHARS.max(geom::CPU_CHARS));
+        }
+    }
+
+    #[test]
+    fn battery_draw_and_glyph() {
+        use ashd_svc_sysinfo::BatteryStatus;
+        let on_battery = BatteryInfo { percent: 47, status: BatteryStatus::Discharging, power_w: Some(6.162), ..Default::default() };
+        assert_eq!(battery_watts(&on_battery, None).map(watts_label).as_deref(), Some("6.2W"));
+        let charging = BatteryInfo { status: BatteryStatus::Charging, power_w: Some(25.0), ..on_battery.clone() };
+        assert_eq!(battery_watts(&charging, None), None, "charge power is not the draw");
+        let psys = RaplPower { psys_w: Some(11.4), ..Default::default() };
+        assert_eq!(battery_watts(&charging, Some(&psys)).map(watts_label).as_deref(), Some("11W"));
+        for w in [0.0, 6.16, 9.96, 99.9, 1000.0] {
+            assert!(watts_label(w).chars().count() <= geom::WATTS_CHARS, "{w}");
+        }
+        // the level in quarters on the battery; the bolt in place of the fill on the charger,
+        // also when it holds the charge or is full
+        assert_eq!(battery_icon(&on_battery), Icon::Battery50);
+        assert_eq!(battery_icon(&BatteryInfo { percent: 4, ..on_battery.clone() }), Icon::Battery0);
+        assert_eq!(battery_icon(&BatteryInfo { percent: 18, ..on_battery.clone() }), Icon::Battery25);
+        assert_eq!(battery_icon(&BatteryInfo { percent: 100, ..on_battery.clone() }), Icon::Battery100);
+        assert_eq!(battery_icon(&charging), Icon::BatteryCharging);
+        let held = BatteryInfo { percent: 80, status: BatteryStatus::Unknown, ac_online: Some(true), ..Default::default() };
+        assert_eq!(battery_icon(&held), Icon::BatteryCharging);
+        let full = BatteryInfo { percent: 100, status: BatteryStatus::Full, ..Default::default() };
+        assert_eq!(battery_icon(&full), Icon::BatteryCharging);
+        let unplugged = BatteryInfo { ac_online: Some(false), ..on_battery };
+        assert_eq!(battery_icon(&unplugged), Icon::Battery50);
+        // the percent is as long as it says (the row counts its characters)
+        for (p, text) in [(9, "9%"), (91, "91%"), (100, "100%"), (255, "100%")] {
+            assert_eq!(percent_label(&BatteryInfo { percent: p, ..Default::default() }), text);
         }
     }
 

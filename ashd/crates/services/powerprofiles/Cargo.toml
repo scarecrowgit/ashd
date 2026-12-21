@@ -1,0 +1,17 @@
+[package]
+name = "ashd-svc-powerprofiles"
+description = "power-profiles-daemon (net.hadess.PowerProfiles) over D-Bus (zbus 5): the active profile, the offered ones, holds; switch / cycle. No GPUI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+zbus.workspace = true
+smol.workspace = true
+async-channel.workspace = true
+futures-lite.workspace = true
+tracing.workspace = true

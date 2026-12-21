@@ -215,6 +215,7 @@ pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, I
 | `ashd theme get` / `set <name>` / `cycle` / `apply [--quiet]` [`--no-reload`] | `ashd_theme::set` / `reapply_current` (§8), then `Theme(Set)` to the shell |
 | `ashd theme pick [--open\|--close]` | `ThemeSwitcher` |
 | `ashd fm [-- ARGS…]` | exec `ashd-fm --theme <current> ARGS…` (`$ASHD_FM_BIN` or `ashd-fm` from PATH; no `--theme` when "fm" is unchecked in the switcher) |
+| `ashd power-profile get \| set <name> \| cycle` | power-profiles-daemon over D-Bus, locally (no shell needed; the shell follows `PropertiesChanged`) |
 | `ashd dock list \| pin <app> \| unpin <app> \| reset` | `ashd_tokens::dock_pins` (local: edits `<state>/dock.json`, which the shell watches; works without a shell; `<app>` = desktop id with or without `.desktop`) |
 | `ashd app quit` | niri: close every window of the focused window's process, by niri's `Window.pid` (local) |
 | `ashd status` / `ping` / `dismiss` / `quit-shell` / `completions <shell>` | introspection & control |
@@ -330,7 +331,7 @@ counters in the state (`lock_seq`, `last_event.seq`). Unavailability is state
 
 | crate | state (key fields) | handle |
 |---|---|---|
-| sysinfo | cpu, per-core, mem/swap, temp, load, uptime, battery, network summary | `set_interval`, `refresh_now` |
+| sysinfo | cpu, per-core, mem/swap, temp, load, uptime, network summary; battery (`/sys/class/power_supply` by `type`: level, state, watts, energy, health, cycles, mains online), `power_history` (10 min of the machine's draw: battery discharge, else RAPL `psys`), `rapl` (the root helper's `/run/ashd-power/rapl.json`, ignored when older than 15 s) | `set_interval`, `refresh_now` |
 | audio (pulse) | `available, sinks, sources` | `set_volume`, `step_volume`, `set_mute`, `toggle_mute`, `set_default` |
 | apps | `loaded, apps` (+ launch counts in redb) | `reload`, `record_launch`; free fn `search` |
 | notifications (`org.freedesktop.Notifications`) | `available, notifications (history), dnd, last_seq` | `dismiss`, `expire`, `dismiss_all`, `invoke_action`, `reply`, `set_dnd`, **`post(LocalNotification)`** |
@@ -343,7 +344,8 @@ counters in the state (`lock_seq`, `last_event.seq`). Unavailability is state
 | nightlight | enabled, temperature, mode | `toggle`, `set_temperature`, `set_mode` |
 | brightness (backlight / DDC) | displays | `set`, `step` |
 | polkit (built-in agent) | `pending` request (phase, identities), queue | `respond_to`, `cancel_request`, `select_identity_for`, `retry` |
-| upower | doc-only stub (battery comes from sysinfo) | |
+| upower | peripheral batteries only, no thread (the laptop battery comes from sysinfo) | free fn `devices` |
+| powerprofiles (power-profiles-daemon, `net.hadess.PowerProfiles`) | `available, active, profiles (offered), degraded, holds, last_error/error_seq` | `set(Profile)`, `cycle`; `blocking::{get, set}` for the CLI |
 
 `LocalNotification { app_name, summary, body, icon /* theme name, path or "ashd:<glyph>" */,
 urgency, timeout, actions, category, tag }`: shell-originated notifications take the same
@@ -407,7 +409,7 @@ display's panels; first `Some` wins; nothing → `Error("no panel handles `x` ye
 
 ```rust
 pub struct Services { niri, sysinfo, audio, apps, notifications, logind, clipboard, mpris, idle, nightlight,
-                      brightness, polkit, network, bluetooth: Service<State, Handle> }   // Service { state: Entity<S>, handle: H }
+                      brightness, polkit, network, bluetooth, power_profiles: Service<State, Handle> }   // Service { state: Entity<S>, handle: H }
 impl ShellHandle {
     // deferred to the end of the effect cycle (safe inside your own update, GPUI-NOTES G3):
     open_modal(PanelId, Option<ModalAnchor>, cx); open_modal_on(PanelId, DisplayId, Option<ModalAnchor>, cx);
@@ -455,6 +457,12 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   layer, stacked in creation order, so a passive surface created before a modal sits under
   it: toasts stand aside while the notification centre is open (they are in its list) and
   come back when it closes; network/link notices are compact 340 px toasts (`network.*`).
+  At most `MAX_CARDS` (2) ordinary cards are up; a newer one folds the oldest into the
+  **tail** row above them ("+15 more", one chip per app with its count), so nothing waits
+  for a slot and a burst (resume, unlock) is one row instead of minutes of cards. Critical
+  cards are outside the limit. The tail waits while timed cards are up, then lingers 6 s
+  (hover pauses); when it goes, or is closed, what it summed up is expired like timed-out
+  cards (still in the centre). Clicking it opens the centre.
 - **Modal** (launcher, quick settings, session, popups, dialogs): one at a time, on the
   focused display, keyboard Exclusive; opening another closes the current one (`on_close`).
   Dismissed by mouse-down outside the panel's `.occlude()`d content, Escape (`ModalDismiss`
@@ -477,15 +485,30 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
 
 ### Status area (bar)
 
-clock │ cpu, mem │ network + volume (opens quick settings; VPN name capped at
-`VPN_LABEL_MAX`) · battery │ layout chip · [now-playing control] · bell. Numeric readouts (cpu, mem,
-volume, battery) sit in right-aligned slots as wide as their widest value (`geom::slot_w`), so
-a digit change never moves a neighbour; `geom::row_width` / `row_gap` pick the widest gap at
+clock │ cpu, mem │ network + volume + battery (one control: one hover, a click opens quick
+settings; VPN name capped at `VPN_LABEL_MAX`; the battery only on laptops, `GAP` after the
+volume: the 14 px icon-set glyph `Icon::battery` in quarters, the bolt in place of the fill on
+the charger, `accent` there, `warn` ≤ 20 % / `err` ≤ 10 % only when not charging; percent; the
+draw `6.2W`; no power-profile mark, quick settings shows the profile) │ layout chip ·
+[now-playing control] · bell. Cpu and mem sit in right-aligned slots as wide as their widest
+value (`geom::slot_w`), so their digits never move a neighbour. In the network + volume
+control the volume value and the battery percent hug their text (`geom::text_w`; they change
+rarely, and what follows moves by a character when they gain or lose a digit; the row width
+counts their real length, `geom::Parts::volume` / `battery`); the watts, which change every few
+seconds, sit centred in a box of their common width (`geom::WATTS_CHARS`, `6.8W`; `12W` leaves
+half a character on each side). Groups stand `GAP` apart, each text `ICON_GAP` from its glyph,
+and the control's padding (`CONTROL_PAD_X`) is the same on both sides; `geom::row_width` / `row_gap` pick the widest gap at
 which the row fits the block's maximum (`geom::BLOCK_MAX_W`; the network control clips, a VPN
-shield that cannot fit is left out). The block is as wide as its content (the slots are fixed,
-so it changes only when an indicator appears or goes: VPN, now-playing, battery); the bell follows the
+shield that cannot fit is left out). The block is as wide as its content (it changes when an indicator appears or goes: VPN, now-playing, battery, its watts, and
+when the volume or the battery percent gains or loses a digit).
+The gap ladder is 12 / 8 / 6 / 5 (the 5 step is for the laptop row); the control's own
+groups follow it down to 8 (`geom::control_gap`). When the row does not fit at 5, things go
+one at a time (`geom::fit_row`): the VPN shield, the network text (the glyph still says it),
+the watts, the battery percent (all of them are in quick settings). Without a player a laptop
+keeps the watts in every network state, and the network text too unless the volume and the
+percent are at their widest; the bell follows the
 layout chip (or the now-playing control) at the row's gap and the block's border is that same gap behind it.
-`ASHD_BAR_FIXTURE=worst|worst-desktop|worst-read|calm` (nested session only; `worst-read` leaves the unread dot to real notifications, `calm` shows the narrowest readouts) forces the widest value of every
+`ASHD_BAR_FIXTURE=worst|worst-desktop|worst-read|calm|volume` (nested session only; `worst-read` leaves the unread dot to real notifications, `calm` shows the narrowest readouts, `volume[:N]` only adds a sink) forces the widest value of every
 readout for screenshots. The layout chip is the only keyboard-layout
 indicator (the OSD has no layout popup). There is no system tray: the shell owns no
 `org.kde.StatusNotifierWatcher` or host name, so applications see no tray and keep their windows
@@ -581,7 +604,27 @@ glyphs from the icon set (lock, moon, reboot, power); offscreen renders via
 `cargo run -p ashd-lockui --example render|render_greeter -- target-notes`. `ashd-lock`:
 ext-session-lock-v1, one surface per output, PAM service `ashd-lock`, passwords only in
 `Zeroizing` (debug builds refuse to run without `ASHD_NESTED=1`; `ASHD_LOCK_TEST_PASSWORD`
-for the nested session). `ashd-greeter`: greetd client. The shell spawns `ashd-lock` through
+for the nested session). Authentication flow (`ashd-lock/src/flow.rs`, pure, unit-tested;
+`pam.rs` runs it on a worker thread): the lock appearing starts no PAM transaction (an idle
+or `ashd lock` lock usually finds the user still there, and an instant face match would
+unlock it again); the hint line reads "Press any key to unlock". A transaction starts on the
+first key (any key, still typed into the field), mouse button or tap off the footer buttons
+(pointer motion, enter and scrolling never count), and on resume / lid opening (logind
+`PrepareForSleep(false)`, the CLOCK_BOOTTIME − CLOCK_MONOTONIC gap for a resume signal
+missed while the locker was starting, `LidClosed` polled; one report per resume, a wake
+before `locked` is applied on `locked`), so password-less modules (pam_howdy, IR face)
+run then. howdy's "Attempting face…" notice switches the UI to the face row ("Looking for
+you…"); without it nothing changes (desktop: field, Enter, unlock). The first hidden prompt
+blocks the worker until the field is submitted; a password submitted earlier is held and
+answers it; an empty field is never sent; answers carry the transaction id. A face scan is
+never repeated on its own: after a miss the prompt waits with the camera off; a click or
+tap on the background, Escape on the empty field, a wake or the lid opening ask for one
+more. A transaction that ends without prompting is restarted at most twice (1 s, 2 s), then
+only on input; one that ran a face scan is not restarted. Wrong password: error path, then
+a fresh transaction. The worker is detached (dies
+with the process even while blocked); dropping its handle fails a blocked prompt.
+`ASHD_LOCK_TEST_FACE=ok|fail|quick` (test-auth) fakes a face scan before the prompt.
+`ashd-greeter`: greetd client. The shell spawns `ashd-lock` through
 niri on `Request::Lock` and on the power bridge's lock events.
 
 ## 13. Test harness and environment switches
@@ -611,11 +654,15 @@ niri on `Request::Lock` and on the power bridge's lock events.
 | `ASHD_FAKE_POWER=1` | logind / power panels log instead of suspend/reboot/power-off/logout; theme reload off |
 | `ASHD_NO_RELOAD=1` | theme changes never signal kitty / niri |
 | `ASHD_STATE_DIR`, `ASHD_ETC_DIR`, `ASHD_SOCKET` | state dir, `/etc/ashd` replacement, IPC socket |
-| `ASHD_NET_MOCK=<scenario>` | network service serves a canned state (`connected`, `nm`, `wifi`, `limited`, …); Disconnect/Connect raise link events |
+| `ASHD_NET_MOCK=<scenario>` | network service serves a canned state (`connected`, `nm`, `wifi`, `wifi-few`, `wifi-many`, `wifi-disconnected`, `wifi-off`, `limited`, …: `mock::SCENARIOS`); Disconnect/Connect raise link events |
 | `ASHD_BT_MOCK=<scenario>` | canned Bluetooth state |
 | `ASHD_FAKE_BRIGHTNESS=n`, `ASHD_FAKE_NIGHTLIGHT=1` | fake displays / gamma (with `ASHD_NESTED=1`) |
 | `ASHD_POLKIT_AGENT=ashd`, `ASHD_POLKIT_BUS`, `ASHD_POLKIT_HELPER` | polkit agent on / mock bus + helper (`polkit_mock` example) |
-| `ASHD_BAR_FIXTURE=worst\|worst-desktop\|worst-read\|calm` | the bar shows its widest value in every readout (needs `ASHD_NESTED=1`) |
+| `ASHD_BAR_FIXTURE=worst\|worst-desktop\|worst-read\|calm\|volume` | the bar shows its widest value in every readout (`volume[:N]`: only a sink at 62 % or N %, the rest real; needs `ASHD_NESTED=1`) |
+| `ASHD_POWER_SUPPLY_ROOT=<dir>`, `ASHD_POWER_RAPL=<file>` | sysinfo reads fake supplies (same files as `/sys/class/power_supply`) / a RAPL JSON instead of `/run/ashd-power/rapl.json` |
+| `ASHD_SOUND_POWER_PLUG=<file>`, `ASHD_SOUND_POWER_UNPLUG=<file>` | the sounds played when the charger is plugged in / pulled out while the machine is awake (`ashd-shell-core/src/sounds.rs`), instead of the freedesktop theme's `power-plug.oga` / `power-unplug.oga` from `$XDG_DATA_DIRS`; empty or `off` plays nothing. Played with `pw-play` through niri; never in a nested session |
+| `ASHD_POWER_PROFILES_MOCK=<active>[,held][,degraded][,two]` \| `absent` | canned power-profiles-daemon state, switching works in memory |
+| `ASHD_QS_VIEW=battery\|wifi\|wifi-end` | quick settings opens at the Battery view / with the Wi-Fi list open / open and scrolled to its end (needs `ASHD_NESTED=1`; screenshots) |
 | `ASHD_FM_BIN`, `ASHD_LOCK_BIN`, `ASHD_TERMINAL`, `ASHD_KEYBINDS`, `ASHD_ICON_THEME`, `ASHD_SEARCH_URL`, `ASHD_CLIPBOARD_PRIMARY` | binaries / config overrides |
 | `ASHD_REDUCE_MOTION=1` | reduce motion (also `"reduceMotion": true` in `shell.json`; the variable wins) |
 | `ASHD_MOTION_SCALE=N` | test aid: every tween / spring N× slower (`cargo xtask motion`) |

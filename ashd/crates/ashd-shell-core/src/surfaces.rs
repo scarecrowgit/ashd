@@ -153,6 +153,30 @@ pub fn output_uuid(name: &str) -> uuid::Uuid {
     uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_DNS, name.as_bytes())
 }
 
+/// niri's logical rect of an output (position and size in logical px, scale and transform
+/// applied).
+fn logical_bounds(l: &ashd_niri::niri_ipc::LogicalOutput) -> Bounds<Pixels> {
+    Bounds { origin: point(px(l.x as f32), px(l.y as f32)), size: size(px(l.width as f32), px(l.height as f32)) }
+}
+
+/// Logical bounds of a display: niri's logical rect of its output when niri knows it, else
+/// what GPUI reports. GPUI's Wayland display bounds are the `wl_output` mode divided by the
+/// *integer* `wl_output.scale` (gpui_linux `WaylandClientState::displays`), so at a fractional
+/// scale they are wrong: a 2496x1664 panel at 1.5 (wl_output scale 2) reads 1248x832 instead
+/// of 1664x1109, and everything laid out against the display size (strip header hint, minimap,
+/// popup anchors over the bar) lands short of the right and bottom edges. At scale 1 both agree.
+fn display_bounds(
+    output: Option<&str>,
+    niri: &[(String, Option<Bounds<Pixels>>)],
+    gpui: Bounds<Pixels>,
+) -> Bounds<Pixels> {
+    output
+        .and_then(|o| niri.iter().find(|(n, _)| n == o))
+        .and_then(|(_, b)| *b)
+        .filter(|b| b.size.width > px(0.) && b.size.height > px(0.))
+        .unwrap_or(gpui)
+}
+
 /// The parts of a theme's `Shape` baked into frame surfaces at creation (size, exclusive
 /// zone, margins). A theme switch that changes any of them recreates the frame surfaces;
 /// everything else (colours, fonts, radii) is a re-render.
@@ -630,13 +654,25 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
         return;
     }
 
-    let outputs: Vec<String> = shell.read(cx).services.niri.state.read(cx).outputs.keys().cloned().collect();
+    // name → logical rect as niri lays the output out (None while it is off).
+    let outputs: Vec<(String, Option<Bounds<Pixels>>)> = shell
+        .read(cx)
+        .services
+        .niri
+        .state
+        .read(cx)
+        .outputs
+        .iter()
+        .map(|(name, o)| (name.clone(), o.logical.as_ref().map(logical_bounds)))
+        .collect();
     let mut changed = false;
-    for (id, uuid, bounds) in current {
-        let output = uuid.and_then(|u| outputs.iter().find(|n| output_uuid(n) == u).cloned());
+    for (id, uuid, gpui_bounds) in current {
+        let output = uuid.and_then(|u| outputs.iter().find(|(n, _)| output_uuid(n) == u).map(|(n, _)| n.clone()));
         let known = shell.update(cx, |s, _| {
             let Some(ds) = s.displays.get_mut(&id) else { return false };
-            let info = DisplayInfo { id, output: output.clone().or(ds.info.output.clone()), bounds };
+            let output = output.clone().or(ds.info.output.clone());
+            let bounds = display_bounds(output.as_deref(), &outputs, gpui_bounds);
+            let info = DisplayInfo { id, output, bounds };
             if ds.info != info {
                 ds.info = info;
                 changed = true;
@@ -646,8 +682,9 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
         if known {
             continue;
         }
+        let bounds = display_bounds(output.as_deref(), &outputs, gpui_bounds);
         let info = DisplayInfo { id, output, bounds };
-        tracing::info!("display {id:?} added: {} {:?}", info.output_label(), bounds.size);
+        tracing::info!("display {id:?} added: {} {:?} (gpui {:?})", info.output_label(), bounds.size, gpui_bounds.size);
         let (registry, ctx, scratch) = {
             let s = shell.read(cx);
             let ctx = PanelContext {
@@ -848,4 +885,35 @@ pub(crate) fn set_scratch_visible(shell: &Entity<Shell>, visible: bool, cx: &mut
         }
     }
     shell.update(cx, |_, cx| cx.notify());
+}
+
+#[cfg(test)]
+mod tests {
+    use ashd_niri::niri_ipc::{LogicalOutput, Transform};
+
+    use super::*;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
+        Bounds { origin: point(px(x), px(y)), size: size(px(w), px(h)) }
+    }
+
+    #[test]
+    fn fractional_scale_uses_niri_logical_size() {
+        // Surface Laptop 4: 2496x1664 at 1.5; GPUI divides by wl_output's integer scale 2.
+        let l = LogicalOutput { x: 0, y: 0, width: 1664, height: 1109, scale: 1.5, transform: Transform::Normal };
+        let niri = vec![("eDP-1".to_string(), Some(logical_bounds(&l)))];
+        let gpui = rect(0., 0., 1248., 832.);
+        assert_eq!(display_bounds(Some("eDP-1"), &niri, gpui), rect(0., 0., 1664., 1109.));
+    }
+
+    #[test]
+    fn falls_back_to_gpui_bounds() {
+        let gpui = rect(0., 0., 1920., 1080.);
+        let niri = vec![("DP-1".to_string(), None), ("DP-2".to_string(), Some(rect(1920., 0., 0., 0.)))];
+        // output not known yet, unknown name, output off, degenerate rect
+        assert_eq!(display_bounds(None, &niri, gpui), gpui);
+        assert_eq!(display_bounds(Some("HDMI-A-1"), &niri, gpui), gpui);
+        assert_eq!(display_bounds(Some("DP-1"), &niri, gpui), gpui);
+        assert_eq!(display_bounds(Some("DP-2"), &niri, gpui), gpui);
+    }
 }

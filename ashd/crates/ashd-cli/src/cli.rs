@@ -184,6 +184,12 @@ pub enum Cmd {
         #[command(subcommand)]
         cmd: ThemeCmd,
     },
+    /// Power profile (power-profiles-daemon over D-Bus; works without a shell): `get` prints
+    /// the active one, `set <power-saver|balanced|performance>`, `cycle` to the next offered.
+    PowerProfile {
+        #[command(subcommand)]
+        cmd: PowerProfileCmd,
+    },
     /// The dock's pinned apps (the shell picks a change up at once, no restart).
     Dock {
         #[command(subcommand)]
@@ -349,6 +355,16 @@ pub enum ThemeCmd {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum PowerProfileCmd {
+    /// Print the active profile (`--json`: also the offered ones, holds, degraded reason).
+    Get,
+    /// Switch to a profile (`power-saver` or `saver`, `balanced`, `performance`).
+    Set { name: String },
+    /// Switch to the next offered profile (saver → balanced → performance → saver); prints it.
+    Cycle,
+}
+
+#[derive(Subcommand, Debug)]
 pub enum DockCmd {
     /// Print the pinned apps in dock order, one desktop id per line (`--json`: also says
     /// whether the list is the user's or the Nix default).
@@ -481,7 +497,7 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
         Cmd::Ping => Request::Ping,
         Cmd::Dismiss => Request::Dismiss,
         Cmd::QuitShell => Request::Quit,
-        Cmd::App { .. } | Cmd::Theme { .. } | Cmd::Dock { .. } | Cmd::Fm { .. } | Cmd::Sys { .. } | Cmd::ClaudeRc | Cmd::Completions { .. } => {
+        Cmd::App { .. } | Cmd::Theme { .. } | Cmd::PowerProfile { .. } | Cmd::Dock { .. } | Cmd::Fm { .. } | Cmd::Sys { .. } | Cmd::ClaudeRc | Cmd::Completions { .. } => {
             return Ok(None);
         }
     }))
@@ -500,6 +516,16 @@ mod tests {
 
     fn req(args: &[&str]) -> Request {
         to_request(&parse(args).unwrap().cmd).unwrap().unwrap()
+    }
+
+    #[test]
+    fn power_profile_is_local() {
+        for args in [&["power-profile", "get"][..], &["power-profile", "set", "power-saver"], &["power-profile", "cycle"]] {
+            let cli = parse(args).unwrap();
+            assert!(matches!(cli.cmd, Cmd::PowerProfile { .. }), "{args:?}");
+            assert!(to_request(&cli.cmd).unwrap().is_none(), "never sent to the shell");
+        }
+        assert!(parse(&["power-profile", "set"]).is_err());
     }
 
     #[test]

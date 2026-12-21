@@ -13,8 +13,23 @@ use smol::future::or;
 use crate::model::*;
 
 /// All scenario names, for docs and `--help`.
-pub const SCENARIOS: &[&str] =
-    &["connected", "connecting", "limited", "unplugged", "offline", "vpn", "nm", "wifi", "wifi-password", "apply", "empty"];
+pub const SCENARIOS: &[&str] = &[
+    "connected",
+    "connecting",
+    "limited",
+    "unplugged",
+    "offline",
+    "vpn",
+    "nm",
+    "wifi",
+    "wifi-password",
+    "wifi-few",
+    "wifi-many",
+    "wifi-disconnected",
+    "wifi-off",
+    "apply",
+    "empty",
+];
 
 const ENP: &str = "enp5s0";
 
@@ -138,6 +153,53 @@ fn wifi_state(connected: Option<&str>) -> WifiState {
     }
 }
 
+/// A busy place: 24 access points of which 2 are hidden and 4 belong to networks already
+/// seen (merged into their strongest row), long names, the connected network weaker than a
+/// twin of itself. Goes through the same list model as NetworkManager's access points.
+fn crowded_wifi() -> WifiState {
+    let raw: [(&str, u8, bool, u32); 24] = [
+        ("Coffee Lab Guest", 64, false, 2412),
+        ("Coffee Lab Guest", 81, false, 5180),
+        ("Coffee Lab Staff", 72, true, 5200),
+        ("", 90, true, 2437),
+        ("\0\0\0\0\0\0\0\0", 58, true, 5745),
+        ("Kitchen Printer DIRECT-7F-HP OfficeJet Pro", 55, true, 2462),
+        ("TP-Link_5G_9A3C", 52, true, 5240),
+        ("TP-Link_9A3C", 50, true, 2412),
+        ("Galaxy A52 hotspot", 47, true, 2437),
+        ("MegaFon_Home_2.4", 44, true, 2412),
+        ("Beeline_free_WiFi", 41, false, 2437),
+        ("SILK_914755", 39, true, 2462),
+        ("SILK_914755", 22, true, 2462),
+        ("Zurab iremadze", 36, true, 2412),
+        ("Apartment 14 — please do not connect, it is metered", 33, true, 5180),
+        ("iPhone (Nino)", 31, true, 2437),
+        ("WIFI-1806", 28, true, 2412),
+        ("ASUS_RT-AX58U_2G", 26, true, 2412),
+        ("ASUS_RT-AX58U_5G", 25, true, 5500),
+        ("Office-Staff", 21, true, 5220),
+        ("Office-Staff", 19, true, 2412),
+        ("guest", 15, false, 2437),
+        ("DIRECT-printer", 9, true, 2437),
+        ("Coffee Lab Guest", 30, false, 2412),
+    ];
+    let aps: Vec<crate::nm::NmAp> = raw
+        .iter()
+        .enumerate()
+        .map(|(i, (ssid, strength, secured, freq))| crate::nm::NmAp {
+            path: format!("/ap/{i}"),
+            ssid: (*ssid).to_string(),
+            strength: *strength,
+            flags: u32::from(*secured),
+            wpa: 0,
+            rsn: if *secured { 0x100 } else { 0 },
+            freq: *freq,
+        })
+        .collect();
+    // Associated with the weaker twin of "Coffee Lab Guest" (path /ap/0).
+    WifiState { device: "wlan0".into(), enabled: true, scanning: false, aps: crate::nm::merge_access_points(&aps, Some("/ap/0"), &["Coffee Lab Guest", "Office-Staff"]), connecting: None, failed: None }
+}
+
 /// The canned state of a scenario.
 pub fn scenario(name: &str) -> Option<NetworkState> {
     let state = match name {
@@ -235,6 +297,33 @@ pub fn scenario(name: &str) -> Option<NetworkState> {
             s.wifi = Some(wifi);
             s
         }
+        "wifi-few" | "wifi-many" | "wifi-disconnected" | "wifi-off" => {
+            let connected = matches!(name, "wifi-few" | "wifi-many");
+            let w = wifi_iface(connected);
+            let mut wifi = match name {
+                "wifi-many" => crowded_wifi(),
+                _ => {
+                    let mut few = wifi_state(connected.then_some("home"));
+                    few.aps.truncate(3);
+                    few
+                }
+            };
+            let profile = wifi.active().map(|a| a.ssid.clone());
+            let status = if connected { LinkStatus::Connected } else { LinkStatus::Unplugged };
+            let p = primary(&w, status, profile.as_deref(), vec![], None);
+            let mut s = base(vec![w], Some(p));
+            if !connected {
+                s.dns.clear();
+            }
+            s.backend = Backend::NetworkManager;
+            s.can_configure = true;
+            if name == "wifi-off" {
+                wifi.enabled = false;
+                wifi.aps.clear();
+            }
+            s.wifi = Some(wifi);
+            s
+        }
         "empty" => NetworkState::default(),
         _ => return None,
     };
@@ -261,6 +350,7 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<N
     let mut n = 0u64;
     let mut event_seq = 0u64;
     let mut connect_at: Option<(Instant, String)> = None;
+    let mut scan_at: Option<Instant> = None;
     let _ = state.force_send(s.clone());
     loop {
         let wake = Instant::now() + SAMPLE_INTERVAL;
@@ -273,6 +363,9 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<N
             Some(Err(_)) => return,
             Some(Ok(cmd)) => {
                 tracing::info!(target: "ashd_svc_network::mock", "{cmd:?}");
+                if matches!(cmd, Command::WifiScan) && s.wifi.as_ref().is_some_and(|w| w.enabled && !w.scanning) {
+                    scan_at = Some(Instant::now());
+                }
                 apply_command(&mut s, cmd, &mut sampling, &mut connect_at, &mut event_seq);
             }
             None => {}
@@ -282,6 +375,14 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<N
         {
             finish_connect(&mut s, ssid);
             connect_at = None;
+        }
+        if let Some(at) = scan_at
+            && at.elapsed() > Duration::from_millis(1500)
+        {
+            if let Some(w) = s.wifi.as_mut() {
+                w.scanning = false;
+            }
+            scan_at = None;
         }
         if sampling && s.status() == LinkStatus::Connected {
             n += 1;
@@ -382,8 +483,8 @@ fn apply_command(s: &mut NetworkState, cmd: Command, sampling: &mut bool, connec
             }
         }
         Command::WifiScan => {
-            if let Some(w) = s.wifi.as_mut() {
-                w.scanning = !w.scanning;
+            if let Some(w) = s.wifi.as_mut().filter(|w| w.enabled) {
+                w.scanning = true;
             }
         }
         Command::WifiConnect { ssid, .. } => {
@@ -426,6 +527,26 @@ mod tests {
         assert!(scenario("nm").unwrap().can_configure);
         assert!(!c.can_configure);
         assert_eq!(scenario("vpn").unwrap().vpns.len(), 2);
+    }
+
+    #[test]
+    fn wifi_scenarios_cover_the_tile_and_list_states() {
+        let few = scenario("wifi-few").unwrap();
+        assert_eq!((few.tile_title(), few.wifi.as_ref().unwrap().aps.len()), ("Wi-Fi", 3));
+        assert!(few.tile_subtitle().starts_with("home · "), "{}", few.tile_subtitle());
+        let many = scenario("wifi-many").unwrap();
+        let w = many.wifi.as_ref().unwrap();
+        // 24 access points − 2 hidden − 4 twins (one network on three, two on two).
+        assert_eq!(w.aps.len(), 18);
+        assert_eq!((w.aps[0].ssid.as_str(), w.aps[0].strength, w.aps[0].active), ("Coffee Lab Guest", 81, true));
+        assert!(w.aps.iter().all(|a| !a.ssid.is_empty() && !a.ssid.contains('\0')));
+        assert!(many.tile_subtitle().starts_with("Coffee Lab Guest · "));
+        let off = scenario("wifi-disconnected").unwrap();
+        assert_eq!(off.tile_subtitle(), "not connected");
+        assert!(off.wifi.as_ref().unwrap().active().is_none());
+        let disabled = scenario("wifi-off").unwrap();
+        assert!(!disabled.wifi.as_ref().unwrap().enabled);
+        assert_eq!(disabled.tile_subtitle(), "not connected");
     }
 
     #[test]

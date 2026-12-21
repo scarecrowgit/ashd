@@ -134,17 +134,14 @@ impl QuickSettingsPanel {
         if !bt.available {
             return None;
         }
-        let t = theme(cx).clone();
         let on = bt.powered();
         let open = self.state.conn.section == Some(ConnSection::Bluetooth);
-        let fg = if on { t.on_accent } else { t.fg_muted };
         Some(
-            tile("tile-bluetooth", if on { Icon::Bluetooth } else { Icon::BluetoothOff }, "Bluetooth", &bt.tile_subtitle(), on, cx)
+            tile("tile-bluetooth", if on { Icon::Bluetooth } else { Icon::BluetoothOff }, "Bluetooth", &bt.tile_subtitle(), on, crate::chevron(open), cx)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     let next = if this.state.conn.section == Some(ConnSection::Bluetooth) { None } else { Some(ConnSection::Bluetooth) };
                     this.set_section(next, cx);
-                }))
-                .child(icon(if open { Icon::ChevronDown } else { Icon::ChevronRight }, 12.).text_color(fg)),
+                })),
         )
     }
 

@@ -12,6 +12,7 @@ mod dock;
 mod fm_pick;
 mod lock;
 mod osd;
+mod power_profile;
 mod scratch;
 mod sys;
 mod theme;
@@ -52,6 +53,7 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
     match cli.cmd {
         Cmd::Theme { cmd } => theme_command(cmd, json),
         Cmd::Dock { cmd } => dock::run(cmd, json),
+        Cmd::PowerProfile { cmd } => power_profile::run(cmd, json),
         Cmd::App { cmd: AppCmd::Quit } => {
             let n = ashd_niri::blocking::close_focused_app_windows().map_err(|e| match e {
                 ashd_niri::NiriError::NoSocket => anyhow::anyhow!("not running under niri ($NIRI_SOCKET is not set)"),

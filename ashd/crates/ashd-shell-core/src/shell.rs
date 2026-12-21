@@ -41,6 +41,8 @@ pub struct Services {
     pub polkit: Service<ashd_svc_polkit::PolkitState, ashd_svc_polkit::Handle>,
     pub network: Service<ashd_svc_network::NetworkState, ashd_svc_network::Handle>,
     pub bluetooth: Service<ashd_svc_bluetooth::BluetoothState, ashd_svc_bluetooth::Handle>,
+    /// power-profiles-daemon (`available: false` without it).
+    pub power_profiles: Service<ashd_svc_powerprofiles::PowerProfilesState, ashd_svc_powerprofiles::Handle>,
 }
 
 /// The open modal: which panel, on which display, anchored where.

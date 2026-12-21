@@ -18,6 +18,7 @@ ashd-ipc.workspace = true
 ashd-tokens.workspace = true
 ashd-niri.workspace = true
 ashd-theme.workspace = true
+ashd-svc-powerprofiles.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 clap_complete.workspace = true

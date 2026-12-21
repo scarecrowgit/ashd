@@ -24,6 +24,7 @@ mod panel;
 mod power;
 mod shell;
 mod signals;
+pub mod sounds;
 mod surfaces;
 pub mod window_shots;
 
@@ -163,6 +164,7 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
             if options.services {
                 power::wire(&services, shell.downgrade(), cx);
                 notices::wire(&services, cx);
+                sounds::wire(&services, cx);
             }
             if let Some(server) = server {
                 ipc::serve(server, shell.downgrade(), cx);
@@ -256,6 +258,7 @@ fn start_services(enabled: bool, cx: &mut App) -> Services {
             polkit: idle(ashd_svc_polkit::Handle::disconnected(), cx),
             network: idle(ashd_svc_network::Handle::disconnected(), cx),
             bluetooth: idle(ashd_svc_bluetooth::Handle::disconnected(), cx),
+            power_profiles: idle(ashd_svc_powerprofiles::Handle::disconnected(), cx),
         };
     }
     Services {
@@ -273,5 +276,6 @@ fn start_services(enabled: bool, cx: &mut App) -> Services {
         polkit: start_service(ashd_svc_polkit::start, cx),
         network: start_service(ashd_svc_network::start, cx),
         bluetooth: start_service(ashd_svc_bluetooth::start, cx),
+        power_profiles: start_service(ashd_svc_powerprofiles::start, cx),
     }
 }

@@ -104,7 +104,7 @@ without a client window they are skipped. Each answer is classified `ok`, `not-i
 `FAIL`; after each step the shell must be alive with no new panic line in its log (and
 `smoke` refuses to start unless `ASHD_FAKE_POWER=1` and `ASHD_NO_RELOAD=1` are in the shell's
 own environment), and shell-core-guaranteed state is verified (modal open/closed,
-scratchpad surface, theme). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
+scratchpad surface, theme; the `overview` steps compare it with `niri msg overview-state`). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
 table; exit 1 on any FAIL, dead shell or panic.
 
 ## dock-menu

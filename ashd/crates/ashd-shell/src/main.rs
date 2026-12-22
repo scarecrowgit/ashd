@@ -94,6 +94,8 @@ fn main() -> anyhow::Result<()> {
             .register::<ashd_panel_rail::RailRenamePanel>()
             .register::<ashd_panel_dock::DockMenuPanel>()
             .register::<ashd_panel_dock::DockWindowsPanel>()
-            .register::<ashd_panel_overview::OverviewPanel>();
+            // before the map: it closes niri's overview when the map is asked for
+            .register::<ashd_panel_overview::OverviewPanel>()
+            .register::<ashd_panel_overview::CanvasMapPanel>();
     })
 }

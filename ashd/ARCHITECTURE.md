@@ -65,7 +65,7 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 | `crates/ashd-niri` | ashd-niri | niri event-stream reducer `NiriState`, `NiriHandle`, strip / canvas helpers, live views, blocking helpers (§9) |
 | `crates/ashd-theme` | ashd-theme | the one theme-apply sequence + "apply to" consumers + `ashd fm` argv (§8) |
 | `crates/ashd-shell-core` | ashd-shell-core | `Shell`, `Panel`, surfaces, overlay host, named anchors, IPC dispatch, service bridges, notices, power bridge (§11) |
-| `crates/ashd-shell` | ashd-shell | `main.rs` registers 30 panels; `examples/spike.rs` (M0 gate) |
+| `crates/ashd-shell` | ashd-shell | `main.rs` registers 31 panels; `examples/spike.rs` (M0 gate) |
 | `crates/ashd-cli` | ashd-cli (bin `ashd`) | clap CLI (§7) |
 | `crates/services/<x>` | ashd-svc-<x> | §10 |
 | `crates/panels/<x>` | ashd-panel-<x> | rail, bar (+ now-playing), dock, launcher, toasts, osd, quick_settings, session, scratchpad, strip_header, canvas_hud, minimap, calendar, media, clipboard, cheatsheet, notification_center, screenshot, polkit_dialog, battery, theme_switcher, overview (+ canvas edge hints) |
@@ -209,7 +209,7 @@ pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, I
 | `ashd osd volume <+N\|-N\|mute>` · `osd mic-mute` · `osd brightness <±N>` | `Osd` (wpctl fallback without a shell) |
 | `ashd scratch hide\|show [--id N]` · `scratch toggle\|open\|close` | `Scratch` (hide/show go straight to niri without a shell) |
 | `ashd canvas toggle\|zoom-in\|zoom-out\|fit\|home` | `Canvas` (straight to niri without a shell) |
-| `ashd overview [--map\|--find] [--open\|--close]` | `Overview` (a toggle for another page switches the page) |
+| `ashd overview [--map\|--find] [--open\|--close]` | `Overview` (niri's overview; `--map`: the canvas map) |
 | `ashd canvas-view <1-5> [--save]` | `CanvasView` (fly the focused canvas to saved view N / save the current one; without a shell: the views file + niri, locally) |
 | `ashd lock` | `Lock` (shell spawns `ashd-lock` via niri); without a shell execs `ashd-lock` |
 | `ashd theme get` / `set <name>` / `cycle` / `apply [--quiet]` [`--no-reload`] | `ashd_theme::set` / `reapply_current` (§8), then `Theme(Set)` to the shell |
@@ -563,37 +563,61 @@ not reopen until the pointer leaves the button.
 
 ### Overview and canvas map
 
-Board "Overview — where every window is" (`ashd-panel-overview`; `model` (plain data, tested),
-`thumb`, `view`, `map`, `hints`, `nav`, `geom`). `OverviewPanel` (`Modal`, no scrim — it draws its own
-97 % `bg`, id `overview`; `ashd overview`): one screen with every output (left to right by logical x)
-and its workspaces in on-screen order (`workspaces_on`, numbers from `visible_number` / `desk_number`).
-A scroll workspace draws its real column strip (`NiriState::strip` + the live `StripViewState`:
-`column_xs`, `target_view_offset`, `working_area_width`; the widest output = 380 px), one tile per
-window with a **schematic thumbnail** (`thumb::shapes`, per app kind from app id + title, seeded by
-the window id, painted in theme colours — no screenshots, so it opens instantly), the app glyph
-(`apps::dock_glyph` / `app_glyph`), a bracket for what the output shows and the parts off screen
-shaded. A canvas workspace draws a minimap (windows, groups, viewport; click: the canvas map) and a
-card per group with direction and distance (click: fly there and close). **Groups** are the
-canvas regions plus automatic clusters of the windows in no region (`model::groups`, 600 px). The
-empty workspace niri keeps at the end is a drop target. Search (type anywhere; `ashd overview
---find` focuses the field): matches stay lit, other workspaces fade, a results list. The aside
-shows the selected window (workspace, output, where, size, visible, state, pid) and its actions,
-all niri actions by window / workspace id: focus (`FocusWindow`, + `CanvasFlyToWindow` on a
-canvas; closes the overview), move to the workspace above / below / any (`MoveWindowToWorkspace
-{ focus: false }`), to the next output (`MoveWindowToMonitor`), close, move column (Shift+←→:
-`FocusWindow` then `MoveColumnLeft/Right` — niri has no column move by window id).
-Keys: see the crate docs; Esc (`Back` in context `Overview`) leaves the map, then clears the
-search, then closes.
+The overview is **niri's own** (the fork's: live windows, swipe, drag and drop, workspace labels;
+`ASHD-FORK.md`, "Overview"). `ashd-panel-overview` puts a search surface over it and has the canvas
+map; `follow`, `keys`, `search` and `model` are plain data, tested.
 
-**Canvas map** (Tab; `ashd overview --map`): the plane of one canvas (the selection's, else the
-focused / shown one) fitted to the page, with groups (fly targets: fit), windows (thumbnails), the
+**Search surface** (`OverviewPanel`, `Modal` with `ModalInput::Hits`, id `overview`): a 420 px field at
+the top centre with the keyboard, and under it up to six matches while searching. Everything outside
+it goes to niri. niri decides when it is there: `follow::Follow` is fed a snapshot (`overview_open`,
+the focused display, the shell's modal, a pending polkit request or the lock screen) after every
+change and answers with one step.
+
+- `overview_open` turns true: open on the focused display, in place of an ordinary modal. While a
+  polkit dialog or the lock screen is up it waits, and appears when they are gone. False: close.
+  Taking a swipe back does both within a moment.
+- The focus moves to another display (`WorkspaceActivated { focused: true }`): reopen there, since niri
+  gives exclusive keyboard only to surfaces of the active output. The query stays. The same when the
+  display is unplugged.
+- The surface is dismissed or replaced by another modal while niri's overview is open, or the user
+  leaves it (Enter, Escape, `ashd overview --close`, the map): `CloseOverview`, once per opening, and
+  never as an answer to niri closing it.
+
+Keys are `keys::command`; they act on niri's active window, the surface has no selection of its own.
+niri's built-in overview keys work only while no surface has the keyboard. Letters and digits go by
+`key_char`, so `x` closes a window and `ч` on the same key searches. Digits and `x` are commands only
+with an empty query. A held key repeats focus and column moves and typing, nothing that closes or sends
+windows away. Actions go through one queue: `NiriHandle` runs them side by side.
+
+| key | does |
+|---|---|
+| ←→ ↑↓ | niri's focus: columns, windows and workspaces |
+| Shift+←→ · Shift+↑↓ | move the column · the window to the workspace above / below |
+| Ctrl+←→ | the window to the monitor on that side |
+| 1–9 · Shift+1–9 | focus workspace N · send the window there |
+| `x`, Delete | close the window |
+| other characters, Backspace | the query: title, app or workspace name (`search::matches`) |
+| Enter, a click on a match | the first match, that match: `FocusWindow` (+ `CanvasFlyToWindow` on a canvas), then `CloseOverview` |
+| Escape | clear the query, then close |
+| Tab | the canvas map |
+
+Each change of the matches (typing, or windows that come, go and change their title) sends
+`SetOverviewHighlight`, which dims the other windows. niri drops it when the overview closes.
+
+`ashd overview` and `--find` send `ToggleOverview` / `OpenOverview` / `CloseOverview`; the surface follows.
+
+**Canvas map** (`CanvasMapPanel`, `Modal` over the whole output on its own 97 % `bg`, id `canvas-map`;
+Tab in the search surface, `ashd overview --map`; both close niri's overview first): the plane of one
+canvas (the active window's, else the focused / shown one) fitted to the page, with groups (fly
+targets: fit; the canvas regions plus automatic clusters of the windows in no region,
+`model::groups`, 600 px), windows (`window_shots` pictures, the app's glyph until one arrives), the
 viewport and the dotted jump trail; left: groups with direction, saved views 1–5, windows nearest
-first. Flying (`nav::fly`): focus the canvas if it is not focused (niri's canvas actions act on the
+first. Tab goes to the overview, Escape closes. Flying (`nav::fly`): focus the canvas if it is not focused (niri's canvas actions act on the
 focused workspace), `CanvasSetZoom`, read the view back (`Request::CanvasViews`), then
 `CanvasPanTo` for the zoom niri took. Jumps (fly, group, view, fit) go into a 30-entry history
 walked with `[` `]`. **Saved views** are `ashd_tokens::canvas_views` (`<state>/canvas-views.json`,
 by workspace name, else `<output>/<number>`; centre + zoom), read on open, written in the
-background; `Request::CanvasView` is answered while the overview is closed, and `ashd canvas-view`
+background; `Request::CanvasView` is answered while the map is closed, and `ashd canvas-view`
 does the same locally without a shell.
 
 **Edge hints** (`EdgeHintsPanel`, passive, id `canvas-edge-hints`): on a canvas, each group entirely

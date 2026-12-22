@@ -591,13 +591,19 @@ niri's built-in overview keys work only while no surface has the keyboard. Lette
 with an empty query. A held key repeats focus and column moves and typing, nothing that closes or sends
 windows away. Actions go through one queue: `NiriHandle` runs them side by side.
 
+Typing never closes or moves a window. Keys typed before the surface has the keyboard (70–100 ms) are
+lost, so an `x` may be the rest of a word: while the field is **fresh** (`keys::fresh`) `x` and Shift+digit
+type. Fresh is 300 ms (`keys::FRESH`, not a motion timing) from the moment the surface got the keyboard
+(`observe_window_activation`; a surface taken back while it faded out may have it already) and from
+Backspace or Escape emptying the query. Plain digits stay commands and Delete always closes.
+
 | key | does |
 |---|---|
 | ←→ ↑↓ | niri's focus: columns, windows and workspaces |
 | Shift+←→ · Shift+↑↓ | move the column · the window to the workspace above / below |
 | Ctrl+←→ | the window to the monitor on that side |
-| 1–9 · Shift+1–9 | focus workspace N · send the window there |
-| `x`, Delete | close the window |
+| 1–9 · Shift+1–9 | focus workspace N · send the window there (not while fresh) |
+| `x` (not while fresh), Delete | close the window |
 | other characters, Backspace | the query: title, app or workspace name (`search::matches`) |
 | Enter, a click on a match | the first match, that match: `FocusWindow` (+ `CanvasFlyToWindow` on a canvas), then `CloseOverview` |
 | Escape | clear the query, then close |

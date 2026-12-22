@@ -1,9 +1,12 @@
 //! The keys of the search surface: what a key press means ([`command`]) and whether holding it
 //! repeats that ([`repeats`]). Nothing here acts on a selection of its own: the actions are for
-//! niri's active window, so the ring and the keyboard always agree.
+//! niri's active window, so the ring and the keyboard always agree. [`Query`] holds the text and
+//! knows when the field is [`fresh`]: then `x` and Shift+digit type instead of acting on a window.
 //!
 //! niri has keys of its own for the open overview (arrows, Enter, Escape). They work only while
 //! no surface holds the keyboard, so nothing is handled twice.
+
+use std::time::{Duration, Instant};
 
 use ashd_niri::niri_ipc::{Action, WorkspaceReferenceArg};
 use gpui::Modifiers;
@@ -24,6 +27,62 @@ pub enum Cmd {
     None,
 }
 
+/// How long the empty field stays fresh. Not a motion timing: ASHD_MOTION_SCALE must not stretch it.
+pub const FRESH: Duration = Duration::from_millis(300);
+
+/// Whether the field is fresh at `now`: it got the keyboard, or lost its last character, less than
+/// [`FRESH`] ago (`since`), or does not have the keyboard yet (`None`).
+pub fn fresh(since: Option<Instant>, now: Instant) -> bool {
+    since.is_none_or(|t| now.saturating_duration_since(t) < FRESH)
+}
+
+/// The text of the field, and since when it can be fresh.
+#[derive(Debug, Default)]
+pub struct Query {
+    text: String,
+    /// See [`fresh`].
+    since: Option<Instant>,
+}
+
+impl Query {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    /// The surface has the keyboard since `at`; `None`: it does not have it.
+    pub fn keyboard(&mut self, at: Option<Instant>) {
+        self.since = at;
+    }
+
+    pub fn push(&mut self, c: char) {
+        self.text.push(c);
+    }
+
+    /// Delete the last character. False when there was none: then Backspace is held or tapped once
+    /// too often, and what is typed next is still text.
+    pub fn pop(&mut self, now: Instant) -> bool {
+        let popped = self.text.pop().is_some();
+        if self.is_empty() {
+            self.since = Some(now);
+        }
+        popped
+    }
+
+    pub fn clear(&mut self, now: Instant) {
+        self.text.clear();
+        self.since = Some(now);
+    }
+
+    /// [`command`] for a key pressed `now`.
+    pub fn command(&self, key: &str, key_char: Option<&str>, m: Modifiers, now: Instant) -> Cmd {
+        command(key, key_char, m, self.is_empty(), fresh(self.since, now))
+    }
+}
+
 /// The modifiers for [`command`]. GPUI drops the shift of a key without an upper case (`#`; arrows,
 /// Tab and letters keep it). It is put back only on the Russian layout, where Shift+2, 4, 6 and 7 type
 /// `"`, `;`, `:` and `?`: on any other these are punctuation, not number keys. `layout` is niri's name
@@ -36,8 +95,8 @@ pub fn modifiers(keystroke: Modifiers, shift_held: bool, layout: Option<&str>) -
 /// The meaning of a key as GPUI delivers it. `key` names it (`left`, `enter`; for a letter the
 /// Latin one in that place on any layout), `key_char` is what it typed, so letters and digits go
 /// by `key_char`: `x` closes a window, `ч` on the same key searches.
-/// The modifiers come from [`modifiers`].
-pub fn command(key: &str, key_char: Option<&str>, m: Modifiers, query_empty: bool) -> Cmd {
+/// The modifiers come from [`modifiers`], `fresh` from the function of that name.
+pub fn command(key: &str, key_char: Option<&str>, m: Modifiers, query_empty: bool, fresh: bool) -> Cmd {
     if m.alt || m.platform || m.function {
         return Cmd::None;
     }
@@ -60,7 +119,7 @@ pub fn command(key: &str, key_char: Option<&str>, m: Modifiers, query_empty: boo
         ("backspace", ..) => Cmd::Backspace,
         ("tab", _, false) => Cmd::Map,
         ("tab", ..) => Cmd::None,
-        _ => key_char.and_then(single_char).map_or(Cmd::None, |c| typed(c, m.shift, query_empty)),
+        _ => key_char.and_then(single_char).map_or(Cmd::None, |c| typed(c, m.shift, query_empty, fresh)),
     }
 }
 
@@ -69,12 +128,17 @@ fn single_char(s: &str) -> Option<char> {
     chars.next().filter(|c| chars.next().is_none() && !c.is_control())
 }
 
-/// A typed character. With a query everything is text; the commands need an empty one.
-fn typed(c: char, shift: bool, query_empty: bool) -> Cmd {
+/// A typed character. With a query everything is text; the commands need an empty one. In a `fresh`
+/// field a character that would close or move a window is text too: it may be the rest of a word
+/// whose first letters came before the surface had the keyboard, or the start of a second one.
+/// Delete closes at any time, it types nothing.
+fn typed(c: char, shift: bool, query_empty: bool, fresh: bool) -> Cmd {
     if !query_empty {
         return Cmd::Search(c);
     }
-    if let Some((n, send)) = digit(c, shift) {
+    if let Some((n, send)) = digit(c, shift)
+        && !(send && fresh)
+    {
         let reference = WorkspaceReferenceArg::Index(n);
         return Cmd::Niri(vec![if send {
             Action::MoveWindowToWorkspace { window_id: None, reference, focus: true }
@@ -83,7 +147,7 @@ fn typed(c: char, shift: bool, query_empty: bool) -> Cmd {
         }]);
     }
     match c {
-        'x' => Cmd::Niri(vec![Action::CloseWindow { id: None }]),
+        'x' if !fresh => Cmd::Niri(vec![Action::CloseWindow { id: None }]),
         ' ' => Cmd::None,
         c => Cmd::Search(c),
     }
@@ -163,10 +227,10 @@ mod tests {
         }
     }
 
-    /// A key of the US layout with an empty query (`#` stands for Shift+3: the character).
+    /// A key of the US layout with an empty query, not fresh (`#` stands for Shift+3: the character).
     fn us(key: &str, m: Modifiers) -> String {
         let char = (key.chars().count() == 1).then_some(key);
-        name(&command(key, char, m, true))
+        name(&command(key, char, m, true, false))
     }
 
     #[test]
@@ -185,7 +249,7 @@ mod tests {
             ("up", CTRL, "None"),
         ] {
             assert_eq!(us(key, m), want, "{key} {m:?}");
-            assert_eq!(name(&command(key, None, m, false)), want, "{key} {m:?}, with a query");
+            assert_eq!(name(&command(key, None, m, false, false)), want, "{key} {m:?}, with a query");
         }
     }
 
@@ -196,36 +260,36 @@ mod tests {
         for m in [NONE, SHIFT] {
             assert_eq!(us("#", m), "MoveWindowToWorkspace 3 focus=true");
         }
-        assert_eq!(name(&command("3", Some("#"), SHIFT, true)), "MoveWindowToWorkspace 3 focus=true");
+        assert_eq!(name(&command("3", Some("#"), SHIFT, true, false)), "MoveWindowToWorkspace 3 focus=true");
         assert_eq!(us("3", SHIFT), "MoveWindowToWorkspace 3 focus=true", "a digit that shift does not change");
         assert_eq!(us("(", SHIFT), "MoveWindowToWorkspace 9 focus=true");
         assert_eq!(us("0", NONE), "search 0", "there is no workspace 0");
         for c in ["3", "#"] {
-            assert_eq!(name(&command(c, Some(c), NONE, false)), format!("search {c}"));
+            assert_eq!(name(&command(c, Some(c), NONE, false, false)), format!("search {c}"));
         }
     }
 
     #[test]
     fn close_and_editing() {
         assert_eq!(us("delete", NONE), "CloseWindow");
-        assert_eq!(name(&command("delete", None, NONE, false)), "CloseWindow");
+        assert_eq!(name(&command("delete", None, NONE, false, false)), "CloseWindow");
         assert_eq!(us("x", NONE), "CloseWindow");
-        assert_eq!(name(&command("x", Some("x"), NONE, false)), "search x");
+        assert_eq!(name(&command("x", Some("x"), NONE, false, false)), "search x");
         for c in ["o", "m", "."] {
             assert_eq!(us(c, NONE), format!("search {c}"));
         }
-        assert_eq!(name(&command("k", Some("K"), SHIFT, true)), "search K");
+        assert_eq!(name(&command("k", Some("K"), SHIFT, true, false)), "search K");
         for (key, want) in [("enter", "Submit"), ("escape", "Back"), ("tab", "Map"), ("backspace", "Backspace")] {
             assert_eq!(us(key, NONE), want);
         }
         assert_eq!(us("tab", SHIFT), "None");
-        assert_eq!(name(&command("space", Some(" "), NONE, true)), "None", "a search does not start with a space");
-        assert_eq!(name(&command("space", Some(" "), NONE, false)), "search  ");
+        assert_eq!(name(&command("space", Some(" "), NONE, true, false)), "None", "a search does not start with a space");
+        assert_eq!(name(&command("space", Some(" "), NONE, false, false)), "search  ");
     }
 
     /// A symbol typed with shift held: GPUI names the key by it and drops the shift.
     fn shifted_symbol(char: &str, layout: Option<&str>) -> String {
-        name(&command(char, Some(char), modifiers(NONE, true, layout), true))
+        name(&command(char, Some(char), modifiers(NONE, true, layout), true, false))
     }
 
     #[test]
@@ -249,7 +313,7 @@ mod tests {
     #[test]
     fn russian_layout() {
         // GPUI: `key` is the Latin letter in that place, `key_char` what was typed
-        let ru = |key: &str, char: &str, m| name(&command(key, Some(char), m, true));
+        let ru = |key: &str, char: &str, m| name(&command(key, Some(char), m, true, false));
         assert_eq!(ru("x", "ч", NONE), "search ч", "only a Latin x closes");
         assert_eq!(ru("o", "щ", NONE), "search щ");
         assert_eq!(ru("j", "о", NONE), "search о");
@@ -279,12 +343,12 @@ mod tests {
         assert_eq!(us("left", Modifiers { shift: true, ..CTRL }), "None");
         assert_eq!(us("f5", NONE), "None");
         // composing (Multi_key, a dead key): nothing was typed yet
-        assert_eq!(name(&command("x", None, NONE, true)), "None");
+        assert_eq!(name(&command("x", None, NONE, true, false)), "None");
     }
 
     #[test]
     fn what_a_held_key_repeats() {
-        let held = |key: &str, m, query_empty| repeats(&command(key, (key.chars().count() == 1).then_some(key), m, query_empty));
+        let held = |key: &str, m, query_empty| repeats(&command(key, (key.chars().count() == 1).then_some(key), m, query_empty, false));
         for key in ["left", "right", "up", "down"] {
             assert!(held(key, NONE, true), "{key}");
         }
@@ -294,5 +358,115 @@ mod tests {
             assert!(!held(key, m, true), "{key} {m:?}");
         }
         assert!(!held("enter", NONE, false) && !held("escape", NONE, false) && !held("tab", NONE, false));
+    }
+
+    /// A key of the US layout with an empty query, while the field is fresh.
+    fn us_fresh(key: &str, m: Modifiers) -> String {
+        let char = (key.chars().count() == 1).then_some(key);
+        name(&command(key, char, m, true, true))
+    }
+
+    #[test]
+    fn a_fresh_field_types_instead_of_closing_or_moving_a_window() {
+        assert_eq!(us_fresh("x", NONE), "search x");
+        assert_eq!(us("x", NONE), "CloseWindow");
+        for (key, m) in [("#", NONE), ("#", SHIFT), ("(", NONE), ("3", SHIFT)] {
+            assert_eq!(us_fresh(key, m), format!("search {key}"), "{key} {m:?}");
+        }
+        assert_eq!(name(&command("3", Some("#"), SHIFT, true, true)), "search #");
+        // Shift+3 and Shift+2 of the Russian layout
+        assert_eq!(name(&command("numerosign", Some("№"), SHIFT, true, true)), "search №");
+        assert_eq!(name(&command("\"", Some("\""), SHIFT, true, true)), "search \"");
+    }
+
+    #[test]
+    fn a_fresh_field_keeps_the_other_commands() {
+        for (key, m, want) in [
+            ("3", NONE, "FocusWorkspace 3"),
+            ("delete", NONE, "CloseWindow"),
+            ("right", NONE, "FocusColumnRight"),
+            ("down", SHIFT, "MoveWindowToWorkspaceDown"),
+            ("right", CTRL, "MoveWindowToMonitorRight"),
+            ("enter", NONE, "Submit"),
+            ("escape", NONE, "Back"),
+            ("tab", NONE, "Map"),
+            ("x", CTRL, "None"),
+        ] {
+            assert_eq!(us_fresh(key, m), want, "{key} {m:?}");
+            assert_eq!(us(key, m), want, "{key} {m:?}, not fresh");
+        }
+    }
+
+    #[test]
+    fn how_long_a_field_is_fresh() {
+        let t = Instant::now();
+        assert!(fresh(None, t), "it does not have the keyboard yet");
+        assert!(fresh(Some(t), t));
+        assert!(fresh(Some(t), t + FRESH - Duration::from_millis(1)));
+        assert!(!fresh(Some(t), t + FRESH));
+        assert!(fresh(Some(t + FRESH), t), "a clock that is behind");
+    }
+
+    /// `x` and Shift+3 in `q` at `now`.
+    fn x_and_shift_3(q: &Query, now: Instant) -> [String; 2] {
+        [q.command("x", Some("x"), NONE, now), q.command("#", Some("#"), NONE, now)].map(|c| name(&c))
+    }
+
+    const TYPES: [&str; 2] = ["search x", "search #"];
+    const ACTS: [&str; 2] = ["CloseWindow", "MoveWindowToWorkspace 3 focus=true"];
+
+    #[test]
+    fn the_field_is_fresh_after_it_got_the_keyboard() {
+        let t = Instant::now();
+        let mut q = Query::default();
+        assert_eq!(x_and_shift_3(&q, t), TYPES, "no keyboard yet");
+        q.keyboard(Some(t));
+        assert_eq!(x_and_shift_3(&q, t + FRESH / 2), TYPES);
+        assert_eq!(x_and_shift_3(&q, t + FRESH), ACTS);
+        // it moves to another display: a new surface, then the keyboard
+        q.keyboard(None);
+        assert_eq!(x_and_shift_3(&q, t + FRESH * 5), TYPES);
+        q.keyboard(Some(t + FRESH * 5));
+        assert_eq!(x_and_shift_3(&q, t + FRESH * 6), ACTS);
+    }
+
+    #[test]
+    fn emptying_the_query_makes_the_field_fresh() {
+        let t = Instant::now();
+        let mut q = Query::default();
+        q.keyboard(Some(t));
+        // typed, taken back, and something else typed: `a`, Backspace, `xournal`
+        let emptied = t + FRESH * 10;
+        q.push('a');
+        assert!(q.pop(emptied) && q.is_empty());
+        assert_eq!(x_and_shift_3(&q, emptied + FRESH / 2), TYPES, "Backspace");
+        assert_eq!(x_and_shift_3(&q, emptied + FRESH), ACTS);
+        let emptied = t + FRESH * 20;
+        q.push('a');
+        q.push('b');
+        q.clear(emptied);
+        assert_eq!(x_and_shift_3(&q, emptied + FRESH / 2), TYPES, "Escape");
+        assert_eq!(x_and_shift_3(&q, emptied + FRESH), ACTS);
+    }
+
+    #[test]
+    fn held_keys_go_on_typing() {
+        let t = Instant::now();
+        let mut q = Query::default();
+        q.keyboard(Some(t));
+        // `x` pressed while fresh, and held for longer than that
+        for i in 0..10 {
+            let cmd = q.command("x", Some("x"), NONE, t + FRESH * i / 2);
+            assert_eq!(name(&cmd), "search x", "{i}");
+            assert!(repeats(&cmd));
+            q.push('x');
+        }
+        // Backspace held past the last character: the field is fresh when it is let go
+        let now = t + FRESH * 20;
+        for i in 0..30 {
+            q.pop(now + FRESH * i / 2);
+        }
+        assert_eq!(x_and_shift_3(&q, now + FRESH * 15), TYPES);
+        assert_eq!(x_and_shift_3(&q, now + FRESH * 16), ACTS);
     }
 }

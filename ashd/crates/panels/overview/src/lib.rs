@@ -8,7 +8,9 @@
 //!   Keys ([`keys::command`]): ←→ ↑↓ move niri's focus, with Shift the column or the window,
 //!   Ctrl+←→ send the window to the monitor on that side, 1–9 focus a workspace (Shift: send the
 //!   window there), `x` / Delete close, Tab opens the canvas map, Escape clears the search, then
-//!   closes. The digits and `x` are commands only while the query is empty.
+//!   closes. The digits and `x` are commands only while the query is empty, and `x` and Shift+digit
+//!   type for the first 300 ms after the surface got the keyboard or the query was emptied
+//!   ([`keys::fresh`]): typing never closes or moves a window.
 //! - **The canvas map** ([`CanvasMapPanel`], id `canvas-map`): the plane of a canvas workspace.
 //! - The **edge hints** on the desktop ([`EdgeHintsPanel`]).
 //!
@@ -30,7 +32,9 @@ pub mod nav;
 pub mod search;
 mod view;
 
-use gpui::{App, Context, DisplayId, FocusHandle, KeyBinding, KeyDownEvent, NoAction, Window};
+use std::time::Instant;
+
+use gpui::{App, Context, DisplayId, FocusHandle, KeyBinding, KeyDownEvent, NoAction, Subscription, Window};
 use ashd_ipc::{OverviewPage, PanelOp, Request, Response};
 use ashd_niri::{LiveViews, niri_ipc::Action};
 use ashd_shell_core::{ModalInput, ModalStyle, Panel, PanelContext, PanelId, Placement, apps};
@@ -40,7 +44,7 @@ pub use hints::EdgeHintsPanel;
 pub use map_panel::CanvasMapPanel;
 
 use follow::{Follow, Modal, Seen, Step};
-use keys::Cmd;
+use keys::{Cmd, Query};
 use model::Model;
 
 const KEY_CONTEXT: &str = "Overview";
@@ -79,11 +83,14 @@ pub struct OverviewPanel {
     /// niri's overview, as of the last [`Self::update`].
     overview_open: bool,
     model: Model,
-    query: String,
+    query: Query,
     matches: Vec<u64>,
     /// What niri was last told to keep lit in this opening.
     highlighted: Option<Vec<u64>>,
     focus: FocusHandle,
+    /// Tells the query when the surface gets the keyboard. Of the surface opened last only: the one
+    /// before it may still be fading out.
+    keyboard: Option<Subscription>,
 }
 
 impl OverviewPanel {
@@ -92,7 +99,7 @@ impl OverviewPanel {
         let open = self.ctx.niri.read(cx).overview_open;
         if open && !self.overview_open {
             // a new opening; niri dropped the highlight of the last one by itself
-            self.query.clear();
+            self.query.clear(Instant::now());
             self.matches.clear();
             self.highlighted = None;
             cx.notify();
@@ -169,8 +176,8 @@ impl OverviewPanel {
 
     /// The query or the windows changed.
     fn search(&mut self, cx: &mut Context<Self>) {
-        self.matches = search::matches(&self.model, &self.query);
-        let lit = search::highlight(&self.query, &self.matches);
+        self.matches = search::matches(&self.model, self.query.text());
+        let lit = search::highlight(self.query.text(), &self.matches);
         if lit != self.highlighted {
             self.highlighted = lit.clone();
             self.send(Action::SetOverviewHighlight { ids: lit });
@@ -183,7 +190,8 @@ impl OverviewPanel {
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
         let modifiers = keys::modifiers(k.modifiers, window.modifiers().shift, self.ctx.niri.read(cx).current_layout());
-        let cmd = keys::command(&k.key, k.key_char.as_deref(), modifiers, self.query.is_empty());
+        let now = Instant::now();
+        let cmd = self.query.command(&k.key, k.key_char.as_deref(), modifiers, now);
         if ev.is_held && !keys::repeats(&cmd) {
             return;
         }
@@ -194,7 +202,7 @@ impl OverviewPanel {
                 self.search(cx);
             }
             Cmd::Backspace => {
-                if self.query.pop().is_some() {
+                if self.query.pop(now) {
                     self.search(cx);
                 }
             }
@@ -206,7 +214,7 @@ impl OverviewPanel {
             }
             Cmd::Back if !self.searching() => self.leave(Vec::new(), cx),
             Cmd::Back => {
-                self.query.clear();
+                self.query.clear(now);
                 self.search(cx);
             }
             Cmd::Map => {
@@ -251,10 +259,11 @@ impl Panel for OverviewPanel {
             follow: Follow::default(),
             overview_open: false,
             model: Model::default(),
-            query: String::new(),
+            query: Query::default(),
             matches: Vec::new(),
             highlighted: None,
             focus: cx.focus_handle(),
+            keyboard: None,
         }
     }
 
@@ -280,5 +289,12 @@ impl Panel for OverviewPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
+        // The keyboard comes some 100 ms later, with an activation. A surface taken back while it
+        // was fading out may never have lost it, and then there is none.
+        self.query.keyboard(window.is_window_active().then(Instant::now));
+        self.keyboard = Some(cx.observe_window_activation(window, |this, window, _| {
+            // also called when it loses the keyboard
+            this.query.keyboard(window.is_window_active().then(Instant::now));
+        }));
     }
 }

@@ -114,7 +114,7 @@ impl OverviewPanel {
                 div().text_color(t.fg_muted).whitespace_nowrap().child("type an app, title or workspace"),
             )
         } else {
-            div().flex().items_center().gap(px(1.)).child(div().whitespace_nowrap().child(self.query.clone())).child(caret)
+            div().flex().items_center().gap(px(1.)).child(div().whitespace_nowrap().child(self.query.text().to_string())).child(caret)
         };
         div()
             // the card's border counts

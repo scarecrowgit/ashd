@@ -88,13 +88,17 @@ niri fork, not binds. Four fingers up and down open and close it too ([Gestures]
 | Shift+Up, Shift+Down | move the window to the workspace above, below |
 | Ctrl+Left, Ctrl+Right | move the window to the monitor on that side |
 | 1 ... 9 | go to workspace N (only while the search is empty) |
-| Shift+1 ... Shift+9 | move the window to workspace N (only while the search is empty) |
+| Shift+1 ... Shift+9 | move the window to workspace N (only while the search is empty, and not in its first moment, see below) |
 | Delete | close the window |
-| x | the same, only while the search is empty and only the Latin letter |
+| x | the same, only while the search is empty and only the Latin letter, and not in its first moment |
 | other characters, Backspace | search by title, app or workspace name: windows that do not match dim, up to six matches are listed under the field |
 | Enter | go to the first match; without a search close the overview |
 | Escape | clear the search; without one close the overview |
 | Tab | the canvas map |
+
+For the first 300 ms after the search field got the keyboard (when the overview opens or the field
+moves to another monitor), and after Backspace or Escape emptied the search, x and Shift+digit are
+typed into the search: a word typed at once never closes or moves a window. Delete closes at any time.
 
 | Pointer, touchscreen | Action |
 | --- | --- |

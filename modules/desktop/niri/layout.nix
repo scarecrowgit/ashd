@@ -147,9 +147,11 @@ in
   }
 
   // The largest zoom of the overview: the fork makes it smaller where a monitor's workspaces and
-  // strips need it. The backdrop and the workspace labels are in the theme fragment.
+  // strips need it. The backdrop and the look of the workspace labels are in the theme fragment.
   overview {
       zoom 0.5
+      // Here so that a niri without it fails the build's config check, not the login.
+      workspace-label { }
   }
 
   // Fork option: over a fullscreen window, resting the pointer against the left or bottom

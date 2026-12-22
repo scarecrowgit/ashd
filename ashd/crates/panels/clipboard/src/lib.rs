@@ -69,7 +69,7 @@ pub struct ClipboardPanel {
 
 impl Panel for ClipboardPanel {
     const ID: PanelId = PanelId("clipboard");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: true });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("search history", cx));

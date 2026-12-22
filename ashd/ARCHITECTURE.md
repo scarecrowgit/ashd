@@ -384,7 +384,9 @@ the main area's right edge while the scratchpad is shown. Every surface root als
 ```rust
 pub struct PanelId(pub &'static str);
 pub enum Slot { Rail, BarStart, BarCenter, BarEnd, Scratchpad }
-pub enum Placement { Frame(Slot), Passive, Modal(ModalStyle { scrim: bool }) }
+pub enum Placement { Frame(Slot), Passive, Modal(ModalStyle) }
+pub struct ModalStyle { scrim: bool, input: ModalInput }                 // consts SCRIM, PLAIN: input Full
+pub enum ModalInput { Full, Hits }                                       // Hits: input only inside hit_area(..)
 pub type ModalAnchor = Bounds<Pixels>;                                   // output-local px
 pub trait Panel: Render + Sized + 'static {
     const ID: PanelId;  const PLACEMENT: Placement;
@@ -419,7 +421,7 @@ impl ShellHandle {
     modal(cx); modal_anchor(PanelId, cx); modal_display(cx); display(DisplayId, cx); is_fullscreen(DisplayId, cx);
     request_anchor(cx); niri_action(Action, cx); spawn(argv, cx); launch(id_or_command, cx); config(cx); status(cx); entity();
 }
-pub fn hit_area(element) -> Div;            // passive overlay input region
+pub fn hit_area(element) -> Div;            // input region of the passive overlay and of `Hits` modals
 pub fn pointer_exit_reset() -> impl IntoElement;
 pub mod anchors { names::{CLOCK, NETWORK, VOLUME, MEDIA, BELL, SESSION}, publish, forget, track, resolve, resolve_first }
 pub mod notices;                             // shell-originated notifications
@@ -469,6 +471,11 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   in key context `AshdModal`; a focused `TextInput` turns Escape into `Cancel`: close
   yourself), `Request::Dismiss`, `PanelOp::Close`. The surface is created on open and
   destroyed on close (~50 ms; keyboard interactivity is immutable).
+  With `ModalInput::Hits` the surface takes pointer and touch input only inside the panel's
+  `hit_area(..)`s, updated every frame like the passive overlay's; everything else goes to what
+  is below, so an outside click does not dismiss it. The keyboard stays Exclusive and the other
+  ways to dismiss work as usual. While no area is laid out it takes no input at all.
+  `overlay::modal_region` alone decides the region of a modal surface, a leaving one included.
 - **Key release across modals** (GPUI-NOTES G7): a modal closed while keys pressed in it are
   still down **lingers** — out of the registry (a new modal gets a fresh surface), empty,
   click-through, focused — until those keys are released or `LINGER_MAX` (1 s), so the

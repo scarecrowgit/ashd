@@ -736,7 +736,7 @@ fn is_search_char(c: &str) -> bool {
 impl Panel for OverviewPanel {
     const ID: PanelId = PanelId("overview");
     // the board draws its own 97 % background
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let views = common::live_views(&ctx.niri_handle, cx);

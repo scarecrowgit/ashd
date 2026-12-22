@@ -92,7 +92,7 @@ impl DockMenuPanel {
 
 impl Panel for DockMenuPanel {
     const ID: PanelId = PanelId("dock-menu");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
 
     fn new(ctx: PanelContext, _cx: &mut Context<Self>) -> Self {
         Self { ctx, target: None }

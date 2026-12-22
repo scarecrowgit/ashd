@@ -222,7 +222,7 @@ impl BatteryPanel {
 
 impl Panel for BatteryPanel {
     const ID: PanelId = PanelId("battery");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: true });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.sysinfo.state, |this, _, cx| this.sync(cx)).detach();

@@ -62,7 +62,7 @@ impl RailRenamePanel {
 
 impl Panel for RailRenamePanel {
     const ID: PanelId = PanelId("rail-rename");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("workspace name", cx));

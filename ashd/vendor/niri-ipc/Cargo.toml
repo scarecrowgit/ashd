@@ -1,6 +1,6 @@
 # VENDORED COPY of `niri-ipc` from the niri fork
 #   repo:   https://github.com/scarecrowgit/niri (branch `ashd`)
-#   commit: 3aa5de1a (ashd fork: canvas, hidden workspaces, view IPC, quiet screenshots, visual workspace indices, fullscreen workspaces, crisp canvas zoom, canvas cursors)
+#   commit: 06d10291 (ashd fork: canvas, hidden workspaces, view IPC, quiet screenshots, visual workspace indices, fullscreen workspaces, crisp canvas zoom, canvas cursors, overview highlight)
 #   licence: GPL-3.0-or-later (see LICENSE, copied from the niri repo root)
 #
 # src/ is byte-identical to niri-ipc/src at that commit. Only this manifest differs

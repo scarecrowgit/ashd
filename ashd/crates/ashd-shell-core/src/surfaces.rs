@@ -335,8 +335,6 @@ pub struct SurfaceRoot {
     /// Modal overlay only: the panel this surface shows (it keeps showing it while it
     /// leaves, after `Shell::modal` has moved on).
     pub(crate) modal_panel: Option<PanelId>,
-    /// Modal overlay only: the input region is empty (closing).
-    pub(crate) region_closed: bool,
     /// Scratchpad only: 0 = beyond the screen edge, 1 = in place (spring 1.0 / 700).
     pub(crate) slide: SpringValue,
     /// Scratchpad only: leaving; the surface goes when the slide is done.
@@ -578,7 +576,6 @@ pub(crate) fn open_surface_with(
                 presence: overlay::initial_presence(),
                 closing: false,
                 modal_panel: None,
-                region_closed: false,
                 slide: slide_start(kind, animate),
                 leaving: false,
                 appear: {

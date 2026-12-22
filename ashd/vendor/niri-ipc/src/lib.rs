@@ -1217,6 +1217,19 @@ pub enum Action {
         /// Name of the region.
         name: String,
     },
+    // ashd: searching in the overview.
+    /// Dim all windows in the open overview except these.
+    ///
+    /// Lasts until the next highlight or until the overview closes. Does nothing outside the
+    /// overview.
+    SetOverviewHighlight {
+        /// Ids of the windows to leave as they are.
+        ///
+        /// An empty list (`--ids` without values) dims all windows. If `None`, no window is
+        /// dimmed.
+        #[cfg_attr(feature = "clap", arg(long, num_args = 0..))]
+        ids: Option<Vec<u64>>,
+    },
 }
 
 /// Change in window or column size.
@@ -2728,6 +2741,23 @@ mod tests {
             serde_json::to_string(&Action::HideWindow { id: Some(5) }).unwrap(),
             r#"{"HideWindow":{"id":5}}"#
         );
+    }
+
+    #[test]
+    fn set_overview_highlight_json() {
+        for (ids, json) in [
+            (None, r#"{"SetOverviewHighlight":{"ids":null}}"#),
+            (Some(vec![]), r#"{"SetOverviewHighlight":{"ids":[]}}"#),
+            (
+                Some(vec![1, 2]),
+                r#"{"SetOverviewHighlight":{"ids":[1,2]}}"#,
+            ),
+        ] {
+            let action = Action::SetOverviewHighlight { ids: ids.clone() };
+            assert_eq!(serde_json::to_string(&action).unwrap(), json);
+            let back = serde_json::from_str(json).unwrap();
+            assert!(matches!(back, Action::SetOverviewHighlight { ids: x } if x == ids));
+        }
     }
 
     #[test]

@@ -52,7 +52,7 @@ pub struct MediaPanel {
 
 impl Panel for MediaPanel {
     const ID: PanelId = PanelId("media");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
     const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::MEDIA, ashd_shell_core::anchors::names::CLOCK];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {

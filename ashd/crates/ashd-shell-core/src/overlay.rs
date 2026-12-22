@@ -66,7 +66,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
 //    `LINGER_MAX` passes. Opening another modal meanwhile does not wait for it.
 // 2. **Inherit.** A modal surface opened while keys pressed in a previous one are still
 //    down swallows those keys (their repeats) until they are released or another key is
-//    pressed; it never acts on a press it did not see start.
+//    pressed; it never acts on a press it did not see start. Not from a modal on another
+//    display (`ModalKeys::leaves_display`).
 
 /// Longest a closed modal surface waits for the release of keys pressed in it.
 pub const LINGER_MAX: std::time::Duration = std::time::Duration::from_millis(1000);
@@ -118,6 +119,14 @@ impl ModalKeys {
         if !self.down.is_empty() {
             self.inherited.insert(id, self.down.clone());
         }
+    }
+
+    /// The open modal is about to be replaced by one on another display. The keyboard goes there
+    /// before the new surface exists, so the release may reach no GPUI window, and the platform
+    /// repeat stops when the old surface loses the keyboard: there is nothing to inherit, and a key
+    /// kept as down would swallow its next real press.
+    fn leaves_display(&mut self) {
+        self.down.clear();
     }
 
     fn closed(&mut self, id: WindowId) {
@@ -686,6 +695,9 @@ pub(crate) fn open_modal(
             });
             return;
         }
+        if prev.display != display && cx.try_global::<ModalKeys>().is_some() {
+            cx.global_mut::<ModalKeys>().leaves_display();
+        }
         close_modal(shell, cx);
     }
 
@@ -788,6 +800,22 @@ mod tests {
         assert!(!keys.record_down(b, &key("shift")), "modifiers never count");
         assert!(!keys.record_down(b, &key("a")), "a new key acts");
         assert!(!keys.record_down(b, &key("enter")), "the platform repeat moved to `a`");
+    }
+
+    #[test]
+    fn a_modal_on_another_display_inherits_nothing() {
+        let (a, b, c) = (WindowId::from(1u64), WindowId::from(2u64), WindowId::from(3u64));
+        let mut keys = ModalKeys::default();
+        keys.opened(a);
+        // Ctrl+Right in A moves the focus to the other display: A loses the keyboard, nobody
+        // hears the release, B opens there while A fades out.
+        assert!(!keys.record_down(a, &key("right")));
+        keys.leaves_display();
+        keys.opened(b);
+        assert!(!keys.record_down(b, &key("right")), "a fresh press acts");
+        // C takes B's place on the same display with that key still down.
+        keys.opened(c);
+        assert!(keys.record_down(c, &key("right")), "its repeat is swallowed as ever");
     }
 
     #[test]

@@ -483,7 +483,8 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   click-through, focused — until those keys are released or `LINGER_MAX` (1 s), so the
   release reaches a GPUI window and the platform key repeat stops. A modal opened while keys
   are down **swallows their repeats** (keystroke interceptor, before key bindings) until
-  release or another key. Holding Escape over a queue of polkit requests cancels exactly one;
+  release or another key, unless the previous modal was on another display: the keyboard left it, so its
+  release may be lost and the repeat has stopped. Holding Escape over a queue of polkit requests cancels exactly one;
   launcher → Escape → reopen stays open. Panels need no local debounce.
 - **Named anchors**: frame panels publish where their popup controls are while they paint
   (`anchors::track` / `publish`; the bar: `clock`, `network`, `volume`, `media`, `bell`,

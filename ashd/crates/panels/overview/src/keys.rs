@@ -24,11 +24,19 @@ pub enum Cmd {
     None,
 }
 
+/// The modifiers for [`command`]. GPUI drops the shift of a key without an upper case (`#`; arrows,
+/// Tab and letters keep it). It is put back only on the Russian layout, where Shift+2, 4, 6 and 7 type
+/// `"`, `;`, `:` and `?`: on any other these are punctuation, not number keys. `layout` is niri's name
+/// of the current one.
+pub fn modifiers(keystroke: Modifiers, shift_held: bool, layout: Option<&str>) -> Modifiers {
+    let russian = layout.is_some_and(|l| l.starts_with("Russian"));
+    Modifiers { shift: keystroke.shift || (russian && shift_held), ..keystroke }
+}
+
 /// The meaning of a key as GPUI delivers it. `key` names it (`left`, `enter`; for a letter the
 /// Latin one in that place on any layout), `key_char` is what it typed, so letters and digits go
 /// by `key_char`: `x` closes a window, `ч` on the same key searches.
-///
-/// GPUI drops the shift of a key without an upper case (`#`): the caller puts it back.
+/// The modifiers come from [`modifiers`].
 pub fn command(key: &str, key_char: Option<&str>, m: Modifiers, query_empty: bool) -> Cmd {
     if m.alt || m.platform || m.function {
         return Cmd::None;
@@ -82,9 +90,8 @@ fn typed(c: char, shift: bool, query_empty: bool) -> Cmd {
 }
 
 /// The number key that typed `c`, and whether it was pressed with shift: the symbols are those of
-/// the US and the Russian layout. No symbol stands for two digits, but `"`, `;`, `:` and `?` have
-/// keys of their own on the US layout: they count only with shift, which leaves US Shift+`'`,
-/// Shift+`;` and Shift+`/` taken for 2, 6 and 7.
+/// the US and the Russian layout. No symbol stands for two digits, but `"`, `;`, `:` and `?` are number
+/// keys only on the Russian one: they count with shift, which [`modifiers`] reports only there.
 fn digit(c: char, shift: bool) -> Option<(u8, bool)> {
     let n = match c {
         '1'..='9' => return Some((c as u8 - b'0', shift)),
@@ -185,7 +192,7 @@ mod tests {
     #[test]
     fn digits_are_workspaces_until_there_is_a_query() {
         assert_eq!(us("3", NONE), "FocusWorkspace 3");
-        // GPUI calls Shift+3 `#` and drops the shift; the caller may have put it back
+        // GPUI calls Shift+3 `#` and drops the shift; `modifiers` puts it back on some layouts
         for m in [NONE, SHIFT] {
             assert_eq!(us("#", m), "MoveWindowToWorkspace 3 focus=true");
         }
@@ -214,6 +221,29 @@ mod tests {
         assert_eq!(us("tab", SHIFT), "None");
         assert_eq!(name(&command("space", Some(" "), NONE, true)), "None", "a search does not start with a space");
         assert_eq!(name(&command("space", Some(" "), NONE, false)), "search  ");
+    }
+
+    /// A symbol typed with shift held: GPUI names the key by it and drops the shift.
+    fn shifted_symbol(char: &str, layout: Option<&str>) -> String {
+        name(&command(char, Some(char), modifiers(NONE, true, layout), true))
+    }
+
+    #[test]
+    fn us_punctuation_searches() {
+        for layout in [Some("English (US)"), None] {
+            for char in ["?", ":", "\""] {
+                assert_eq!(shifted_symbol(char, layout), format!("search {char}"), "{layout:?}");
+            }
+            for (char, n) in [("!", 1), ("@", 2), ("#", 3), ("$", 4), ("%", 5), ("^", 6), ("&", 7), ("*", 8), ("(", 9)] {
+                assert_eq!(shifted_symbol(char, layout), format!("MoveWindowToWorkspace {n} focus=true"), "{layout:?}");
+            }
+        }
+        for layout in ["Russian", "Russian (phonetic)"] {
+            for (char, n) in [("\"", 2), (";", 4), (":", 6), ("?", 7)] {
+                assert_eq!(shifted_symbol(char, Some(layout)), format!("MoveWindowToWorkspace {n} focus=true"), "{layout}");
+            }
+        }
+        assert!(modifiers(SHIFT, true, Some("English (US)")).shift, "arrows, Tab and letters keep theirs");
     }
 
     #[test]

@@ -182,8 +182,7 @@ impl OverviewPanel {
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
-        let mut modifiers = k.modifiers;
-        modifiers.shift |= window.modifiers().shift;
+        let modifiers = keys::modifiers(k.modifiers, window.modifiers().shift, self.ctx.niri.read(cx).current_layout());
         let cmd = keys::command(&k.key, k.key_char.as_deref(), modifiers, self.query.is_empty());
         if ev.is_held && !keys::repeats(&cmd) {
             return;

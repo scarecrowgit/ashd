@@ -178,6 +178,13 @@ pub(crate) fn end_all_lingering(cx: &mut App) {
     }
 }
 
+/// Whether the window of `h` still exists. `h.update` fails the same way for one that is gone (the
+/// compositor closed its surface) and for one that is only checked out, and only the latter is worth
+/// trying again: a `defer` that defers itself for a gone window never lets the effect cycle end.
+fn exists(h: gpui::WindowHandle<SurfaceRoot>, cx: &App) -> bool {
+    cx.windows().iter().any(|w| w.window_id() == h.window_id())
+}
+
 /// Close the modal surface `h`: at once if no key pressed in a modal is down, else after
 /// the release (see the section comment).
 fn retire_modal_surface(h: gpui::WindowHandle<SurfaceRoot>, cx: &mut App) {
@@ -196,6 +203,10 @@ fn retire_modal_surface(h: gpui::WindowHandle<SurfaceRoot>, cx: &mut App) {
             cx.notify();
         })
         .is_ok();
+    if !ok && !exists(h, cx) {
+        end_linger(h, cx);
+        return;
+    }
     if !ok {
         // Checked out (closing from inside its own dispatch): decide again afterwards.
         cx.defer(move |cx| retire_modal_surface(h, cx));
@@ -554,6 +565,12 @@ fn begin_closing(
             root.presence.remaining(now)
         })
         .ok();
+    if started.is_none() && !exists(h, cx) {
+        // No surface to fade out.
+        instance.on_close(cx);
+        end_linger(h, cx);
+        return;
+    }
     let Some(wait) = started else {
         // Checked out (dismissed from inside its own dispatch): decide again afterwards.
         cx.defer(move |cx| begin_closing(h, instance, display, anchor, cx));

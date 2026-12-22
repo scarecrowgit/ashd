@@ -3,9 +3,10 @@
 #   commit: 06d10291 (ashd fork: canvas, hidden workspaces, view IPC, quiet screenshots, visual workspace indices, fullscreen workspaces, crisp canvas zoom, canvas cursors, overview highlight)
 #   licence: GPL-3.0-or-later (see LICENSE, copied from the niri repo root)
 #
-# src/ is byte-identical to niri-ipc/src at that commit. Only this manifest differs
-# (workspace inheritance replaced by literal values). Re-sync whenever the fork's IPC
-# changes:  rsync -a --delete ../../../niri/niri-ipc/src/ src/  and bump the commit above.
+# src/ is byte-identical to niri-ipc/src at that commit (and up to e717928a, which did not
+# change it). Only this manifest differs (workspace inheritance replaced by literal values).
+# Re-sync whenever the fork's IPC changes:
+#  rsync -a --delete ../../../niri/niri-ipc/src/ src/  and bump the commit above.
 [package]
 name = "niri-ipc"
 version = "26.4.0"

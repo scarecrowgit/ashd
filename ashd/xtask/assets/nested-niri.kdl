@@ -1,5 +1,7 @@
 // niri config for the headless nested test session (`cargo xtask nested`).
 // Ash-like layout so screenshots resemble the real desktop; no spawn-at-startup.
+// The harness adds the `overview` section of the shell's theme fragment (backdrop, workspace labels)
+// if the niri takes it: stock niri has no `workspace-label` (xtask/src/nested.rs, `overview_kdl`).
 input {
     keyboard {
         xkb {

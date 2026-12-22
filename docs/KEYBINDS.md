@@ -98,7 +98,8 @@ niri fork, not binds. Four fingers up and down open and close it too ([Gestures]
 
 | Pointer, touchscreen | Action |
 | --- | --- |
-| click or tap on a window, click on a match | go to it (a tap on the search field and its matches does nothing) |
+| click or tap on a window or a match | go to it |
+| click or tap on an empty part of a workspace | go to it and close the overview |
 | left-drag a window; on the touchscreen long press, then drag | move it to another place, workspace or monitor; between two workspaces it gets a new one |
 | right-drag | scrolls the strip |
 | wheel, Shift+wheel | the workspace above or below, the column to the left or right |
@@ -218,8 +219,9 @@ Drag and drop (pointer, with the panel open):
 
 Built into the niri fork (`ASHD-FORK.md`, "Touchpad and touchscreen gestures"); none of them is a
 bind. "Plane" is the empty place of a canvas: no window and no panel under the fingers or the
-pointer. Super is decided when the gesture starts. In the open overview the touchscreen has only the
-vertical four-finger swipe; its other gestures there are in [Overview](#overview).
+pointer. Super is decided when the gesture starts. In the open overview the touchscreen has, of the
+fork's gestures, only the vertical four-finger swipe; its other gestures there are in
+[Overview](#overview), and the shell's panels take touch as usual.
 
 | Gesture | Canvas, over the plane | Canvas, over a window | Strip workspace |
 | --- | --- | --- | --- |
@@ -234,7 +236,7 @@ vertical four-finger swipe; its other gestures there are in [Overview](#overview
 | Touchscreen two fingers | pan and pinch zoom | to the app | to the app |
 | Touchscreen Super+two fingers on a window, moving together | pan | drags the edge or corner nearest to where the fingers landed, like Super+right-button drag | same |
 | Touchscreen Super+two-finger pinch (fingers spreading or closing) | pan and pinch zoom | resizes the window: the width follows the fingers' horizontal distance, the height their vertical distance; a clearly sideways or vertical start locks to that side | same |
-| Touchscreen tap or drag on the shell (bar, rail, dock, canvas map, quick settings) and other apps without touch support | acts as the mouse: press, drag, release; not while the overview is open | same | same |
+| Touchscreen tap or drag on the shell (bar, rail, dock, canvas map, quick settings) and other apps without touch support | acts as the mouse: press, drag, release; in the open overview only on the shell's own panels, the search field and its matches included | same | same |
 | Touchscreen three-finger drag | pans the canvas; spreading the fingers zooms | same | horizontal: scrolls the strip; vertical: switches workspaces |
 | Touchscreen four-finger swipe up / down | opens / closes the overview, like on the touchpad | same | same |
 | Touchscreen four-finger swipe left / right | next / previous workspace | same | same |

@@ -150,7 +150,10 @@ fn steps() -> Vec<Step> {
         step("dismiss-11", &["dismiss"], ModalClosed, 400),
         step("overview", &["overview"], Overview(true), 700),
         step("overview-close", &["overview", "--close"], Overview(false), 400),
+        // `--find` toggles too
         step("overview-find", &["overview", "--find"], Overview(true), 700),
+        step("overview-find-again", &["overview", "--find"], Overview(false), 400),
+        step("overview-reopen", &["overview"], Overview(true), 700),
         // the map takes the overview's place, and the overview the map's
         step("overview-to-map", &["overview", "--map"], CanvasMap, 700),
         step("map-to-overview", &["overview", "--open"], Overview(true), 700),
@@ -384,7 +387,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
         }
         let panics = hs.panics();
         if panics.len() > seen_panics {
-            outcome = Outcome::Fail(format!("shell panicked: {}", panics[seen_panics]));
+            outcome = Outcome::Fail(format!("panic: {}", panics[seen_panics]));
             seen_panics = panics.len();
         }
         if alive {
@@ -415,7 +418,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     let final_panics = panics.len();
     print_table(&rows);
     if final_panics > 0 {
-        println!("panics in the shell log:");
+        println!("panics in the logs of the shell and niri:");
         for p in panics.iter().take(5) {
             println!("  {p}");
         }

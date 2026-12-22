@@ -21,6 +21,8 @@ pub enum Modal<D> {
 pub struct Seen<'a, D> {
     /// niri reports its overview open.
     pub overview: bool,
+    /// `NiriState::overview_seq`: another value is another opening, even if none was seen to end.
+    pub opening: u64,
     /// The display with the focus: niri gives exclusive keyboard only to surfaces there. None
     /// while there is no display, or the one niri last named is unplugged.
     pub focused: Option<D>,
@@ -57,17 +59,26 @@ enum Phase<D> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Follow<D> {
     phase: Phase<D>,
+    /// [`Seen::opening`] of the last snapshot.
+    opening: u64,
 }
 
 impl<D> Default for Follow<D> {
     fn default() -> Self {
-        Self { phase: Phase::Closed }
+        Self { phase: Phase::Closed, opening: 0 }
     }
 }
 
 impl<D: Copy + PartialEq> Follow<D> {
     /// Catch up with `now`.
     pub fn sync(&mut self, now: &Seen<D>) -> Option<Step<D>> {
+        if now.opening != self.opening {
+            self.opening = now.opening;
+            // The opening we were done with is over, seen or not.
+            if self.phase == Phase::Leaving {
+                self.phase = Phase::Closed;
+            }
+        }
         if !now.overview {
             self.phase = Phase::Closed;
             return matches!(now.modal, Modal::Ours(_)).then_some(Step::Close);
@@ -129,7 +140,7 @@ mod tests {
 
     /// Displays are plain numbers here.
     fn seen(overview: bool, focused: u8, modal: super::Modal<u8>) -> Seen<'static, u8> {
-        Seen { overview, focused: Some(focused), displays: &[1, 2], modal, held: false }
+        Seen { overview, opening: 1, focused: Some(focused), displays: &[1, 2], modal, held: false }
     }
 
     /// The surface is up on display 1.
@@ -196,6 +207,31 @@ mod tests {
     }
 
     #[test]
+    fn closed_and_opened_again_within_one_snapshot() {
+        let again = |opening, modal| Seen { opening, ..seen(true, 1, modal) };
+        // Enter, and niri's overview is open again before the shell saw it closed
+        let mut f = shown();
+        assert!(f.leave());
+        assert_eq!(f.sync(&again(1, Closed)), None, "still the one that was left");
+        assert_eq!(f.sync(&again(2, Closed)), Some(OpenOn(1)));
+        assert_eq!(f.sync(&again(2, Ours(1))), None);
+        // the same after another modal took its place
+        assert_eq!(f.sync(&again(2, Other)), Some(CloseOverview));
+        assert_eq!(f.sync(&again(2, Other)), None);
+        assert_eq!(f.sync(&again(3, Other)), Some(OpenOn(1)));
+        // a reconnect counts from the start again
+        assert!(f.leave());
+        assert_eq!(f.sync(&again(1, Closed)), Some(OpenOn(1)));
+        // the surface is up: it stays
+        assert_eq!(f.sync(&again(1, Ours(1))), None);
+        assert_eq!(f.sync(&again(2, Ours(1))), None);
+        // opened and closed unseen, then opened: one opening
+        assert!(f.leave());
+        assert_eq!(f.sync(&Seen { overview: false, ..again(3, Closed) }), None);
+        assert_eq!(f.sync(&again(4, Closed)), Some(OpenOn(1)));
+    }
+
+    #[test]
     fn follows_the_focus() {
         let mut f = shown();
         assert_eq!(f.sync(&seen(true, 2, Ours(1))), Some(OpenOn(2)));
@@ -216,7 +252,7 @@ mod tests {
     #[test]
     fn a_display_that_goes_away() {
         let mut f = shown();
-        let left = |focused, modal| Seen { overview: true, focused, displays: &[2], modal, held: false };
+        let left = |focused, modal| Seen { overview: true, opening: 1, focused, displays: &[2], modal, held: false };
         assert_eq!(f.sync(&left(Some(2), Closed)), Some(OpenOn(2)));
         assert_eq!(f.sync(&left(Some(2), Ours(2))), None);
         // the last one goes (or niri has not said yet where the focus is now), then one is there

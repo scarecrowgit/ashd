@@ -271,7 +271,7 @@ pub fn start() -> (NiriHandle, Receiver<NiriState>);               // thread `as
 impl NiriHandle { send_action(Action); async action(Action); async request(Request);
                   subscribe_views() -> Receiver<Arc<LiveViews>>;   // per-frame canvas/strip view state, ≤ 1 per VIEWS_MIN_INTERVAL
                   disconnected() }
-pub struct NiriState { connected, workspaces, windows, keyboard_layouts, overview_open, config_failed, casts,
+pub struct NiriState { connected, workspaces, windows, keyboard_layouts, overview_open, overview_seq, config_failed, casts,
                        touchpad_on, outputs, last_screenshot, canvas_views, strip_views }
 impl NiriState {
     apply(Event) -> bool;
@@ -577,7 +577,9 @@ change and answers with one step.
 
 - `overview_open` turns true: open on the focused display, in place of an ordinary modal. While a
   polkit dialog or the lock screen is up it waits, and appears when they are gone. False: close.
-  Taking a swipe back does both within a moment.
+  Taking a swipe back does both within a moment. niri may even close and reopen it between two
+  snapshots: `NiriState::overview_seq` counts the openings, and a new one starts with an empty query and
+  gets its surface back.
 - The focus moves to another display (`WorkspaceActivated { focused: true }`): reopen there, since niri
   gives exclusive keyboard only to surfaces of the active output. The query stays. The same when the
   display is unplugged.

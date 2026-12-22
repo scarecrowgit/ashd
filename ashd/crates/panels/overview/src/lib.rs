@@ -80,8 +80,10 @@ pub struct OverviewPanel {
     /// must not be overtaken by the `x` pressed after it.
     actions: async_channel::Sender<Action>,
     follow: Follow<DisplayId>,
-    /// niri's overview, as of the last [`Self::update`].
+    /// niri's overview, as of the last [`Self::update`], and which opening that is
+    /// (`NiriState::overview_seq`).
     overview_open: bool,
+    opening: u64,
     model: Model,
     query: Query,
     matches: Vec<u64>,
@@ -96,15 +98,20 @@ pub struct OverviewPanel {
 impl OverviewPanel {
     /// Something changed: the windows, niri's overview or focus, the modal, a dialog.
     fn update(&mut self, cx: &mut Context<Self>) {
-        let open = self.ctx.niri.read(cx).overview_open;
-        if open && !self.overview_open {
+        let niri = self.ctx.niri.read(cx);
+        let (open, opening) = (niri.overview_open, niri.overview_seq);
+        if open && (!self.overview_open || opening != self.opening) {
             // a new opening; niri dropped the highlight of the last one by itself
             self.query.clear(Instant::now());
             self.matches.clear();
-            self.highlighted = None;
+            if self.highlighted.take().is_some() && self.overview_open {
+                // or this is the same one after a reconnect
+                self.send(Action::SetOverviewHighlight { ids: None });
+            }
             cx.notify();
         }
         self.overview_open = open;
+        self.opening = opening;
         if open {
             let model = build_model(&self.ctx, &LiveViews::default(), cx);
             if model != self.model {
@@ -126,6 +133,7 @@ impl OverviewPanel {
         let services = &self.ctx.services;
         let seen = Seen {
             overview: self.overview_open,
+            opening: self.opening,
             focused: shell.focused_display(cx).filter(|d| displays.contains(d)),
             displays: &displays,
             modal: match modal {
@@ -258,6 +266,7 @@ impl Panel for OverviewPanel {
             actions,
             follow: Follow::default(),
             overview_open: false,
+            opening: 0,
             model: Model::default(),
             query: Query::default(),
             matches: Vec::new(),

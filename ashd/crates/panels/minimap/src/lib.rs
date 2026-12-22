@@ -260,7 +260,7 @@ impl MinimapPanel {
         let t = theme(cx);
         let d = common::display_ctx(&self.ctx, t, cx)?;
         let niri = self.ctx.niri.read(cx);
-        if common::suppressed(niri, d.output.as_deref()) {
+        if common::suppressed(&self.ctx, d.output.as_deref(), self.model.is_none(), cx) {
             return None;
         }
         let ws = common::active_workspace(niri, d.output.as_deref())?;

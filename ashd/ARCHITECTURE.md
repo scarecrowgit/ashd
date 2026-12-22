@@ -316,7 +316,9 @@ Top-layer surfaces, the compositor covers them over a fullscreen window and slid
 edge dwell (`edge-reveal`), so they always render their real content. Only the passive overlay
 chrome that lives on the *overlay* layer and would sit on top of the window (strip header, canvas
 chip, minimap: `canvas_hud::common::suppressed`, via `frame::is_fullscreen`) steps aside, with
-the usual `ModeFade`; the OSD and toasts stay (an OSD over a video is wanted).
+the usual `ModeFade`; the OSD and toasts stay (an OSD over a video is wanted). The same
+chrome is away while niri's overview is open, and does not come back over a modal opened from there
+(the canvas map, the launcher): its new surface would lie on top of the modal's.
 **Vendored niri-ipc** (`vendor/niri-ipc`, GPL-3.0-or-later): `src/` is a byte copy of the
 fork's `niri-ipc/src`; only the manifest differs. Re-sync whenever the fork's IPC changes
 (integrator); unknown events are skipped. The workspace licence is GPL-3.0-or-later.

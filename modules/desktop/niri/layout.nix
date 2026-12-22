@@ -146,6 +146,12 @@ in
       clip-to-geometry true
   }
 
+  // The largest zoom of the overview: the fork makes it smaller where a monitor's workspaces and
+  // strips need it. The backdrop and the workspace labels are in the theme fragment.
+  overview {
+      zoom 0.5
+  }
+
   // Fork option: over a fullscreen window, resting the pointer against the left or bottom
   // edge slides the shell's rail or bar (with the dock) in; they slide out when the pointer
   // leaves them. Never while a game holds the pointer (pointer lock / confinement), a button

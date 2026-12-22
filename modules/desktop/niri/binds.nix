@@ -72,11 +72,12 @@ let
       (b "Windows" "Mod+Shift+Up" "Move window up" "move-window-up")
       (b "Windows" "Mod+Shift+Down" "Move window down" "move-window-down")
       (b "Windows" "Mod+F" "Fullscreen" "fullscreen-window")
-      # ashd's overview (panels/overview): every output, workspace and window; Tab inside it
-      # opens the canvas map. Without the shell, niri's own overview.
+      # niri's overview; with the shell a search field over it (panels/overview), where Tab
+      # opens the canvas map. `--find` is the same request: the field always has the keyboard.
+      # Four fingers up and down open and close the overview inside niri, without a bind.
       (b "Windows" "Mod+Escape" "Overview" (ifShell (ashd [ "overview" ]) "toggle-overview"))
       (b "Windows" "Mod+Shift+Escape" "Canvas map" (ifShell (ashd [ "overview" "--map" ]) null))
-      (b "Windows" "Mod+Ctrl+Escape" "Find a window" (ifShell (ashd [ "overview" "--find" ]) null))
+      (b "Windows" "Mod+Ctrl+Escape" "Overview" (ifShell (ashd [ "overview" "--find" ]) null))
       # Recent windows: a quick tap switches to the previous window, holding Super walks
       # the list (the switcher shows after 150 ms). `scope="all"` on purpose: without it
       # niri reopens the switcher in the scope last picked inside it (W workspace, O output,
@@ -126,7 +127,7 @@ let
       (b "Canvas" "Mod+Home" "Pan to origin" "canvas-home")
       (b "Canvas" "Mod+P" "Pin window to the screen" "toggle-window-pinned")
     ]
-    # Saved canvas views (`<state>/canvas-views.json`, per workspace); the overview's map
+    # Saved canvas views (`<state>/canvas-views.json`, per workspace); the canvas map
     # shows and saves the same five.
     ++ map (n: b "Canvas" "Mod+Alt+${toString n}" "Go to saved view ${toString n}" (ifShell (ashd [ "canvas-view" (toString n) ]) null)) canvasViews
     ++ map (n: b "Canvas" "Mod+Alt+Shift+${toString n}" "Save view ${toString n}" (ifShell (ashd [ "canvas-view" (toString n) "--save" ]) null)) canvasViews
@@ -187,15 +188,6 @@ let
     # switch-layout while locked on its own.
     ++ lib.optional (cfg.input.layoutSwitchKey != null)
       (b "Session" cfg.input.layoutSwitchKey "Next keyboard layout" ''switch-layout "next"'')
-    # Four-finger swipes (the fork's gesture triggers, see ashd.input.swipeGestureBinds). Up
-    # opens the overview and down closes it, like Mission Control; four fingers left and right
-    # switch workspaces inside niri and need no bind.
-    ++ lib.optionals cfg.input.swipeGestureBinds [
-      (b "Windows" "TouchpadSwipe4Up" "Overview (touchpad, 4 fingers up)" (ifShell (ashd [ "overview" "--open" ]) "open-overview"))
-      (b "Windows" "TouchpadSwipe4Down" "Close overview (touchpad, 4 fingers down)" (ifShell (ashd [ "overview" "--close" ]) "close-overview"))
-      (b "Windows" "TouchscreenSwipe4Up" "Overview (touchscreen, 4 fingers up)" (ifShell (ashd [ "overview" "--open" ]) "open-overview"))
-      (b "Windows" "TouchscreenSwipe4Down" "Close overview (touchscreen, 4 fingers down)" (ifShell (ashd [ "overview" "--close" ]) "close-overview"))
-    ]
   );
 
   renderBind = e:

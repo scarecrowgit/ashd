@@ -67,15 +67,42 @@ or zooms to 100% / fits all windows (canvas). Touchpad and touchscreen gestures 
 | Super+Shift+Up | `move-window-up` | |
 | Super+Shift+Down | `move-window-down` | |
 | Super+F | `fullscreen-window` | the window gets a workspace of its own after the current one (no number); again: back to its place |
-| Super+Escape | `ashd overview` | **shell**; every output, workspace and window; type to search, a click or a tap on a window goes to it (the right button only selects), Tab opens the canvas map; fallback `toggle-overview` |
+| Super+Escape | `ashd overview` | **shell**; opens and closes niri's overview with the shell's search field over it, see [Overview](#overview); fallback `toggle-overview` |
 | Super+Shift+Escape | `ashd overview --map` | **shell**; the canvas map |
-| Super+Ctrl+Escape | `ashd overview --find` | **shell**; opens on the search field |
-| TouchpadSwipe4Up, TouchscreenSwipe4Up | `ashd overview --open` | **shell**; four fingers up. Only on a host whose niri has the swipe triggers (`ashd.input.swipeGestureBinds`, the laptop); fallback `open-overview` |
-| TouchpadSwipe4Down, TouchscreenSwipe4Down | `ashd overview --close` | **shell**; four fingers down; closes the overview only, never another panel; fallback `close-overview` |
+| Super+Ctrl+Escape | `ashd overview --find` | **shell**; the same as Super+Escape |
 | Super+Tab | `next-window scope="all"` (recent windows) | tap: previous window; hold Super and tap Tab: walk the list |
 | Super+Shift+Tab | `previous-window scope="all"` (recent windows) | |
 | Super+grave | `next-window scope="all" filter="app-id"` (recent windows) | windows of the focused app |
 | Super+Shift+grave | `previous-window scope="all" filter="app-id"` (recent windows) | |
+
+## Overview
+
+Inside the open overview; built into the shell (`ashd/crates/panels/overview/src/keys.rs`) and the
+niri fork, not binds. Four fingers up and down open and close it too ([Gestures](#gestures)).
+
+| Keys | Action |
+| --- | --- |
+| Left, Right | focus the column to the left, right |
+| Up, Down | focus the window above, below, then the workspace |
+| Shift+Left, Shift+Right | move the column |
+| Shift+Up, Shift+Down | move the window to the workspace above, below |
+| Ctrl+Left, Ctrl+Right | move the window to the monitor on that side |
+| 1 ... 9 | go to workspace N (only while the search is empty) |
+| Shift+1 ... Shift+9 | move the window to workspace N (only while the search is empty) |
+| Delete | close the window |
+| x | the same, only while the search is empty and only the Latin letter |
+| other characters, Backspace | search by title, app or workspace name: windows that do not match dim, up to six matches are listed under the field |
+| Enter | go to the first match; without a search close the overview |
+| Escape | clear the search; without one close the overview |
+| Tab | the canvas map |
+
+| Pointer, touchscreen | Action |
+| --- | --- |
+| click or tap on a window, click on a match | go to it (a tap on the search field and its matches does nothing) |
+| left-drag a window; on the touchscreen long press, then drag | move it to another place, workspace or monitor; between two workspaces it gets a new one |
+| right-drag | scrolls the strip |
+| wheel, Shift+wheel | the workspace above or below, the column to the left or right |
+| touchpad two-finger scroll, touchscreen one-finger drag | vertical: switches workspaces; horizontal: scrolls the strip |
 
 ## Columns
 
@@ -189,10 +216,10 @@ Drag and drop (pointer, with the panel open):
 
 ## Gestures
 
-Built into the niri fork (`ASHD-FORK.md`, "Touchpad and touchscreen gestures"); only the two
-four-finger vertical swipes are binds (in the Windows table above). "Plane" is the empty
-place of a canvas: no window and no panel under the fingers or the pointer. Super is decided
-when the gesture starts.
+Built into the niri fork (`ASHD-FORK.md`, "Touchpad and touchscreen gestures"); none of them is a
+bind. "Plane" is the empty place of a canvas: no window and no panel under the fingers or the
+pointer. Super is decided when the gesture starts. In the open overview the touchscreen has only the
+vertical four-finger swipe; its other gestures there are in [Overview](#overview).
 
 | Gesture | Canvas, over the plane | Canvas, over a window | Strip workspace |
 | --- | --- | --- | --- |
@@ -201,14 +228,14 @@ when the gesture starts.
 | Touchpad Super+pinch | zooms the canvas at the pointer | resizes that window, both sides together (the touchpad reports only a scale) | resizes the window under the pointer, else the focused one, both sides together |
 | Touchpad three-finger swipe | pans the canvas | pans the canvas | horizontal: scrolls the strip; vertical: switches workspaces |
 | Touchpad Super+three-finger swipe | resizes the window under the pointer, else the focused one, one side at a time (right: wider, down: taller) | same | same |
-| Touchpad four-finger swipe up / down | opens / closes the overview | same | same |
+| Touchpad four-finger swipe up / down | opens / closes the overview, which follows the fingers: taken back, it ends where it began | same | same |
 | Touchpad four-finger swipe left / right | next / previous workspace (with natural scrolling, as on the laptop) | same | same |
 | Touchscreen one-finger drag | pans the canvas (not from within 100 px of a screen edge) | to the app | to the app |
 | Touchscreen two fingers | pan and pinch zoom | to the app | to the app |
 | Touchscreen Super+two fingers on a window, moving together | pan | drags the edge or corner nearest to where the fingers landed, like Super+right-button drag | same |
 | Touchscreen Super+two-finger pinch (fingers spreading or closing) | pan and pinch zoom | resizes the window: the width follows the fingers' horizontal distance, the height their vertical distance; a clearly sideways or vertical start locks to that side | same |
-| Touchscreen tap or drag on the shell (bar, rail, dock, overview, quick settings) and other apps without touch support | acts as the mouse: press, drag, release | same | same |
+| Touchscreen tap or drag on the shell (bar, rail, dock, canvas map, quick settings) and other apps without touch support | acts as the mouse: press, drag, release; not while the overview is open | same | same |
 | Touchscreen three-finger drag | pans the canvas; spreading the fingers zooms | same | horizontal: scrolls the strip; vertical: switches workspaces |
-| Touchscreen four-finger swipe up / down | opens / closes the overview | same | same |
+| Touchscreen four-finger swipe up / down | opens / closes the overview, like on the touchpad | same | same |
 | Touchscreen four-finger swipe left / right | next / previous workspace | same | same |
 | Touchscreen one-finger swipe from an edge | shell panels (lisgd, the laptop only): left overview, bottom launcher, right notifications, top quick settings | same | same |

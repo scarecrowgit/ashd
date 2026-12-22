@@ -540,7 +540,8 @@ pub fn niri_default_mode(t: &Tokens) -> &'static str {
 /// plus the theme gap when floating), work-area outline and clip (floating themes), 1 px `frame` window border plus 1 px accent focus ring 4 px outside it (on
 /// canvases the window border takes the ring colour, `canvas-style "border"`), title-strip
 /// colours and the theme's mono font, canvas grid / plane background / region colours and
-/// font, insert hint, overview backdrop and the window corner radius.
+/// font, insert hint, the overview's backdrop and workspace labels (the block turns them on) and
+/// the window corner radius.
 pub fn niri_kdl(t: &Tokens) -> String {
     let c = &t.colors;
     let (grid, grid_spacing, grid_width, grid_color) = niri_canvas_grid(t);
@@ -596,6 +597,11 @@ pub fn niri_kdl(t: &Tokens) -> String {
 
 overview {{
     backdrop-color "{bg}"
+    workspace-label {{
+        font "{mono}"
+        active-color "{fg}"
+        inactive-color "{muted}"
+    }}
 }}
 
 window-rule {{
@@ -1151,6 +1157,32 @@ mod tests {
         assert!(niri_kdl(tokens(ThemeName::Midnight)).contains("corner-radius 8\n        clip true"));
         assert_eq!(niri_work_area(tokens(ThemeName::Lumen)), "");
         assert_eq!(niri_work_area(tokens(ThemeName::Ash)), "");
+    }
+
+    #[test]
+    fn niri_overview_labels_per_theme() {
+        let rows = [
+            (ThemeName::Ash, "JetBrains Mono", "#DAD7CF", "#96938B"),
+            (ThemeName::Ink, "IBM Plex Mono", "#E6E2D9", "#9C998F"),
+            (ThemeName::Midnight, "Geist Mono", "#E3E6EE", "#9098A9"),
+            (ThemeName::Moss, "Geist Mono", "#DCE2D8", "#8F998C"),
+            (ThemeName::Lumen, "Geist Mono", "#EDEDED", "#A1A1A1"),
+        ];
+        for (name, mono, active, inactive) in rows {
+            let t = tokens(name);
+            let c = &t.colors;
+            let out = niri_kdl(t);
+            // the block turns the labels on, so no `off` in it
+            let block = format!(
+                "overview {{\n    backdrop-color \"{}\"\n    workspace-label {{\n        font \"{mono}\"\n        active-color \"{active}\"\n        inactive-color \"{inactive}\"\n    }}\n}}\n",
+                c.bg.hex()
+            );
+            assert!(out.contains(&block), "{name}: missing\n{block}in\n{out}");
+            // the title strip's colours, but on the backdrop
+            for text in [c.fg, c.fg_muted] {
+                assert!(text.contrast(c.bg) >= 4.5, "{name}: {} on {}", text.hex(), c.bg.hex());
+            }
+        }
     }
 
     /// `ASHD_DUMP_DIR=/some/dir cargo test -p ashd-tokens dump_generated -- --ignored`

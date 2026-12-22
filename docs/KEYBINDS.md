@@ -100,6 +100,9 @@ For the first 300 ms after the search field got the keyboard (when the overview 
 moves to another monitor), and after Backspace or Escape emptied the search, x and Shift+digit are
 typed into the search: a word typed at once never closes or moves a window. Delete closes at any time.
 
+A canvas shows only its current view, so a match on it can be out of sight. It is listed under the
+field all the same, and Enter or a click flies to it.
+
 | Pointer, touchscreen | Action |
 | --- | --- |
 | click or tap on a window or a match | go to it |

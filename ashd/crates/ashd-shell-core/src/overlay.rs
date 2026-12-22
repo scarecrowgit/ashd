@@ -275,8 +275,11 @@ pub(crate) fn forget_window(id: WindowId, cx: &mut App) {
 
 /// Wrap the interactive part of a passive-overlay panel (a toast, the OSD, a flyout) or of
 /// a modal with [`ModalInput::Hits`]: its bounds are added to the surface's input region
-/// every frame. Outside all hit areas the surface is click-through. Not inside `deferred`:
-/// that is laid out after the region is set.
+/// every frame. Outside all hit areas the surface is click-through. The bounds are taken as they
+/// are, not clipped to the content mask: in a scrolled or `overflow_hidden` parent the part out of
+/// sight takes input too, so mark the parent. Not inside `deferred`, which is laid out after the
+/// region is set, nor inside a `.cached(..)` view, which is not laid out in every frame: its area
+/// would be missing from the region.
 ///
 /// ```ignore
 /// ashd_shell_core::hit_area(toast_card.on_click(…))
@@ -301,12 +304,12 @@ pub fn hit_area(element: impl IntoElement) -> Div {
 /// both overlays) — panels use plain GPUI `.hover()`, `on_hover`, `group_hover`.
 ///
 /// GPUI keeps a window's last pointer position after `wl_pointer.leave` and hit-tests
-/// hover against it, so a control the pointer left through the surface edge (or through
-/// the edge of a passive overlay's input region) stays "hovered": its `.hover()` style
-/// sticks, `on_hover(false)` never fires, hover-pauses never resume. On the leave this
-/// dispatches one synthetic mouse move far outside the surface: every hitbox is then
-/// un-hovered exactly as if the pointer had moved away inside the window. Skipped while a
-/// button is held (a drag leaving the surface keeps its state).
+/// hover against it, so a control the pointer left through the surface edge (or through the
+/// edge of the input region of a passive overlay or a [`ModalInput::Hits`] modal) stays
+/// "hovered": its `.hover()` style sticks, `on_hover(false)` never fires, hover-pauses never
+/// resume. On the leave this dispatches one synthetic mouse move far outside the surface:
+/// every hitbox is then un-hovered exactly as if the pointer had moved away inside the
+/// window. Skipped while a button is held (a drag leaving the surface keeps its state).
 pub fn pointer_exit_reset() -> impl IntoElement {
     canvas(
         |_, _, _| {},

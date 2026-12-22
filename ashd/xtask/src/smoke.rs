@@ -194,6 +194,17 @@ impl Outcome {
     }
 }
 
+/// The panics that came since the last call. `seen`: how many of each log are known already (a new
+/// one in the first log would otherwise shift the old ones of the second).
+fn new_panics(logs: &[Vec<String>; 2], seen: &mut [usize; 2]) -> Vec<String> {
+    let mut new = Vec::new();
+    for (log, seen) in logs.iter().zip(seen) {
+        new.extend(log.iter().skip(*seen).cloned());
+        *seen = log.len();
+    }
+    new
+}
+
 /// Classify the CLI's answer.
 pub fn classify(o: &AshdOut) -> Outcome {
     if o.timed_out {
@@ -297,7 +308,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
 
     let mut rows: Vec<Row> = Vec::new();
     let mut dead = false;
-    let mut seen_panics = 0usize;
+    let mut seen_panics = [0usize; 2];
     let first = hs.status().ok();
     let mut theme_now = first.as_ref().map(|s| s.theme).unwrap_or(ThemeName::Ash);
     let mut scratch_now = first.as_ref().is_some_and(|s| surfaces_of(s, "scratchpad") > 0);
@@ -385,10 +396,9 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
                 outcome = Outcome::Fail(format!("theme get says {t}, status says {theme_now}"));
             }
         }
-        let panics = hs.panics();
-        if panics.len() > seen_panics {
-            outcome = Outcome::Fail(format!("panic: {}", panics[seen_panics]));
-            seen_panics = panics.len();
+        let panics = new_panics(&hs.panics_by_log(), &mut seen_panics);
+        if !panics.is_empty() {
+            outcome = Outcome::Fail(format!("panic: {}", panics.join("; ")));
         }
         if alive {
             let path = notes.join(format!("smoke-{}.png", s.name));
@@ -503,6 +513,17 @@ mod tests {
         let mut t = out(0, "");
         t.timed_out = true;
         assert!(matches!(classify(&t), Outcome::Fail(_)));
+    }
+
+    #[test]
+    fn a_new_panic_is_named_whatever_log_it_is_in() {
+        let log = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        let mut seen = [0; 2];
+        assert!(new_panics(&[log(&[]), log(&[])], &mut seen).is_empty());
+        assert_eq!(new_panics(&[log(&[]), log(&["niri 1"])], &mut seen), ["niri 1"]);
+        assert_eq!(new_panics(&[log(&["shell 1"]), log(&["niri 1"])], &mut seen), ["shell 1"], "not niri's old one");
+        assert!(new_panics(&[log(&["shell 1"]), log(&["niri 1"])], &mut seen).is_empty());
+        assert_eq!(new_panics(&[log(&["shell 1", "shell 2"]), log(&["niri 1", "niri 2"])], &mut seen), ["shell 2", "niri 2"]);
     }
 
     #[test]

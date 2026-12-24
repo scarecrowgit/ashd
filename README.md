@@ -13,7 +13,7 @@ ties them together. No scripts: every helper is the `ashd` binary.
 | ![Launcher](docs/screenshots/launcher.png) | ![Quick settings](docs/screenshots/quick-settings.png) |
 | ![Scratchpad](docs/screenshots/scratch-shown.png) | ![Notifications](docs/screenshots/notifications.png) |
 | ![Activity Monitor](docs/screenshots/activity-monitor.png) | ![File Manager](docs/screenshots/file-manager.png) |
-| ![Overview](docs/screenshots/overview.png) | ![Midnight theme](docs/screenshots/theme-midnight.png) |
+| ![Overview](docs/screenshots/overview.png) | ![Lumen theme](docs/screenshots/theme-lumen.png) |
 
 - **Activity Monitor** (`ashd-am`): htop and btop in one window, with history. Per-core CPU,
   memory, disks, network and GPU meters; 5 min / 1 h / 24 h / 7 day charts with a time
@@ -107,7 +107,7 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
 
 ## Theme and keybinds
 
-- **Theme.** `ashd.theme` (ash, ink, midnight, moss, lumen) is the configured default and
+- **Theme.** `ashd.theme` (ash or lumen) is the configured default and
   lands in `/etc/ashd/theme`. `ashd theme set|cycle|pick|apply` switches at runtime and
   writes `~/.local/state/ashd/generated/` (`kitty.conf`, `starship-palette.toml`,
   `nvim.lua`, `gtk.css`, `niri.kdl`; contract in `ashd/ARCHITECTURE.md` section 8).
@@ -116,8 +116,7 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
   adds: title strips, focus ring with gap, canvas grid and regions, zoom steps, canvas
   animations, the hidden `scratch` workspace, window rules. The last line includes the
   generated `niri.kdl`, which restates the theme-dependent keys (colours, gaps, fonts,
-  grid style, corner radius, default workspace mode, top strut, and for the floating themes the
-  work-area outline and clip).
+  grid style, corner radius, default workspace mode, top strut).
   Both are parsed into one config and merge per key; the comment at the top of
   `modules/desktop/niri/layout.nix` lists the exceptions (`struts` on equal sides, sticky `off`,
   accumulating window rules). `niri.service` gets `NIRI_CONFIG`, so a leftover

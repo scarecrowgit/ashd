@@ -19,7 +19,7 @@ keep the last scope, and a quick Super+Tab on a workspace with one window did no
 
 Rows with `if-canvas { A; B; }` do `A` when the focused workspace is a canvas and `B` when
 it is a strip (`B` missing: nothing). Super+G (or Super+Ctrl+C) switches the focused
-workspace between the two; the theme decides the mode of new workspaces (Ink and Moss start as canvas).
+workspace between the two; the theme decides the mode of new workspaces (a strip in both themes).
 The cheatsheet shows the **Canvas** group only while the focused workspace is a canvas.
 
 The hidden scratchpad workspace (`ashd.scratchpad`, default name `scratch`) does not count

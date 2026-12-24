@@ -156,8 +156,8 @@ input.focus_handle(cx).focus(window, cx);
 - **Fonts**: system fontconfig (gpui_wgpu: font-kit discovery + cosmic-text shaping). Nothing
   is embedded. `ashd_ui::Theme::resolved` maps token fonts to installed families
   (`JetBrains Mono` → `JetBrainsMono Nerd Font` …). The dev shell sets `FONTCONFIG_FILE` to
-  Inter, JetBrains Mono, IBM Plex, Geist, DejaVu, Noto Color Emoji so screenshots are
-  deterministic (Inter Tight is not in that set and falls back to Inter). The NixOS
+  Inter, JetBrains Mono, Geist, DejaVu, Noto Color Emoji so screenshots are
+  deterministic. The NixOS
   module must install the same families (`fonts.packages`). Embedding is possible if ever
   needed: `cx.text_system().add_fonts(vec![Cow::Borrowed(include_bytes!(…))])`.
 - **SVG icons**: `ashd_ui::Assets` (rust-embed of `ashd/assets/**`) registered with

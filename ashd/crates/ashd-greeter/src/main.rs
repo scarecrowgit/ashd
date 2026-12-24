@@ -57,7 +57,7 @@ use crate::{
 /// How long a screen that cannot log anybody in stays up before exiting 1.
 pub const FATAL_DELAY: Duration = Duration::from_secs(20);
 
-const USAGE: &str = "usage: ashd-greeter [--demo] [--cmd COMMAND] [--theme ash|ink|midnight|moss|lumen] [--config FILE]
+const USAGE: &str = "usage: ashd-greeter [--demo] [--cmd COMMAND] [--theme ash|lumen] [--config FILE]
 
 Graphical greetd greeter. Run by greetd (inside a compositor); talks to $GREETD_SOCK.
 
@@ -91,7 +91,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             }
             "--theme" => {
                 let name = args.next().ok_or("--theme needs a name")?;
-                out.theme = Some(ashd_tokens::ThemeName::from_label(&name).ok_or("--theme needs ash|ink|midnight|moss|lumen")?);
+                out.theme = Some(ashd_tokens::ThemeName::from_label(&name).ok_or("--theme needs ash|lumen")?);
             }
             "--config" => out.config = Some(PathBuf::from(args.next().ok_or("--config needs a file")?)),
             other => return Err(format!("unknown argument `{other}`")),

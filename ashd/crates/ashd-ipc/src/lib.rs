@@ -280,7 +280,7 @@ pub enum Request {
         #[serde(default)]
         op: PanelOp,
     },
-    /// Theme switcher (five theme cards, live preview, "apply to" consumers). `ashd theme pick`.
+    /// Theme switcher (a card per theme, live preview, "apply to" consumers). `ashd theme pick`.
     ThemeSwitcher {
         #[serde(default)]
         op: PanelOp,
@@ -467,7 +467,7 @@ mod tests {
             ),
             (Request::QuickSettings { op: PanelOp::Open }, r#"{"quick-settings":{"op":"open"}}"#),
             (Request::ThemeSwitcher { op: PanelOp::Toggle }, r#"{"theme-switcher":{"op":"toggle"}}"#),
-            (Request::Theme(ThemeRequest::Set(ThemeName::Moss)), r#"{"theme":{"set":"moss"}}"#),
+            (Request::Theme(ThemeRequest::Set(ThemeName::Lumen)), r#"{"theme":{"set":"lumen"}}"#),
             (Request::Scratch(ScratchOp::Toggle), r#"{"scratch":"toggle"}"#),
             (Request::Canvas(CanvasOp::ZoomIn), r#"{"canvas":"zoom-in"}"#),
             (

@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | [`kitty`] | `include` in kitty.conf | tests (every key is a known kitty option) |
 //! | [`starship`] | `[palettes.ashd]` table | tests (TOML shape) |
-//! | [`nvim_lua`] | `dofile(..)` by the Neovim config (`lua/ashd`): the palettes of all five themes | tests (token values, the config's Lua reads only these keys), `xtask`-free headless nvim script `modules/apps/neovim/tests` |
+//! | [`nvim_lua`] | `dofile(..)` by the Neovim config (`lua/ashd`): the palettes of all themes | tests (token values, the config's Lua reads only these keys), `xtask`-free headless nvim script `modules/apps/neovim/tests` |
 //! | [`gtk_css`] | `@import` from gtk.css (adw-gtk3, libadwaita) | tests (declaration shape) |
 //! | [`niri_kdl`] (+ [`niri_cursor_kdl`]) | `include` in niri's config | `niri validate` (ignored test, `NIRI_BIN`) |
 
@@ -273,7 +273,7 @@ pub fn nvim_palette(t: &Tokens) -> Vec<(&'static str, Rgba)> {
 
 /// The Lua module `generated/nvim.lua`: `return { current = "<theme>", themes = { ash =
 /// { bg = "#…", …, ansi = { … } }, … } }` with the palette of every theme, so
-/// `:colorscheme ashd-<theme>` works for all five and the running Neovim follows `current`
+/// `:colorscheme ashd-<theme>` works for each and the running Neovim follows `current`
 /// when the file changes. Data only: the highlight groups are the static Lua of the
 /// Neovim config (`modules/apps/neovim/config/lua/ashd`).
 pub fn nvim_lua(t: &Tokens) -> String {
@@ -488,7 +488,7 @@ pub fn niri_work_area(t: &Tokens) -> String {
 
 /// Canvas grid of a theme: (`lines`|`dots`, spacing in plane px, line width / dot
 /// diameter, colour). TOKENS.md §6 / design: themes whose default mode is the strip get
-/// an 80 px line grid in the `surface` colour; canvas-default themes (Ink, Moss) get a
+/// an 80 px line grid in the `surface` colour; canvas-default themes get a
 /// 40 px dot grid in the `line` colour (2 px dots).
 pub fn niri_canvas_grid(t: &Tokens) -> (&'static str, f32, f32, Rgba) {
     match t.shape.default_mode {
@@ -657,34 +657,28 @@ mod tests {
         }
     }
 
-    /// `a0..a15` of the board's themes, copied from docs/design/pages/det-14 (script `D`).
-    /// Lumen is not on that board (`ansi_is_sensible_in_every_theme` covers it).
-    const BOARD_ANSI: [(&str, [&str; 16]); 4] = [
-        ("ash", [
-            "#2A2A27", "#E07A62", "#9DBF86", "#E6C25A", "#8DB0D6", "#C99BC4", "#86C1B9", "#C2BEB4",
-            "#8A877F", "#E6927E", "#AFCB9C", "#EACD78", "#A2BEDD", "#D3ADCF", "#9CCCC6", "#E7E5E0",
-        ]),
-        ("ink", [
-            "#2A2E34", "#F2667A", "#8FC48C", "#E7C35E", "#8DB4E2", "#C9A0DC", "#7FC9C4", "#C9C5BC",
-            "#8C8982", "#F48292", "#A3CFA1", "#EBCE7B", "#A2C2E7", "#D3B1E2", "#96D3CF", "#EFECE6",
-        ]),
-        ("midnight", [
-            "#252B38", "#F07A7A", "#8CCB9E", "#E7C46A", "#8DA0FF", "#C49BF0", "#7FC6E8", "#B7BDCB",
-            "#7D8496", "#F39292", "#A1D4AF", "#EBCF85", "#A2B1FF", "#CFADF3", "#96D0EC", "#EDEFF4",
-        ]),
-        ("moss", [
-            "#262C26", "#E0806A", "#C2D98A", "#E3C266", "#8EB8D2", "#C9A3C6", "#8FCCB8", "#C3CABF",
-            "#7E887B", "#E69785", "#CDE09F", "#E8CD82", "#A2C5DA", "#D3B4D0", "#A3D5C5", "#E8ECE6",
-        ]),
+    /// Ash's `a0..a15`, copied from docs/design/pages/det-14 (script `D`). Lumen is not on
+    /// that board (`ansi_is_sensible_in_every_theme` covers it).
+    const BOARD_ANSI_ASH: [&str; 16] = [
+        "#2A2A27", "#E07A62", "#9DBF86", "#E6C25A", "#8DB0D6", "#C99BC4", "#86C1B9", "#C2BEB4",
+        "#8A877F", "#E6927E", "#AFCB9C", "#EACD78", "#A2BEDD", "#D3ADCF", "#9CCCC6", "#E7E5E0",
     ];
 
     #[test]
-    fn ansi_equals_the_board_in_every_theme() {
-        for (name, board) in BOARD_ANSI {
-            let t = tokens(name.parse().unwrap());
-            let got: Vec<String> = ansi(t).iter().map(|c| c.hex()).collect();
-            assert_eq!(got, board, "{name}: a0..a15");
-        }
+    fn ash_ansi_equals_the_board() {
+        let got: Vec<String> = ansi(tokens(ThemeName::Ash)).iter().map(|c| c.hex()).collect();
+        assert_eq!(got, BOARD_ANSI_ASH);
+    }
+
+    /// No built-in theme floats; the renderers still support the layout, so it is tested with
+    /// Ash's colours in the floating shape of desk-07 (gap 10, radii 8 / 6 / 4), canvas first.
+    fn floating() -> Tokens {
+        let mut t = tokens(ThemeName::Ash).clone();
+        t.radius = crate::Radii { panel: 8.0, window: 6.0, control: 4.0 };
+        t.shape.layout = LayoutVariant::Floating;
+        t.shape.gap = 10.0;
+        t.shape.default_mode = WindowMode::Canvas;
+        t
     }
 
     #[test]
@@ -814,10 +808,10 @@ mod tests {
 
     #[test]
     fn starship_full_with_and_without_base() {
-        let t = tokens(ThemeName::Moss);
+        let t = tokens(ThemeName::Lumen);
         let minimal = starship_full(t, None);
         assert!(minimal.starts_with("palette = \"ashd\"\n"));
-        assert!(minimal.contains("[palettes.ashd]\n") && minimal.contains("accent = \"#A6D1A4\""));
+        assert!(minimal.contains("[palettes.ashd]\n") && minimal.contains("accent = \"#FFFFFF\""));
         assert_eq!(Target::StarshipConfig.render(t), minimal);
         let base = "format = \"$directory\"\n[directory]\nstyle = \"fg:accent\"\n";
         let full = starship_full(t, Some(base));
@@ -888,20 +882,20 @@ mod tests {
 
     #[test]
     fn nvim_module_has_every_theme() {
-        let out = nvim_lua(tokens(ThemeName::Moss));
+        let out = nvim_lua(tokens(ThemeName::Lumen));
         lua_balanced(&out);
-        assert!(out.starts_with("-- ashd theme `moss`"));
-        assert!(out.contains("current = \"moss\""));
+        assert!(out.starts_with("-- ashd theme `lumen`"));
+        assert!(out.contains("current = \"lumen\""));
         assert!(out.trim_end().ends_with('}'));
         assert_eq!(out.matches("return {").count(), 1);
         for name in ThemeName::ALL {
             assert_eq!(out.matches(&format!("    {name} = {{")).count(), 1, "{name}");
             // `current` follows the argument, the palettes do not
-            let body = |o: &str| o.split_once('\n').unwrap().1.replace(&format!("current = \"{name}\""), "current").replace("current = \"moss\"", "current");
+            let body = |o: &str| o.split_once('\n').unwrap().1.replace(&format!("current = \"{name}\""), "current").replace("current = \"lumen\"", "current");
             assert_eq!(body(&nvim_lua(tokens(name))), body(&out), "{name}");
         }
         assert_eq!(Target::Nvim.file_name(), "nvim.lua");
-        assert_eq!(Target::Nvim.render(tokens(ThemeName::Ink)), nvim_lua(tokens(ThemeName::Ink)));
+        assert_eq!(Target::Nvim.render(tokens(ThemeName::Ash)), nvim_lua(tokens(ThemeName::Ash)));
     }
 
     /// Parse the generated module back: `(theme, key) -> hex`.
@@ -926,8 +920,8 @@ mod tests {
         map
     }
 
-    /// The nvim module carries exactly the board's names, with token values, for all five
-    /// themes; its 16 ANSI colours are kitty's.
+    /// The nvim module carries exactly the board's names, with token values, for every
+    /// theme; its 16 ANSI colours are kitty's.
     #[test]
     fn nvim_palette_is_the_tokens() {
         let out = nvim_lua(tokens(ThemeName::Ash));
@@ -987,7 +981,7 @@ mod tests {
                 }
             }
         }
-        assert!(files.len() >= 9, "found {files:?}");
+        assert!(files.len() >= 6, "found {files:?}");
         let mut keys: std::collections::HashSet<&str> = NVIM_PALETTE_KEYS.into_iter().collect();
         keys.extend(["diff_add", "diff_change", "diff_delete", "diff_text", "ansi"]);
         let mut used = 0;
@@ -1065,32 +1059,25 @@ mod tests {
         assert!(lumen.contains(
             "        active-color \"#FFFFFF\"\n        active-gradient from=\"#9B87F5\" to=\"#FF6B5B\" angle=90 in=\"oklch longer hue\"\n        inactive-color"
         ));
-        for name in ThemeName::ALL.into_iter().filter(|n| *n != ThemeName::Lumen) {
-            assert!(!niri_kdl(tokens(name)).contains("gradient"), "{name}");
-        }
-        let moss = niri_kdl(tokens(ThemeName::Moss));
-        assert!(moss.contains("gaps 8") && moss.contains("geometry-corner-radius 3"));
-        let midnight = niri_kdl(tokens(ThemeName::Midnight));
-        assert!(midnight.contains("gaps 10") && midnight.contains("top 54"));
-        for name in ThemeName::ALL {
-            let out = niri_kdl(tokens(name));
+        assert!(!ash.contains("gradient"));
+        let floating = niri_kdl(&floating());
+        assert!(floating.contains("gaps 10") && floating.contains("top 54") && floating.contains("geometry-corner-radius 6"));
+        for out in [ash, lumen, floating] {
             assert_eq!(out.matches('{').count(), out.matches('}').count());
         }
     }
 
     #[test]
     fn niri_decorations_per_theme() {
-        // (theme, grid, spacing, grid colour, mono font, default mode, top strut)
+        // (tokens, grid, spacing, grid colour, mono font, default mode, top strut)
         // strut = 39 (strip header + focus ring reach) attached; floating: 34 (header bottom) + 2 x theme gap
         let rows = [
-            (ThemeName::Ash, "lines", "80", "#161615", "JetBrains Mono", "strip", "39"),
-            (ThemeName::Ink, "dots", "40", "#2A2E34", "IBM Plex Mono", "canvas", "54"),
-            (ThemeName::Midnight, "lines", "80", "#12151C", "Geist Mono", "strip", "54"),
-            (ThemeName::Moss, "dots", "40", "#262C26", "Geist Mono", "canvas", "50"),
-            (ThemeName::Lumen, "lines", "80", "#111111", "Geist Mono", "strip", "39"),
+            (tokens(ThemeName::Ash), "lines", "80", "#161615", "JetBrains Mono", "strip", "39"),
+            (tokens(ThemeName::Lumen), "lines", "80", "#111111", "Geist Mono", "strip", "39"),
+            (&floating(), "dots", "40", "#2A2A27", "JetBrains Mono", "canvas", "54"),
         ];
-        for (name, grid, spacing, grid_color, mono, mode, strut) in rows {
-            let t = tokens(name);
+        for (t, grid, spacing, grid_color, mono, mode, strut) in rows {
+            let name = format!("{} {:?}", t.name, t.shape.layout);
             let out = niri_kdl(t);
             let c = &t.colors;
             for needle in [
@@ -1127,30 +1114,21 @@ mod tests {
 
     #[test]
     fn niri_work_area_per_theme() {
+        // attached: none
         for name in ThemeName::ALL {
             let t = tokens(name);
             let out = niri_kdl(t);
-            assert_eq!(out.matches("work-area").count() == 1, t.shape.layout == LayoutVariant::Floating, "{name}");
-            if t.shape.layout == LayoutVariant::Floating {
-                // inside the single `layout` block, line colour and panel radius, clipped
-                let block = format!(
-                    "    work-area {{\n        outline-width 1\n        outline-color \"{}\"\n        corner-radius {}\n        clip true\n    }}\n",
-                    t.colors.line.hex(),
-                    t.radius.panel
-                );
-                assert!(out.contains(&block), "{name}: missing work-area in\n{out}");
-                assert!(out.find("layout {").unwrap() < out.find("work-area").unwrap(), "{name}");
-                assert!(out.find("work-area").unwrap() < out.find("overview {").unwrap(), "{name}");
-            } else {
-                assert!(!out.contains("outline") && !out.contains("clip true"), "{name}");
-            }
+            assert_eq!(niri_work_area(t), "", "{name}");
+            assert!(!out.contains("work-area") && !out.contains("outline") && !out.contains("clip true"), "{name}");
         }
-        // spot values (docs/design TOKENS: panel radius 8 / 4, line colours)
-        let ink = niri_kdl(tokens(ThemeName::Ink));
-        assert!(ink.contains(&format!("outline-color \"{}\"", tokens(ThemeName::Ink).colors.line.hex())));
-        assert!(niri_kdl(tokens(ThemeName::Midnight)).contains("corner-radius 8\n        clip true"));
-        assert_eq!(niri_work_area(tokens(ThemeName::Lumen)), "");
-        assert_eq!(niri_work_area(tokens(ThemeName::Ash)), "");
+        // floating: inside the single `layout` block, line colour and panel radius, clipped
+        let t = floating();
+        let out = niri_kdl(&t);
+        assert_eq!(out.matches("work-area").count(), 1);
+        let block = "    work-area {\n        outline-width 1\n        outline-color \"#2A2A27\"\n        corner-radius 8\n        clip true\n    }\n";
+        assert!(out.contains(block), "missing work-area in\n{out}");
+        assert!(out.find("layout {").unwrap() < out.find("work-area").unwrap());
+        assert!(out.find("work-area").unwrap() < out.find("overview {").unwrap());
     }
 
     /// `ASHD_DUMP_DIR=/some/dir cargo test -p ashd-tokens dump_generated -- --ignored`

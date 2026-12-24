@@ -103,7 +103,7 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 ## 5. ashd-tokens (no GPUI)
 
 ```rust
-pub enum ThemeName { Ash, Ink, Midnight, Moss, Lumen }   // serde/FromStr/Display "ash" …; ALL, label(), title(), next(), from_label()
+pub enum ThemeName { Ash, Lumen }   // serde/FromStr/Display "ash" …; ALL, label(), title(), next(), from_label()
 pub struct Rgba { r, g, b, a: u8 }                      // hex(), alpha(), with_alpha(), contrast() …
 pub struct Colors { bg, surface, surface_2, line, frame, fg, fg_muted, accent, on_accent, ok, warn, err, info,
                     syn_keyword, syn_string, syn_number, syn_comment: Rgba }
@@ -254,14 +254,14 @@ shell, `Request::Theme(Set)` from the CLI. `<state>` = `$ASHD_STATE_DIR`, else
 | `generated/kitty.conf` | kitty | `include ~/.local/state/ashd/generated/kitty.conf` (colours, cursor, selection, borders, flat tab bar on top, `color0..15`: board det-14; kitty.nix keeps no colours of its own) |
 | `generated/starship-palette.toml` | starship | palette table only (if you assemble the config yourself) |
 | `generated/starship.toml` | starship | `STARSHIP_CONFIG=~/.local/state/ashd/generated/starship.toml` (= `/etc/ashd/starship-base.toml` + `palette = "ashd"` + the table) |
-| `generated/nvim.lua` | nvim | nothing to wire: `modules/apps/neovim/config` (`lua/ashd`, `colors/ashd-*.lua`, `lua/lualine/themes/ashd.lua`) `dofile`s it. Data only: `return { current = "ash", themes = { ash = { bg = …, ansi = { … } }, … } }` with the palette of all five themes; a running nvim watches the file and recolours itself (`require("ashd").watch()`) |
+| `generated/nvim.lua` | nvim | nothing to wire: `modules/apps/neovim/config` (`lua/ashd`, `colors/ashd-*.lua`, `lua/lualine/themes/ashd.lua`) `dofile`s it. Data only: `return { current = "ash", themes = { ash = { bg = …, ansi = { … } }, … } }` with the palette of every theme; a running nvim watches the file and recolours itself (`require("ashd").watch()`) |
 | `generated/gtk.css` | GTK 3/4 | `@import url("file://…/generated/gtk.css");` in `gtk-3.0/gtk.css`, `gtk-4.0/gtk.css` |
 | `generated/niri.kdl` | niri | `include "~/.local/state/ashd/generated/niri.kdl"` (focus ring, gaps, radius, canvas look, the cursor theme) |
 | `apply-to.json` | ashd-theme | — |
 | (fm) | fm | use **`ashd fm`** as the file-manager command (it passes `--theme`) |
 
-Fonts the themes name (Inter, JetBrains Mono, IBM Plex Sans/Mono, Inter Tight, Geist, Geist
-Mono) must be in `fonts.packages`; missing ones fall back (GPUI-NOTES §4).
+Fonts the themes name (Inter, JetBrains Mono, Geist, Geist Mono) must be in `fonts.packages`;
+missing ones fall back (GPUI-NOTES §4).
 
 ## 9. ashd-niri (no GPUI)
 
@@ -368,11 +368,11 @@ store, toast path and history as D-Bus ones, without a bus (works with none at a
 
 Zones as niri applies them: the reserved strip is `exclusive_zone + margin` on the anchored
 edge; surfaces created later lay out inside what is left, hence the creation order. Attached
-themes (Ash) have no margins. A theme switch that changes the frame `ShapeKey` (layout, gap,
-rail width, bar height) recreates bar/rail/scratchpad; everything else is a re-render
-(300 ms crossfade). The bar draws per `DockVariant`: `Bar` (Ash: one bar, status block with a
-border, dock centred on `DOCK_CENTER_X`), `Split` (Ink, Moss: status pill + three pills),
-`Pill` (Midnight: status pill + one centred pill). The status block hugs its content, at
+themes (Ash, Lumen: the same shape) have no margins. A theme switch that changes the frame
+`ShapeKey` (layout, gap, rail width, bar height; not between the built-in themes) recreates
+bar/rail/scratchpad; everything else is a re-render (300 ms crossfade). The bar draws per `DockVariant`: `Bar` (Ash: one bar, status block with a
+border, dock centred on `DOCK_CENTER_X`), `Split` (desk-06: status pill + three pills),
+`Pill` (desk-07: status pill + one centred pill). The status block hugs its content, at
 most `STATUS_W` (560): shell-core puts it in a fixed `STATUS_W` wrapper, so the dock and the
 other pills never move when the set of indicators changes. In floating layouts the row ends at
 the main area's right edge while the scratchpad is shown. Every surface root also carries

@@ -170,7 +170,7 @@ fn serve(conn: UnixStream, log: Arc<Mutex<Vec<Request>>>, answer: Arc<dyn Fn(&Re
 fn status() -> ShellStatus {
     ShellStatus {
         version: "9.9.9".into(),
-        theme: ThemeName::Ink,
+        theme: ThemeName::Lumen,
         niri_connected: true,
         modal: Some("launcher".into()),
         surfaces: vec![SurfaceStatus { kind: "bar".into(), output: "winit".into(), width: 1920.0, height: 46.0 }],
@@ -249,7 +249,7 @@ fn ping_status_and_json() {
         Some(match req {
             Request::Ping => Response::Pong { version: "9.9.9".into(), protocol: 1, pid: 77 },
             Request::Status => Response::Status(status()),
-            Request::Theme(ThemeRequest::Get) => Response::Theme(ThemeName::Moss),
+            Request::Theme(ThemeRequest::Get) => Response::Theme(ThemeName::Lumen),
             _ => Response::Ok,
         })
     });
@@ -260,7 +260,7 @@ fn ping_status_and_json() {
     let run = env.run(&["status"]);
     assert_eq!(run.code(), 0);
     let text = run.stdout();
-    assert!(text.contains("ashd-shell 9.9.9") && text.contains("theme:  ink") && text.contains("niri:   connected"), "{text}");
+    assert!(text.contains("ashd-shell 9.9.9") && text.contains("theme:  lumen") && text.contains("niri:   connected"), "{text}");
     assert!(text.contains("modal:  launcher") && text.contains("bar") && text.contains("1920 x 46"), "{text}");
 
     let run = env.run(&["status", "--json"]);
@@ -436,36 +436,36 @@ fn generated() -> Vec<String> {
 #[test]
 fn theme_set_persists_and_writes_files_without_a_shell() {
     let env = Env::new();
-    let run = env.run(&["theme", "set", "moss", "--no-reload"]);
-    assert_eq!((run.code(), run.stdout().trim()), (0, "moss"), "{}", run.stderr());
-    assert_eq!(fs::read_to_string(env.state_dir().join("theme")).unwrap(), "moss\n");
+    let run = env.run(&["theme", "set", "lumen", "--no-reload"]);
+    assert_eq!((run.code(), run.stdout().trim()), (0, "lumen"), "{}", run.stderr());
+    assert_eq!(fs::read_to_string(env.state_dir().join("theme")).unwrap(), "lumen\n");
     assert_eq!(theme_files(&env), generated());
     let niri = fs::read_to_string(env.state_dir().join("generated/niri.kdl")).unwrap();
-    assert!(niri.contains("#A6D1A4"), "Moss accent in niri.kdl");
+    assert!(niri.contains("#FFFFFF"), "Lumen accent in niri.kdl");
 
     // `get` falls back to the persisted theme; --json wraps it like the shell would.
-    assert_eq!(env.run(&["theme", "get"]).stdout().trim(), "moss");
-    assert_eq!(env.run(&["--json", "theme", "set", "lumen", "--no-reload"]).stdout().trim(), r#"{"theme":"lumen"}"#);
     assert_eq!(env.run(&["theme", "get"]).stdout().trim(), "lumen");
+    assert_eq!(env.run(&["--json", "theme", "set", "ash", "--no-reload"]).stdout().trim(), r#"{"theme":"ash"}"#);
+    assert_eq!(env.run(&["theme", "get"]).stdout().trim(), "ash");
 }
 
 #[test]
 fn theme_set_tells_the_shell() {
     let env = Env::new();
-    let shell = FakeShell::start(&env, |_| Some(Response::Theme(ThemeName::Midnight)));
-    let run = env.run(&["theme", "set", "midnight", "--no-reload"]);
-    assert_eq!((run.code(), run.stdout().trim()), (0, "midnight"), "{}", run.stderr());
-    assert_eq!(shell.requests(), vec![Request::Theme(ThemeRequest::Set(ThemeName::Midnight))]);
+    let shell = FakeShell::start(&env, |_| Some(Response::Theme(ThemeName::Lumen)));
+    let run = env.run(&["theme", "set", "lumen", "--no-reload"]);
+    assert_eq!((run.code(), run.stdout().trim()), (0, "lumen"), "{}", run.stderr());
+    assert_eq!(shell.requests(), vec![Request::Theme(ThemeRequest::Set(ThemeName::Lumen))]);
 }
 
 #[test]
 fn theme_set_keeps_the_files_when_the_shell_complains() {
     let env = Env::new();
     let _shell = FakeShell::start(&env, |_| Some(Response::error("busy")));
-    let run = env.run(&["theme", "set", "ink", "--no-reload"]);
+    let run = env.run(&["theme", "set", "lumen", "--no-reload"]);
     assert_eq!(run.code(), 1);
     assert!(run.stderr().contains("theme saved, but ashd-shell could not switch: busy"), "{}", run.stderr());
-    assert_eq!(fs::read_to_string(env.state_dir().join("theme")).unwrap(), "ink\n");
+    assert_eq!(fs::read_to_string(env.state_dir().join("theme")).unwrap(), "lumen\n");
     assert_eq!(theme_files(&env), generated());
 }
 
@@ -473,8 +473,8 @@ fn theme_set_keeps_the_files_when_the_shell_complains() {
 fn theme_get_prefers_the_running_shell() {
     let env = Env::new();
     env.run(&["theme", "set", "ash", "--no-reload"]);
-    let _shell = FakeShell::start(&env, |_| Some(Response::Theme(ThemeName::Moss)));
-    assert_eq!(env.run(&["theme", "get"]).stdout().trim(), "moss");
+    let _shell = FakeShell::start(&env, |_| Some(Response::Theme(ThemeName::Lumen)));
+    assert_eq!(env.run(&["theme", "get"]).stdout().trim(), "lumen");
 }
 
 #[test]
@@ -499,19 +499,19 @@ fn theme_cycle_starts_from_the_shells_theme() {
     let env = Env::new();
     let shell = FakeShell::start(&env, |req| {
         Some(match req {
-            Request::Theme(ThemeRequest::Get) => Response::Theme(ThemeName::Moss),
+            Request::Theme(ThemeRequest::Get) => Response::Theme(ThemeName::Lumen),
             _ => Response::Ok,
         })
     });
     let run = env.run(&["theme", "cycle", "--no-reload"]);
-    assert_eq!((run.code(), run.stdout().trim()), (0, ThemeName::Moss.next().label()));
-    assert_eq!(shell.requests().last(), Some(&Request::Theme(ThemeRequest::Set(ThemeName::Moss.next()))));
+    assert_eq!((run.code(), run.stdout().trim()), (0, ThemeName::Lumen.next().label()));
+    assert_eq!(shell.requests().last(), Some(&Request::Theme(ThemeRequest::Set(ThemeName::Lumen.next()))));
 }
 
 #[test]
 fn theme_apply_rewrites_the_files_of_the_persisted_theme() {
     let env = Env::new();
-    env.run(&["theme", "set", "moss", "--no-reload"]);
+    env.run(&["theme", "set", "lumen", "--no-reload"]);
     fs::remove_dir_all(env.state_dir().join("generated")).unwrap();
     let run = env.run(&["theme", "apply", "--no-reload"]);
     assert_eq!(run.code(), 0, "{}", run.stderr());
@@ -524,6 +524,30 @@ fn theme_apply_rewrites_the_files_of_the_persisted_theme() {
     let run = env.run(&["theme", "apply", "--quiet", "--no-reload"]);
     assert_eq!((run.code(), run.stdout()), (0, String::new()));
     assert_eq!(theme_files(&env), generated());
+}
+
+/// A machine that was on a theme which no longer exists: every command works, on the default.
+#[test]
+fn a_removed_theme_in_the_state_falls_back_to_the_default() {
+    let env = Env::new();
+    env.tool("ashd-fm", "echo \"fm $*\"");
+    let stale = || fs::write(env.state_dir().join("theme"), "dusk\n").unwrap();
+    for (args, want) in [
+        (&["theme", "get"][..], "ash"),
+        (&["theme", "cycle", "--no-reload"], "lumen"),
+        (&["fm"], "fm --theme ash"),
+    ] {
+        stale();
+        let run = env.run(args);
+        assert_eq!((run.code(), run.stdout().trim(), run.stderr()), (0, want, String::new()), "{args:?}");
+    }
+    stale();
+    let run = env.run(&["theme", "apply", "--quiet", "--no-reload"]);
+    assert_eq!((run.code(), run.stdout(), run.stderr()), (0, String::new(), String::new()));
+    assert_eq!(fs::read_to_string(env.state_dir().join("theme")).unwrap(), "ash\n", "repaired");
+    assert_eq!(theme_files(&env), generated());
+    // asking for it by name is still a usage error
+    assert_ne!(env.run(&["theme", "set", "dusk", "--no-reload"]).code(), 0);
 }
 
 // ── app quit (fake niri) ──────────────────────────────────────────────────────
@@ -816,14 +840,14 @@ fn fm_pick_execs_fm() {
 fn fm_follows_the_theme_unless_unchecked() {
     let env = Env::new();
     let fm = env.script(&env.path("my-fm"), "echo \"ashd-fm $*\"\nexit 4");
-    fs::write(env.state_dir().join("theme"), "moss\n").unwrap();
+    fs::write(env.state_dir().join("theme"), "lumen\n").unwrap();
     let run = env.run_with(&["fm", "--", "--pick", "/x y"], |c| {
         c.env("ASHD_FM_BIN", &fm);
     });
-    assert_eq!((run.code(), run.stdout().trim()), (4, "ashd-fm --theme moss --pick /x y"), "{}", run.stderr());
+    assert_eq!((run.code(), run.stdout().trim()), (4, "ashd-fm --theme lumen --pick /x y"), "{}", run.stderr());
     // plain `ashd fm`, fm from PATH
     env.tool("ashd-fm", "echo \"path-fm $*\"");
-    assert_eq!(env.run(&["fm"]).stdout().trim(), "path-fm --theme moss");
+    assert_eq!(env.run(&["fm"]).stdout().trim(), "path-fm --theme lumen");
     // "apply to" without fm: no theme
     fs::write(env.state_dir().join("apply-to.json"), r#"{"fm": false}"#).unwrap();
     assert_eq!(env.run(&["fm", "--", "/tmp"]).stdout().trim(), "path-fm /tmp");

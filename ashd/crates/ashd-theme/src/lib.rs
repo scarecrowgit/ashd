@@ -384,10 +384,10 @@ mod tests {
         let read = |t: Target| fs::read_to_string(gen_dir.join(t.file_name())).unwrap();
         let (kitty_ash, nvim_ash, gtk_ash) = (read(Target::Kitty), read(Target::Nvim), read(Target::Gtk));
         let sel = ApplyTo { kitty: false, nvim: false, fm: true, gtk: true };
-        let written = write_files_in(ThemeName::Moss, state_dir.path(), etc.path(), &sel).unwrap();
+        let written = write_files_in(ThemeName::Lumen, state_dir.path(), etc.path(), &sel).unwrap();
         assert_eq!(written, vec![gen_dir.join("niri.kdl"), gen_dir.join("gtk.css")]);
-        assert_eq!(fs::read_to_string(state_dir.path().join("theme")).unwrap(), "moss\n", "shell: persisted");
-        assert!(read(Target::Niri).contains("#A6D1A4"));
+        assert_eq!(fs::read_to_string(state_dir.path().join("theme")).unwrap(), "lumen\n", "shell: persisted");
+        assert!(read(Target::Niri).contains("#FFFFFF"));
         assert_ne!(read(Target::Gtk), gtk_ash, "gtk followed");
         assert_eq!(read(Target::Kitty), kitty_ash, "kitty kept Ash");
         assert_eq!(read(Target::Nvim), nvim_ash, "nvim kept Ash");
@@ -398,13 +398,13 @@ mod tests {
     #[test]
     fn reload_plan_follows_the_switches() {
         let sel = ApplyTo::default();
-        let ink = ThemeName::Ink;
+        let lumen = ThemeName::Lumen;
         let plan = |niri, kitty, gtk_cursor| ReloadPlan { niri, kitty, gtk_cursor };
-        assert_eq!(reload_plan(true, &sel, ink, false), plan(true, true, None), "explicit cursor name: dconf untouched");
-        assert_eq!(reload_plan(true, &sel, ink, true), plan(true, true, Some(ink)), "cursor follows the theme");
-        assert_eq!(reload_plan(true, &ApplyTo { kitty: false, ..sel }, ink, true), plan(true, false, Some(ink)));
-        assert_eq!(reload_plan(true, &ApplyTo { gtk: false, ..sel }, ink, true), plan(true, true, None), "GTK apps unchecked");
-        assert_eq!(reload_plan(false, &sel, ink, true), plan(false, false, None), "ASHD_NO_RELOAD wins");
+        assert_eq!(reload_plan(true, &sel, lumen, false), plan(true, true, None), "explicit cursor name: dconf untouched");
+        assert_eq!(reload_plan(true, &sel, lumen, true), plan(true, true, Some(lumen)), "cursor follows the theme");
+        assert_eq!(reload_plan(true, &ApplyTo { kitty: false, ..sel }, lumen, true), plan(true, false, Some(lumen)));
+        assert_eq!(reload_plan(true, &ApplyTo { gtk: false, ..sel }, lumen, true), plan(true, true, None), "GTK apps unchecked");
+        assert_eq!(reload_plan(false, &sel, lumen, true), plan(false, false, None), "ASHD_NO_RELOAD wins");
     }
 
     fn fake_proc(dir: &Path, entries: &[(&str, Option<&str>)]) {
@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn fm_args_put_the_theme_first() {
         let args = vec!["--pick".to_string(), "/tmp".to_string()];
-        assert_eq!(fm_args(Some(ThemeName::Moss), &args), ["--theme", "moss", "--pick", "/tmp"]);
+        assert_eq!(fm_args(Some(ThemeName::Lumen), &args), ["--theme", "lumen", "--pick", "/tmp"]);
         assert_eq!(fm_args(None, &args), args, "fm unchecked: no theme");
     }
 

@@ -65,20 +65,20 @@ mod tests {
     fn status_text() {
         let s = ShellStatus {
             version: "0.1.0".into(),
-            theme: ThemeName::Moss,
+            theme: ThemeName::Lumen,
             niri_connected: true,
             modal: Some("launcher".into()),
             surfaces: vec![surface("bar", "DP-1", 1920.0, 46.0), surface("overlay-modal", "DP-1", 1920.0, 1080.0)],
         };
         assert_eq!(
             format_status(&s),
-            "ashd-shell 0.1.0\ntheme:  moss\nniri:   connected\nmodal:  launcher\nsurfaces:\n  \
+            "ashd-shell 0.1.0\ntheme:  lumen\nniri:   connected\nmodal:  launcher\nsurfaces:\n  \
              bar            DP-1  1920 x 46\n  overlay-modal  DP-1  1920 x 1080\n"
         );
         let empty = ShellStatus { surfaces: vec![], modal: None, niri_connected: false, ..s };
         assert_eq!(
             format_status(&empty),
-            "ashd-shell 0.1.0\ntheme:  moss\nniri:   not connected\nmodal:  none\nsurfaces: none\n"
+            "ashd-shell 0.1.0\ntheme:  lumen\nniri:   not connected\nmodal:  none\nsurfaces: none\n"
         );
     }
 

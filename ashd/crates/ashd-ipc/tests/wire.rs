@@ -209,7 +209,7 @@ fn every_response_roundtrips() {
             Response::Pong { version: "0.1.0".into(), protocol: 1, pid: 4242 },
             r#"{"pong":{"version":"0.1.0","protocol":1,"pid":4242}}"#,
         ),
-        (Response::Theme(ThemeName::Midnight), r#"{"theme":"midnight"}"#),
+        (Response::Theme(ThemeName::Lumen), r#"{"theme":"lumen"}"#),
         (Response::Error("no panel handles `clipboard` yet".into()), r#"{"error":"no panel handles `clipboard` yet"}"#),
         (
             Response::Status(ShellStatus { surfaces: vec![], modal: None, ..status() }),

@@ -887,19 +887,19 @@ mod tests {
     #[test]
     fn niri_config_per_theme() {
         assert_eq!(niri_config(ThemeName::Ash), NIRI_KDL);
-        let ink = niri_config(ThemeName::Ink);
-        assert!(ink.contains("#0E0F11"));
-        assert!(ink.contains("#FF5B3A"));
-        assert!(!ink.contains("#111110"));
+        let lumen = niri_config(ThemeName::Lumen);
+        assert!(lumen.contains("#0A0A0A"));
+        assert!(lumen.contains("#FFFFFF"));
+        assert!(!lumen.contains("#111110"));
     }
 
     #[test]
     fn custom_niri_config_is_themed_too() {
         let base = "layout { background-color \"#111110\" }\nworkspace \"scratch\" { hidden }\n";
-        let ink = themed_niri_config(base, ThemeName::Ink);
-        assert!(ink.contains("#0E0F11") && !ink.contains("#111110"));
-        assert!(ink.contains("workspace \"scratch\" { hidden }"));
-        assert_eq!(themed_niri_config(NIRI_KDL, ThemeName::Moss), niri_config(ThemeName::Moss));
+        let lumen = themed_niri_config(base, ThemeName::Lumen);
+        assert!(lumen.contains("#0A0A0A") && !lumen.contains("#111110"));
+        assert!(lumen.contains("workspace \"scratch\" { hidden }"));
+        assert_eq!(themed_niri_config(NIRI_KDL, ThemeName::Lumen), niri_config(ThemeName::Lumen));
     }
 
     #[test]

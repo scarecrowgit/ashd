@@ -48,22 +48,16 @@ pub enum TokenError {
 pub enum ThemeName {
     #[default]
     Ash,
-    Ink,
-    Midnight,
-    Moss,
     Lumen,
 }
 
 impl ThemeName {
-    pub const ALL: [ThemeName; 5] = [Self::Ash, Self::Ink, Self::Midnight, Self::Moss, Self::Lumen];
+    pub const ALL: [ThemeName; 2] = [Self::Ash, Self::Lumen];
 
     /// Lowercase name as used in tokens.json, file names and the CLI (`ash`).
     pub fn label(self) -> &'static str {
         match self {
             Self::Ash => "ash",
-            Self::Ink => "ink",
-            Self::Midnight => "midnight",
-            Self::Moss => "moss",
             Self::Lumen => "lumen",
         }
     }
@@ -72,9 +66,6 @@ impl ThemeName {
     pub fn title(self) -> &'static str {
         match self {
             Self::Ash => "Ash",
-            Self::Ink => "Ink",
-            Self::Midnight => "Midnight",
-            Self::Moss => "Moss",
             Self::Lumen => "Lumen",
         }
     }
@@ -99,7 +90,7 @@ impl FromStr for ThemeName {
     type Err = TokenError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::from_label(s).ok_or_else(|| {
-            TokenError::Value(format!("unknown theme `{s}` (expected ash|ink|midnight|moss|lumen)"))
+            TokenError::Value(format!("unknown theme `{s}` (expected ash|lumen)"))
         })
     }
 }
@@ -200,7 +191,7 @@ pub struct Radii {
 }
 
 /// `attached`: panels touch the screen edges (Ash, Lumen). `floating`: panels are inset by
-/// `gap` and rounded (Ink, Midnight, Moss).
+/// `gap` and rounded (no built-in theme).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LayoutVariant {
@@ -208,7 +199,7 @@ pub enum LayoutVariant {
     Floating,
 }
 
-/// Rail look: numbers (Ash, Moss, Lumen), thumbnails (Ink), pills (Midnight).
+/// Rail look: numbers (Ash, Lumen), thumbnails, pills (no built-in theme).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RailVariant {
@@ -217,8 +208,8 @@ pub enum RailVariant {
     Pill,
 }
 
-/// Bottom row look: one full-width bar (Ash, Lumen), split status/dock (Ink, Moss), pills
-/// (Midnight).
+/// Bottom row look: one full-width bar (Ash, Lumen), split status/dock, pills (no built-in
+/// theme).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DockVariant {
@@ -255,8 +246,8 @@ pub struct Shape {
     pub dock_height: f32,
     pub scratchpad: ScratchpadVariant,
     pub default_mode: WindowMode,
-    /// Label role (mono 10.5) in caps — Ash, Ink, Moss, Lumen — or lower case as written with
-    /// +0.01em tracking — Midnight (desk-07: no `text-transform`).
+    /// Label role (mono 10.5) in caps (Ash, Lumen) or lower case as written with +0.01em
+    /// tracking (desk-07: no `text-transform`).
     pub label_caps: bool,
 }
 
@@ -375,7 +366,7 @@ pub struct TokenSet {
     pub default: ThemeName,
     pub shared: Shared,
     /// Indexed by `ThemeName as usize` (same order as [`ThemeName::ALL`]).
-    pub themes: [Tokens; 5],
+    pub themes: [Tokens; ThemeName::ALL.len()],
 }
 
 impl TokenSet {
@@ -504,7 +495,6 @@ mod tests {
         assert_eq!(ash.shape.layout, LayoutVariant::Attached);
         assert_eq!(ash.shape.rail_width, metrics::RAIL_W);
         assert_eq!(ash.shape.dock_height, metrics::BAR_H);
-        assert_eq!(tokens(ThemeName::Midnight).radius.panel, 8.0);
         let lumen = tokens(ThemeName::Lumen);
         assert_eq!((lumen.colors.accent.hex(), lumen.colors.bg.hex()), ("#FFFFFF".into(), "#0A0A0A".into()));
         assert_eq!(lumen.shape.layout, LayoutVariant::Attached);
@@ -562,36 +552,44 @@ mod tests {
                 .map(|l| l.trim_matches('|').split('|').map(|c| c.trim().trim_matches('`').to_string()).collect())
                 .collect()
         };
-        let themes = ThemeName::ALL;
-        // 1. colours: `--bg` | role | 5 values (each maybe followed by "(12.6:1)")
+        // The board's tables still have the columns and rows of themes that were removed: a
+        // theme's column is found by its title in the header, rows of other themes are skipped.
+        let column = |section: &str, name: ThemeName| -> usize {
+            let body = md.split(&format!("\n## {section}")).nth(1).unwrap();
+            let header = body.lines().find(|l| l.starts_with('|')).unwrap();
+            header.trim_matches('|').split('|').position(|c| c.trim() == name.title()).unwrap_or_else(|| panic!("{name} in {section}"))
+        };
+        let theme_rows = |section: &str| -> Vec<(ThemeName, Vec<String>)> {
+            let found: Vec<_> = rows(section).into_iter().filter_map(|r| Some((ThemeName::from_label(&r[0])?, r))).collect();
+            assert_eq!(found.iter().map(|(n, _)| *n).collect::<Vec<_>>(), ThemeName::ALL, "section {section}");
+            found
+        };
+        // 1. colours: `--bg` | role | a value per theme (each maybe followed by "(12.6:1)")
         let mut n = 0;
         for row in rows("1.") {
             let css = row[0].trim_start_matches("--");
-            for (i, name) in themes.into_iter().enumerate() {
-                let hex = row[2 + i].split_whitespace().next().unwrap();
+            for name in ThemeName::ALL {
+                let hex = row[column("1.", name)].split_whitespace().next().unwrap();
                 assert_eq!(tokens(name).colors.get(css).unwrap().hex(), hex.to_uppercase(), "{name} {css}");
             }
             n += 1;
         }
         assert_eq!(n, 17);
         // 2. fonts
-        for row in rows("2.") {
-            let name = ThemeName::from_label(&row[0]).unwrap();
+        for (name, row) in theme_rows("2.") {
             assert_eq!((tokens(name).fonts.sans.as_str(), tokens(name).fonts.mono.as_str()), (row[1].as_str(), row[2].as_str()));
         }
         // 4. spacing
         let space: Vec<f32> = rows("4.").iter().map(|r| r[1].trim_end_matches("px").parse().unwrap()).collect();
         assert_eq!(shared().space, space);
         // 5. radii
-        for row in rows("5.") {
-            let name = ThemeName::from_label(&row[0]).unwrap();
+        for (name, row) in theme_rows("5.") {
             let v: Vec<f32> = row[1..4].iter().map(|c| c.parse().unwrap()).collect();
             let r = tokens(name).radius;
             assert_eq!(vec![r.panel, r.window, r.control], v, "{name} radii");
         }
         // 6. structure: layout | rail (variant . width) | dock (variant . height) | scratchpad | radius | gap | default mode
-        for row in rows("6.").into_iter().filter(|r| ThemeName::from_label(&r[0]).is_some()) {
-            let name = ThemeName::from_label(&row[0]).unwrap();
+        for (name, row) in theme_rows("6.") {
             let sh = tokens(name).shape;
             let layout = if sh.layout == LayoutVariant::Attached { "attached" } else { "floating" };
             assert_eq!(row[1], layout, "{name}");
@@ -605,10 +603,10 @@ mod tests {
             let mode = if sh.default_mode == WindowMode::Canvas { "canvas" } else { "niri" };
             assert_eq!(row[7], mode, "{name} mode");
         }
-        // 11. terminal and editor colours: `fg-2` | role | 5 values; `ansi N` rows
+        // 11. terminal and editor colours: `fg-2` | role | a value per theme; `ansi N` rows
         for row in rows("11.") {
-            for (i, name) in themes.into_iter().enumerate() {
-                let hex = row[2 + i].to_uppercase();
+            for name in ThemeName::ALL {
+                let hex = row[column("11.", name)].to_uppercase();
                 let k = &tokens(name).code;
                 let got = match row[0].as_str() {
                     "ansi" => unreachable!(),
@@ -638,6 +636,7 @@ mod tests {
             assert_eq!(serde_json::to_string(&n).unwrap(), format!("\"{}\"", n.label()));
         }
         assert_eq!(ThemeName::Lumen.next(), ThemeName::Ash);
+        assert_eq!(ThemeName::Ash.next(), ThemeName::Lumen);
         assert!("nope".parse::<ThemeName>().is_err());
     }
 }

@@ -213,7 +213,7 @@ impl Render for BarEndPanel {
                 .child(modes)
                 .child(sep(&t))
                 .child(session),
-            // Ink / Moss (desk-06 l.1745): the third pill — modes │ session (the label is in
+            // desk-06 l.1745: the third pill — modes │ session (the label is in
             // the launcher pill drawn by the dock).
             DockVariant::Split => frame::frame_box(&t)
                 .h_full()
@@ -224,7 +224,7 @@ impl Render for BarEndPanel {
                 .child(modes)
                 .child(sep(&t))
                 .child(session),
-            // Midnight (desk-07 l.1690): the tail of the dock pill (shell-core draws
+            // desk-07 l.1690: the tail of the dock pill (shell-core draws
             // the pill and the separator before this).
             DockVariant::Pill => div()
                 .h_full()

@@ -1,5 +1,5 @@
 //! Layout of the theme switcher (det-13): header "Theme switcher" + "live preview" (15/600,
-//! label, 1px rule); five cards (5 columns, gap 10, padding 12); the 300px preview;
+//! label, 1px rule); a card per theme (equal columns, gap 10, padding 12); the 300px preview;
 //! the "apply to" strip. Every card draws its OWN theme: panel colour, radius, sans for the
 //! name and mono for the font line.
 

@@ -9,7 +9,7 @@
 //!
 //! Exclusive zones as niri (smithay) applies them: the reserved strip is
 //! `exclusive_zone + margin` on the anchored edge, and surfaces created later are laid
-//! out inside what is left. Floating geometry (desk-06 Ink, gap 10, 1920×1080):
+//! out inside what is left. Floating geometry (desk-06, gap 10, 1920×1080):
 //! - bar: zone `bar_h + gap`, margin gap on left/right/bottom → reserves `bar_h + 2·gap`
 //!   (72): the main area ends `gap` above the bar (1008), the bar sits at 1018..1070.
 //! - rail: margin gap top/left, **0 bottom** (the bar's zone already ends `gap` above the
@@ -19,7 +19,7 @@
 //!   from windows is reserved by `scratchpad-zone`, a 1 px transparent surface with zone
 //!   `SCRATCH_W + 2·gap` and an empty input region (main area right edge 1560). The bar
 //!   draws its row only up to the main area's right edge while the scratchpad is shown.
-//! - attached (Ash): no margins; the scratchpad (zone 340) stops above the bar (1034).
+//! - attached (Ash, Lumen): no margins; the scratchpad (zone 340) stops above the bar (1034).
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 

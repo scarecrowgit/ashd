@@ -776,7 +776,7 @@ fn run(args: &MotionArgs) -> Result<bool> {
     // values (`calm`: the clock aside, a region of the bar only changes when a scenario changes
     // it) and the network mock; `--env` overrides both. (The popups of the first batch are
     // anchored to bar icons whose position follows the live readouts, so that batch runs without.)
-    if !reduced && ["bar", "launcher-ui", "osd", "mode", "shape"].iter().any(|n| want(n)) {
+    if !reduced && ["bar", "launcher-ui", "osd", "mode", "theme"].iter().any(|n| want(n)) {
         let mut second: Vec<(&str, &str)> = vec![("ASHD_MOTION_SCALE", scale.as_str()), ("ASHD_FRAME_LOG", "1")];
         for kv in &args.env {
             if let Some((k, v)) = kv.split_once('=') {
@@ -809,8 +809,8 @@ fn run(args: &MotionArgs) -> Result<bool> {
             let _ = k.wait();
         }
     }
-    if want("shape") && !reduced {
-        more::shape(&run, &mut table, settle)?;
+    if want("theme") && !reduced {
+        more::theme(&run, &mut table, settle)?;
     }
 
     // Idle: nothing running, nothing drawn. The bar is the one surface fed by live data

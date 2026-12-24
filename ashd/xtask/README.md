@@ -56,15 +56,15 @@ is SIGKILLed; `nested gc` cleans the leftover roots.
 
 ## shot-check
 
-`cargo xtask shot-check [--theme ash|ink|midnight|moss|lumen|all] [--no-build] [--niri-config F] [--keep]`
+`cargo xtask shot-check [--theme ash|lumen|all] [--no-build] [--niri-config F] [--keep]`
 
 Builds `ashd-shell` and `ashd`, starts a session and the shell, waits for `ashd ping`, and
 asserts, per theme (`all` switches live with `ashd theme set <t> --no-reload`, also
 rewriting the nested niri background):
 
 - `ashd status`: theme, `niri_connected`, no modal, surfaces rail / bar / scratchpad with
-  the sizes from the theme's `Shape` (Ash: rail 64x1028, bar 1920x52, scratchpad 340x1028;
-  floating themes inset by `gap`);
+  the sizes from the theme's `Shape` (both themes: rail 64x1028, bar 1920x52, scratchpad 340x1028;
+  a floating theme would be inset by `gap`);
 - pixels (exact token colours): main area = `bg`, rail / bar / status / scratchpad fill =
   `surface`, 1px borders = `line` (or `frame`), accent pixels in the rail, plus *measured*
   widths from the image (rail width, bar height, status width — content width, at most 560 — with its right border,
@@ -192,7 +192,7 @@ Second batch (shell crates; each judges a *region* of the screenshot, same in-be
 | `launcher-ui` | the selection plate glides to the hovered row and back, the mode chip swaps (click on it), an inline `>` command's output enters (`wlrctl keyboard type`), closing the card while `sleep` runs still animates and leaves the shell alive and the process cleaned up |
 | `osd` | fade in, fade out, the volume to brightness cross-fade, two requests 300 ms apart settle to nothing |
 | `mode` | with a `kitty` window: Scroll to Canvas (strip header leaves, minimap card shows around the switch and is hidden when idle), a settled Canvas desktop draws no frames, the minimap card collapses into its chip and expands again, back to Scroll |
-| `shape` | `theme set midnight` / `ash` (another frame shape: the frame surfaces are recreated and fade in) |
+| `theme` | `theme set lumen` / `ash`: the bar crossfades and comes back as it was |
 
 The live status block of the bar (clock, cpu, mem, network) is excluded from the first
 batch's comparisons. Frames are `target-notes/motion-<scenario>-<phase>-<n>.png`, the shell log

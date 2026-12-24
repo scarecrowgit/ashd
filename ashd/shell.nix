@@ -78,7 +78,7 @@ p.mkShell {
   # Fonts for headless runs (the nested test session has no user fontconfig).
   FONTCONFIG_FILE = p.makeFontsConf {
     # Theme fonts (tokens.json).
-    fontDirectories = with p; [ inter jetbrains-mono ibm-plex geist-font dejavu_fonts noto-fonts-color-emoji ];
+    fontDirectories = with p; [ inter jetbrains-mono geist-font dejavu_fonts noto-fonts-color-emoji ];
   };
   # GPU-less machines: export VK_ICD_FILENAMES=${p.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json
   # (lavapipe) before running the nested session. Not needed here (RADV via renderD128).

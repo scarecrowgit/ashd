@@ -1,5 +1,5 @@
 //! The theme row of the quick-settings panel (det-13): "Theme", `{NAME} · {sans} + {mono}`,
-//! five 26×26 swatches and a "more" button that opens the theme switcher.
+//! a 26×26 swatch per theme and a "more" button that opens the theme switcher.
 //!
 //! Picking a swatch crossfades the shell now and runs the one shared theme sequence
 //! (`ashd_theme::set`: persist → write the files of the consumers checked in the theme

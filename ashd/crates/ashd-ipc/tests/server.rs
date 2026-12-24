@@ -103,7 +103,7 @@ fn the_shell_sees_every_request_unchanged() {
         Request::Osd(OsdRequest::Volume(VolumeChange::Step(-5))),
         Request::Osd(OsdRequest::MicMute),
         Request::Launcher { op: PanelOp::Open, mode: None },
-        Request::Theme(ThemeRequest::Set(ThemeName::Moss)),
+        Request::Theme(ThemeRequest::Set(ThemeName::Lumen)),
     ];
     let mut client = Client::connect_to(&path).unwrap();
     for req in &requests {

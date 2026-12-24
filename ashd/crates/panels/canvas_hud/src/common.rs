@@ -506,8 +506,9 @@ mod tests {
         let out = size(px(1920.), px(1080.));
         let ash = Theme::get(ThemeName::Ash);
         assert_eq!(main_area(out, &ash, true), Bounds { origin: point(px(64.), px(0.)), size: size(px(1516.), px(1028.)) });
-        let ink = Theme::get(ThemeName::Ink);
-        assert_eq!(main_area(out, &ink, true), Bounds { origin: point(px(112.), px(10.)), size: size(px(1448.), px(998.)) });
+        // desk-06: floating, gap 10, rail 92
+        let floating = Theme { layout: ashd_tokens::LayoutVariant::Floating, gap: px(10.), rail_w: px(92.), ..ash.clone() };
+        assert_eq!(main_area(out, &floating, true), Bounds { origin: point(px(112.), px(10.)), size: size(px(1448.), px(998.)) });
         let a = main_area(out, &ash, false);
         assert_eq!(a.size.width, px(1856.));
     }

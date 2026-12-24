@@ -7,12 +7,13 @@
 //! $XDG_STATE_HOME/ashd/generated/kitty.conf     render::Target::Kitty
 //! $XDG_STATE_HOME/ashd/generated/starship-palette.toml
 //! $XDG_STATE_HOME/ashd/generated/starship.toml  base config (`/etc/ashd/starship-base.toml`) + palette
-//! $XDG_STATE_HOME/ashd/generated/nvim.lua      palettes of all five themes + `current` (data only)
+//! $XDG_STATE_HOME/ashd/generated/nvim.lua      palettes of all themes + `current` (data only)
 //! $XDG_STATE_HOME/ashd/generated/gtk.css
 //! $XDG_STATE_HOME/ashd/generated/niri.kdl       (+ `cursor { xcursor-theme "ashd-<theme>" }` when /etc/ashd/cursor says `follow`)
 //! ```
 //! The theme is resolved as: state `theme` file, then `/etc/ashd/theme` (NixOS; `$ASHD_ETC_DIR`
-//! overrides `/etc/ashd`), then Ash.
+//! overrides `/etc/ashd`), then Ash. A name that is no theme (any more) is skipped like a
+//! missing file, and the next `apply` replaces it.
 //! (`$XDG_STATE_HOME` defaults to `~/.local/state`; `$ASHD_STATE_DIR` overrides the whole
 //! `…/ashd` directory, used by tests and the nested test session.)
 
@@ -187,10 +188,10 @@ mod tests {
     #[test]
     fn apply_writes_all_targets() {
         let dir = tempfile::tempdir().unwrap();
-        let written = apply_to(ThemeName::Moss, dir.path()).unwrap();
+        let written = apply_to(ThemeName::Lumen, dir.path()).unwrap();
         assert_eq!(written.len(), Target::ALL.len());
         let niri = fs::read_to_string(dir.path().join("niri.kdl")).unwrap();
-        assert!(niri.contains("#A6D1A4"));
+        assert!(niri.contains("#FFFFFF"));
         assert!(read_theme(&dir.path().join("missing")).is_none());
     }
 
@@ -200,12 +201,12 @@ mod tests {
         apply_to_in(ThemeName::Ash, out.path(), etc.path()).unwrap();
         let before = |t: Target| fs::read_to_string(out.path().join(t.file_name())).unwrap();
         let (kitty_ash, nvim_ash) = (before(Target::Kitty), before(Target::Nvim));
-        // Moss for the niri file and (listed twice) the GTK file only.
+        // Lumen for the niri file and (listed twice) the GTK file only.
         let written =
-            apply_selected_to_in(ThemeName::Moss, out.path(), etc.path(), &[Target::Niri, Target::Gtk, Target::Niri]).unwrap();
+            apply_selected_to_in(ThemeName::Lumen, out.path(), etc.path(), &[Target::Niri, Target::Gtk, Target::Niri]).unwrap();
         assert_eq!(written, vec![out.path().join("niri.kdl"), out.path().join("gtk.css")]);
-        assert!(before(Target::Niri).contains("#A6D1A4"), "niri follows Moss");
-        assert!(before(Target::Gtk).to_lowercase().contains("a6d1a4"), "gtk follows Moss");
+        assert!(before(Target::Niri).contains("#FFFFFF"), "niri follows Lumen");
+        assert!(before(Target::Gtk).to_lowercase().contains("#ffffff"), "gtk follows Lumen");
         assert_eq!(before(Target::Kitty), kitty_ash, "kitty keeps Ash");
         assert_eq!(before(Target::Nvim), nvim_ash, "nvim keeps Ash");
         // Nothing selected: nothing written.
@@ -213,7 +214,7 @@ mod tests {
         assert_eq!(before(Target::Kitty), kitty_ash);
         // A missing directory is created for the first write.
         let fresh = out.path().join("nested").join("generated");
-        apply_selected_to_in(ThemeName::Ink, &fresh, etc.path(), &[Target::Kitty]).unwrap();
+        apply_selected_to_in(ThemeName::Lumen, &fresh, etc.path(), &[Target::Kitty]).unwrap();
         assert!(fresh.join("kitty.conf").exists() && !fresh.join("nvim.lua").exists());
     }
 
@@ -222,11 +223,11 @@ mod tests {
         let (out, etc) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let niri = || fs::read_to_string(out.path().join("niri.kdl")).unwrap();
         // no /etc/ashd/cursor (no NixOS config): the cursor is none of our business
-        apply_selected_to_in(ThemeName::Ink, out.path(), etc.path(), &[Target::Niri]).unwrap();
+        apply_selected_to_in(ThemeName::Lumen, out.path(), etc.path(), &[Target::Niri]).unwrap();
         assert!(!niri().contains("xcursor-theme"));
         // an explicit name: the static config's cursor block stays
         fs::write(etc.path().join("cursor"), "Bibata-Modern-Ice\n").unwrap();
-        apply_selected_to_in(ThemeName::Ink, out.path(), etc.path(), &[Target::Niri]).unwrap();
+        apply_selected_to_in(ThemeName::Lumen, out.path(), etc.path(), &[Target::Niri]).unwrap();
         assert!(!niri().contains("xcursor-theme"));
         // follow: one theme name per colour theme, nothing but the name
         fs::write(etc.path().join("cursor"), "follow\n").unwrap();
@@ -244,14 +245,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (state, system) = (dir.path().join("state-theme"), dir.path().join("system-theme"));
         assert_eq!(resolve_theme(&state, &system), ThemeName::Ash, "nothing stored");
-        fs::write(&system, "midnight\n").unwrap();
-        assert_eq!(resolve_theme(&state, &system), ThemeName::Midnight, "system file");
-        fs::write(&state, " Lumen \n").unwrap();
-        assert_eq!(resolve_theme(&state, &system), ThemeName::Lumen, "state wins");
-        fs::write(&state, "garbage").unwrap();
-        assert_eq!(resolve_theme(&state, &system), ThemeName::Midnight, "invalid state skipped");
-        fs::write(&system, "garbage").unwrap();
-        assert_eq!(resolve_theme(&state, &system), ThemeName::Ash, "both invalid");
+        fs::write(&system, "lumen\n").unwrap();
+        assert_eq!(resolve_theme(&state, &system), ThemeName::Lumen, "system file");
+        fs::write(&state, " Ash \n").unwrap();
+        assert_eq!(resolve_theme(&state, &system), ThemeName::Ash, "state wins");
+        // Dusk was a theme once: a name that was removed is skipped
+        fs::write(&state, "dusk\n").unwrap();
+        assert_eq!(resolve_theme(&state, &system), ThemeName::Lumen, "removed theme in the state file");
+        fs::write(&system, "dusk\n").unwrap();
+        assert_eq!(resolve_theme(&state, &system), ThemeName::Ash, "removed theme in both files");
     }
 
     #[test]
@@ -284,19 +286,23 @@ mod tests {
         // fresh state dir, no /etc theme -> Ash
         assert_eq!(current_theme(), ThemeName::Ash);
         // fresh state dir + /etc/ashd/theme -> that theme, persisted, files rendered with it
-        fs::write(etc.path().join("theme"), "midnight\n").unwrap();
-        assert_eq!(current_theme(), ThemeName::Midnight);
+        fs::write(etc.path().join("theme"), "lumen\n").unwrap();
+        assert_eq!(current_theme(), ThemeName::Lumen);
         let (name, written) = apply_current().unwrap();
-        assert_eq!(name, ThemeName::Midnight);
+        assert_eq!(name, ThemeName::Lumen);
         assert_eq!(written.len(), Target::ALL.len());
-        assert_eq!(fs::read_to_string(state.join("theme")).unwrap(), "midnight\n");
-        assert!(fs::read_to_string(state.join("generated/niri.kdl")).unwrap().contains("#7088FF"));
+        assert_eq!(fs::read_to_string(state.join("theme")).unwrap(), "lumen\n");
+        assert!(fs::read_to_string(state.join("generated/niri.kdl")).unwrap().contains("#FFFFFF"));
         // the persisted state now wins over /etc
-        fs::write(etc.path().join("theme"), "moss\n").unwrap();
-        assert_eq!(current_theme(), ThemeName::Midnight);
+        fs::write(etc.path().join("theme"), "ash\n").unwrap();
+        assert_eq!(current_theme(), ThemeName::Lumen);
+        // a persisted name that is no theme any more: the next source, and `apply` repairs the file
+        fs::write(state.join("theme"), "dusk\n").unwrap();
+        assert_eq!(apply_current().unwrap().0, ThemeName::Ash);
+        assert_eq!(fs::read_to_string(state.join("theme")).unwrap(), "ash\n");
         // `apply(name)` persists too
-        apply(ThemeName::Ink).unwrap();
-        assert_eq!(current_theme(), ThemeName::Ink);
+        apply(ThemeName::Lumen).unwrap();
+        assert_eq!(current_theme(), ThemeName::Lumen);
         unsafe {
             std::env::remove_var("ASHD_STATE_DIR");
             std::env::remove_var("ASHD_ETC_DIR");
@@ -307,8 +313,8 @@ mod tests {
     fn set_current_theme_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("ashd").join("theme");
-        write_atomic(&file, b"moss\n").unwrap();
-        assert_eq!(read_theme(&file), Some(ThemeName::Moss));
+        write_atomic(&file, b"lumen\n").unwrap();
+        assert_eq!(read_theme(&file), Some(ThemeName::Lumen));
         // no stray temp files
         assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
     }

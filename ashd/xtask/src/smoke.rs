@@ -126,9 +126,9 @@ fn steps() -> Vec<Step> {
         step("canvas-toggle-back", &["canvas", "toggle"], Nothing, 500),
         step("theme-get", &["theme", "get"], Nothing, 100),
         step("theme-cycle", &["theme", "cycle", "--no-reload"], ThemeNext, 900),
-        step("theme-set-moss", &["theme", "set", "moss", "--no-reload"], ThemeIs(ThemeName::Moss), 900),
-        step("theme-set-lumen", &["theme", "set", "lumen", "--no-reload"], ThemeIs(ThemeName::Lumen), 900),
         step("theme-set-ash", &["theme", "set", "ash", "--no-reload"], ThemeIs(ThemeName::Ash), 900),
+        step("theme-set-lumen", &["theme", "set", "lumen", "--no-reload"], ThemeIs(ThemeName::Lumen), 900),
+        step("theme-cycle-back", &["theme", "cycle", "--no-reload"], ThemeNext, 900),
         // popups and overlays added after M1
         step("calendar", &["calendar"], ModalOpen, 500),
         step("dismiss-7", &["dismiss"], ModalClosed, 300),
@@ -449,7 +449,7 @@ mod tests {
     #[test]
     fn classification() {
         assert_eq!(classify(&out(0, "\"ok\"")), Outcome::Ok);
-        assert_eq!(classify(&out(0, "{\"theme\":\"ink\"}")), Outcome::Ok);
+        assert_eq!(classify(&out(0, "{\"theme\":\"lumen\"}")), Outcome::Ok);
         assert!(matches!(
             classify(&out(1, "{\"error\":\"no panel handles `clipboard` yet\"}")),
             Outcome::NotImplemented(_)
@@ -500,8 +500,8 @@ mod tests {
         assert!(check_after(After::ModalOpen, false, ThemeName::Ash, false, &st).is_none());
         st.modal = Some("launcher".into());
         assert!(check_after(After::ModalClosed, true, ThemeName::Ash, false, &st).is_some());
-        assert!(check_after(After::ThemeNext, true, ThemeName::Moss, false, &st).is_some());
+        assert!(check_after(After::ThemeNext, true, ThemeName::Ash, false, &st).is_some());
         st.theme = ThemeName::Lumen;
-        assert!(check_after(After::ThemeNext, true, ThemeName::Moss, false, &st).is_none());
+        assert!(check_after(After::ThemeNext, true, ThemeName::Ash, false, &st).is_none());
     }
 }

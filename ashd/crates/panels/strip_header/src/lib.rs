@@ -618,8 +618,11 @@ mod tests {
         use ashd_tokens::{LayoutVariant, ThemeName, render::niri_gaps, render::niri_top_strut, tokens};
         let ring = metrics::WINDOW_RING_GAP + metrics::WINDOW_RING_W;
         assert_eq!(STRUT_NEEDED, 39.0);
-        for name in ThemeName::ALL {
-            let t = tokens(name);
+        // no built-in theme floats: Ash in the floating layout, gap 10
+        let mut floating = tokens(ThemeName::Ash).clone();
+        (floating.shape.layout, floating.shape.gap) = (LayoutVariant::Floating, 10.0);
+        for t in ThemeName::ALL.map(tokens).into_iter().chain([&floating]) {
+            let name = format!("{} {:?}", t.name, t.shape.layout);
             let gap = niri_gaps(t);
             let strut = niri_top_strut(t);
             // The row's bottom edge: the main area's inset (floating themes) + top + height.

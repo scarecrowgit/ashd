@@ -53,7 +53,7 @@ pub struct Theme {
     pub bar_h: Pixels,
     pub scratchpad: ScratchpadVariant,
     pub default_mode: WindowMode,
-    /// Label role in caps (Ash, Ink, Moss, Lumen) or as written (Midnight).
+    /// Label role in caps (Ash, Lumen) or as written.
     pub label_caps: bool,
     /// Spectrum colours of themes that have them (Lumen): the rail's workspace dots.
     pub prism: Option<[Hsla; 5]>,
@@ -150,11 +150,11 @@ impl Theme {
         };
         theme.font_mono = pick(
             &theme.font_mono,
-            &["JetBrains Mono", "JetBrainsMono Nerd Font", "Geist Mono", "IBM Plex Mono", "DejaVu Sans Mono", "Noto Sans Mono"],
+            &["JetBrains Mono", "JetBrainsMono Nerd Font", "Geist Mono", "DejaVu Sans Mono", "Noto Sans Mono"],
         );
         theme.font_sans = pick(
             &theme.font_sans,
-            &["Inter", "Inter Variable", "Geist", "IBM Plex Sans", "Noto Sans", "DejaVu Sans", "Cantarell"],
+            &["Inter", "Inter Variable", "Geist", "Noto Sans", "DejaVu Sans", "Cantarell"],
         );
         theme
     }
@@ -321,13 +321,14 @@ mod tests {
         let a: Rgba = t.accent.into();
         assert!((a.r - 0xE0 as f32 / 255.0).abs() < 1e-3);
         assert_eq!(t.rail_w, px(metrics::RAIL_W));
-        let mid = t.lerp(&Theme::get(ThemeName::Ink), 0.5);
-        assert_eq!(mid.name, ThemeName::Ink);
+        let mid = t.lerp(&Theme::get(ThemeName::Lumen), 0.5);
+        assert_eq!(mid.name, ThemeName::Lumen);
     }
 
     #[test]
     fn crossfade_lerp_endpoints_and_midpoint_swap() {
-        let (a, b) = (Theme::get(ThemeName::Ash), Theme::get(ThemeName::Midnight));
+        // Lumen in another shape: the built-in themes share theirs
+        let (a, b) = (Theme::get(ThemeName::Ash), Theme { radius_panel: px(8.), rail_w: px(60.), ..Theme::get(ThemeName::Lumen) });
         assert_eq!(a.lerp(&b, 0.0).bg, a.bg);
         assert_eq!(a.lerp(&b, 1.0).accent, b.accent);
         let before = a.lerp(&b, 0.49);

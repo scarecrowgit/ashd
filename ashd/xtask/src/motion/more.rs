@@ -366,12 +366,12 @@ pub(super) fn mode(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result
     Ok(Some(child))
 }
 
-/// A theme with another frame shape recreates the frame surfaces; the new ones fade in.
-pub(super) fn shape(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
-    println!("== shape ==");
-    let before = run.settled(&run.path("shape", "before", 0), settle)?;
-    let (midnight, _) = step(run, table, settle, "shape", "recreated frame surfaces fade in (ash to midnight)", BAR, &before, BIG, &mut |r| ashd(r, &["theme", "set", "midnight", "--no-reload"]))?;
-    let (back, _) = step(run, table, settle, "shape", "and back (midnight to ash)", BAR, &midnight, BIG, &mut |r| ashd(r, &["theme", "set", "ash", "--no-reload"]))?;
-    restored(table, "shape: the bar is back as it was", &before, &back, BAR);
+/// A theme switch crossfades the frame.
+pub(super) fn theme(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
+    println!("== theme ==");
+    let before = run.settled(&run.path("theme", "before", 0), settle)?;
+    let (lumen, _) = step(run, table, settle, "theme", "the bar crossfades (ash to lumen)", BAR, &before, BIG, &mut |r| ashd(r, &["theme", "set", "lumen", "--no-reload"]))?;
+    let (back, _) = step(run, table, settle, "theme", "and back (lumen to ash)", BAR, &lumen, BIG, &mut |r| ashd(r, &["theme", "set", "ash", "--no-reload"]))?;
+    restored(table, "theme: the bar is back as it was", &before, &back, BAR);
     Ok(())
 }

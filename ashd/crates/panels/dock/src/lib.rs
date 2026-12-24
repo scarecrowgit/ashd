@@ -715,7 +715,7 @@ impl Render for DockPanel {
                         .child(apps),
                 )
             }
-            // Ink / Moss (desk-06 l.1664): launcher pill (launcher + "02 code scroll") and
+            // desk-06 l.1664: launcher pill (launcher + "02 code scroll") and
             // the apps pill, spread like CSS `space-between` together with the mode pill
             // that follows this view (the last spacer's −gap margin makes both spaces equal).
             DockVariant::Split => {
@@ -755,7 +755,7 @@ impl Render for DockPanel {
                     .when(has_apps, |d| d.child(pill().child(apps)))
                     .child(div().flex_1().mr(-t.gap))
             }
-            // Midnight (desk-07 l.1631): launcher │ apps inside the dock pill that
+            // desk-07 l.1631: launcher │ apps inside the dock pill that
             // shell-core draws around this view and the mode switch.
             DockVariant::Pill => div()
                 .h_full()

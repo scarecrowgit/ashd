@@ -1,7 +1,7 @@
-//! Theme switcher (det-13): five theme cards, a live mini-desktop preview and "apply to"
+//! Theme switcher (det-13): a card per theme, a live mini-desktop preview and "apply to"
 //! checkboxes, as a centred modal over a scrim. `ashd theme pick [--open|--close]`.
 //!
-//! Left / Right / 1–5 select a card, Enter applies it, Escape closes; hovering a card
+//! Left / Right / 1, 2 select a card, Enter applies it, Escape closes; hovering a card
 //! previews it (the preview crossfades over 300 ms). Applying = `ashd_ui::set_theme` in this
 //! process + `ashd_theme::apply` (persist, write the files of the checked consumers, reload
 //! niri / kitty unless `ASHD_NO_RELOAD` / `ASHD_FAKE_POWER`) — the sequence `ashd theme set`
@@ -41,8 +41,8 @@ pub(crate) enum Status {
 pub struct ThemeSwitcherPanel {
     pub(crate) ctx: PanelContext,
     pub(crate) focus: FocusHandle,
-    /// The five themes with their installed fonts, in `ThemeName::ALL` order.
-    pub(crate) themes: [Theme; 5],
+    /// The themes with their installed fonts, in `ThemeName::ALL` order.
+    pub(crate) themes: [Theme; ThemeName::ALL.len()],
     /// Keyboard / click selection (index into `ThemeName::ALL`): the card with the check.
     pub(crate) selected: usize,
     pub(crate) hover: Option<usize>,

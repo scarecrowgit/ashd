@@ -1,6 +1,6 @@
 //! Rail geometry measured on the desktop boards (line numbers of
-//! `docs/design/pages/desk-0N-*.html`): desk-05 Ash / desk-08 Moss / desk-10 Lumen (`num`),
-//! desk-06 Ink (`thumb`), desk-07 Midnight (`pill`). The rail width comes from the theme
+//! `docs/design/pages/desk-0N-*.html`): desk-05 Ash / desk-08 / desk-10 Lumen (`num`),
+//! desk-06 (`thumb`), desk-07 (`pill`); both built-in themes use `num`. The rail width comes from the theme
 //! (`t.rail_w`); the button height from the theme's [`RailVariant`].
 
 use ashd_tokens::{LayoutVariant, RailVariant, metrics};
@@ -79,8 +79,8 @@ pub const NEW_BUTTON: f32 = 36.0;
 pub const NEW_BUTTON_BOTTOM: f32 = 14.0;
 pub const NEW_ICON: f32 = 14.0;
 
-/// Flyout (l.79–80): wrapper at `left: rail_w; padding-left: 16px` (floating: gap + 6 —
-/// Ink/Midnight 16, Moss 14), card 268 wide, padding 12, gap 10, top = button
+/// Flyout (l.79–80): wrapper at `left: rail_w; padding-left: 16px` (floating: gap + 6 — 16
+/// on desk-06/07, 14 on desk-08), card 268 wide, padding 12, gap 10, top = button
 /// top − 4.
 pub const FLYOUT_OFFSET_ATTACHED: f32 = 16.0;
 pub const FLYOUT_OFFSET_FLOATING_EXTRA: f32 = 6.0;
@@ -209,11 +209,12 @@ mod tests {
 
     #[test]
     fn flyout_offsets_match_the_boards() {
-        let off = |n| flyout_offset_x(&Theme::get(n));
-        assert_eq!(
-            [ThemeName::Ash, ThemeName::Ink, ThemeName::Midnight, ThemeName::Moss, ThemeName::Lumen].map(off),
-            [16.0, 16.0, 16.0, 14.0, 16.0]
-        );
+        for name in ThemeName::ALL {
+            assert_eq!(flyout_offset_x(&Theme::get(name)), 16.0, "{name}");
+        }
+        // floating: desk-06 / desk-07 (gap 10), desk-08 (gap 8)
+        let floating = |gap| Theme { layout: LayoutVariant::Floating, gap: gpui::px(gap), ..Theme::get(ThemeName::Ash) };
+        assert_eq!([10.0, 8.0].map(|gap| flyout_offset_x(&floating(gap))), [16.0, 14.0]);
         assert_eq!(FLYOUT_W, 268.0);
         assert_eq!(button_h(Theme::get(ThemeName::Ash).rail), 56.0);
     }

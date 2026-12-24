@@ -50,7 +50,7 @@ struct RawTheme {
     font: RawFont,
     radius: BTreeMap<String, String>,
     shape: RawShape,
-    /// Lumen's five spectrum colours (desk-10); absent in the other themes.
+    /// Lumen's five spectrum colours (desk-10); absent in Ash.
     #[serde(default)]
     prism: Option<Vec<String>>,
 }
@@ -84,7 +84,7 @@ struct RawShape {
     dock: RawDock,
     scratchpad: crate::ScratchpadVariant,
     default_mode: crate::WindowMode,
-    /// Label role in caps (Ash, Ink, Moss, Lumen) or as written (Midnight); default caps.
+    /// Label role in caps (Ash, Lumen) or as written; default caps.
     #[serde(default = "label_caps_default")]
     label_caps: bool,
 }
@@ -301,9 +301,6 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
         shared,
         themes: [
             theme(ThemeName::Ash)?,
-            theme(ThemeName::Ink)?,
-            theme(ThemeName::Midnight)?,
-            theme(ThemeName::Moss)?,
             theme(ThemeName::Lumen)?,
         ],
     })

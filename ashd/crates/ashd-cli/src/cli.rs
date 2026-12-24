@@ -179,7 +179,7 @@ pub enum Cmd {
     },
     /// Lock the session.
     Lock,
-    /// Themes (ash ink midnight moss lumen).
+    /// Themes (ash, lumen).
     Theme {
         #[command(subcommand)]
         cmd: ThemeCmd,
@@ -341,7 +341,7 @@ pub enum ThemeCmd {
         #[arg(long)]
         no_reload: bool,
     },
-    /// Toggle the theme switcher (five theme cards, live preview, "apply to").
+    /// Toggle the theme switcher (a card per theme, live preview, "apply to").
     Pick(PanelArgs),
     /// (Re)write the theme files of the persisted theme and reload consumers.
     Apply {
@@ -653,7 +653,7 @@ mod tests {
     fn local_commands_have_no_request() {
         for args in [
             &["theme", "get"][..],
-            &["theme", "set", "moss"],
+            &["theme", "set", "lumen"],
             &["theme", "cycle"],
             &["theme", "apply"],
             &["app", "quit"],
@@ -717,16 +717,16 @@ mod tests {
 
     #[test]
     fn theme_arguments() {
-        match parse(&["theme", "set", "Moss", "--no-reload"]) {
+        match parse(&["theme", "set", "Lumen", "--no-reload"]) {
             // Names are case-sensitive possible values; the label is lowercase.
             Err(_) => {}
             Ok(_) => panic!("clap possible values are case sensitive"),
         }
-        let Cmd::Theme { cmd: ThemeCmd::Set { name, no_reload } } = parse(&["theme", "set", "moss", "--no-reload"]).unwrap().cmd
+        let Cmd::Theme { cmd: ThemeCmd::Set { name, no_reload } } = parse(&["theme", "set", "lumen", "--no-reload"]).unwrap().cmd
         else {
             panic!()
         };
-        assert_eq!((name, no_reload), (ThemeName::Moss, true));
+        assert_eq!((name, no_reload), (ThemeName::Lumen, true));
         for (label, theme) in ThemeName::ALL.map(|t| (t.label(), t)) {
             let Cmd::Theme { cmd: ThemeCmd::Set { name, .. } } = parse(&["theme", "set", label]).unwrap().cmd else { panic!() };
             assert_eq!(name, theme);

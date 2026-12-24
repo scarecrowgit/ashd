@@ -31,7 +31,7 @@ use crate::{
 
 #[derive(Args)]
 pub struct CheckArgs {
-    /// Theme to check: ash ink midnight moss lumen, or `all` (cycles them live through
+    /// Theme to check: ash, lumen, or `all` (cycles them live through
     /// `ashd theme set --no-reload`).
     #[arg(long, default_value = "ash")]
     pub theme: String,
@@ -646,24 +646,31 @@ mod tests {
     #[test]
     fn expected_geometry_matches_the_design_tables() {
         let g = |t| layout_for(ashd_tokens::tokens(t), 1920, 1080);
+        // No built-in theme floats: Ash with the gap, rail width and bar height of a board.
+        let floating = |gap, rail_width, dock_height| {
+            let mut t = ashd_tokens::tokens(ThemeName::Ash).clone();
+            t.shape = ashd_tokens::Shape { layout: LayoutVariant::Floating, gap, rail_width, dock_height, ..t.shape };
+            layout_for(&t, 1920, 1080)
+        };
+        let (desk_06, desk_07, desk_08) = (floating(10., 92., 52.), floating(10., 60., 54.), floating(8., 64., 52.));
         // TOKENS.md §6 "Measured": rail boxes (Ash: the bar raised 46 → 52).
         let ash = g(ThemeName::Ash);
         assert_eq!(ash.rail, Rect { x: 0, y: 0, w: 64, h: 1028 });
         assert_eq!(ash.bar, Rect { x: 0, y: 1028, w: 1920, h: 52 });
         assert_eq!(ash.scratch, Rect { x: 1580, y: 0, w: 340, h: 1028 });
-        assert_eq!(g(ThemeName::Ink).rail, Rect { x: 10, y: 10, w: 92, h: 998 });
-        assert_eq!(g(ThemeName::Midnight).rail, Rect { x: 10, y: 10, w: 60, h: 996 });
-        assert_eq!(g(ThemeName::Moss).rail, Rect { x: 8, y: 8, w: 64, h: 1004 });
+        assert_eq!(desk_06.rail, Rect { x: 10, y: 10, w: 92, h: 998 });
+        assert_eq!(desk_07.rail, Rect { x: 10, y: 10, w: 60, h: 996 });
+        assert_eq!(desk_08.rail, Rect { x: 8, y: 8, w: 64, h: 1004 });
         // desk-10 Lumen: the Ash frame.
         let lumen = g(ThemeName::Lumen);
         assert_eq!((lumen.rail, lumen.bar, lumen.scratch), (ash.rail, ash.bar, ash.scratch));
         // desk-06..08: full-height floating scratchpads and the status pills.
-        assert_eq!(g(ThemeName::Ink).scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
-        assert_eq!(g(ThemeName::Midnight).scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
-        assert_eq!(g(ThemeName::Moss).scratch, Rect { x: 1572, y: 8, w: 340, h: 1064 });
-        assert_eq!(g(ThemeName::Ink).status, Rect { x: 10, y: 1018, w: 560, h: 52 });
-        assert_eq!(g(ThemeName::Midnight).status, Rect { x: 10, y: 1016, w: 560, h: 54 });
-        assert_eq!(g(ThemeName::Moss).status, Rect { x: 8, y: 1020, w: 560, h: 52 });
+        assert_eq!(desk_06.scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
+        assert_eq!(desk_07.scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
+        assert_eq!(desk_08.scratch, Rect { x: 1572, y: 8, w: 340, h: 1064 });
+        assert_eq!(desk_06.status, Rect { x: 10, y: 1018, w: 560, h: 52 });
+        assert_eq!(desk_07.status, Rect { x: 10, y: 1016, w: 560, h: 54 });
+        assert_eq!(desk_08.status, Rect { x: 8, y: 1020, w: 560, h: 52 });
     }
 
     #[test]
@@ -736,8 +743,8 @@ mod tests {
 
     #[test]
     fn theme_list_parsing() {
-        assert_eq!(parse_themes("all").unwrap().len(), 5);
-        assert_eq!(parse_themes("moss").unwrap(), vec![ThemeName::Moss]);
+        assert_eq!(parse_themes("all").unwrap(), ThemeName::ALL);
+        assert_eq!(parse_themes("lumen").unwrap(), vec![ThemeName::Lumen]);
         assert!(parse_themes("neon").is_err());
     }
 }

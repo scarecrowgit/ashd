@@ -3,7 +3,7 @@
 //!
 //! Keys: `t` next theme (300 ms crossfade of both windows) · `1` components (docs sys-04) ·
 //! `2` more components · `3` icons · `s` scroll one screen down (wraps) · `m` reduced
-//! motion · `q` quit.  Environment: `GALLERY_THEME=moss`, `GALLERY_PAGE=2`.
+//! motion · `q` quit.  Environment: `GALLERY_THEME=lumen`, `GALLERY_PAGE=2`.
 
 use std::path::PathBuf;
 

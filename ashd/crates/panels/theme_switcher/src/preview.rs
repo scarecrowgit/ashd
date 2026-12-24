@@ -283,40 +283,38 @@ mod tests {
         Geometry::of(&Theme::get(name))
     }
 
+    /// Ash's colours in the floating shape of desk-06 (gap 10, rail 92) or desk-07 (rail 60,
+    /// bar 54): no built-in theme floats, the preview still draws the layout.
+    fn floating(rail_w: f32, bar_h: f32) -> Geometry {
+        let ash = Theme::get(ThemeName::Ash);
+        Geometry::of(&Theme { layout: LayoutVariant::Floating, gap: px(10.), rail_w: px(rail_w), bar_h: px(bar_h), ..ash })
+    }
+
     #[test]
     fn attached_has_no_gaps_floating_has() {
-        for name in [ThemeName::Ash, ThemeName::Lumen] {
+        for name in ThemeName::ALL {
             let g = geo(name);
             assert!(!g.floating, "{name}");
             assert_eq!((g.inset, g.gap), (0.0, 0.0), "{name}");
         }
-        for name in [ThemeName::Ink, ThemeName::Midnight, ThemeName::Moss] {
-            let g = geo(name);
-            assert!(g.floating && g.inset > 0.0 && g.gap > 0.0, "{name}");
-        }
-        // gap order follows the tokens: Ink 10 = Midnight 10 > Moss 8
-        assert_eq!(geo(ThemeName::Ink).gap, geo(ThemeName::Midnight).gap);
-        assert!(geo(ThemeName::Ink).gap > geo(ThemeName::Moss).gap);
+        let g = floating(92., 52.);
+        assert!(g.floating && g.inset > 0.0 && g.gap > 0.0);
     }
 
     #[test]
     fn rail_and_bar_follow_the_shape() {
-        // thumb rails (Ink) are wider than num (Ash, Moss, Lumen) and pill (Midnight)
-        assert!(geo(ThemeName::Ink).rail_w > geo(ThemeName::Ash).rail_w);
-        assert_eq!(geo(ThemeName::Lumen).rail_w, geo(ThemeName::Ash).rail_w);
-        assert!(geo(ThemeName::Midnight).rail_w < geo(ThemeName::Ash).rail_w);
-        // split / pill docks are at least as tall as the bar dock (Ash 52 = Lumen 52 = Moss 52 < Midnight 54)
-        assert!(geo(ThemeName::Moss).bar_h >= geo(ThemeName::Ash).bar_h);
-        assert_eq!(geo(ThemeName::Lumen).bar_h, geo(ThemeName::Ash).bar_h);
-        assert!(geo(ThemeName::Midnight).bar_h > geo(ThemeName::Moss).bar_h);
+        let (ash, lumen) = (geo(ThemeName::Ash), geo(ThemeName::Lumen));
+        assert_eq!((lumen.rail_w, lumen.bar_h), (ash.rail_w, ash.bar_h));
+        assert!(floating(92., 52.).rail_w > ash.rail_w && floating(60., 54.).rail_w < ash.rail_w);
+        assert!(floating(60., 54.).bar_h > ash.bar_h);
     }
 
     #[test]
     fn upper_area_stops_above_the_bar() {
         let ash = geo(ThemeName::Ash);
         assert_eq!(ash.upper_bottom(), ash.bar_h);
-        let ink = geo(ThemeName::Ink);
-        assert_eq!(ink.upper_bottom(), ink.inset + ink.bar_h + ink.gap);
-        assert!(ink.upper_bottom() < PREVIEW_H / 2.0);
+        let g = floating(92., 52.);
+        assert_eq!(g.upper_bottom(), g.inset + g.bar_h + g.gap);
+        assert!(g.upper_bottom() < PREVIEW_H / 2.0);
     }
 }

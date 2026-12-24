@@ -1,5 +1,5 @@
 {
- "$comment": "Hotspots are in the 32 px design grid of the board (docs/design/pages/det-16-cursors-hover-to-try.html); build.py scales them to each size and rounds half up. The SVGs are drawn in the Ash colours; build.py swaps fill, accent, onAccent and err for the other themes (the outline is the same everywhere).",
+ "$comment": "Hotspots are in the 32 px design grid of the board (docs/design/pages/det-16-cursors-hover-to-try.html); build.py scales them to each size and rounds half up. The SVGs are drawn in the Ash colours; build.py swaps fill, accent, onAccent and err for the other theme (the outline is the same in both).",
  "grid": 32,
  "sizes": [
   24,
@@ -16,24 +16,6 @@
    "accent": "#E0A458",
    "onAccent": "#161615",
    "err": "#E07A62"
-  },
-  "ink": {
-   "fill": "#F1EFEA",
-   "accent": "#FF5B3A",
-   "onAccent": "#0E0F11",
-   "err": "#F2667A"
-  },
-  "midnight": {
-   "fill": "#F0F1F6",
-   "accent": "#7088FF",
-   "onAccent": "#0B0D12",
-   "err": "#F07A7A"
-  },
-  "moss": {
-   "fill": "#ECEFEA",
-   "accent": "#A6D1A4",
-   "onAccent": "#0C0E0C",
-   "err": "#E0806A"
   },
   "lumen": {
    "fill": "#F2F2F2",

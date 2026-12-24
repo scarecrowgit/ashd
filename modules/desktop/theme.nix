@@ -4,20 +4,6 @@
 
 let
   cfg = config.ashd;
-
-  # Only inside the 1.5 GB google-fonts tree in nixpkgs: take the variable TTFs
-  # straight from google/fonts.
-  googleRev = "5174b3333331c966c38f4355d50b03ca1c1df2f9";
-  googleFont = name: family: file: hash: pkgs.fetchurl {
-    inherit name hash;
-    url = "https://raw.githubusercontent.com/google/fonts/${googleRev}/ofl/${family}/${file}";
-  };
-  extraFonts = pkgs.runCommand "ashd-google-fonts" { } ''
-    dest=$out/share/fonts/truetype
-    mkdir -p $dest
-    cp ${googleFont "InterTight.ttf" "intertight" "InterTight%5Bwght%5D.ttf" "sha256-uBtz3LZN88IwyrreffbFdzv4YyM/JMnuUQh1GfH4i28="} $dest/InterTight-Variable.ttf
-    cp ${googleFont "InterTight-Italic.ttf" "intertight" "InterTight-Italic%5Bwght%5D.ttf" "sha256-FdPt8MPSVgZYUpuMTHOY0GxzCkaVSExoC2ycqeQ4W+I="} $dest/InterTight-Italic-Variable.ttf
-  '';
 in
 {
   config = lib.mkIf cfg.enable {
@@ -26,9 +12,7 @@ in
       pkgs.inter
       pkgs.jetbrains-mono
       pkgs.nerd-fonts.jetbrains-mono
-      pkgs.ibm-plex
-      pkgs.geist-font # Geist and Geist Mono (Moss, Lumen)
-      extraFonts # Inter Tight
+      pkgs.geist-font # Geist and Geist Mono (Lumen)
     ];
 
     fonts.fontconfig.defaultFonts = {
@@ -38,7 +22,7 @@ in
 
     environment.systemPackages = [
       pkgs.adw-gtk3
-      # The ashd-* cursor themes (all five: the theme switch picks one at runtime) and the
+      # The ashd-* cursor themes (both: the theme switch picks one at runtime) and the
       # theme they inherit, which supplies every name ashd-cursors does not draw.
       cfg.cursor.package
       pkgs.adwaita-icon-theme

@@ -29,7 +29,7 @@ in
     enable = mkEnableOption "the ashd desktop (niri fork and ashd shell)";
 
     theme = mkOption {
-      type = types.enum [ "ash" "ink" "midnight" "moss" "lumen" ];
+      type = types.enum [ "ash" "lumen" ];
       default = "ash";
       description = ''
         Colour theme; written to /etc/ashd/theme for `ashd theme apply`. Also the initial
@@ -145,7 +145,7 @@ in
         example = "Bibata-Modern-Ice";
         description = ''
           XCursor theme name. `null` (the default) follows the colour theme: the cursor is
-          `ashd-<theme>` (`ashd-ash`, `ashd-ink`, ... from the ashd-cursors package), the
+          `ashd-<theme>` (`ashd-ash` or `ashd-lumen`, from the ashd-cursors package), the
           initial one is `ashd.theme`'s, and `ashd theme set <name>` / the theme switcher
           change it together with the colours (niri's `cursor { xcursor-theme }` in the
           generated fragment, and the GTK `cursor-theme` setting of running apps).
@@ -157,7 +157,7 @@ in
         type = types.package;
         default = pkgs.ashd-cursors;
         defaultText = lib.literalExpression "pkgs.ashd-cursors";
-        description = "The package that provides the cursor theme (all five ashd-* themes by default).";
+        description = "The package that provides the cursor theme (both ashd-* themes by default).";
       };
       size = mkOption {
         type = types.int;
@@ -183,11 +183,8 @@ in
         until the first `ashd theme apply` has written the generated theme fragment. Once a
         fragment exists it decides the top strut: ashd-tokens' `niri_kdl` writes
         `struts { top }` for every theme (39 px for the header and the focus ring of the
-        topmost windows under Ash and Lumen; the floating themes Ink, Midnight and Moss, which
-        start the main area one gap below the screen edge, reserve 34 px plus two theme
-        gaps so the header clears the work-area outline by one gap), and this option has no
-        effect any more. Set it to 0 only
-        without the shell.
+        topmost windows), and this option has no effect any more. Set it to 0 only without the
+        shell.
       '';
     };
 

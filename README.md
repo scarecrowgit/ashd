@@ -148,3 +148,5 @@ ashd sys generate-hardware-config <host>
 
 writes `hosts/<host>/hardware-configuration.nix` (wraps `nixos-generate-config
 --show-hardware-config`).
+
+<sub>ashd: Another SHell Daemon.</sub>

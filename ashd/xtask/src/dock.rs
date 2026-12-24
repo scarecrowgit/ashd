@@ -98,7 +98,7 @@ impl Expect {
 /// Button size and pitch of the dock row of `t` (frame::dock_app_size + the 4 px gap).
 fn pitch(t: &Tokens) -> i32 {
     match t.shape.dock {
-        DockVariant::Bar => 34 + 4,
+        DockVariant::Bar => 40 + 4,
         DockVariant::Split | DockVariant::Pill => 38 + 4,
     }
 }
@@ -293,12 +293,12 @@ mod tests {
         // a colour icon where a glyph belongs
         let (mut img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| muted);
         let cy = lay.bar.y + lay.bar.h / 2;
-        img.put_pixel(700 + 4 * 38 + 3, (cy + 2) as u32, Rgba([230, 40, 40, 255]));
+        img.put_pixel((700 + 4 * pitch(t) + 3) as u32, (cy + 2) as u32, Rgba([230, 40, 40, 255]));
         let f = failed(&check_dock(&img, &lay, t, &Expect::IDLE));
         assert!(f.iter().any(|m| m.contains("thunderbird")), "{f:?}");
         // the glyph where the colour icon belongs: the gimp button turned monochrome
         let (mut img, lay) = synth(theme, &Expect::IDLE, 0.6, |_, _| muted);
-        let cx = 700 + (PINS.len() as i32 - 1) * 38;
+        let cx = 700 + (PINS.len() as i32 - 1) * pitch(t);
         for y in cy - 8..cy + 8 {
             for x in cx - 8..cx + 8 {
                 img.put_pixel(x as u32, y as u32, Rgba([fg[0], fg[1], fg[2], 255]));

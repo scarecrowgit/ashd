@@ -249,7 +249,7 @@ fn run_len(img: &RgbaImage, mut x: i32, mut y: i32, dx: i32, dy: i32, stop: [u8;
 pub fn check_image(img: &RgbaImage, lay: &Layout, t: &Tokens, scratch: bool) -> Report {
     let mut r = Report::default();
     let c = &t.colors;
-    let (bg, surface, line, frame, accent) = (rgb(c.bg), rgb(c.surface), rgb(c.line), rgb(c.frame), rgb(c.accent));
+    let (bg, surface, line, frame) = (rgb(c.bg), rgb(c.surface), rgb(c.line), rgb(c.frame));
     let borders = [("line", line), ("frame", frame)];
 
     r.eq("image size", format!("{}x{}", lay.w, lay.h), format!("{}x{}", img.width(), img.height()));
@@ -320,12 +320,14 @@ pub fn check_image(img: &RgbaImage, lay: &Layout, t: &Tokens, scratch: bool) -> 
         r.pixel("right screen edge = bg", img, lay.w - lay.gap - 1, ys, &[("bg", bg)]);
     }
 
-    // accent on the active workspace (somewhere in the rail)
+    // the active workspace somewhere in the rail (the first one here): an accent bar, or with a
+    // prism its dot in the first prism colour at full strength
+    let (what, marker) = active_marker(t);
     let mut n = 0;
     let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, -1, -1);
     for y in rail.y..rail.y + rail.h {
         for x in rail.x..rail.x + rail.w {
-            if px(img, x, y) == Some(accent) {
+            if px(img, x, y) == Some(marker) {
                 n += 1;
                 x0 = x0.min(x);
                 y0 = y0.min(y);
@@ -339,12 +341,20 @@ pub fn check_image(img: &RgbaImage, lay: &Layout, t: &Tokens, scratch: bool) -> 
         r.marks.push(Mark { x: (x0 + x1) / 2, y: (y0 + y1) / 2, ok });
     }
     r.push(
-        "accent (active workspace) in the rail",
+        format!("{what} (active workspace) in the rail"),
         ok,
-        format!("accent {} on >= 8 px", hex(accent)),
-        if n > 0 { format!("{n} px in ({x0},{y0})-({x1},{y1})") } else { "no accent pixel".into() },
+        format!("{what} {} on >= 8 px", hex(marker)),
+        if n > 0 { format!("{n} px in ({x0},{y0})-({x1},{y1})") } else { format!("no {what} pixel") },
     );
     r
+}
+
+/// What marks the active first workspace in the rail of `t`: its name and colour.
+fn active_marker(t: &Tokens) -> (&'static str, [u8; 3]) {
+    match t.prism {
+        Some(prism) => ("prism dot", rgb(prism[0])),
+        None => ("accent", rgb(t.colors.accent)),
+    }
 }
 
 /// Draw the probe points on a copy: a 9x9 hollow square (green pass, red fail) with a dot.
@@ -622,7 +632,7 @@ mod tests {
     fn synth(theme: ThemeName, scratch: bool) -> (RgbaImage, Layout) {
         let t = ashd_tokens::tokens(theme);
         let lay = layout_for(t, 1920, 1080);
-        let (bg, surface, line, accent) = (rgb(t.colors.bg), rgb(t.colors.surface), rgb(t.colors.line), rgb(t.colors.accent));
+        let (bg, surface, line) = (rgb(t.colors.bg), rgb(t.colors.surface), rgb(t.colors.line));
         let mut img = RgbaImage::from_pixel(1920, 1080, Rgba([bg[0], bg[1], bg[2], 255]));
         let border = |img: &mut RgbaImage, r: Rect| {
             fill(img, Rect { x: r.x, y: r.y, w: r.w, h: 1 }, line);
@@ -638,8 +648,8 @@ mod tests {
         }
         // status separator (attached) / the pill's right border (floating)
         fill(&mut img, Rect { x: lay.status.x + 559, y: lay.bar.y, w: 1, h: lay.bar.h }, line);
-        // active workspace: a 3x40 accent bar
-        fill(&mut img, Rect { x: lay.rail.x + 2, y: lay.rail.y + 70, w: 3, h: 40 }, accent);
+        // active workspace: a 3x40 bar in the marker colour
+        fill(&mut img, Rect { x: lay.rail.x + 2, y: lay.rail.y + 70, w: 3, h: 40 }, active_marker(t).1);
         (img, lay)
     }
 

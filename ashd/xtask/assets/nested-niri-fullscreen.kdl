@@ -2,7 +2,7 @@
 //   - fullscreen-workspaces: a fullscreen window gets a workspace of its own after its origin,
 //   - create-workspaces-by-index: empty workspaces may stand in the middle of the list,
 //   - edge-reveal: the shell's rail and bar slide in over a fullscreen window when the pointer
-//     rests at their edge.
+//     rests at their edge, the rail after a longer rest than the bar.
 // Same as the generated config of the NixOS module (modules/desktop/niri/layout.nix).
 input {
     keyboard {
@@ -32,6 +32,7 @@ layout {
 edge-reveal {
     on
     dwell-ms 150
+    left-dwell-ms 600
     hide-delay-ms 400
     namespace "^ashd-(rail|bar)$"
 }

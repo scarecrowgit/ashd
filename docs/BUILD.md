@@ -183,8 +183,9 @@ Things only real hardware can show:
   stays on the third-party agent until that works.
 - Night light, DDC brightness (`ashd.brightness.ddc.enable`), Bluetooth pairing.
 - Fullscreen: Super+F puts the window on its own workspace (an app entry in the rail)
-  and back; holding the pointer at the left or bottom edge for 150 ms slides the rail or
-  the bar over it. In a game that locks the pointer the edges must do nothing.
+  and back; holding the pointer at the bottom edge for 150 ms slides the bar over it, at the
+  left edge the rail after 600 ms (a shorter stop there, on the way to the sidebar of a
+  fullscreen app, must not bring it in). In a game that locks the pointer the edges must do nothing.
 - Canvas: Super+wheel zooms continuously at the pointer (`wheel-zoom-factor` in
   `modules/desktop/niri/layout.nix` sets the speed), text stays readable at zoom 0.4,
   title labels appear below zoom 0.7. About 120 ms after the zoom stops, the text of kitty,

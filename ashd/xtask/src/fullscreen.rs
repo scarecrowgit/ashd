@@ -7,17 +7,17 @@
 //!    `fullscreen_window_id` and `idx` 0; the rail and the bar are covered (the compositor
 //!    does it, the shell does not blank anything); the strip header (overlay layer) stays off;
 //!    the OSD and a toast (overlay layer) still show over the window;
-//! 2. the pointer rests at the left edge: the rail slides in over the window with its real
-//!    content (the desk and the compact app entry, whose active marker is lit); at the bottom
-//!    edge: the bar, with the status block exactly as before;
-//!    edge: the bar, with the status block exactly as before and one "Fullscreen" segment where
+//! 2. the pointer stops at the left edge for a moment: nothing (the rail waits `left-dwell-ms`, so
+//!    that it does not cover the left sidebar of a fullscreen app); it rests there: the rail
+//!    slides in over the window with its real content (the desk and the compact app entry, whose
+//!    active marker is lit); at the bottom edge: the bar, after the shorter `dwell-ms`, with the status block exactly as before and one "Fullscreen" segment where
 //!    the Scroll | Canvas switch is;
 //! 3. the pointer leaves: both go again; `ashd scratch open` shows the scratchpad over the
 //!    window (overlay layer), `close` takes it away; leaving fullscreen puts everything back.
 //!
 //! Screenshots land in `target-notes/fullscreen-<step>.png`.
 
-use std::{fs, path::PathBuf, process::ExitCode, time::Duration};
+use std::{fs, path::PathBuf, process::ExitCode, time::{Duration, Instant}};
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
@@ -55,6 +55,10 @@ pub fn dispatch(args: FullscreenArgs) -> Result<ExitCode> {
 }
 
 type Rect = (u32, u32, u32, u32);
+
+/// `dwell-ms` and `left-dwell-ms` of `assets/nested-niri-fullscreen.kdl`.
+const BAR_DWELL_MS: u128 = 150;
+const RAIL_DWELL_MS: u128 = 600;
 
 /// The bar end's mode control (Scroll | Canvas, or the one Fullscreen segment).
 const MODES: Rect = (1680, 1040, 172, 34);
@@ -94,6 +98,14 @@ fn flat(f: &RgbaImage, r: Rect) -> bool {
     let c = crop(f, r);
     let first = *c.get_pixel(0, 0);
     c.pixels().all(|p| p.0.iter().zip(first.0.iter()).all(|(x, y)| x.abs_diff(*y) <= 2))
+}
+
+/// When a panel came in, in ms, as far as pictures taken one after the other can tell.
+struct Reveal {
+    /// The last picture without the panel was begun this long after the pointer was at the edge.
+    out_until: u128,
+    /// The first picture with the panel was finished this long after the pointer began to move.
+    in_by: u128,
 }
 
 struct Run<'a> {
@@ -140,6 +152,35 @@ impl Run<'_> {
         self.tool("WLRCTL", "wlrctl", &["pointer", "move", &dx.to_string(), &dy.to_string()])?;
         self.pos = (x.max(0), y.min(1079));
         Ok(())
+    }
+
+    /// The pointer to `(x, y)` at an edge, then pictures of `r` until it differs from `covered`
+    /// (the slide itself is instant here: animations are off). `None`: not within 3 s.
+    fn reveal(&mut self, x: i32, y: i32, covered: &RgbaImage, r: Rect) -> Result<Option<Reveal>> {
+        let grim = util::resolve_tool("GRIM", "grim", "grim")?;
+        let png = self.h.session.root.join("reveal.png");
+        let before = crop(covered, r);
+        let full = (0, 0, r.2, r.3);
+        let start = Instant::now();
+        self.pointer(x, y)?;
+        let there = Instant::now();
+        let mut out_until = 0;
+        while there.elapsed() < Duration::from_secs(3) {
+            let begun = there.elapsed().as_millis();
+            let mut cmd = self.h.session.command(&grim);
+            cmd.env("WAYLAND_DISPLAY", &self.h.session.parent_display);
+            cmd.args(["-l", "0", "-g", &format!("{},{} {}x{}", r.0, r.1, r.2, r.3)]).arg(&png);
+            let c = util::run_captured(cmd, Duration::from_secs(10))?;
+            if c.code != Some(0) {
+                bail!("grim: exit {:?}: {}", c.code, c.stderr.trim());
+            }
+            let in_by = start.elapsed().as_millis();
+            if changed(&before, &shot::load(&png)?, full) > 300 {
+                return Ok(Some(Reveal { out_until, in_by }));
+            }
+            out_until = begun;
+        }
+        Ok(None)
     }
 
     fn niri_json(&self, what: &str) -> Result<serde_json::Value> {
@@ -220,7 +261,19 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
     run.check("the OSD shows over the fullscreen window", changed(&covered, &with_osd, OSD) > 200, format!("{} px", changed(&covered, &with_osd, OSD)));
     util::sleep_ms(2500);
     println!("== edge reveal ==");
+    // On the way to an app's left sidebar: at the edge for longer than the bar's dwell, then off it.
     run.pointer(0, 500)?;
+    util::sleep_ms(300);
+    run.pointer(120, 500)?;
+    util::sleep_ms(1000);
+    let passed = run.shot("rail-short-stop")?;
+    run.check("a stop of 300 ms at the left edge does not bring the rail in", changed(&covered, &passed, RAIL) < 60, format!("{} px of the rail column changed", changed(&covered, &passed, RAIL)));
+    let rail = run.reveal(0, 500, &covered, DESK_BUTTON)?;
+    run.check(
+        "the rail waits for its own dwell (left-dwell-ms 600)",
+        rail.as_ref().is_some_and(|t| t.out_until > 2 * BAR_DWELL_MS && t.in_by >= RAIL_DWELL_MS && t.in_by < 2 * RAIL_DWELL_MS),
+        rail.map_or("never came".into(), |t| format!("still out at {} ms, in by {} ms", t.out_until, t.in_by)),
+    );
     util::sleep_ms(1500);
     let rail_in = run.shot("rail-revealed")?;
     let desk_btn = changed(&normal, &rail_in, DESK_BUTTON);
@@ -235,7 +288,12 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
             changed(&windowed, &rail_in, FS_ENTRY)
         ),
     );
-    run.pointer(960, 1079)?;
+    let bar = run.reveal(960, 1079, &covered, STATUS)?;
+    run.check(
+        "the bar does not (dwell-ms 150)",
+        bar.as_ref().is_some_and(|t| t.in_by >= BAR_DWELL_MS && t.in_by < RAIL_DWELL_MS),
+        bar.map_or("never came".into(), |t| format!("still out at {} ms, in by {} ms", t.out_until, t.in_by)),
+    );
     util::sleep_ms(1500);
     let bar_in = run.shot("bar-revealed")?;
     run.check("the bar slides in over the window", changed(&covered, &bar_in, STATUS) > 300, format!("{} px of the status block differ from the covered picture", changed(&covered, &bar_in, STATUS)));

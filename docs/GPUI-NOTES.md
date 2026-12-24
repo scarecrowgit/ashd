@@ -341,7 +341,8 @@ render node; no lavapipe needed). `shot-check` and `smoke` drive the same sessio
 ## Fullscreen next to the compositor (fork `fullscreen-workspaces` + `edge-reveal`)
 
 - **Which layer decides who may react.** The bar and rail are Top-layer surfaces: over a fullscreen
-  window niri covers them and, with `edge-reveal`, slides them in again on an edge dwell. If the shell
+  window niri covers them and, with `edge-reveal`, slides them in again on an edge dwell
+  (`dwell-ms` 150 for the bar, `left-dwell-ms` 600 for the rail: apps have sidebars there). If the shell
   blanks them on its own (it used to: a "fullscreen" flag from IPC), the revealed panel is empty. They
   render the same at all times now. The strip header, canvas chip, minimap, OSD and toasts share the
   *Overlay*-layer passive surface, which niri draws over fullscreen windows: the first three step aside

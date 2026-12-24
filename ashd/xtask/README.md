@@ -203,7 +203,7 @@ show no more than 3 in-between frames (the 80 ms fade); the second batch is skip
 ## fullscreen
 
 `cargo xtask fullscreen [--no-build] [--niri-config F]` (needs `NIRI=` the ashd fork with
-`fullscreen-workspaces` and `edge-reveal`): a nested session with
+`fullscreen-workspaces` and `edge-reveal` with `left-dwell-ms`): a nested session with
 `assets/nested-niri-fullscreen.kdl` (`fullscreen-workspaces`, `create-workspaces-by-index`,
 `edge-reveal` for `^ashd-(rail|bar)$`, hidden scratch workspace), the shell, and a `kitty`
 window. A window goes fullscreen (`niri msg action fullscreen-window`):
@@ -211,9 +211,12 @@ window. A window goes fullscreen (`niri msg action fullscreen-window`):
 - niri lists one workspace with `idx` 0 and `fullscreen_origin_id` / `fullscreen_window_id` set;
 - the rail and the bar are covered (by the compositor: the shell blanks nothing), the strip header
   (overlay layer, hidden by the shell) is off; the OSD and a toast still show over the window;
-- the pointer rests at the left edge (`wlrctl`, relative moves): the rail slides in with its real
-  content, the desk and the compact app entry with its lit marker; at the bottom edge: the bar,
-  its status block pixel-identical to the windowed bar; away from both: covered again;
+- the pointer stops at the left edge for 300 ms (`wlrctl`, relative moves): the rail stays out; it
+  rests there: the rail slides in, no sooner than `left-dwell-ms` (600) and long after the bar's
+  `dwell-ms` (150), with its real content, the desk and the compact app entry with its lit marker;
+  at the bottom edge: the bar, sooner than the rail's dwell, its status block pixel-identical to
+  the windowed bar; away from both: covered again. The times are measured on small screenshots
+  taken one after the other and printed with the checks;
 - leaving fullscreen: the workspace is gone and rail and bar look as before.
 
 Screenshots: `target-notes/fullscreen-NN-<step>.png`. `ci` runs it after `smoke`.

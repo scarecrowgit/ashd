@@ -149,11 +149,14 @@ in
   // Fork option: over a fullscreen window, resting the pointer against the left or bottom
   // edge slides the shell's rail or bar (with the dock) in; they slide out when the pointer
   // leaves them. Never while a game holds the pointer (pointer lock / confinement), a button
-  // is held or a grab is active. The panels also slide (instead of popping) when a window
+  // is held or a grab is active. The rail waits longer than the bar: fullscreen apps with a
+  // left sidebar (file manager, activity monitor) get the pointer at that edge on the way to
+  // the sidebar, and the rail would cover it. The panels also slide (instead of popping) when a window
   // enters or leaves fullscreen.
   edge-reveal {
       on
       dwell-ms 150
+      left-dwell-ms 600
       hide-delay-ms 400
       namespace "^ashd-(rail|bar)$"
   }

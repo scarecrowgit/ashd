@@ -35,8 +35,9 @@ Fullscreen (the fork's `fullscreen-workspaces` and `edge-reveal`, `modules/deskt
 a fullscreen window lives on its own workspace right after the one it came from; it has no
 number (Super+1..9 skip it) and Super+Ctrl+Up/Down reach it. New windows opened from it open
 on that origin workspace. Over a fullscreen window, rest the pointer against the left edge
-(rail) or the bottom edge (bar and dock) to slide them in; they slide out when the pointer
-leaves them. Not while a game holds the pointer, a button is held or a menu grab is open.
+(rail, after 600 ms: a stop there on the way to an app's sidebar does nothing) or the bottom
+edge (bar and dock, after 150 ms) to slide them in; they slide out when the pointer leaves
+them. Not while a game holds the pointer, a button is held or a menu grab is open.
 
 Pointer (built in, not in the table): Super+left-drag moves a window, Super+right-drag
 resizes it, Super+middle-drag pans a canvas, Super+left-drag on the empty plane pans it,

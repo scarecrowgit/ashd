@@ -229,7 +229,8 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
     run.pointer(960, 540)?;
     let normal = run.shot("normal")?;
     let mut cmd = run.h.session.command(kitty);
-    cmd.args(["--class", "fullscreenprobe", "-o", "confirm_os_window_close=0"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    // (a blinking text cursor would be a difference in the rail column)
+    cmd.args(["--class", "fullscreenprobe", "-o", "confirm_os_window_close=0", "-o", "cursor_blink_interval=0"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     let mut child = cmd.spawn().context("starting kitty")?;
     let up = util::wait_until(Duration::from_secs(20), Duration::from_millis(300), || {
         run.niri_json("windows").ok().filter(|v| v.as_array().is_some_and(|a| !a.is_empty()))

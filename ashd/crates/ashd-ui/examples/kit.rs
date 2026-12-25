@@ -4,7 +4,8 @@
 //!
 //! `KIT_PAGE=1` stands next to the design's Rules board: the light section at the same place and
 //! size, then text and controls. `KIT_PAGE=2`: rows, popups, toasts, charts, icons.
-//! `KIT_THEME=lumen|ash`. Keys: `1` `2` pages, `t` theme, `m` reduced motion, `r` light up again,
+//! `KIT_PAGE=3`: the controls alone, for trying them out at 1920x1080.
+//! `KIT_THEME=lumen|ash`. Keys: `1` `2` `3` pages, `t` theme, `m` reduced motion, `r` light up again,
 //! Tab / arrows through the controls.
 
 use gpui::{
@@ -279,6 +280,22 @@ impl Kit {
             .child(div().flex().gap(px(64.)).child(self.text(cx)).child(self.controls(cx)).child(self.values(cx)))
     }
 
+    /// The controls at the top of the screen, for a session of ordinary height.
+    fn page_three(&mut self, cx: &mut Cx) -> Div {
+        div()
+            .size_full()
+            .p(px(48.))
+            .flex()
+            .gap(px(64.))
+            .child(self.controls(cx))
+            .child(self.values(cx))
+            .child(
+                col().gap(px(40.)).child(self.settings(cx)).child(
+                    light_chart("live", (0..21).map(|i| Some(12. + 10. * (i as f32 * 0.7).sin()))).unit("MB/s").ends("10 min ago", "now").w(px(360.)),
+                ),
+            )
+    }
+
     fn settings(&mut self, cx: &mut Cx) -> AnyElement {
         let names = [
             (Icon::Ethernet, "Ethernet", "Home, 1 Gb/s", true),
@@ -447,7 +464,11 @@ impl Kit {
 impl Render for Kit {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
-        let page = if self.page == 2 { self.page_two(cx) } else { self.page_one(cx) };
+        let page = match self.page {
+            2 => self.page_two(cx),
+            3 => self.page_three(cx),
+            _ => self.page_one(cx),
+        };
         kit::focus_scope(
             div()
                 .size_full()
@@ -461,6 +482,7 @@ impl Render for Kit {
                     match ev.keystroke.key.as_str() {
                         "1" => this.page = 1,
                         "2" => this.page = 2,
+                        "3" => this.page = 3,
                         "t" => {
                             this.theme = this.theme.next();
                             set_theme(this.theme, true, cx);

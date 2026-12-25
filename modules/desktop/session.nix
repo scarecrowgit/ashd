@@ -170,30 +170,40 @@ in
     (lib.mkIf gcfg.face.enable {
       systemd.tmpfiles.rules = [ "d ${faceRun} 0755 greeter greeter - -" ];
 
-      # greetd's stack is only `substack login` (nixpkgs); the face goes in front of it here,
-      # not in `login`, which the tty uses too.
-      #   requested   not asked for: skip howdy
-      #   howdy       a match skips the password (a jump over the whole substack)
-      #   login       everything as without the face
-      #   done        the jump needs a module to land on, one that also answers
-      #               pam_setcred; after a refused `login` it changes nothing
+      # The greeter's own session gets a service of its own: greetd looks for
+      # `greetd-greeter` and uses it for that session only (user `greeter`, no
+      # authentication: account, setcred, session). It is what nixpkgs writes for `greetd`,
+      # so the greeter starts exactly as on a machine without the face, and whatever is
+      # done to the sign-in stack below cannot keep the login screen from starting.
+      security.pam.services.greetd-greeter = {
+        useDefaultRules = false;
+        rules = lib.mapAttrs (_: control: {
+          login = { order = 10100; inherit control; modulePath = "login"; };
+        }) { account = "include"; auth = "substack"; password = "substack"; session = "include"; };
+      };
+
+      # Users sign in through `greetd`, in nixpkgs only `substack login`; the face goes in
+      # front of it here, not in `login`, which the tty uses too.
+      #   requested   not asked for: skip howdy. `ignore=ignore` is for a pam_setcred with no
+      #               authentication before it (greetd's greeter without the service above,
+      #               its initial_session): pam_exec answers PAM_IGNORE there, and a jump
+      #               taken on that makes PAM_IGNORE the answer of the whole stack, which no
+      #               later module can change: greetd then gives up
+      #   howdy       a match signs in; anything else, a missing module too, goes on
+      #   login       everything as without the face; it ends in pam_deny
+      # Nothing here says yes but a match and `login`. Proven by tests/greeter-pam.nix.
       security.pam.services.greetd.rules.auth =
         let login = config.security.pam.services.greetd.rules.auth.login.order; in {
           face-requested = {
             order = login - 50;
-            control = "[success=ignore default=1]";
+            control = "[success=ignore ignore=ignore default=1]";
             modulePath = "${pkgs.linux-pam}/lib/security/pam_exec.so";
             args = [ "quiet" "seteuid" "${faceRequested}" ];
           };
           howdy = {
             order = login - 40;
-            control = "[success=1 default=ignore]";
+            control = "sufficient";
             modulePath = "${config.services.howdy.package}/lib/security/pam_howdy.so";
-          };
-          face-done = {
-            order = login + 50;
-            control = "required";
-            modulePath = "${pkgs.linux-pam}/lib/security/pam_permit.so";
           };
         };
     })

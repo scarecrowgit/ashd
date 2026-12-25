@@ -733,6 +733,8 @@ pub fn tag_width(chars: usize) -> f32 {
 
 pub const PILL_H: f32 = 40.0;
 const PILL_GAP: f32 = 12.0;
+/// The pills over the bar stand 76 px from the bottom, like the board's.
+pub const PILL_OVER_BAR: f32 = 24.0;
 
 /// What of the output is taken by the shell, px from each side.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -761,7 +763,7 @@ pub fn pill_pos(area: Option<Rect>, width: f32, bounds: Dim, frame: Frame) -> (H
     let (left, right, bottom) = (frame.left, bounds.w - frame.right, bounds.h - frame.bottom);
     let whole = Rect::new(left, 0.0, right - left, bottom);
     let a = area.unwrap_or(whole);
-    let beside = (a.bottom() - PILL_GAP - PILL_H).min(bottom - PILL_GAP - PILL_H).max(PILL_GAP);
+    let beside = (a.bottom() - PILL_GAP - PILL_H).min(bottom - PILL_OVER_BAR - PILL_H).max(PILL_GAP);
     // Right-aligned to the area, but on the screen.
     let along = (a.right() - PILL_GAP).min(right - PILL_GAP).max(left + PILL_GAP + width);
     if area.is_some() {
@@ -1120,8 +1122,8 @@ mod tests {
         assert_eq!(at(Rect::new(900.0, 100.0, 1008.0, 916.0)), (Hold::Right(888.0), 964.0), "nor there: left of it");
         assert_eq!(at(Rect::new(76.0, 80.0, 1832.0, 936.0)), (Hold::Right(1896.0), 28.0), "over it");
         assert_eq!(at(Rect::new(76.0, 12.0, 1832.0, 1004.0)), (Hold::Right(1548.0), 1034.0), "on the bar, where it is empty");
-        // the whole output: inside, over the bar
-        assert_eq!(pill_pos(None, 200.0, B, frame), (Hold::Right(1908.0), 976.0));
+        // the whole output: inside, over the bar (bottom 76, as on the board)
+        assert_eq!(pill_pos(None, 200.0, B, frame), (Hold::Right(1908.0), 964.0));
         // the open scratchpad is not free room
         let open = Frame { right: 340.0, ..frame };
         assert_eq!(pill_pos(None, 200.0, B, open).0, Hold::Right(1568.0));

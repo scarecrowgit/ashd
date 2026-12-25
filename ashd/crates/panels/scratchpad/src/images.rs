@@ -5,6 +5,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
     time::UNIX_EPOCH,
 };
 
@@ -108,7 +109,9 @@ pub fn make_thumb(src: &Path, dst: &Path) -> Option<(u32, u32)> {
     let img = image::ImageReader::open(src).ok()?.with_guessed_format().ok()?.decode().ok()?;
     let dims = (img.width(), img.height());
     let thumb = img.resize(THUMB_BOX.0, THUMB_BOX.1, image::imageops::FilterType::Lanczos3);
-    let tmp = dst.with_extension("tmp");
+    // A name of its own: the shelf and the screenshots may thumbnail the same file at once.
+    static N: AtomicU32 = AtomicU32::new(0);
+    let tmp = dst.with_extension(format!("{}.tmp", N.fetch_add(1, Ordering::Relaxed)));
     thumb.save_with_format(&tmp, image::ImageFormat::Png).ok()?;
     fs::rename(&tmp, dst).ok()?;
     Some(dims)
@@ -175,6 +178,20 @@ mod tests {
         assert_eq!(names(10), ["b.jpg", "d.PNG", "a.png", "e.webp"]);
         assert_eq!(names(2), ["b.jpg", "d.PNG"]);
         assert!(list_newest(&dir.path().join("missing"), 5).is_empty());
+    }
+
+    #[test]
+    fn one_file_thumbnailed_twice_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.png");
+        write_png(&src, 640, 400);
+        let dst = dir.path().join("thumb.png");
+        let all: Vec<_> = std::thread::scope(|s| {
+            let jobs: Vec<_> = (0..8).map(|_| s.spawn(|| make_thumb(&src, &dst))).collect();
+            jobs.into_iter().map(|j| j.join().unwrap()).collect()
+        });
+        assert!(all.iter().all(|d| *d == Some((640, 400))), "{all:?}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2, "nothing left behind");
     }
 
     #[test]

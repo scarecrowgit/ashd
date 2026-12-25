@@ -13,7 +13,7 @@ use ashd_niri::{
     NiriState,
     niri_ipc::{Action, Window},
 };
-use ashd_shell_core::apps::{app_for_app_id, app_glyph};
+use ashd_shell_core::apps::{app_for_app_id, app_glyph, dock_glyph};
 use ashd_svc_apps::App;
 use ashd_svc_clipboard::{Entry, Kind};
 use ashd_ui::Icon;
@@ -89,7 +89,7 @@ pub fn hidden_windows(niri: &NiriState, apps: &[App], since: &HashMap<u64, Insta
                 id: w.id,
                 title: w.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| app_id.clone()),
                 app_name: app.map(|a| a.name.clone()),
-                glyph: app_glyph(app, &app_id),
+                glyph: dock_glyph(app, &app_id, &app_id).unwrap_or_else(|| app_glyph(app, &app_id)),
                 app_id,
                 age: since.get(&w.id).map(|t| now.saturating_duration_since(*t)),
             }
@@ -398,6 +398,7 @@ mod tests {
         assert_eq!(list[1].age, Some(Duration::from_secs(120)));
         assert_eq!(list[2].title, "foot", "no title falls back to the app id");
         assert_eq!(list[2].age, None);
+        assert_eq!(list[1].glyph, Icon::AppTaskMonitor, "the dock's glyph");
         // board Scratchpad: "kitty, 12 min ago"
         assert_eq!([list[1].sub(), list[0].sub(), list[2].sub()], ["btop, 2 min ago", "x, now", "foot"]);
         let named = HiddenWindow { app_name: Some("Spotify".into()), age: Some(Duration::from_secs(3700)), ..list[1].clone() };

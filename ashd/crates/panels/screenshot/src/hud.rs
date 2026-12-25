@@ -32,7 +32,7 @@ use ashd_ui::{
     theme,
 };
 
-use crate::capture::{Dim, Frame, Hold, PILL_H, PILL_NAME_MAX, Rect, clock, pill_pos, pill_width};
+use crate::capture::{Dim, Frame, Hold, PILL_H, PILL_NAME_MAX, PILL_OVER_BAR, Rect, clock, pill_pos, pill_width};
 
 /// The countdown before a delayed capture.
 #[derive(Clone, Debug, PartialEq)]
@@ -245,7 +245,7 @@ impl Render for ScreenshotHudPanel {
                             .absolute()
                             .left_0()
                             .right_0()
-                            .bottom(t.bar_h + px(popup::GAP))
+                            .bottom(t.bar_h + px(PILL_OVER_BAR))
                             .flex()
                             .justify_center()
                             .child(rise(hit_area(self.countdown_pill(&c, cx)))),

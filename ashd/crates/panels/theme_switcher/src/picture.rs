@@ -1,6 +1,7 @@
 //! The small desktop on a theme's card (Themes.dc.html, `T` and the `svg`): 190×108 units, two
 //! windows with text, the bar with its marks, in the colours of that theme whatever the shell
-//! wears. Lumen shows the white line that leads to the window, Ash its accent frame.
+//! wears. Lumen shows the lit top of the focused window (the board's white line to it is not used),
+//! Ash its accent frame.
 
 use gpui::{Bounds, Corners, Edges, Hsla, IntoElement, Pixels, Styled as _, Window, canvas, fill, point, px, size};
 use ashd_ui::{Theme, alpha};
@@ -27,21 +28,21 @@ struct Inks {
     text: Hsla,
     muted: Hsla,
     light: Hsla,
-    beam: bool,
+    prism: bool,
 }
 
 impl Inks {
     fn of(t: &Theme) -> Self {
-        let beam = t.prism.is_some();
+        let prism = t.prism.is_some();
         Self {
             bg: t.bg,
             surface: t.surface,
             line: t.frame,
-            edge: if beam { t.frame } else { t.accent },
+            edge: if prism { t.frame } else { t.accent },
             text: t.fg,
-            muted: if beam { t.subtle } else { t.fg_muted },
+            muted: if prism { t.subtle } else { t.fg_muted },
             light: t.accent,
-            beam,
+            prism,
         }
     }
 }
@@ -79,11 +80,8 @@ fn paint(b: Bounds<Pixels>, inks: &Inks, window: &mut Window) {
     strokes(TEXT, 1.5, alpha(inks.text, 0.8));
     strokes(DIM, 1.5, alpha(inks.muted, 0.7));
     strokes(DOTS, 3., inks.muted);
-    if inks.beam {
+    if inks.prism {
         strokes(LIT_TOP, 1.5, inks.light);
-        // The line from the left edge of the screen into the corner of the window.
-        window.paint_quad(fill(at(0., 3., 76.5, 1.), inks.light));
-        window.paint_quad(fill(at(75.5, 3., 1., 3.5), inks.light));
     } else {
         strokes(ACCENTS, 1.5, inks.light);
     }
@@ -103,7 +101,7 @@ mod tests {
         let (l, a) = (of(ThemeName::Lumen), of(ThemeName::Ash));
         assert_eq!([l.bg, l.surface, l.line, l.edge, l.text, l.muted, l.light].map(hex), [0x0A0A0A, 0x111111, 0x2E2E2E, 0x2E2E2E, 0xEDEDED, 0x808080, 0xFFFFFF]);
         assert_eq!([a.bg, a.surface, a.line, a.edge, a.text, a.muted, a.light].map(hex), [0x111110, 0x161615, 0x2A2A27, 0xE0A458, 0xDAD7CF, 0x96938B, 0xE0A458]);
-        assert!(l.beam && !a.beam);
+        assert!(l.prism && !a.prism);
     }
 
     #[test]

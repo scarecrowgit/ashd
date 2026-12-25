@@ -82,7 +82,7 @@ pub mod lumen {
     pub const POPUP_RISE: f32 = 8.0;
     /// Toggle knob, a border taking focus, the launcher's thread.
     pub const BASE: u64 = 280;
-    /// The rainbow and the beam go to another window; the overview; a selection that flies.
+    /// The overview; a selection that flies.
     pub const MOVE: u64 = 420;
     /// The rainbow ring draws on, left to right.
     pub const RING: u64 = 520;

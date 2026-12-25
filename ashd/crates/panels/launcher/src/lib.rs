@@ -11,13 +11,14 @@
 //! silent through niri.
 //!
 //! Owner: launcher. Layout: `view.rs`; result rows per mode: `rows.rs`; pure helpers:
-//! `model.rs`, `calc.rs`, `files.rs`, `emoji.rs`, `history.rs`, `runner.rs`.
+//! `model.rs`, `rank.rs`, `calc.rs`, `files.rs`, `emoji.rs`, `history.rs`, `runner.rs`.
 
 mod calc;
 mod emoji;
 mod files;
 mod history;
 mod model;
+mod rank;
 mod rows;
 mod runner;
 mod view;

@@ -1,23 +1,25 @@
 //! Overview and canvas map. The overview itself is niri's: it draws the live workspaces, takes
 //! the swipes, clicks and drags. The shell adds to it:
 //!
-//! - **The search surface** ([`OverviewPanel`], id `overview`): a small field at the top centre
-//!   that is there while niri reports its overview open. It has the keyboard, and takes the
-//!   pointer only on itself, so dragging windows reaches niri. Typing dims every window that does
-//!   not match (`SetOverviewHighlight`) and lists the first matches; Enter or a click goes to one.
-//!   Keys ([`keys::command`]): ←→ ↑↓ move niri's focus, with Shift the column or the window,
+//! - **The search surface** ([`OverviewPanel`], id `overview`): a search line across the top, a
+//!   counter and the key hints, there while niri reports its overview open. It has the keyboard,
+//!   and takes the pointer only on the line and the list, so dragging windows reaches niri. Typing
+//!   dims every window that does not match (`SetOverviewHighlight`) and lists the first matches;
+//!   Up and Down choose one, Enter or a click goes to it. With an empty query the keys
+//!   ([`keys::command`]) are niri's: ←→ ↑↓ move its focus, with Shift the column or the window,
 //!   Ctrl+←→ send the window to the monitor on that side, 1–9 focus a workspace (Shift: send the
-//!   window there), `x` / Delete close, Tab opens the canvas map, Escape clears the search, then
+//!   window there), `x` / Delete close. Tab opens the canvas map, Escape clears the search, then
 //!   closes. The digits and `x` are commands only while the query is empty, and `x` and Shift+digit
 //!   type for the first 300 ms after the surface got the keyboard or the query was emptied
 //!   ([`keys::fresh`]): typing never closes or moves a window.
-//! - **The canvas map** ([`CanvasMapPanel`], id `canvas-map`): the plane of a canvas workspace.
+//! - **The canvas map** ([`CanvasMapPanel`], id `canvas-map`): the plane of a canvas workspace,
+//!   with the same search line. Its keys are in `map_keys.rs`.
 //! - The **edge hints** on the desktop ([`EdgeHintsPanel`]).
 //!
 //! When the surface opens, closes and moves to another display is decided in `follow.rs`. A query
 //! belongs to one opening of the overview, not to a surface: it survives the move.
 //!
-//! Owner: overview. `follow.rs`, `keys.rs`, `search.rs`, `model.rs` are plain data and tested;
+//! Owner: overview. `follow.rs`, `keys.rs`, `map_keys.rs`, `search.rs`, `model.rs` are plain data and tested;
 //! `view.rs` draws the surface, `map_panel.rs` / `map.rs` are the map's state and page, `nav.rs`
 //! the niri sequences of the canvas, `geom.rs` the geometry.
 
@@ -26,6 +28,7 @@ pub mod geom;
 pub mod hints;
 pub mod keys;
 pub mod map;
+pub mod map_keys;
 pub mod map_panel;
 pub mod model;
 pub mod nav;
@@ -37,7 +40,7 @@ use std::time::Instant;
 use gpui::{App, Context, DisplayId, FocusHandle, KeyBinding, KeyDownEvent, NoAction, Subscription, Window};
 use ashd_ipc::{OverviewPage, PanelOp, Request, Response};
 use ashd_niri::{LiveViews, niri_ipc::Action};
-use ashd_shell_core::{ModalInput, ModalStyle, Panel, PanelContext, PanelId, Placement, apps};
+use ashd_shell_core::{ModalInput, ModalStyle, Panel, PanelContext, PanelId, PanelMotion, Placement, apps};
 use ashd_ui::Icon;
 
 pub use hints::EdgeHintsPanel;
@@ -64,6 +67,11 @@ fn glyph(ctx: &PanelContext, app_id: &str, cx: &App) -> Icon {
     apps::dock_glyph(app, app_id, app_id).unwrap_or_else(|| apps::app_glyph(app, app_id))
 }
 
+/// Size of the output the open modal is on.
+fn out_size(ctx: &PanelContext, cx: &App) -> (f32, f32) {
+    ctx.shell.modal_display(cx).map_or((1920.0, 1080.0), |d| (f32::from(d.size().width), f32::from(d.size().height)))
+}
+
 /// Go to window `id`; on a canvas the view flies there.
 fn focus_actions(model: &Model, id: u64) -> Vec<Action> {
     let mut actions = vec![Action::FocusWindow { id }];
@@ -87,6 +95,8 @@ pub struct OverviewPanel {
     model: Model,
     query: Query,
     matches: Vec<u64>,
+    /// The match the keys are about.
+    chosen: Option<u64>,
     /// What niri was last told to keep lit in this opening.
     highlighted: Option<Vec<u64>>,
     focus: FocusHandle,
@@ -104,6 +114,7 @@ impl OverviewPanel {
             // a new opening; niri dropped the highlight of the last one by itself
             self.query.clear(Instant::now());
             self.matches.clear();
+            self.chosen = None;
             if self.highlighted.take().is_some() && self.overview_open {
                 // or this is the same one after a reconnect
                 self.send(Action::SetOverviewHighlight { ids: None });
@@ -116,7 +127,7 @@ impl OverviewPanel {
             let model = build_model(&self.ctx, &LiveViews::default(), cx);
             if model != self.model {
                 self.model = model;
-                self.search(cx);
+                self.search(false, cx);
             }
         }
         self.follow(cx);
@@ -182,9 +193,12 @@ impl OverviewPanel {
         !self.query.is_empty()
     }
 
-    /// The query or the windows changed.
-    fn search(&mut self, cx: &mut Context<Self>) {
+    /// The query (`typed`) or the windows changed. Typing chooses the first match again.
+    fn search(&mut self, typed: bool, cx: &mut Context<Self>) {
         self.matches = search::matches(&self.model, self.query.text());
+        if typed || self.chosen.is_none_or(|id| !self.matches.contains(&id)) {
+            self.chosen = self.matches.first().copied();
+        }
         let lit = search::highlight(self.query.text(), &self.matches);
         if lit != self.highlighted {
             self.highlighted = lit.clone();
@@ -207,23 +221,32 @@ impl OverviewPanel {
             Cmd::Niri(actions) => actions.into_iter().for_each(|a| self.send(a)),
             Cmd::Search(c) => {
                 self.query.push(c);
-                self.search(cx);
+                self.search(true, cx);
             }
             Cmd::Backspace => {
                 if self.query.pop(now) {
-                    self.search(cx);
+                    self.search(true, cx);
                 }
             }
             Cmd::Submit if !self.searching() => self.leave(Vec::new(), cx),
             Cmd::Submit => {
-                if let Some(first) = self.matches.first() {
-                    self.go_to(*first, cx);
+                if let Some(id) = self.chosen {
+                    self.go_to(id, cx);
+                }
+            }
+            Cmd::Choose(step) => {
+                self.chosen = search::step(&self.matches, self.chosen, step);
+                cx.notify();
+            }
+            Cmd::CloseChosen => {
+                if let Some(id) = self.chosen {
+                    self.send(Action::CloseWindow { id: Some(id) });
                 }
             }
             Cmd::Back if !self.searching() => self.leave(Vec::new(), cx),
             Cmd::Back => {
                 self.query.clear(now);
-                self.search(cx);
+                self.search(true, cx);
             }
             Cmd::Map => {
                 let map = Request::Overview { op: PanelOp::Open, page: OverviewPage::Map };
@@ -237,6 +260,8 @@ impl OverviewPanel {
 impl Panel for OverviewPanel {
     const ID: PanelId = PanelId("overview");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false, input: ModalInput::Hits });
+    // it is part of the overview, not a popup over it
+    const MOTION: PanelMotion = PanelMotion::Fade;
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.niri, |this, _, cx| this.update(cx)).detach();
@@ -270,6 +295,7 @@ impl Panel for OverviewPanel {
             model: Model::default(),
             query: Query::default(),
             matches: Vec::new(),
+            chosen: None,
             highlighted: None,
             focus: cx.focus_handle(),
             keyboard: None,

@@ -1,25 +1,19 @@
-//! Pieces shared by the canvas/strip passive panels (canvas HUD, minimap, strip header):
-//! the main-area rectangle, the shared live-view entity, real key hints from
-//! `keybinds.json`, label/button styling, sticky-hover-free hover tracking, and running a
-//! niri action on a specific workspace.
+//! Pieces shared by the canvas panels and the empty desk: the main-area rectangle, the shared
+//! live-view entity, the real keys from `keybinds.json`, the fades, and running niri actions on
+//! a specific workspace.
 
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
-use gpui::{
-    App, AppContext as _, Bounds, Context, Div, ElementId, Entity, Global, Hsla, InteractiveElement as _, IntoElement,
-    MouseExitEvent, ParentElement as _, Pixels, Stateful, StatefulInteractiveElement as _, Styled as _, Task, Window,
-    canvas, div, point, px, size,
-};
+use gpui::{App, AppContext as _, Bounds, Context, Entity, Global, Pixels, Task, Window, point, px, size};
 use ashd_niri::{
     LiveViews, NiriHandle, NiriState,
-    niri_ipc::{Action, Window as NiriWindow, Workspace, WorkspaceReferenceArg},
+    niri_ipc::{Action, Workspace, WorkspaceReferenceArg},
 };
 use ashd_shell_core::{PanelContext, frame};
 use ashd_tokens::metrics;
 use ashd_ui::{
-    Icon, Theme,
+    Theme,
     anim::{EASE_OUT_CUBIC, motion::timing},
-    hover_wash, icon,
     presence::{Presence, Timing},
 };
 use serde::Deserialize;
@@ -74,49 +68,10 @@ pub fn suppressed(ctx: &PanelContext, output: Option<&str>, away: bool, cx: &App
     niri.overview_open || !niri.connected || output.is_some_and(|o| frame::is_fullscreen(niri, o)) || (away && under_modal())
 }
 
-/// "02 code" — number and name as in the mockups. The number counts the *visible*
-/// workspaces of the output (niri's `idx` also counts the hidden scratch workspace).
-pub fn workspace_label(niri: &NiriState, ws: &Workspace) -> String {
-    // a fullscreen workspace is labelled as its desk
-    let ws = niri.desk(ws.id).unwrap_or(ws);
-    let n = niri.visible_number(ws.id).unwrap_or((ws.idx as usize).max(1));
-    match ws.name.as_deref().filter(|n| !n.is_empty()) {
-        Some(name) => format!("{n:02} {name}"),
-        None => format!("{n:02}"),
-    }
-}
-
-/// Short name of a window for "focus: …": its title, else its app id.
-pub fn window_label(w: &NiriWindow) -> String {
-    let s = w.title.as_deref().filter(|t| !t.trim().is_empty()).or(w.app_id.as_deref()).unwrap_or("window");
-    // Terminal titles are often the whole prompt: keep the chip short.
-    const MAX: usize = 28;
-    let mut out: String = s.chars().take(MAX).collect();
-    if s.chars().count() > MAX {
-        out.push('…');
-    }
-    out
-}
-
-/// The window "focus: …" names on workspace `ws`: the focused window if it is there,
-/// else the workspace's active window.
-pub fn focus_window<'a>(niri: &'a NiriState, ws: &Workspace) -> Option<&'a NiriWindow> {
-    niri.focused_window()
-        .filter(|w| w.workspace_id == Some(ws.id))
-        .or_else(|| ws.active_window_id.and_then(|id| niri.windows.get(&id)))
-}
-
 // ── niri actions on a workspace ───────────────────────────────────────────────
 
-/// Run `actions` in order (each awaited) on workspace `ws`, focusing it first when it is
-/// not the focused one: niri's canvas/column actions act on the focused workspace.
-pub fn run_on_workspace(handle: &NiriHandle, niri: &NiriState, ws: u64, actions: Vec<Action>, cx: &mut App) {
-    let focus = !niri.workspaces.get(&ws).is_some_and(|w| w.is_focused);
-    run_actions(handle, focus.then_some(ws), actions, cx);
-}
-
-/// [`run_on_workspace`] with the decision made: focus `focus_first` (a workspace id)
-/// before running `actions`.
+/// Run `actions` in order (each awaited), focusing workspace `focus_first` before them when
+/// given: niri's canvas and column actions act on the focused workspace.
 pub fn run_actions(handle: &NiriHandle, focus_first: Option<u64>, actions: Vec<Action>, cx: &mut App) {
     let handle = handle.clone();
     cx.spawn(async move |_| {
@@ -161,6 +116,8 @@ pub fn live_views(handle: &NiriHandle, cx: &mut App) -> Entity<Arc<LiveViews>> {
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 struct BindEntry {
     keys: String,
+    #[serde(default)]
+    title: String,
     #[serde(default)]
     action: String,
 }
@@ -209,13 +166,10 @@ impl KeyBinds {
         matches(true).or_else(|| matches(false)).map(|b| b.keys.as_str())
     }
 
-    /// "Super+Left / Super+Right" when both exist, the one that exists, else `None`.
-    pub fn pair(&self, a: &str, b: &str, canvas: bool) -> Option<String> {
-        match (self.keys_for(a, canvas), self.keys_for(b, canvas)) {
-            (Some(x), Some(y)) => Some(format!("{x} / {y}")),
-            (Some(x), None) | (None, Some(x)) => Some(x.to_string()),
-            (None, None) => None,
-        }
+    /// Keys of the first bind called `title` ("Launcher", "Terminal"): for the binds that spawn
+    /// something, whose action differs from machine to machine.
+    pub fn keys_titled(&self, title: &str) -> Option<&str> {
+        self.binds.iter().find(|b| b.title == title).map(|b| b.keys.as_str())
     }
 }
 
@@ -244,44 +198,6 @@ pub fn keybinds(cx: &mut App) -> Entity<KeyBinds> {
     })
     .detach();
     entity
-}
-
-// ── styling ───────────────────────────────────────────────────────────────────
-
-/// Label role text (mono 10.5, caps per theme) in `color`.
-pub fn label(text: impl AsRef<str>, color: Hsla, t: &Theme) -> Div {
-    label_sized(text, metrics::type_scale::LABEL.0, color, t)
-}
-
-/// [`label`] at `size_px`.
-pub fn label_sized(text: impl AsRef<str>, size_px: f32, color: Hsla, t: &Theme) -> Div {
-    div()
-        .flex_none()
-        .whitespace_nowrap()
-        .font_family(t.font_mono.clone())
-        .text_size(px(size_px))
-        .line_height(px(metrics::type_scale::LABEL.1))
-        .text_color(color)
-        .child(t.label_text(text.as_ref()))
-}
-
-/// A square bordered ghost button (desk-05: header prev/next 24, minimap zoom 28) with a
-/// 13px icon. `hovered` comes from [`Hover`].
-pub fn square_button(id: impl Into<ElementId>, ic: Icon, side: f32, _hovered: bool, t: &Theme) -> Stateful<Div> {
-    // (the hover fill is eased by the wash itself; `_hovered` is kept for the callers)
-    div()
-        .id(id)
-        .flex_none()
-        .size(px(side))
-        .flex()
-        .items_center()
-        .justify_center()
-        .border_1()
-        .border_color(t.line)
-        .rounded(frame::nested_radius(t))
-        .cursor_pointer()
-        .child(hover_wash(t.surface_2, Some(t.line), frame::nested_radius(t)))
-        .child(icon(ic, 13.).text_color(t.fg))
 }
 
 // ── the Scroll <-> Canvas swap ────────────────────────────────────────────────
@@ -370,74 +286,6 @@ impl<T: Clone> ModeFade<T> {
     pub fn animating(&self) -> bool {
         self.presence.is_animating(std::time::Instant::now())
     }
-}
-
-/// The floating chip/card look: `surface` fill, 1px `frame` border.
-pub fn card(t: &Theme, radius: Pixels) -> Div {
-    div().bg(t.surface).border_1().border_color(t.frame).rounded(radius)
-}
-
-// ── hover without stickiness ──────────────────────────────────────────────────
-
-/// Which control of a passive panel is hovered. GPUI's `.hover()` style sticks in a
-/// passive overlay once the pointer leaves the input region (no leave reaches the
-/// element), so panels track hover themselves: `on_hover` transitions plus the window's
-/// `MouseExitEvent` ([`hover_reset`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Hover(pub Option<&'static str>);
-
-impl Hover {
-    pub fn is(&self, key: &'static str) -> bool {
-        self.0 == Some(key)
-    }
-
-    /// Apply an `on_hover` transition of control `key`. `true` if it changed.
-    pub fn set(&mut self, key: &'static str, inside: bool) -> bool {
-        let next = if inside {
-            Some(key)
-        } else if self.0 == Some(key) {
-            None
-        } else {
-            self.0
-        };
-        let changed = next != self.0;
-        self.0 = next;
-        changed
-    }
-}
-
-/// Attach hover tracking of control `key` (stored where `get` points) to `el`.
-pub fn track_hover<T: 'static>(
-    el: Stateful<Div>,
-    key: &'static str,
-    get: fn(&mut T) -> &mut Hover,
-    cx: &mut Context<T>,
-) -> Stateful<Div> {
-    el.on_hover(cx.listener(move |this, inside: &bool, _, cx| {
-        if get(this).set(key, *inside) {
-            cx.notify();
-        }
-    }))
-}
-
-/// An invisible element that clears the hover state when the pointer leaves the surface.
-pub fn hover_reset<T: 'static>(get: fn(&mut T) -> &mut Hover, cx: &mut Context<T>) -> impl IntoElement {
-    let this = cx.entity().downgrade();
-    canvas(
-        |_, _, _| {},
-        move |_, _, window: &mut Window, _| {
-            let this = this.clone();
-            window.on_mouse_event(move |_: &MouseExitEvent, _, _, cx| {
-                let _ = this.update(cx, |t, cx| {
-                    if get(t).0.take().is_some() {
-                        cx.notify();
-                    }
-                });
-            });
-        },
-    )
-    .absolute()
-    .size_0()
 }
 
 // ── idle hide ─────────────────────────────────────────────────────────────────
@@ -537,9 +385,8 @@ mod tests {
         assert_eq!(b.keys_for("center-column", false), Some("Super+0"));
         assert_eq!(b.keys_for("canvas-set-zoom", true), Some("Super+Ctrl+0"));
         assert_eq!(b.keys_for("canvas-pan-right", true), Some("Super+Shift+WheelScrollDown"));
-        assert_eq!(b.pair("focus-column-left", "focus-column-right", false).as_deref(), Some("Super+Left / Super+Right"));
-        assert_eq!(b.pair("canvas-zoom-out", "canvas-zoom-in", true).as_deref(), Some("Super+Equal"));
-        assert_eq!(b.pair("nope", "nada", true), None);
+        assert_eq!(b.keys_titled("Fit"), Some("Super+0"));
+        assert_eq!(b.keys_titled("fit"), None);
         assert_eq!(KeyBinds::parse("not json"), KeyBinds::default());
     }
 
@@ -549,14 +396,5 @@ mod tests {
         assert_eq!(action_for_mode("if-canvas { a b; c; }", false), Some("c"));
         assert_eq!(action_for_mode("if-canvas { a; }", false), None);
         assert_eq!(action_for_mode("focus-column-left", true), Some("focus-column-left"));
-    }
-
-    #[test]
-    fn hover_transitions() {
-        let mut h = Hover::default();
-        assert!(h.set("a", true) && h.is("a"));
-        assert!(h.set("b", true) && h.is("b"));
-        assert!(!h.set("a", false), "a late leave of another control changes nothing");
-        assert!(h.set("b", false) && h.0.is_none());
     }
 }

@@ -49,6 +49,8 @@ pub struct Group {
 pub struct CanvasRow {
     /// `(id, plane rect)` by id.
     pub windows: Vec<(u64, PlaneRect)>,
+    /// Those that stay on the screen when the view moves.
+    pub pinned: Vec<u64>,
     pub view: Option<CanvasViewState>,
     pub groups: Vec<Group>,
 }
@@ -94,9 +96,9 @@ pub struct Row {
 }
 
 impl Row {
-    /// `02 code`, `05` (no name).
+    /// `2 code`, `5` (no name): the plain numbers of the rail.
     pub fn label(&self) -> String {
-        let num = self.number.map(|n| format!("{n:02}")).unwrap_or_else(|| "··".into());
+        let num = self.number.map(|n| n.to_string()).unwrap_or_else(|| "·".into());
         match self.name.as_deref().filter(|n| !n.is_empty()) {
             Some(n) => format!("{num} {n}"),
             None => num,
@@ -184,7 +186,9 @@ fn build_row(
 /// The plane of canvas `ws`, and the walk order of its windows.
 fn canvas_row(niri: &NiriState, views: &LiveViews, ws: u64, all: &[&Window], wins: &HashMap<u64, Win>) -> (CanvasRow, Vec<u64>) {
     let view = views.canvas(ws).or_else(|| niri.canvas_view(ws)).cloned();
-    let windows: Vec<(u64, PlaneRect)> = niri.canvas_windows(ws).iter().map(|w| (w.id, w.rect)).collect();
+    let placed = niri.canvas_windows(ws);
+    let pinned = placed.iter().filter(|w| w.pinned).map(|w| w.id).collect();
+    let windows: Vec<(u64, PlaneRect)> = placed.iter().map(|w| (w.id, w.rect)).collect();
     let regions = view.as_ref().map(|v| v.regions.clone()).unwrap_or_default();
     let groups = groups(&windows, &regions, &|id| wins.get(&id).map(|w| w.app.clone()).unwrap_or_default());
     let mut placed = windows.clone();
@@ -194,7 +198,7 @@ fn canvas_row(niri: &NiriState, views: &LiveViews, ws: u64, all: &[&Window], win
     let mut rest: Vec<u64> = all.iter().map(|w| w.id).filter(|id| !order.contains(id)).collect();
     rest.sort_unstable();
     order.extend(rest);
-    (CanvasRow { windows, view, groups }, order)
+    (CanvasRow { windows, pinned, view, groups }, order)
 }
 
 /// The fly targets of a canvas: every named region (with the windows whose centre lies in it),
@@ -314,6 +318,14 @@ impl Model {
     /// The selection to start with: the focused window, else the first one.
     pub fn initial(&self) -> Option<u64> {
         self.focus.filter(|f| self.wins.contains_key(f)).or_else(|| self.rows.iter().find_map(|r| r.order.first().copied()))
+    }
+
+    /// The window the map starts on: `initial` when it is on the map's canvas, else the one
+    /// nearest to what that canvas shows.
+    pub fn initial_on_map(&self) -> Option<u64> {
+        let first = self.initial();
+        let canvas = self.map_canvas(first)?.canvas.as_ref()?;
+        first.filter(|id| canvas.windows.iter().any(|w| w.0 == *id)).or_else(|| nearest(canvas).first().map(|n| n.0))
     }
 
     /// The canvas the map shows: the selection's when it is on a canvas, else the focused
@@ -474,8 +486,8 @@ pub(crate) mod tests {
         assert_eq!(m.rows.iter().map(|r| r.ws).collect::<Vec<_>>(), [4, 5, 1, 2, 3]);
         assert!(m.rows.iter().all(|r| r.canvas.is_some() == (r.ws == 2)));
         assert_eq!(m.rows[2].order, [10, 11, 12, 13], "column by column");
-        assert_eq!(m.rows[2].label(), "01 code");
-        assert_eq!(m.rows[4].label(), "03");
+        assert_eq!(m.rows[2].label(), "1 code");
+        assert_eq!(m.rows[4].label(), "3");
         assert_eq!(m.focus, Some(12), "the active window of the focused workspace stands in");
         assert_eq!(m.initial(), Some(12));
         assert_eq!(m.wins[&10].app, "Zen");
@@ -490,6 +502,7 @@ pub(crate) mod tests {
         assert_eq!(names, [("refs", vec![20, 21], true), ("imv", vec![23], false), ("kitty", vec![22], false)]);
         assert_eq!(m.rows[3].order, [20, 23, 21, 22], "by x, then y");
         assert_eq!(m.map_canvas(Some(10)).map(|r| r.ws), Some(2));
+        assert_eq!(m.initial_on_map(), Some(21), "the focus is on a strip: the window nearest to the view");
     }
 
     #[test]

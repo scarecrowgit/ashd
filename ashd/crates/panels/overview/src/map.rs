@@ -1,26 +1,32 @@
-//! The page of the canvas map ("how do I get there"): the whole plane of one canvas workspace with
-//! its groups, windows, the viewport and the jump trail; on the left the groups (fly targets),
-//! the five saved views and the windows nearest first.
+//! The page of the canvas map (board CanvasMap): the whole plane of one canvas workspace on dots,
+//! with the frames of its groups, its windows as tiles, what the output shows now and the jump
+//! trail; the search line over it, the saved views on the right, the key hints under it. All in
+//! output-local px: the page covers the main area, the rail and the bar stay in sight.
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
-    ParentElement as _, PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
-    canvas, div, fill, img, point, px, size,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
+    PathBuilder, Pixels, Render, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, point,
+    prelude::FluentBuilder as _, px, size,
 };
-use ashd_niri::PlaneRect;
-use ashd_ui::{Icon, Theme, alpha, hover_wash, icon, theme};
+use ashd_niri::{PlaneRect, canvas::target_center};
+use ashd_panel_canvas_hud::common;
+use ashd_shell_core::hit_area;
+use ashd_ui::{
+    Icon, hover_wash, hovered, icon,
+    kit::{self, KeyTone},
+    lit,
+    metrics::radius,
+    mix, row_tick, theme,
+};
 
 use crate::{
     CanvasMapPanel, geom, glyph,
-    model::{self, CanvasRow},
-    view::{caps, ghost, kc, mono, sans},
+    model::{CanvasRow, Row},
+    out_size, search,
+    view::{ask, hints},
 };
 
-/// Share of the larger side added around the canvas bounds.
-const PAD_SHARE: f64 = 0.04;
-
-/// Plane → map transform: `map = (plane - origin) * scale + shift`.
+/// Plane → output transform: `map = (plane - origin) * scale + shift`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MapXform {
     pub origin: (f64, f64),
@@ -29,13 +35,11 @@ pub struct MapXform {
 }
 
 impl MapXform {
-    /// Fit `bounds` (padded) into `w × h`, keeping the aspect, centred.
-    pub fn fit(bounds: PlaneRect, w: f64, h: f64) -> Self {
-        let pad = (bounds.w.max(bounds.h) * PAD_SHARE).max(1.0);
-        let b = bounds.padded(pad);
-        let scale = (w / b.w.max(1.0)).min(h / b.h.max(1.0));
-        let shift = ((w - b.w * scale) / 2.0, (h - b.h * scale) / 2.0);
-        Self { origin: (b.x, b.y), scale, shift }
+    /// Fit `bounds` into the rect `into`, keeping the aspect, centred, no larger than `max`.
+    pub fn fit(bounds: PlaneRect, into: PlaneRect, max: f64) -> Self {
+        let scale = (into.w / bounds.w.max(1.0)).min(into.h / bounds.h.max(1.0)).min(max);
+        let shift = (into.x + (into.w - bounds.w * scale) / 2.0, into.y + (into.h - bounds.h * scale) / 2.0);
+        Self { origin: (bounds.x, bounds.y), scale, shift }
     }
 
     pub fn to_map(&self, p: (f64, f64)) -> (f64, f64) {
@@ -46,9 +50,11 @@ impl MapXform {
         ((m.0 - self.shift.0) / self.scale + self.origin.0, (m.1 - self.shift.1) / self.scale + self.origin.1)
     }
 
+    /// `r` on the output, on whole pixels: a hairline between two of them is two dim ones.
     pub fn rect(&self, r: &PlaneRect) -> PlaneRect {
         let (x, y) = self.to_map((r.x, r.y));
-        PlaneRect::new(x, y, r.w * self.scale, r.h * self.scale)
+        let (right, bottom) = self.to_map((r.right(), r.bottom()));
+        PlaneRect::new(x.round(), y.round(), (right.round() - x.round()).max(2.0), (bottom.round() - y.round()).max(2.0))
     }
 }
 
@@ -61,20 +67,44 @@ pub fn map_bounds(c: &CanvasRow, trail: &[(f64, f64)]) -> PlaneRect {
     b
 }
 
-/// The plane's dot grid (`line` dots every `step` px), painted.
-fn dots(step: f32, color: Hsla) -> impl IntoElement {
+/// The room for the plane on an output of `w × h` with a bar `bar_h` high.
+fn plane(w: f32, h: f32, bar_h: f32) -> PlaneRect {
+    let right = geom::views_left(w) - geom::PLANE_GAP;
+    let bottom = h - bar_h - geom::PLANE_BOTTOM;
+    PlaneRect::new(
+        geom::ASK_LEFT as f64,
+        geom::PLANE_TOP as f64,
+        (right - geom::ASK_LEFT).max(200.0) as f64,
+        (bottom - geom::PLANE_TOP).max(150.0) as f64,
+    )
+}
+
+/// Where canvas `c` stands in `plane`: the frames and names of the groups fit in as well.
+fn transform(c: &CanvasRow, trail: &[(f64, f64)], plane: PlaneRect) -> MapXform {
+    let pad = geom::GROUP_PAD as f64;
+    let top = pad + geom::GROUP_NAME_UP as f64;
+    let into = PlaneRect::new(plane.x + pad, plane.y + top, plane.w - 2.0 * pad, plane.h - top - pad);
+    let max = c.visible().map_or(1.0, |v| plane.w * geom::VIEW_SHARE as f64 / v.w.max(1.0));
+    MapXform::fit(map_bounds(c, trail), into, max)
+}
+
+/// The dots of the plane over the whole main area; the grid starts at the output's corner.
+fn dots(color: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |b: Bounds<Pixels>, _, window: &mut Window, _| {
-            let (w, h): (f32, f32) = (b.size.width.into(), b.size.height.into());
-            let mut y = step / 2.0;
-            while y < h {
-                let mut x = step / 2.0;
-                while x < w {
-                    window.paint_quad(fill(Bounds { origin: point(b.origin.x + px(x), b.origin.y + px(y)), size: size(px(1.), px(1.)) }, color));
-                    x += step;
+            let (left, top): (f32, f32) = (b.origin.x.into(), b.origin.y.into());
+            let (right, bottom): (f32, f32) = (b.right().into(), b.bottom().into());
+            let first = |from: f32| ((from / geom::DOT_STEP).ceil() + 0.5) * geom::DOT_STEP - geom::DOT / 2.0;
+            let mut y = first(top);
+            while y < bottom {
+                let mut x = first(left);
+                while x < right {
+                    let dot = Bounds { origin: point(px(x), px(y)), size: size(px(geom::DOT), px(geom::DOT)) };
+                    window.paint_quad(fill(dot, color).corner_radii(px(geom::DOT / 2.0)));
+                    x += geom::DOT_STEP;
                 }
-                y += step;
+                y += geom::DOT_STEP;
             }
         },
     )
@@ -84,602 +114,355 @@ fn dots(step: f32, color: Hsla) -> impl IntoElement {
     .size_full()
 }
 
-/// Look of a window tile.
-struct TileLook {
-    selected: bool,
-    focused: bool,
-    glyph: Icon,
+/// An absolute box at `r`.
+fn at(r: PlaneRect) -> Div {
+    div().absolute().left(px(r.x as f32)).top(px(r.y as f32)).w(px(r.w as f32)).h(px(r.h as f32))
 }
 
-/// A window tile: its picture (the app's glyph until one arrives), app badge, title on hover /
-/// when selected. A click focuses the window (and closes the map); the right button selects it.
-fn tile(
-    panel: &CanvasMapPanel,
-    id: u64,
-    r: PlaneRect,
-    look: TileLook,
-    cx: &mut Context<CanvasMapPanel>,
-) -> AnyElement {
-    let t = theme(cx).clone();
-    let Some(w) = panel.model.wins.get(&id) else { return div().into_any_element() };
-    let bw = if look.selected { 2.0 } else { 1.0 };
-    let (tw, th) = (r.w as f32, r.h as f32);
-    let bd = if look.selected {
-        t.accent
-    } else if look.focused {
-        t.fg
-    } else {
-        t.line
-    };
-    let group: SharedString = format!("ov-tile-{id}").into();
-    let badge = (tw.min(th) * 0.28).clamp(geom::BADGE_MIN, geom::BADGE_MAX);
-    let show_badge = panel.shots.image(id).is_some() && th >= badge + 8.0 && tw >= badge + 8.0;
-    let gc = if look.selected || look.focused { t.accent } else { t.fg_muted };
-    div()
-        .id(("ov-tile", id))
-        .group(group.clone())
-        .absolute()
-        .left(px(r.x as f32))
-        .top(px(r.y as f32))
-        .w(px(tw.max(2.0)))
-        .h(px(th.max(2.0)))
-        .border(px(bw))
-        .border_color(bd)
-        .bg(if look.selected { t.surface_2 } else { t.surface })
-        .overflow_hidden()
-        .cursor_pointer()
-        .child(match panel.shots.image(id) {
-            Some(i) => img(i).size_full().object_fit(ObjectFit::Cover).into_any_element(),
-            None => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon(look.glyph, (tw.min(th) * 0.4).clamp(geom::GLYPH_MIN, geom::GLYPH_MAX)).text_color(t.fg_muted))
-                .into_any_element(),
-        })
-        .when(show_badge, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .left(px(5.))
-                    .bottom(px(5.))
-                    .size(px(badge))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(t.surface_2)
-                    .border_1()
-                    .border_color(t.line)
-                    .rounded(t.radius_control)
-                    .child(icon(look.glyph, (badge - 6.0).clamp(10.0, 15.0)).text_color(gc)),
-            )
-        })
-        .when(th >= 22.0, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .top_0()
-                    .px(px(6.))
-                    .py(px(3.))
-                    .bg(alpha(t.bg, 0.88))
-                    .font_family(t.font_mono.clone())
-                    .text_size(px(10.5))
-                    .line_height(px(14.))
-                    .text_color(t.fg)
-                    .truncate()
-                    .opacity(if look.selected { 1.0 } else { 0.0 })
-                    .group_hover(group, |s| s.opacity(1.0))
-                    .child(SharedString::from(w.label().to_string())),
-            )
-        })
-        // A click (or a tap) goes to the window; the right button only selects it.
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            cx.stop_propagation();
-            this.focus_window(id, cx);
-        }))
-        .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| {
-            cx.stop_propagation();
-            this.select(id, cx);
-        }))
-        .into_any_element()
+fn percent(zoom: f64) -> String {
+    format!("{}%", (zoom * 100.0).round() as i64)
 }
 
-/// The modal's output size.
-fn out_size(panel: &CanvasMapPanel, cx: &App) -> (f32, f32) {
-    panel
-        .ctx
-        .shell
-        .modal_display(cx)
-        .map(|d| {
-            let s = d.size();
-            (f32::from(s.width), f32::from(s.height))
-        })
-        .unwrap_or((1920.0, 1080.0))
-}
+/// "G Group" of the board is not here: there is no such function.
+const KEYS: [(&[&str], &str); 5] =
+    [(&["Enter"], "Go there"), (&["0"], "Fit everything"), (&["P"], "Pin to the screen"), (&["Tab"], "All windows"), (&["Esc"], "Back")];
 
 impl Render for CanvasMapPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
-        div()
+        let (w, h) = out_size(&self.ctx, cx);
+        let area = common::main_area(size(px(w), px(h)), &t, false);
+        let bar_h = f32::from(t.bar_h);
+        let plane = plane(w, h, bar_h);
+        let row = self.row().cloned();
+        let shown = row.as_ref().and_then(|r| r.canvas.as_ref().map(|c| (r, c)));
+        let trail = row.as_ref().map(|r| self.trail(r.ws)).unwrap_or_default();
+        let xf = shown.map(|(_, c)| transform(c, &trail, plane));
+
+        // #1E1E1E on the board: a little under a hairline
+        let ground = div()
+            .id("map-ground")
+            .w(area.size.width)
+            .h(area.size.height)
+            .relative()
+            .bg(t.bg)
+            .occlude()
+            .child(dots(mix(t.bg, t.line, 0.83)))
+            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                let p = ev.position();
+                let p = (f64::from(f32::from(p.x)), f64::from(f32::from(p.y)));
+                if let Some(xf) = xf.filter(|_| plane.contains(p)) {
+                    this.fly_to(xf.to_plane(p), None, cx);
+                }
+            }));
+        let total = shown.map_or(0, |(_, c)| c.windows.len());
+        let count = search::count(total, self.searching().then_some(self.matches.len()));
+        let line = ask(self.query.text(), count, w - geom::ASK_LEFT - geom::ASK_RIGHT, cx).occlude();
+        let keys = if shown.is_some() { &KEYS[..] } else { &KEYS[3..] };
+        let root = div()
             .id("canvas-map")
             .size_full()
             .relative()
-            .occlude()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
-            .bg(alpha(t.bg, 0.97))
             .font_family(t.font_sans.clone())
             .text_color(t.fg)
-            .child(self.map_page(&t, cx))
-            .children(self.toast.clone().map(|text| {
-                div().absolute().left_0().right_0().bottom(px(22.)).flex().justify_center().child(
-                    div()
-                        .px(px(14.))
-                        .py(px(9.))
-                        .bg(t.surface_2)
-                        .relative()
-                        .border_1()
-                        .border_color(t.line)
-                        .rounded(t.radius_control)
-                        .child(div().absolute().left(px(-1.)).top(px(-1.)).bottom(px(-1.)).w(px(2.)).bg(t.accent))
-                        .shadow(t.shadow_overlay())
-                        .font_family(t.font_mono.clone())
-                        .text_size(px(12.))
-                        .text_color(t.fg)
-                        .child(text),
+            // everything else stands inside this one's bounds
+            .child(div().absolute().left(area.origin.x).top(area.origin.y).child(hit_area(ground)));
+        let root = match (shown, xf) {
+            (Some((row, c)), Some(xf)) => {
+                root.children(self.groups(c, &xf, cx)).child(self.trail_line(&trail, &xf, cx)).children(self.tiles(c, &xf, cx)).children(
+                    self.view_frame(c, &xf, cx),
                 )
-            }))
+                .child(self.views(row, c, w, cx))
+            }
+            _ => root.child(
+                div()
+                    .absolute()
+                    .left(area.origin.x)
+                    .top(area.origin.y)
+                    .w(area.size.width)
+                    .h(area.size.height)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(self.nothing(cx)),
+            ),
+        };
+        root.child(div().absolute().left(px(geom::ASK_LEFT)).top(px(geom::ASK_TOP)).child(line)).child(hints(keys, h, cx)).children(
+            self.toast.clone().map(|text| {
+                div().absolute().left(px(geom::ASK_LEFT)).bottom(px(bar_h + geom::PLANE_BOTTOM)).child(
+                    kit::small(text, cx)
+                        .text_color(t.fg)
+                        .px(px(16.))
+                        .py(px(11.))
+                        .bg(t.surface)
+                        .border_1()
+                        .border_color(t.line_2)
+                        .rounded(px(radius::POPUP)),
+                )
+            }),
+        )
     }
 }
 
 impl CanvasMapPanel {
-    fn look(&self, id: u64, cx: &App) -> TileLook {
-        let w = self.model.wins.get(&id);
-        TileLook {
-            selected: self.sel == Some(id),
-            focused: w.is_some_and(|w| w.focused),
-            glyph: glyph(&self.ctx, w.map_or("", |w| w.app_id.as_str()), cx),
+    /// Why there is no map.
+    fn nothing(&self, cx: &App) -> Div {
+        let muted = theme(cx).fg_muted;
+        let text = |s: &'static str| kit::body(s, cx).text_color(muted);
+        let row = div().flex().items_center().gap(px(8.));
+        if self.here_is_empty {
+            return row.child(text("Nothing on this canvas"));
         }
+        let key = self.binds.read(cx).keys_for("toggle-workspace-mode", false).map(str::to_string);
+        row.child(text("No workspace is a canvas."))
+            .when_some(key, |d, key| d.child(kit::keycap(key, KeyTone::Subtle, cx)).child(text("turns one into a canvas")))
     }
 
-    /// The map's size for the modal's output.
-    fn map_size(&self, cx: &App) -> (f32, f32) {
-        let (w, h) = out_size(self, cx);
-        (
-            (w - geom::MAP_ASIDE_W - 2.0 * geom::MAP_PAD_X).max(200.0),
-            (h - geom::HEADER_H - geom::MAP_PAD_TOP - geom::MAP_FOOT_H).max(150.0),
+    /// The last jumps on canvas `ws`.
+    fn trail(&self, ws: u64) -> Vec<(f64, f64)> {
+        let mine: Vec<_> = self.history.iter().filter(|j| j.ws == ws).map(|j| j.center).collect();
+        mine[mine.len().saturating_sub(geom::TRAIL_LEN)..].to_vec()
+    }
+
+    fn trail_line(&self, trail: &[(f64, f64)], xf: &MapXform, cx: &App) -> impl IntoElement + use<> {
+        let pts: Vec<(f64, f64)> = trail.iter().map(|p| xf.to_map(*p)).collect();
+        let color = theme(cx).line_3;
+        canvas(
+            |_, _, _| {},
+            move |_, _, window: &mut Window, _| {
+                if pts.len() < 2 {
+                    return;
+                }
+                let mut pb = PathBuilder::stroke(px(1.)).dash_array(&[px(3.), px(4.)]);
+                for (i, (x, y)) in pts.iter().enumerate() {
+                    let p = point(px(*x as f32), px(*y as f32));
+                    if i == 0 { pb.move_to(p) } else { pb.line_to(p) }
+                }
+                if let Ok(path) = pb.build() {
+                    window.paint_path(path, color);
+                }
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// Frames and names of the regions and of the clusters of two windows and more. A click on the
+    /// name fits the group.
+    fn groups(&self, c: &CanvasRow, xf: &MapXform, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let (line, subtle, fg) = (theme(cx).line, theme(cx).subtle, theme(cx).fg);
+        c.groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.region || g.windows.len() > 1)
+            .map(|(i, g)| {
+                let rect = g.rect;
+                // a region has the air its owner gave it
+                let r = if g.region { xf.rect(&rect) } else { xf.rect(&rect).padded(geom::GROUP_PAD as f64) };
+                let name = kit::clip(kit::label(g.name.clone(), cx)).max_w(px((r.w as f32).max(80.0)));
+                at(r)
+                    .border_1()
+                    .border_color(line)
+                    .rounded(px(radius::CONTROL))
+                    .child(
+                        div()
+                            .id(("map-group", i))
+                            .absolute()
+                            .left(px(-1.))
+                            .top(px(-geom::GROUP_NAME_UP - 1.))
+                            .occlude()
+                            .cursor_pointer()
+                            .child(hovered("name", move |p| name.text_color(mix(subtle, fg, p))))
+                            .on_click(cx.listener(move |this, _, _, cx| this.fly_fit(rect, 1.12, cx))),
+                    )
+                    .into_any_element()
+            })
+            .collect()
+    }
+
+    /// The windows, the chosen one last: its light falls on the others.
+    fn tiles(&self, c: &CanvasRow, xf: &MapXform, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut ids: Vec<&(u64, PlaneRect)> = c.windows.iter().collect();
+        ids.sort_by_key(|(id, _)| self.sel == Some(*id));
+        ids.into_iter().map(|(id, r)| self.tile(*id, xf.rect(r), c.pinned.contains(id), cx)).collect()
+    }
+
+    /// A window: glyph and title at its top. A click chooses it, a double click goes there.
+    fn tile(&self, id: u64, r: PlaneRect, pinned: bool, cx: &mut Context<Self>) -> AnyElement {
+        let Some(w) = self.model.wins.get(&id) else { return div().into_any_element() };
+        let t = theme(cx).clone();
+        let dimmed = self.dimmed(id);
+        let on = self.sel == Some(id) && !dimmed;
+        let ink = if on { t.strong } else { t.fg_muted };
+        let (tw, th) = (r.w as f32, r.h as f32);
+        let fits = |(min_w, min_h): (f32, f32)| tw >= min_w && th >= min_h;
+        let ic = icon(glyph(&self.ctx, &w.app_id, cx), 16.).flex_none().text_color(ink);
+        let inside = if fits(geom::TILE_TITLE) {
+            let title = kit::clip(kit::small(w.label().to_string(), cx).text_color(ink)).flex_1();
+            Some(
+                div()
+                    .px(px(10.))
+                    .py(px(9.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(ic)
+                    .child(title),
+            )
+        } else if fits(geom::TILE_GLYPH) {
+            Some(div().size_full().flex().items_center().justify_center().child(ic))
+        } else {
+            None
+        };
+        let tile = at(r)
+            .id(("map-tile", id))
+            .bg(t.surface)
+            .border_1()
+            .border_color(if on { t.line_3 } else { t.line_2 })
+            .when(dimmed, |d| d.opacity(0.3))
+            .occlude()
+            .cursor_pointer()
+            .child(hover_wash(t.surface_2, None, px(0.)))
+            .children(inside)
+            .when(pinned && fits(geom::TILE_PIN), |d| {
+                d.child(icon(Icon::Pin, 12.).absolute().right(px(9.)).bottom(px(9.)).text_color(t.subtle))
+            })
+            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                if ev.click_count() >= 2 { this.focus_window(id, cx) } else { this.select(id, cx) }
+            }));
+        lit(0., tile).key(("map-tile-light", id)).lit(on).into_any_element()
+    }
+
+    /// "what you see now, 62%".
+    fn view_frame(&self, c: &CanvasRow, xf: &MapXform, cx: &App) -> Option<Div> {
+        let t = theme(cx);
+        let view = c.view.as_ref()?;
+        Some(
+            at(xf.rect(&c.visible()?)).border_1().border_color(t.subtle).child(
+                kit::num(format!("what you see now, {}", percent(view.target_zoom)), cx)
+                    .text_color(t.fg_muted)
+                    .absolute()
+                    .right_0()
+                    .top(px(-22.)),
+            ),
         )
     }
 
-    fn map_page(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let Some(row) = self.model.map_canvas(self.sel).cloned() else {
-            return div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .flex_col()
-                .child(self.map_header(None, t, cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(sans("no canvas workspace · Super+G turns one into a canvas", 13., FontWeight::NORMAL, t.fg_muted, t)),
-                )
-                .into_any_element();
-        };
-        let c = row.canvas.clone().unwrap_or_default();
-        div()
-            .absolute()
-            .inset_0()
-            .flex()
-            .flex_col()
-            .child(self.map_header(Some((&row, &c)), t, cx))
-            .child(div().flex_1().min_h_0().flex().child(self.map_aside(&row, &c, t, cx)).child(self.map_area(&row, &c, t, cx)))
-            .into_any_element()
-    }
-
-    fn map_header(&mut self, row: Option<(&model::Row, &CanvasRow)>, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let crumb = row
-            .map(|(r, c)| {
-                let mut s = format!("{} › {}", r.output, r.label());
-                if let Some(v) = c.visible() {
-                    let center = v.center();
-                    if let Some(g) = c.groups.iter().find(|g| g.rect.contains(center)) {
-                        s.push_str(&format!(" › {}", g.name));
-                    }
-                }
-                s
-            })
-            .unwrap_or_default();
-        let zoom = row
-            .and_then(|(_, c)| c.view.as_ref())
-            .map(|v| format!("{}%", (v.target_zoom * 100.0).round() as i64))
-            .unwrap_or_else(|| "–".into());
-        let can_back = self.hist_ix > 0 && !self.history.is_empty();
-        let can_fwd = self.hist_ix + 1 < self.history.len();
-        let square = |id: &'static str, ic: Icon, on: bool| {
-            div()
-                .id(id)
-                .size(px(32.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .border_1()
-                .border_color(t.line)
-                .rounded(t.radius_control)
-                .cursor_pointer()
-                .child(hover_wash(t.surface_2, None, t.radius_control))
-                .child(icon(ic, 14.).text_color(if on { t.fg } else { t.line }))
-        };
-        let zbtn = |id: &'static str, text: &'static str| {
-            div()
-                .id(id)
-                .w(px(30.))
-                .h(px(30.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .text_color(t.fg)
-                .child(hover_wash(t.surface_2, None, t.radius_control))
-                .child(text)
-        };
-        div()
-            .h(px(geom::HEADER_H))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .px(px(geom::PAD_X))
-            .border_b_1()
-            .border_color(t.line)
-            .child(
-                ghost("map-back", t)
-                    .child(icon(Icon::ChevronLeft, 14.).text_color(t.fg))
-                    .child("overview")
-                    .child(kc("Tab", t))
-                    .on_click(cx.listener(|this, _, _, _| this.open_overview())),
-            )
-            .child(mono(crumb, 14., t.fg, t).font_weight(FontWeight::MEDIUM))
-            .child(div().flex_1())
-            .when(row.is_some(), |d| {
-                d.child(square("map-hist-back", Icon::ChevronLeft, can_back).on_click(cx.listener(|this, _, _, cx| this.history_step(-1, cx))))
-                    .child(square("map-hist-fwd", Icon::ChevronRight, can_fwd).on_click(cx.listener(|this, _, _, cx| this.history_step(1, cx))))
-                    .child(kc("[", t))
-                    .child(kc("]", t))
-                    .child(
-                        div()
-                            .ml(px(8.))
-                            .h(px(32.))
-                            .flex()
-                            .items_center()
-                            .border_1()
-                            .border_color(t.line)
-                            .rounded(t.radius_control)
-                            .font_family(t.font_mono.clone())
-                            .text_size(px(12.))
-                            .child(zbtn("map-zoom-out", "−").on_click(cx.listener(|this, _, _, cx| this.zoom_step(false, cx))))
-                            .child(div().min_w(px(54.)).flex().justify_center().text_color(t.fg).child(zoom))
-                            .child(zbtn("map-zoom-in", "+").on_click(cx.listener(|this, _, _, cx| this.zoom_step(true, cx)))),
-                    )
-                    .child(
-                        ghost("map-fit", t)
-                            .child(icon(Icon::Fit, 14.).text_color(t.fg))
-                            .child("fit all")
-                            .child(kc("f", t))
-                            .on_click(cx.listener(|this, _, _, cx| this.fit_all(cx))),
-                    )
-            })
-    }
-
-    fn map_aside(&mut self, _row: &model::Row, c: &CanvasRow, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let visible = c.visible();
-        // groups
-        let mut groups = div().flex().flex_col().gap(px(6.)).child(caps("groups", t));
-        if c.groups.is_empty() {
-            groups = groups.child(sans("no windows on this canvas", 12., FontWeight::NORMAL, t.fg_muted, t));
-        }
-        for (i, g) in c.groups.iter().enumerate() {
-            let (here, in_view) = match &visible {
-                Some(v) => match model::bearing(g.rect.center(), v) {
-                    (None, _) => ("here".to_string(), true),
-                    (Some(a), _) => (a.to_string(), false),
-                },
-                None => (String::new(), false),
-            };
-            let rect = g.rect;
-            groups = groups.child(
-                div()
-                    .id(("map-group", i))
-                    .h(px(34.))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .border_1()
-                    .border_color(if in_view { t.accent } else { t.line })
-                    .rounded(t.radius_control)
-                    .cursor_pointer()
-                    .child(hover_wash(t.surface_2, None, t.radius_control))
-                    .child(sans(g.name.clone(), 12.5, FontWeight::MEDIUM, t.fg, t).flex_1().truncate())
-                    .child(mono(g.windows.len().to_string(), 11., t.fg_muted, t))
-                    .child(mono(here, 11., t.fg_muted, t).w(px(34.)).flex().justify_end())
-                    .on_click(cx.listener(move |this, _, _, cx| this.fly_fit(rect, 1.12, cx))),
-            );
-        }
-        // saved views
-        let key = self.map_key_name().unwrap_or_default();
-        let slots = self.saved.slots(&key);
-        let mut views = div().flex().flex_col().gap(px(6.)).child(
-            div()
-                .flex()
-                .justify_between()
-                .items_center()
-                .child(caps("views · 1–5", t))
-                .child(
-                    div()
-                        .id("map-save")
-                        .cursor_pointer()
-                        .child(sans("save this view · Ctrl+n", 11., FontWeight::NORMAL, t.accent, t))
-                        .on_click(cx.listener(|this, _, _, cx| this.save_next(cx))),
-                ),
-        );
-        for (i, s) in slots.iter().enumerate() {
-            let slot = i as u8 + 1;
-            let current = match (s, c.view.as_ref()) {
-                (Some(s), Some(v)) => {
-                    let (x, y) = ashd_niri::canvas::target_center(v);
-                    (s.cx - x).abs() < 5.0 && (s.cy - y).abs() < 5.0 && (s.zoom - v.target_zoom).abs() < 0.01
-                }
-                _ => false,
-            };
-            let text = match s {
-                Some(s) => {
-                    let group = c.groups.iter().find(|g| g.rect.contains((s.cx, s.cy))).map(|g| g.name.clone());
-                    match group {
-                        Some(g) => format!("{g} · {}%", (s.zoom * 100.0).round() as i64),
-                        None => format!("saved · {}, {}", s.cx.round() as i64, s.cy.round() as i64),
-                    }
-                }
-                None => format!("empty · Ctrl+{slot} saves"),
-            };
-            views = views.child(
-                div()
-                    .id(("map-view", i))
-                    .h(px(30.))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .border_1()
-                    .border_color(if current { t.accent } else { t.line })
-                    .rounded(t.radius_control)
-                    .cursor_pointer()
-                    .child(hover_wash(t.surface_2, None, t.radius_control))
-                    .child(kc(slot.to_string(), t))
-                    .child(sans(text, 12., FontWeight::NORMAL, if s.is_some() { t.fg } else { t.fg_muted }, t).truncate())
-                    .on_click(cx.listener(move |this, _, _, cx| this.go_view(slot, cx))),
-            );
-        }
-        // windows, nearest first
-        let mut near = div().flex().flex_col().gap(px(2.)).min_h_0().child(caps("windows · nearest first", t).mb(px(4.)));
-        for (id, d, arrow) in model::nearest(c) {
-            let Some(w) = self.model.wins.get(&id) else { continue };
-            let glyph = glyph(&self.ctx, &w.app_id, cx);
-            let on = self.sel == Some(id);
-            let (dist, dc) = match arrow {
-                None if visible.is_some() => ("in view".to_string(), t.ok),
-                None => (String::new(), t.fg_muted),
-                Some(a) => (format!("{a} {}", model::fmt_distance(d)), t.fg_muted),
-            };
-            near = near.child(
-                div()
-                    .id(("map-near", id))
-                    .h(px(26.))
-                    .px(px(6.))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(t.radius_control)
-                    .when(on, |d| d.bg(t.surface_2))
-                    .cursor_pointer()
-                    .child(icon(glyph, 13.).text_color(t.fg_muted))
-                    .child(mono(w.label().to_string(), 11.5, t.fg, t).flex_1().min_w_0().truncate())
-                    .child(mono(dist, 10.5, dc, t).whitespace_nowrap())
-                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-                        if ev.click_count() >= 2 { this.focus_window(id, cx) } else { this.select(id, cx) }
-                    })),
-            );
-        }
-        div()
-            .id("map-aside")
-            .w(px(geom::MAP_ASIDE_W))
-            .flex_none()
-            .border_r_1()
-            .border_color(t.line)
-            .px(px(18.))
-            .py(px(16.))
-            .flex()
-            .flex_col()
-            .gap(px(18.))
-            .overflow_y_scroll()
-            .child(groups)
-            .child(views)
-            .child(near)
-            .into_any_element()
-    }
-
-    fn map_area(&mut self, row: &model::Row, c: &CanvasRow, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let (mw, mh) = self.map_size(cx);
-        let trail: Vec<(f64, f64)> = {
-            let mine: Vec<_> = self.history.iter().filter(|j| j.ws == row.ws).collect();
-            mine.iter().rev().take(geom::TRAIL_LEN).rev().map(|j| j.center).collect()
-        };
-        let xf = MapXform::fit(map_bounds(c, &trail), mw as f64, mh as f64);
-        let rect = |r: PlaneRect| {
-            let m = xf.rect(&r);
-            div().absolute().left(px(m.x as f32)).top(px(m.y as f32)).w(px((m.w as f32).max(2.0))).h(px((m.h as f32).max(2.0)))
-        };
-        let bounds_cell = self.map_bounds.clone();
-        let mut map = div()
-            .id("map")
-            .relative()
-            .w(px(mw))
-            .h(px(mh))
-            .bg(t.bg)
-            .overflow_hidden()
-            .cursor_crosshair()
-            .child(dots(geom::DOT_STEP_MAP, t.line))
-            .child(
-                canvas(move |b: Bounds<Pixels>, _, _| bounds_cell.set(Some(b)), |_, _, _, _| {})
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-            );
-        for (i, g) in c.groups.iter().enumerate() {
-            let r = g.rect;
-            map = map.child(rect(r).border_1().border_dashed().border_color(t.line)).child({
-                let m = xf.rect(&r);
-                div()
-                    .id(("map-group-label", i))
-                    .absolute()
-                    .left(px(m.x as f32 - 1.0))
-                    .top(px(m.y as f32 - 22.0))
-                    .h(px(20.))
-                    .px(px(8.))
-                    .flex()
-                    .items_center()
-                    .border_1()
-                    .border_color(t.line)
-                    .bg(t.surface)
-                    .rounded(t.radius_control)
-                    .cursor_pointer()
-                    .child(mono(g.name.clone(), 10.5, t.fg_muted, t).font_weight(FontWeight::MEDIUM).whitespace_nowrap())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.fly_fit(r, 1.12, cx);
-                    }))
+    /// The saved views, "Everything" and "Save this view".
+    fn views(&self, row: &Row, c: &CanvasRow, w: f32, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let slots = self.map_key_name().map(|key| self.saved.slots(&key)).unwrap_or_default();
+        let saved = slots.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| (i as u8 + 1, s)));
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (slot, s) in saved {
+            let here = c.view.as_ref().is_some_and(|v| {
+                let (x, y) = target_center(v);
+                (s.cx - x).abs() < 5.0 && (s.cy - y).abs() < 5.0 && (s.zoom - v.target_zoom).abs() < 0.01
             });
+            let group = c.groups.iter().find(|g| g.rect.contains((s.cx, s.cy)));
+            let name = group.map_or_else(|| format!("View {slot}"), |g| g.name.clone());
+            let el = view_row(slot.to_string(), name, percent(s.zoom), here, cx);
+            rows.push(el.on_click(cx.listener(move |this, _, _, cx| this.go_view(slot, cx))).into_any_element());
         }
-        if trail.len() > 1 {
-            let pts: Vec<(f32, f32)> = trail.iter().map(|p| xf.to_map(*p)).map(|(x, y)| (x as f32, y as f32)).collect();
-            let color = alpha(t.accent, 0.6);
-            map = map.child(
-                canvas(
-                    |_, _, _| {},
-                    move |b: Bounds<Pixels>, _, window: &mut Window, _| {
-                        let mut pb = PathBuilder::stroke(px(1.)).dash_array(&[px(3.), px(4.)]);
-                        for (i, (x, y)) in pts.iter().enumerate() {
-                            let p = point(b.origin.x + px(*x), b.origin.y + px(*y));
-                            if i == 0 { pb.move_to(p) } else { pb.line_to(p) }
-                        }
-                        if let Ok(path) = pb.build() {
-                            window.paint_path(path, color);
-                        }
-                    },
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            );
-        }
-        for (id, r) in &c.windows {
-            let look = self.look(*id, cx);
-            map = map.child(tile(self, *id, xf.rect(r), look, cx));
-        }
-        let zoom_pct = c.view.as_ref().map(|v| (v.target_zoom * 100.0).round() as i64);
-        if let Some(v) = c.visible() {
-            let m = xf.rect(&v);
-            map = map.child(
-                div()
-                    .absolute()
-                    .left(px(m.x as f32))
-                    .top(px(m.y as f32))
-                    .w(px((m.w as f32).max(4.0)))
-                    .h(px((m.h as f32).max(4.0)))
-                    .border_2()
-                    .border_color(t.fg)
-                    .bg(alpha(t.fg, 0.04))
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(-2.))
-                            .bottom_full()
-                            .px(px(6.))
-                            .py(px(2.))
-                            .bg(t.fg)
-                            .text_color(t.bg)
-                            .font_family(t.font_mono.clone())
-                            .text_size(px(10.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .whitespace_nowrap()
-                            .child(SharedString::from(format!("{} · {}%", row.output, zoom_pct.unwrap_or(100)))),
-                    ),
-            );
-        }
-        map = map.on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-            let Some(b) = this.map_bounds.get() else { return };
-            let pos = ev.position();
-            let m = (f32::from(pos.x - b.origin.x) as f64, f32::from(pos.y - b.origin.y) as f64);
-            this.fly_to(xf.to_plane(m), None, cx);
-        }));
-        let info = match c.visible() {
-            Some(v) => {
-                let (x, y) = v.center();
-                format!("view {}, {} · zoom {}%", x.round() as i64, y.round() as i64, zoom_pct.unwrap_or(100))
-            }
-            None => String::new(),
-        };
+        let all = view_row("0".into(), "Everything".into(), "fit".into(), false, cx);
+        rows.push(all.on_click(cx.listener(|this, _, _, cx| this.fit_all(cx))).into_any_element());
         div()
-            .flex_1()
-            .min_w_0()
-            .relative()
-            .pt(px(geom::MAP_PAD_TOP))
-            .px(px(geom::MAP_PAD_X))
+            .id(("map-views", row.ws))
+            .absolute()
+            .left(px(geom::views_left(w)))
+            .top(px(geom::VIEWS_TOP))
+            .w(px(geom::VIEWS_W))
+            .occlude()
             .flex()
             .flex_col()
-            .child(map)
+            .child(kit::heading("Views", cx).mb(px(10.)))
+            .children(rows)
             .child(
-                div()
-                    .mt(px(12.))
-                    .flex()
-                    .gap(px(18.))
-                    .child(sans(info, 11., FontWeight::NORMAL, t.fg_muted, t))
-                    .child(div().flex_1())
-                    .child(sans(
-                        "click the map to fly there · ←↑→↓ pan · ⇧ pans further · + − zoom · double-click a window focuses it · dotted line is your jump trail",
-                        11.,
-                        FontWeight::NORMAL,
-                        t.fg_muted,
-                        t,
-                    )),
+                div().mt(px(14.)).flex().child(
+                    // the keyboard stays with the search line
+                    kit::link("map-save", "Save this view").focusable(false).on_click(cx.listener(|this, _, _, cx| this.save_next(cx))),
+                ),
             )
-            .into_any_element()
     }
+}
+
+/// A row of the views: the key, the name, what it is.
+fn view_row(key: String, name: String, detail: String, here: bool, cx: &App) -> gpui::Stateful<Div> {
+    let t = theme(cx);
+    let text = kit::clip(kit::body(name, cx)).flex_1();
+    div()
+        .id(gpui::SharedString::from(format!("map-view-{key}")))
+        .relative()
+        .h(px(geom::VIEW_ROW_H))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(12.))
+        .pt(px(1.))
+        .cursor_pointer()
+        // plate and tick stand outside the text, which has no padding of its own
+        .child(
+            hover_wash(t.surface_2, None, px(radius::ROW))
+                .left(px(-geom::PLATE_OUT))
+                .w(px(geom::VIEWS_W + 2.0 * geom::PLATE_OUT))
+                .top(px(1.))
+                .h(px(geom::VIEW_ROW_H - 1.0)),
+        )
+        .child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(t.line))
+        .child(kit::keycap(key, KeyTone::Subtle, cx))
+        .child(if here { text.font_weight(FontWeight::MEDIUM).text_color(t.strong) } else { text })
+        .child(kit::meta(detail, cx).flex_none())
+        .child(div().absolute().top_0().h_full().w_0().right(px(-geom::PLATE_OUT)).child(row_tick(here, 20., cx)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::tests::model;
 
     #[test]
     fn xform_round_trips_and_keeps_aspect() {
-        let xf = MapXform::fit(PlaneRect::new(-1000.0, 0.0, 12000.0, 7000.0), 1540.0, 898.0);
+        let into = PlaneRect::new(96.0, 112.0, 1272.0, 850.0);
+        let xf = MapXform::fit(PlaneRect::new(-1000.0, 0.0, 12000.0, 7000.0), into, 1.0);
         let p = (5000.0, 3000.0);
         let back = xf.to_plane(xf.to_map(p));
         assert!((back.0 - p.0).abs() < 1e-6 && (back.1 - p.1).abs() < 1e-6);
         let r = xf.rect(&PlaneRect::new(0.0, 0.0, 1000.0, 1000.0));
-        assert!((r.w - r.h).abs() < 1e-9, "one scale for both axes");
+        assert!((r.w - r.h).abs() <= 1.0, "one scale for both axes");
         let all = xf.rect(&PlaneRect::new(-1000.0, 0.0, 12000.0, 7000.0));
-        assert!(all.x >= 0.0 && all.y >= 0.0 && all.right() <= 1540.0 + 1e-6 && all.bottom() <= 898.0 + 1e-6);
+        assert!(all.x >= into.x && all.y >= into.y && all.right() <= into.right() && all.bottom() <= into.bottom(), "{all:?}");
+    }
+
+    /// Board CanvasMap: the plane stands between the search line, the hints and the views; on the
+    /// Surface (1664×1109) too.
+    #[test]
+    fn the_plane_keeps_clear_of_what_is_around_it() {
+        assert_eq!(plane(1920.0, 1080.0, 52.0), PlaneRect::new(96.0, 112.0, 1272.0, 850.0));
+        assert_eq!(plane(1664.0, 1109.0, 52.0), PlaneRect::new(96.0, 112.0, 1240.0, 879.0));
+        let m = model();
+        let c = m.rows.iter().find_map(|r| r.canvas.as_ref()).unwrap();
+        let plane = plane(1920.0, 1080.0, 52.0);
+        let xf = transform(c, &[], plane);
+        for g in &c.groups {
+            let r = xf.rect(&g.rect).padded(geom::GROUP_PAD as f64);
+            assert!(r.y - geom::GROUP_NAME_UP as f64 >= plane.y - 1.0 && r.x >= plane.x - 1.0 && r.right() <= plane.right() + 1.0, "{r:?}");
+        }
+    }
+
+    #[test]
+    fn one_window_does_not_fill_the_map() {
+        let m = model();
+        let mut c = m.rows.iter().find_map(|r| r.canvas.clone()).unwrap();
+        c.windows.truncate(1);
+        c.groups.clear();
+        if let Some(v) = &mut c.view {
+            v.regions.clear();
+        }
+        let plane = plane(1920.0, 1080.0, 52.0);
+        let view = transform(&c, &[], plane).rect(&c.visible().unwrap());
+        assert!((view.w - plane.w / 2.0).abs() <= 1.0, "{view:?}");
     }
 }

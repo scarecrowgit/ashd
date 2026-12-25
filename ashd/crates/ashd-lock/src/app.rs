@@ -10,7 +10,7 @@ use ashd_gfx::{
     Gfx, SurfaceTarget, Text,
     wl::{FractionalScaleHandler, ScaleGlobals, SurfaceScale},
 };
-use ashd_lockui::{LockAction, LockPointer, LockUi};
+use ashd_lockui::{LockAction, LockPointer, LockUi, Spot};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState, FrameCallbackData},
     output::{OutputHandler, OutputState},
@@ -37,6 +37,7 @@ use crate::{
     flow::{Cmd, Flow, Input},
     keyboard,
     logind::{self, Logind},
+    media,
     pam::{AuthEvent, AuthOutcome, Worker},
 };
 
@@ -96,6 +97,7 @@ pub struct App {
     /// started for a suspend and the machine slept before `locked`): applied on `locked`.
     wake_pending: bool,
     pub logind: Logind,
+    media: media::Control,
     pub exit: Option<Exit>,
     gfx_failed: bool,
 }
@@ -109,11 +111,12 @@ pub struct AppInit {
     /// The PAM worker (`pam::spawn_worker`).
     pub auth_tx: Worker,
     pub logind: Logind,
+    pub media: media::Control,
 }
 
 impl App {
     pub fn new(init: AppInit) -> anyhow::Result<Self> {
-        let AppInit { conn, globals, qh, loop_handle, ui, auth_tx, mut logind } = init;
+        let AppInit { conn, globals, qh, loop_handle, ui, auth_tx, mut logind, media } = init;
         if let Some(wake) = logind.take_wake()
             && let Err(e) = loop_handle.insert_source(wake, |ev, _, app: &mut App| {
                 if let smithay_client_toolkit::reexports::calloop::channel::Event::Msg(()) = ev {
@@ -165,6 +168,7 @@ impl App {
             retry_timer: None,
             wake_pending: false,
             logind,
+            media,
             exit: None,
             gfx_failed: false,
             conn,
@@ -235,6 +239,10 @@ impl App {
                 self.logind.send(logind::Command::Power(a));
                 self.mark_all_dirty();
             }
+            LockAction::PlayPause => {
+                self.media.play_pause();
+                self.mark_all_dirty();
+            }
         }
     }
 
@@ -261,12 +269,7 @@ impl App {
                 tracing::error!("auth worker is gone");
             }
         }
-        // "Press any key to unlock" while nothing runs.
-        let awaiting = self.flow.awaiting_input();
-        if awaiting != self.ui.awaiting_input {
-            self.ui.awaiting_input = awaiting;
-            self.mark_all_dirty();
-        }
+        tracing::debug!("auth: waiting for input: {}", self.flow.awaiting_input());
         // Backoff restarts: wake the loop when the flow wants to retry.
         let next = self.flow.next_wakeup();
         if next.is_some() && next != self.retry_timer {
@@ -302,16 +305,17 @@ impl App {
 
     /// Resume or lid opened.
     fn wake(&mut self) {
-        // The footer's battery level was read before the sleep (the lock comes up on
+        // The battery level was read before the sleep (the lock comes up on
         // PrepareForSleep), and the periodic refresh in `main` runs on a clock that stands
         // still while suspended: after a night on the charger it still said 25 %.
-        self.ui.status = crate::status::read();
+        self.ui.battery = ashd_lockui::battery::read();
         self.mark_all_dirty();
         if !self.locked {
             self.wake_pending = true;
         } else if self.ui.phase != ashd_lockui::Phase::Unlocked {
             let cmds = self.flow.wake(&self.ui);
             self.exec(cmds);
+            self.ui.ask();
             self.mark_all_dirty();
         }
     }
@@ -324,12 +328,22 @@ impl App {
         }
     }
 
-    /// A left click or a tap at (`x`, `y`) on surface `i`: a footer button, or a wish to
-    /// get in (starts / repeats the face check).
+    /// What a press at (`x`, `y`) means to the flow: nothing on a power button or the player,
+    /// Enter on the arrow, else `wish` (somebody wants in).
+    fn press_kind(&self, size: (f64, f64), x: f64, y: f64, wish: Input) -> Input {
+        match self.ui.spot_at(size, x, y) {
+            Some(Spot::Button(_) | Spot::Media) => Input::Passive,
+            Some(Spot::Submit) => Input::Press,
+            _ => wish,
+        }
+    }
+
+    /// A left click or a tap at (`x`, `y`) on surface `i`: a button, or a wish to get in
+    /// (starts / repeats the face check).
     fn press(&mut self, i: usize, x: f64, y: f64) {
         let Some((w, h)) = self.surfaces[i].size else { return };
         let size = (f64::from(w), f64::from(h));
-        let kind = if self.ui.button_at(size, x, y).is_some() { Input::Passive } else { Input::Rescan };
+        let kind = self.press_kind(size, x, y, Input::Rescan);
         self.user_input(kind);
         let a = self.ui.pointer(LockPointer::Press { x, y }, size);
         self.apply(a);
@@ -434,7 +448,8 @@ impl App {
         if let Some(input) = input {
             let a = self.ui.input(input);
             self.apply(a);
-        } else if matches!(event.keysym, Keysym::Caps_Lock) {
+        } else if self.ui.ask() || matches!(event.keysym, Keysym::Caps_Lock) {
+            // Shift, Caps Lock, a dead key: enough to show the field.
             self.mark_all_dirty();
         }
     }
@@ -684,14 +699,17 @@ impl PointerHandler for App {
                 }
                 PointerEventKind::Leave { .. } => LockPointer::Leave,
                 PointerEventKind::Motion { .. } => LockPointer::Motion { x, y },
-                // BTN_LEFT: a footer button, or a wish to get in.
+                // BTN_LEFT: a button, or a wish to get in.
                 PointerEventKind::Press { button: 0x110, .. } => {
                     self.press(i, x, y);
                     continue;
                 }
                 PointerEventKind::Press { .. } => {
-                    let kind = if self.ui.button_at(size, x, y).is_some() { Input::Passive } else { Input::Press };
+                    let kind = self.press_kind(size, x, y, Input::Press);
                     self.user_input(kind);
+                    if kind != Input::Passive {
+                        self.ui.ask();
+                    }
                     self.mark_all_dirty();
                     continue;
                 }
@@ -704,7 +722,7 @@ impl PointerHandler for App {
 }
 
 impl TouchHandler for App {
-    /// A tap is a click: footer buttons, or start / repeat the face check.
+    /// A tap is a click: a button, or start / repeat the face check.
     fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlTouch, _: u32, _: u32, surface: WlSurface, _: i32, position: (f64, f64)) {
         if let Some(i) = self.surface_index(&surface) {
             self.press(i, position.0, position.1);

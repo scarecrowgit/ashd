@@ -1,23 +1,19 @@
-//! Face sign-in on the greeter: the avatar is the scanner (board "Face unlock in greetd ·
-//! Lumen", `docs/design/pages/lumen-login-face.html`).
+//! Face sign-in on the greeter (boards `LoginFace`, `LoginUnknown`): the state of the scan
+//! and the lamp that says the camera is on.
 //!
-//! Only the state and its animation clock; [`crate::GreeterUi`] decides when to scan and
-//! `greeter_draw.rs` paints it. Without [`crate::GreeterUi::enable_face`] the state stays
-//! [`FaceState::Off`] and the screen is the plain password login.
+//! [`crate::GreeterUi`] decides when to scan and `greeter_draw.rs` finds the words. Without
+//! [`crate::GreeterUi::enable_face`] the state stays [`FaceState::Off`] and the screen is the
+//! plain password login.
 
 use std::time::{Duration, Instant};
 
-use ashd_gfx::anim::{Shake, Tween};
-use ashd_tokens::motion::{DUR_FAST, DUR_INSTANT, EASE_STANDARD, SPRING_SHAKE};
+use ashd_gfx::anim::Tween;
+use ashd_tokens::motion::{DUR_FAST, DUR_INSTANT, EASE_STANDARD};
 
-/// The frame closes in this many ms ("180 ms, standard").
-const FRAME_MS: u64 = 180;
-/// The check stays this long, after the frame closed, before the screen fades.
-const CHECK_HOLD: Duration = Duration::from_millis(500);
-/// Scan line: down and back.
-const SCAN_PERIOD: f64 = 1.6;
-/// "Not recognized" shake of the frame: first excursion.
-const SHAKE_PX: f32 = 7.0;
+/// The line opens in this many ms ...
+const OPEN_MS: u64 = 180;
+/// ... and stays this long before the screen fades.
+const OPEN_HOLD: Duration = Duration::from_millis(500);
 
 /// Why there was no scan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,39 +37,16 @@ impl FaceReason {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum FaceState {
-    /// The plain avatar.
+    /// Nothing to say about a face.
     #[default]
     Off,
-    /// After a log out: a key or a click on the avatar starts the scan.
+    /// After a log out: a key or a click on the words starts the scan.
     Waiting,
     Scanning,
     Recognized,
-    /// A scan ran and did not match; a click on the avatar scans again.
+    /// A scan ran and did not match; Escape or a click on the words scans again.
     Missed,
     Unavailable(FaceReason),
-}
-
-/// What the avatar box shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Glyph {
-    Letter,
-    Face,
-    Check,
-}
-
-impl FaceState {
-    pub(crate) fn glyph(self) -> Glyph {
-        match self {
-            FaceState::Off | FaceState::Waiting | FaceState::Unavailable(_) => Glyph::Letter,
-            FaceState::Scanning | FaceState::Missed => Glyph::Face,
-            FaceState::Recognized => Glyph::Check,
-        }
-    }
-
-    /// Only the corners of the frame are drawn.
-    fn open_frame(self) -> bool {
-        self.glyph() == Glyph::Face
-    }
 }
 
 /// What the face module said, as far as the greeter cares.
@@ -104,14 +77,12 @@ pub(crate) fn notice(text: &str) -> Option<Notice> {
     }
 }
 
-/// State plus the clocks of its transitions.
+/// State plus the clock of the lamp.
 #[derive(Debug)]
 pub(crate) struct FaceUi {
     pub enabled: bool,
     pub reduce_motion: bool,
     state: FaceState,
-    prev: FaceState,
-    changed: Option<Instant>,
     /// The camera is on (howdy said so and the conversation has not moved on).
     camera: bool,
     camera_changed: Option<Instant>,
@@ -121,7 +92,6 @@ pub(crate) struct FaceUi {
     pub scanned: bool,
     /// The name of the last scan: leaving the name field scans again only for another one.
     pub scanned_for: Option<String>,
-    shake: Option<Shake>,
 }
 
 impl FaceUi {
@@ -130,14 +100,11 @@ impl FaceUi {
             enabled: false,
             reduce_motion: false,
             state: FaceState::Off,
-            prev: FaceState::Off,
-            changed: None,
             camera: false,
             camera_changed: None,
             trouble: None,
             scanned: false,
             scanned_for: None,
-            shake: None,
         }
     }
 
@@ -145,14 +112,8 @@ impl FaceUi {
         self.state
     }
 
-    pub fn set(&mut self, state: FaceState, now: Instant) {
-        if state == self.state {
-            return;
-        }
-        self.prev = self.state;
+    pub fn set(&mut self, state: FaceState) {
         self.state = state;
-        self.changed = Some(now);
-        self.shake = (state == FaceState::Missed && !self.reduce_motion).then(|| Shake::new(now, SPRING_SHAKE, SHAKE_PX));
     }
 
     #[cfg(test)]
@@ -175,65 +136,25 @@ impl FaceUi {
         since.map_or(1.0, |at| f64::from(Tween::new(at, self.ms(ms), EASE_STANDARD).value(now)))
     }
 
-    /// Opacity of a glyph (120 ms crossfade).
-    pub fn glyph_alpha(&self, glyph: Glyph, now: Instant) -> f32 {
-        let t = self.progress(self.changed, DUR_FAST, now) as f32;
-        let at = |s: FaceState| if s.glyph() == glyph { 1.0 } else { 0.0 };
-        at(self.prev) * (1.0 - t) + at(self.state) * t
-    }
-
-    /// 0 = only the corners of the frame, 1 = closed.
-    pub fn frame_closed(&self, now: Instant) -> f64 {
-        let t = self.progress(self.changed, FRAME_MS, now);
-        let at = |s: FaceState| if s.open_frame() { 0.0 } else { 1.0 };
-        at(self.prev) * (1.0 - t) + at(self.state) * t
-    }
-
     /// Opacity of the IR lamp.
     pub fn lamp_alpha(&self, now: Instant) -> f32 {
         let t = self.progress(self.camera_changed, DUR_FAST, now) as f32;
         if self.camera { t } else { 1.0 - t }
     }
 
-    /// Scan line offset from the middle, −1 (top) … 1 (bottom); `None` while not scanning.
-    /// It stands still in the middle with reduced motion.
-    pub fn scan_line(&self, now: Instant) -> Option<f64> {
-        if self.state != FaceState::Scanning {
-            return None;
-        }
-        if self.reduce_motion {
-            return Some(0.0);
-        }
-        let t = self.changed.map_or(0.0, |at| now.saturating_duration_since(at).as_secs_f64()) / SCAN_PERIOD;
-        let half = t.fract() * 2.0;
-        let ease = |x: f64| f64::from(ashd_tokens::motion::Bezier(0.45, 0.0, 0.55, 1.0).eval(x as f32));
-        Some(if half < 1.0 { ease(half) * 2.0 - 1.0 } else { 1.0 - ease(half - 1.0) * 2.0 })
-    }
-
-    pub fn shake_offset(&self, now: Instant) -> f64 {
-        self.shake.map_or(0.0, |s| f64::from(s.offset(now)))
-    }
-
-    /// How long the check stays before the screen fades.
+    /// How long the open line stays before the screen fades.
     pub fn hold(&self) -> Duration {
-        Duration::from_millis(self.ms(FRAME_MS)) + CHECK_HOLD
+        Duration::from_millis(self.ms(OPEN_MS)) + OPEN_HOLD
     }
 
+    /// The lamp is fading (the scan itself moves on the gate's line).
     pub fn animating(&self, now: Instant) -> bool {
-        let running = |since: Option<Instant>, ms| since.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(self.ms(ms)));
-        (self.state == FaceState::Scanning && !self.reduce_motion)
-            || running(self.changed, FRAME_MS)
-            || running(self.camera_changed, DUR_FAST)
-            || self.shake.is_some_and(|s| !s.settled(now))
+        self.next_wakeup(now).is_some()
     }
 
-    /// Ends of the transitions, for a last frame at rest after the frame callbacks stop.
+    /// End of the lamp's fade, for a last frame at rest after the frame callbacks stop.
     pub fn next_wakeup(&self, now: Instant) -> Option<Instant> {
-        [self.changed.map(|t| t + Duration::from_millis(FRAME_MS)), self.camera_changed.map(|t| t + Duration::from_millis(DUR_FAST)), self.shake.map(|s| s.end())]
-            .into_iter()
-            .flatten()
-            .filter(|t| *t > now)
-            .min()
+        self.camera_changed.map(|t| t + Duration::from_millis(self.ms(DUR_FAST))).filter(|t| *t > now)
     }
 }
 
@@ -255,46 +176,20 @@ mod tests {
     }
 
     #[test]
-    fn frame_closes_and_glyphs_crossfade() {
+    fn the_lamp_fades_with_the_camera() {
         let t0 = Instant::now();
         let ms = |v| t0 + Duration::from_millis(v);
         let mut f = FaceUi::new();
-        assert_eq!((f.frame_closed(t0), f.glyph_alpha(Glyph::Letter, t0)), (1.0, 1.0));
-        f.set(FaceState::Scanning, t0);
-        assert_eq!(f.glyph_alpha(Glyph::Face, ms(200)), 1.0);
-        assert_eq!(f.frame_closed(ms(200)), 0.0);
-        f.set(FaceState::Recognized, ms(1000));
-        assert!(f.frame_closed(ms(1060)) > 0.0 && f.frame_closed(ms(1060)) < 1.0);
-        assert!(f.animating(ms(1060)));
-        assert_eq!(f.frame_closed(ms(1180)), 1.0);
-        assert_eq!(f.glyph_alpha(Glyph::Check, ms(1180)), 1.0);
-        assert_eq!(f.glyph_alpha(Glyph::Face, ms(1180)), 0.0);
-        assert!(!f.animating(ms(1180)));
+        assert_eq!(f.lamp_alpha(t0), 0.0);
+        assert!(!f.animating(t0));
+        f.set_camera(true, t0);
+        assert!(f.animating(ms(60)) && !f.animating(ms(120)));
+        assert_eq!(f.lamp_alpha(ms(120)), 1.0);
+        f.set_camera(false, ms(1000));
+        assert_eq!(f.lamp_alpha(ms(1120)), 0.0);
         assert_eq!(f.hold(), Duration::from_millis(680));
-    }
-
-    #[test]
-    fn scan_line_goes_down_and_back() {
-        let t0 = Instant::now();
-        let mut f = FaceUi::new();
-        assert_eq!(f.scan_line(t0), None);
-        f.set(FaceState::Scanning, t0);
-        let at = |v| f.scan_line(t0 + Duration::from_millis(v)).unwrap();
-        assert!((at(0) + 1.0).abs() < 0.01);
-        assert!(at(400).abs() < 0.02);
-        assert!((at(800) - 1.0).abs() < 0.01);
-        assert!((at(1600) + 1.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn reduced_motion_stands_still() {
-        let t0 = Instant::now();
-        let mut f = FaceUi::new();
         f.reduce_motion = true;
-        f.set(FaceState::Scanning, t0);
-        assert_eq!(f.scan_line(t0 + Duration::from_millis(300)), Some(0.0));
-        assert!(!f.animating(t0 + Duration::from_millis(100)), "80 ms fades only");
-        f.set(FaceState::Missed, t0 + Duration::from_secs(4));
-        assert_eq!(f.shake_offset(t0 + Duration::from_millis(4020)), 0.0);
+        assert!(!f.animating(ms(1080)), "80 ms fades only");
+        assert_eq!(f.hold(), Duration::from_millis(580));
     }
 }

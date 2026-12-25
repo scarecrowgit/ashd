@@ -1,23 +1,27 @@
-//! Lock / greeter UI (det-07): clock, avatar + password field, wrong-password shake
-//! (`motion::SPRING_SHAKE`), caps-lock / layout badges, session buttons. Drawn with
-//! ashd-gfx (vello) because ext-session-lock surfaces cannot be GPUI windows. Shared by
-//! `ashd-lock` and `ashd-greeter`.
+//! Lock / greeter UI (boards `Lock*`, `Login*`): a clock, and one line to type the password
+//! on. Drawn with ashd-gfx (vello) because ext-session-lock surfaces cannot be GPUI windows.
+//! Shared by `ashd-lock` and `ashd-greeter`.
 //!
 //! Pure state machine + drawing: no Wayland, no PAM, no D-Bus. The binary translates
 //! keys/pointer into [`LockInput`] / [`LockPointer`], executes the returned
 //! [`LockAction`]s, feeds results back ([`LockUi::auth_result`]) and redraws when
 //! [`LockUi::next_wakeup`] passes or while [`Draw::animating`].
 //!
-//! Phases: `Idle` → (Enter) `Checking` (spinner, input ignored) → `Unlocked` (300 ms fade,
-//! then [`LockUi::unlock_ready`]) or `Failed` (shake + err border ≈1 s, error text,
-//! then back to `Idle`). From the 5th failure on, a growing delay blocks submitting.
+//! Phases: `Idle` → (Enter) `Checking` (a band slides along the line, input ignored) →
+//! `Unlocked` (the line opens, [`OPEN_HOLD`], then a 300 ms fade, then
+//! [`LockUi::unlock_ready`]) or `Failed` (shake, error text, then back to `Idle`). From the
+//! 5th failure on, a growing delay shuts the field.
 //!
-//! Face unlock (`ashd-lock`'s `flow.rs` drives it): [`LockUi::face`] adds the face glyph
-//! and a line above the name row ("Looking for you…" while howdy scans); the password
-//! field stays usable underneath. [`Face::Off`] (no face module in the stack) draws
-//! nothing extra. Before any authentication runs ([`LockUi::awaiting_input`], a lock
-//! from the idle timer or `ashd lock` waits for input) the hint line reads
-//! [`AWAIT_INPUT_HINT`].
+//! The *gate* (the field and its line of words) is a display state on top of the phases: an
+//! idle lock shows only the clock and "Press any key to unlock"; [`LockUi::ask`] (any key,
+//! click, tap, resume) opens it, Escape closes it again. Whether it is drawn decides nothing:
+//! a character typed while it is closed lands in the field all the same and opens it.
+//!
+//! Face unlock (`ashd-lock`'s `flow.rs` drives it): [`LockUi::face`] opens the gate and says
+//! "Looking for you…" under the line while howdy scans; the field stays usable.
+//!
+//! Modules: `draw` (palette, the lock screen), `gate`, `foot`, `greeter*` (the login),
+//! `motion` (clocks), `layout` (the boards' numbers), `roles` (temporary colours).
 //!
 //! Owner: lock.
 
@@ -26,23 +30,29 @@ use std::time::{Duration, Instant};
 use ashd_gfx::{
     Draw, Text,
     anim::{Shake, Tween},
-    icon::Icon,
     vello,
 };
 use ashd_tokens::{
     ThemeName,
-    motion::{DUR_SLOW, EASE_OUT_QUAD, SPRING_SHAKE},
+    motion::{DUR_INSTANT, DUR_SLOW, EASE_OUT_QUAD},
 };
 use zeroize::{Zeroize, Zeroizing};
 
+use motion::Motion;
+
+pub mod battery;
 mod draw;
+mod foot;
+mod gate;
 mod greeter;
 mod greeter_draw;
 mod greeter_face;
 pub mod layout;
 mod media;
+mod motion;
+mod roles;
 
-pub use media::{Art, Media};
+pub use media::Media;
 
 pub use greeter_face::{FaceReason, FaceState};
 pub use greeter::{
@@ -60,10 +70,10 @@ pub enum Phase {
     Unlocked,
 }
 
-/// Face unlock line above the name row.
+/// Face unlock, said under the field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Face {
-    /// No face module ran (or it is not relevant any more): nothing drawn.
+    /// No face module ran (or it is not relevant any more): nothing is said.
     #[default]
     Off,
     /// The IR camera is scanning.
@@ -75,18 +85,17 @@ pub enum Face {
 }
 
 impl Face {
-    /// Line under the glyph.
     pub fn text(self) -> Option<&'static str> {
         match self {
             Face::Off => None,
             Face::Scanning => Some("Looking for you…"),
-            Face::NotRecognized => Some("Not recognized · type your password"),
-            Face::Unavailable => Some("Face unlock unavailable · type your password"),
+            Face::NotRecognized => Some("Not recognized. Type your password."),
+            Face::Unavailable => Some("Face unlock unavailable. Type your password."),
         }
     }
 }
 
-/// Hint line while the lock waits for input before it starts authentication.
+/// What the idle lock says in place of the gate.
 pub const AWAIT_INPUT_HINT: &str = "Press any key to unlock";
 
 /// Keyboard input already translated by the xkb state of the binary.
@@ -135,6 +144,25 @@ impl Button {
     }
 }
 
+/// Something on the screen that reacts to the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Spot {
+    /// A power button in the foot row.
+    Button(Button),
+    /// Pause / play in the foot row (lock).
+    Media,
+    /// The arrow at the end of the field.
+    Submit,
+    /// The field, the arrow excepted.
+    Field,
+    /// The line of words under the field.
+    Say,
+    /// The user name (login).
+    Name,
+    /// The session's name (login, with several sessions).
+    Session,
+}
+
 /// logind action requested by a confirmed footer button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PowerAction {
@@ -152,32 +180,20 @@ pub enum LockAction {
     Authenticate(Zeroizing<String>),
     /// Call logind.
     Power(PowerAction),
+    /// Pause or resume what is playing.
+    PlayPause,
 }
 
-/// Footer status item (only cheap, time-independent data: battery if present).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StatusItem {
-    pub icon: StatusIcon,
-    pub text: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StatusIcon {
-    Battery,
-    Wifi,
-    Volume,
-}
-
-/// Failures shown as "attempt N of 5"; from then on each failure adds a delay.
+/// Tries before each further failure adds a delay ("4 tries left").
 pub const MAX_ATTEMPTS: u32 = 5;
 /// Second press of a footer button must come within this.
 pub const CONFIRM_WINDOW: Duration = Duration::from_secs(3);
-/// Field border stays `err` this long after a failure (det-07 `errb`: ~1 s).
-pub const ERROR_BORDER: Duration = Duration::from_millis(1000);
 /// Caret: CSS `blink 1s steps(1)` = 500 ms on, 500 ms off.
 pub const CARET_HALF_PERIOD: Duration = Duration::from_millis(500);
 /// Unlock fade-out (TOKENS.md "slow · lock screen").
 pub const FADE_OUT: Duration = Duration::from_millis(DUR_SLOW);
+/// The line opens (`LockOpen`) and stands this long before the fade starts.
+pub const OPEN_HOLD: Duration = Duration::from_millis(motion::OPEN_MS);
 
 /// Delay before the next attempt is accepted after `failures` wrong passwords.
 pub fn failure_delay(failures: u32) -> Duration {
@@ -188,130 +204,139 @@ pub fn failure_delay(failures: u32) -> Duration {
     Duration::from_secs((5u64 << steps).min(300))
 }
 
-pub(crate) struct Icons {
-    pub field: Icon,
-    pub battery: Icon,
-    pub wifi: Icon,
-    pub volume: Icon,
-    pub suspend: Icon,
-    pub reboot: Icon,
-    pub power_off: Icon,
-    pub music: Icon,
-    pub face: Icon,
+/// What can be clicked (logical px) in the last frame drawn at a given surface size.
+pub(crate) type Hits = Vec<((u32, u32), Vec<(Spot, [f64; 4])>)>;
+
+/// A successful authentication, on its way out.
+#[derive(Clone, Copy, Debug)]
+struct Opened {
+    at: Instant,
+    fade_from: Instant,
 }
-
-/// The design board's face-scan glyph (LT-States, "Lock — face unlock"): corner brackets
-/// and a face, 48 viewBox, stroke 1.6.
-const FACE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"><path d="M4 14V6h8M36 6h8v8M44 34v8h-8M12 42H4v-8"/><path d="M18 19v3M30 19v3M24 21v7h-2M18 33c3.5 3 8.5 3 12 0"/></svg>"##;
-
-impl Icons {
-    fn load() -> Self {
-        macro_rules! icon {
-            ($n:literal) => {
-                Icon::embedded($n, include_str!(concat!("../../../assets/icons/", $n, ".svg")))
-            };
-        }
-        // The icon set's real glyphs (det-07 drew placeholders: pin, pause, activity, minus):
-        // field = lock, footer = wifi/bat/vol, buttons = moon (suspend) / reboot / power.
-        Self {
-            field: icon!("lock"),
-            battery: icon!("bat"),
-            wifi: icon!("wifi"),
-            volume: icon!("vol"),
-            suspend: icon!("moon"),
-            reboot: icon!("reboot"),
-            power_off: icon!("power"),
-            music: icon!("music"),
-            face: Icon::embedded("face", FACE_SVG),
-        }
-    }
-}
-
-/// Button hit rects (logical px) of the last frame drawn at a given surface size.
-pub(crate) type Hits = Vec<((u32, u32), Vec<(Button, [f64; 4])>)>;
 
 pub struct LockUi {
     pub theme: ThemeName,
     /// Login name (PAM user).
     pub user: String,
-    /// Shown name (GECOS full name or the login name).
-    pub display_name: String,
-    /// Host name (caps line under the name).
+    /// Host name (the login's top row).
     pub host: String,
-    /// Compositor name for the caps line (`host · niri`).
-    pub compositor: String,
     pub phase: Phase,
     pub caps_lock: bool,
-    /// Short name of the active keyboard layout ("EN"), badge.
+    /// Short name of the active keyboard layout ("EN").
     pub layout: Option<String>,
     /// Error text (wrong password / PAM error).
     pub message: Option<String>,
-    /// Informational PAM text (e.g. password expiry warning), shown in the hint line.
+    /// Informational PAM text (e.g. password expiry warning), shown under the field.
     pub info: Option<String>,
     pub failures: u32,
-    pub failed_at: Option<Instant>,
     /// Show "Suspend" (logind `CanSuspend` = yes/challenge).
     pub can_suspend: bool,
-    pub status: Vec<StatusItem>,
-    /// What is playing (det-07 media card); `None`: no card.
+    /// Battery level in percent; `None`: no battery.
+    pub battery: Option<u32>,
+    /// What is playing; `None`: nothing is.
     pub media: Option<Media>,
+    /// Pending notifications ("3 notifications"). `None`: not known, nothing is drawn.
+    pub notifications: Option<u32>,
     /// Face unlock state (set by the binary from PAM's messages).
     pub face: Face,
-    /// No authentication runs yet: the lock waits for a key, click or tap before it
-    /// starts one (the hint line says so, [`AWAIT_INPUT_HINT`]).
-    pub awaiting_input: bool,
+    /// The gate was asked for (see the module docs).
+    asking: bool,
     password: Zeroizing<String>,
     pending_len: usize,
     selected_all: bool,
     shake: Option<Shake>,
     delay_until: Option<Instant>,
-    unlocked_at: Option<Instant>,
-    /// Length of the fade-out ([`FADE_OUT`]; the greeter shortens it for reduced motion).
+    opened: Option<Opened>,
+    /// How long the open line stands ([`OPEN_HOLD`]; none with reduced motion).
+    open_hold: Duration,
+    /// Length of the fade-out ([`FADE_OUT`]; shorter with reduced motion).
     fade_out: Duration,
-    checking_since: Option<Instant>,
     last_input: Instant,
     armed: Option<(Button, Instant)>,
-    hover: Option<Button>,
+    hover: Option<Spot>,
     hits: Hits,
     clock: Option<chrono::NaiveDateTime>,
-    icons: Icons,
+    pub(crate) motion: Motion,
 }
 
 impl LockUi {
     pub fn new(theme: ThemeName, user: String) -> Self {
+        // a broken icon shows here, before anything is locked, not in the first frame
+        foot::Icons::get();
         Self {
             theme,
-            display_name: user.clone(),
             user,
             host: String::new(),
-            compositor: "niri".into(),
             phase: Phase::Idle,
             caps_lock: false,
             layout: None,
             message: None,
             info: None,
             failures: 0,
-            failed_at: None,
             can_suspend: false,
-            status: Vec::new(),
+            battery: None,
             media: None,
+            notifications: None,
             face: Face::Off,
-            awaiting_input: false,
+            asking: false,
             password: Zeroizing::default(),
             pending_len: 0,
             selected_all: false,
             shake: None,
             delay_until: None,
-            unlocked_at: None,
+            opened: None,
+            open_hold: OPEN_HOLD,
             fade_out: FADE_OUT,
-            checking_since: None,
             last_input: Instant::now(),
             armed: None,
             hover: None,
             hits: Vec::new(),
             clock: None,
-            icons: Icons::load(),
+            motion: Motion::default(),
         }
+    }
+
+    /// Everything in place at once, no loops, an 80 ms fade at the end (`reduceMotion`).
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        self.motion.reduce = on;
+        self.fade_out = if on { Duration::from_millis(DUR_INSTANT) } else { FADE_OUT };
+        self.open_hold = if on { Duration::ZERO } else { OPEN_HOLD };
+    }
+
+    // ── the gate ─────────────────────────────────────────────────────────────
+
+    /// Someone wants in: show the field. Returns whether that is news.
+    pub fn ask(&mut self) -> bool {
+        self.ask_at(Instant::now())
+    }
+
+    fn ask_at(&mut self, now: Instant) -> bool {
+        if self.asking || self.phase == Phase::Unlocked {
+            return false;
+        }
+        self.asking = true;
+        self.last_input = now;
+        true
+    }
+
+    /// The field is on screen. Also without [`LockUi::ask`] whenever there is something to
+    /// say or see in it, so no error and no typed character is ever hidden.
+    pub fn gate_open(&self) -> bool {
+        self.asking || self.phase != Phase::Idle || self.face != Face::Off || !self.password.is_empty() || self.message.is_some()
+    }
+
+    /// Seconds until the next try is accepted.
+    pub(crate) fn wait_secs(&self, now: Instant) -> Option<u64> {
+        self.delay_until.filter(|t| now < *t).map(|t| (t - now).as_secs_f32().ceil() as u64)
+    }
+
+    pub(crate) fn waiting(&self, now: Instant) -> bool {
+        self.delay_until.is_some_and(|t| now < t)
+    }
+
+    /// Typing does something now.
+    pub(crate) fn takes_text(&self, now: Instant) -> bool {
+        matches!(self.phase, Phase::Idle | Phase::Failed) && !self.waiting(now)
     }
 
     /// Characters typed (the field shows dots, never the text).
@@ -347,6 +372,13 @@ impl LockUi {
         if editing && self.phase == Phase::Failed {
             self.phase = Phase::Idle;
         }
+        if input != LockInput::Escape {
+            self.asking = true;
+            if self.waiting(now) {
+                // Too many tries: the field is shut until the delay is over.
+                return LockAction::Redraw;
+            }
+        }
         match input {
             LockInput::Char(c) => {
                 if c.is_control() {
@@ -368,8 +400,17 @@ impl LockUi {
                 }
                 LockAction::Redraw
             }
-            LockInput::ClearLine | LockInput::Escape => {
+            LockInput::ClearLine => {
                 self.clear_password();
+                LockAction::Redraw
+            }
+            LockInput::Escape => {
+                // Back to the idle screen; with a face module the gate stays and the binary
+                // asks for another scan.
+                self.clear_password();
+                self.message = None;
+                self.info = None;
+                self.asking = false;
                 LockAction::Redraw
             }
             LockInput::SelectAll => {
@@ -380,12 +421,7 @@ impl LockUi {
                 if self.password.is_empty() {
                     return LockAction::Redraw;
                 }
-                if self.delay_until.is_some_and(|t| now < t) {
-                    // Still in the penalty delay: keep the password, refuse to submit.
-                    return LockAction::Redraw;
-                }
                 self.phase = Phase::Checking;
-                self.checking_since = Some(now);
                 self.selected_all = false;
                 self.pending_len = self.password_len();
                 LockAction::Authenticate(std::mem::take(&mut self.password))
@@ -400,18 +436,21 @@ impl LockUi {
     }
 
     pub fn auth_result_at(&mut self, ok: bool, message: Option<String>, now: Instant) {
-        self.checking_since = None;
-        self.pending_len = 0;
         if ok {
+            if self.phase != Phase::Checking {
+                // A face match: what was typed meanwhile is not needed any more.
+                self.pending_len = self.password_len();
+            }
+            self.clear_password();
             self.phase = Phase::Unlocked;
-            self.unlocked_at = Some(now);
-            self.failed_at = None;
+            self.opened = Some(Opened { at: now, fade_from: now + self.open_hold });
             self.message = None;
             return;
         }
+        self.pending_len = 0;
+        self.clear_password();
         self.phase = Phase::Failed;
-        self.failed_at = Some(now);
-        self.shake = Some(Shake::new(now, SPRING_SHAKE, layout::SHAKE_PX as f32));
+        self.shake = (!self.motion.reduce).then(|| Shake::new(now));
         match message {
             Some(m) => self.message = Some(m),
             None => {
@@ -424,66 +463,58 @@ impl LockUi {
     }
 
     fn failure_text(&self) -> String {
-        if self.failures < MAX_ATTEMPTS {
-            format!("Wrong password · attempt {} of {MAX_ATTEMPTS}", self.failures)
-        } else {
-            format!("Wrong password · attempt {}", self.failures)
+        match MAX_ATTEMPTS.saturating_sub(self.failures) {
+            0 => "Wrong password.".into(),
+            1 => "Wrong password, 1 try left.".into(),
+            n => format!("Wrong password, {n} tries left."),
         }
     }
 
     /// The error line as drawn at `now` (includes the delay countdown).
     pub fn error_text(&self, now: Instant) -> Option<String> {
-        if let Some(until) = self.delay_until
-            && now < until
-        {
-            let secs = (until - now).as_secs_f32().ceil() as u64;
-            return Some(format!("Too many attempts · wait {secs} s"));
+        match self.wait_secs(now) {
+            Some(secs) => Some(format!("Too many tries. Wait {secs} s.")),
+            None => self.message.clone(),
         }
-        self.message.clone()
     }
 
-    /// Informational text from PAM (`text_info`), shown in the hint line.
+    /// Informational text from PAM (`text_info`), shown under the field.
     pub fn set_info(&mut self, info: Option<String>) {
         self.info = info;
     }
 
-    /// The hint line under the field: PAM's info text, else how to get in while nothing
-    /// runs yet.
-    pub fn hint(&self) -> Option<&str> {
-        if let Some(info) = &self.info {
-            return Some(info);
-        }
-        (self.awaiting_input && self.phase != Phase::Unlocked).then_some(AWAIT_INPUT_HINT)
-    }
-
-    /// Footer pointer handling; `size` is the logical size of the surface it happened on.
+    /// Pointer handling of the lock screen; `size` is the logical size of the surface it
+    /// happened on.
     pub fn pointer(&mut self, ev: LockPointer, size: (f64, f64)) -> LockAction {
         self.pointer_at(ev, size, Instant::now())
     }
 
     pub fn pointer_at(&mut self, ev: LockPointer, size: (f64, f64), now: Instant) -> LockAction {
+        let foot = self.foot_pointer_at(ev, size, now);
+        let LockPointer::Press { x, y } = ev else { return foot };
+        if self.phase == Phase::Unlocked {
+            return LockAction::None;
+        }
+        match self.spot_at(size, x, y) {
+            Some(Spot::Button(_)) => foot,
+            Some(Spot::Media) => LockAction::PlayPause,
+            Some(Spot::Submit) => self.input_at(LockInput::Submit, now),
+            _ if self.ask_at(now) => LockAction::Redraw,
+            _ => foot,
+        }
+    }
+
+    /// Hover, and the power buttons with their second press: the part both screens share.
+    pub(crate) fn foot_pointer_at(&mut self, ev: LockPointer, size: (f64, f64), now: Instant) -> LockAction {
         if self.phase == Phase::Unlocked {
             return LockAction::None;
         }
         match ev {
-            LockPointer::Leave => {
-                if self.hover.take().is_some() { LockAction::Redraw } else { LockAction::None }
-            }
-            LockPointer::Motion { x, y } => {
-                let hover = self.hit(size, x, y);
-                if hover != self.hover {
-                    self.hover = hover;
-                    LockAction::Redraw
-                } else {
-                    LockAction::None
-                }
-            }
-            LockPointer::Press { x, y } => match self.hit(size, x, y) {
-                Some(b) => {
-                    if let Some((armed, at)) = self.armed
-                        && armed == b
-                        && now.saturating_duration_since(at) <= CONFIRM_WINDOW
-                    {
+            LockPointer::Leave => self.set_hover(None, now),
+            LockPointer::Motion { x, y } => self.set_hover(self.spot_at(size, x, y), now),
+            LockPointer::Press { x, y } => match self.spot_at(size, x, y) {
+                Some(Spot::Button(b)) => {
+                    if self.armed(now) == Some(b) {
                         self.armed = None;
                         LockAction::Power(match b {
                             Button::Suspend => PowerAction::Suspend,
@@ -495,22 +526,38 @@ impl LockUi {
                         LockAction::Redraw
                     }
                 }
-                None => {
+                _ => {
                     if self.armed.take().is_some() { LockAction::Redraw } else { LockAction::None }
                 }
             },
         }
     }
 
-    /// The footer button under a point (logical px of a surface of `size`), as last drawn.
-    pub fn button_at(&self, size: (f64, f64), x: f64, y: f64) -> Option<Button> {
-        self.hit(size, x, y)
+    fn set_hover(&mut self, spot: Option<Spot>, now: Instant) -> LockAction {
+        if spot == self.hover {
+            return LockAction::None;
+        }
+        self.hover = spot;
+        // the words and the field itself do not react
+        self.motion.set_hover(spot.filter(|s| !matches!(s, Spot::Field | Spot::Say)), now);
+        LockAction::Redraw
     }
 
-    fn hit(&self, size: (f64, f64), x: f64, y: f64) -> Option<Button> {
+    /// What is under a point (logical px of a surface of `size`), as last drawn.
+    pub fn spot_at(&self, size: (f64, f64), x: f64, y: f64) -> Option<Spot> {
+        let inside = |[rx, ry, rw, rh]: [f64; 4]| x >= rx && x < rx + rw && y >= ry && y < ry + rh;
+        self.spots(size).iter().find(|(_, r)| inside(*r)).map(|(s, _)| *s)
+    }
+
+    fn spots(&self, size: (f64, f64)) -> &[(Spot, [f64; 4])] {
         let key = size_key(size);
-        let (_, rects) = self.hits.iter().find(|(k, _)| *k == key)?;
-        rects.iter().find(|(_, [rx, ry, rw, rh])| x >= *rx && x < rx + rw && y >= *ry && y < ry + rh).map(|(b, _)| *b)
+        self.hits.iter().find(|(k, _)| *k == key).map_or(&[], |(_, rects)| rects)
+    }
+
+    /// The middle of a spot, as last drawn.
+    #[cfg(test)]
+    pub(crate) fn middle(&self, size: (f64, f64), spot: Spot) -> Option<(f64, f64)> {
+        self.spots(size).iter().find(|(s, _)| *s == spot).map(|(_, [x, y, w, h])| (x + w / 2.0, y + h / 2.0))
     }
 
     /// The buttons shown in the footer, left to right.
@@ -528,10 +575,6 @@ impl LockUi {
         self.armed.filter(|(_, at)| now.saturating_duration_since(*at) <= CONFIRM_WINDOW).map(|(b, _)| b)
     }
 
-    pub fn hovered(&self) -> Option<Button> {
-        self.hover
-    }
-
     /// Advance time-based state (call before drawing / after a wakeup).
     pub fn tick(&mut self, now: Instant) {
         if self.armed.is_some() && self.armed(now).is_none() {
@@ -543,10 +586,8 @@ impl LockUi {
         if self.shake.is_some_and(|s| s.settled(now)) {
             self.shake = None;
         }
-        if self.phase == Phase::Failed
-            && self.shake.is_none()
-            && self.failed_at.is_none_or(|t| now.saturating_duration_since(t) >= ERROR_BORDER)
-        {
+        if self.phase == Phase::Failed && self.shake.is_none() {
+            self.asking = true; // the words stay, and so does the field
             self.phase = Phase::Idle;
         }
     }
@@ -555,44 +596,48 @@ impl LockUi {
         self.shake.map_or(0.0, |s| f64::from(s.offset(now)))
     }
 
-    pub(crate) fn error_border(&self, now: Instant) -> bool {
-        self.failed_at.is_some_and(|t| now.saturating_duration_since(t) < ERROR_BORDER)
-    }
-
     pub(crate) fn caret_visible(&self, now: Instant) -> bool {
         let half = now.saturating_duration_since(self.last_input).as_millis() / CARET_HALF_PERIOD.as_millis();
         half.is_multiple_of(2)
     }
 
-    /// Dots to draw: the typed length, or while checking the length that was submitted.
+    /// Dots to draw: the typed length, or once it was submitted the length it had.
     pub(crate) fn shown_len(&self) -> usize {
-        if self.phase == Phase::Checking { self.pending_len } else { self.password_len() }
+        if matches!(self.phase, Phase::Checking | Phase::Unlocked) { self.pending_len } else { self.password_len() }
     }
 
     pub(crate) fn selected_all(&self) -> bool {
         self.selected_all
     }
 
-    pub(crate) fn checking_since(&self) -> Option<Instant> {
-        self.checking_since
+    /// Keep the open line for `hold` before the fade (never shorter than usual).
+    pub(crate) fn hold_open(&mut self, hold: Duration) {
+        if let Some(o) = &mut self.opened {
+            o.fade_from = o.fade_from.max(o.at + hold);
+        }
+    }
+
+    pub(crate) fn opened_at(&self) -> Option<Instant> {
+        self.opened.map(|o| o.at)
     }
 
     /// Content opacity (1 → 0 during the unlock fade).
     pub fn content_alpha(&self, now: Instant) -> f32 {
-        match self.unlocked_at {
-            Some(at) => 1.0 - Tween::new(at, self.fade_out.as_millis() as u64, EASE_OUT_QUAD).value(now),
+        match self.opened {
+            Some(o) => 1.0 - Tween::new(o.fade_from, self.fade_out.as_millis() as u64, EASE_OUT_QUAD).value(now),
             None => 1.0,
         }
     }
 
     /// The fade-out finished: unlock the session and exit.
     pub fn unlock_ready(&self, now: Instant) -> bool {
-        self.phase == Phase::Unlocked && self.unlocked_at.is_some_and(|t| now >= t + self.fade_out)
+        self.phase == Phase::Unlocked && self.opened.is_some_and(|o| now >= o.fade_from + self.fade_out)
     }
 
     /// Animations at `now` (frame-callback driven redraws).
     pub fn animating_at(&self, now: Instant) -> bool {
-        self.phase == Phase::Checking
+        (self.phase == Phase::Checking && !self.motion.reduce)
+            || self.motion.animating(now)
             || self.shake.is_some_and(|s| !s.settled(now))
             || (self.phase == Phase::Unlocked && !self.unlock_ready(now))
     }
@@ -601,7 +646,7 @@ impl LockUi {
     /// The binary sleeps until then, calls [`LockUi::tick`] and redraws.
     pub fn next_wakeup(&self, now: Instant) -> Option<Instant> {
         let mut next: Vec<Instant> = Vec::new();
-        if matches!(self.phase, Phase::Idle | Phase::Failed) {
+        if self.gate_open() && self.takes_text(now) {
             let since = now.saturating_duration_since(self.last_input);
             let half = CARET_HALF_PERIOD.as_millis();
             let n = since.as_millis() / half + 1;
@@ -623,15 +668,11 @@ impl LockUi {
             next.push(now + if frac.is_zero() { Duration::from_secs(1) } else { frac });
             next.push(until);
         }
-        if let Some(t) = self.unlocked_at {
-            next.push(t + self.fade_out);
+        if let Some(o) = self.opened {
+            next.extend([o.fade_from, o.fade_from + self.fade_out]);
         }
-        if let Some(t) = self.failed_at {
-            let end = t + ERROR_BORDER;
-            if end > now {
-                next.push(end);
-            }
-        }
+        next.extend(self.shake.map(|s| s.end()));
+        next.extend(self.motion.next_wakeup(now));
         next.into_iter().filter(|t| *t > now).min()
     }
 }
@@ -652,12 +693,10 @@ impl Draw for LockUi {
 }
 
 impl LockUi {
-    pub(crate) fn icons(&self) -> &Icons {
-        &self.icons
-    }
-
-    pub(crate) fn set_hits(&mut self, size: (f64, f64), rects: Vec<(Button, [f64; 4])>) {
+    /// Remember what the frame drawn at `size` put where; `k`: board px → logical px.
+    pub(crate) fn set_hits(&mut self, size: (f64, f64), k: f64, rects: Vec<(Spot, [f64; 4])>) {
         let key = size_key(size);
+        let rects = rects.into_iter().map(|(s, r)| (s, r.map(|v| v * k))).collect();
         self.hits.retain(|(k, _)| *k != key);
         self.hits.push((key, rects));
         // keep a handful (outputs); drop the oldest sizes
@@ -722,12 +761,12 @@ mod tests {
         let _ = ui.input_at(LockInput::Submit, t0);
         ui.auth_result_at(false, None, t0);
         assert_eq!(ui.phase, Phase::Failed);
-        assert_eq!(ui.error_text(t0).as_deref(), Some("Wrong password · attempt 1 of 5"));
+        assert_eq!(ui.error_text(t0).as_deref(), Some("Wrong password, 4 tries left."));
         assert!(ui.animating_at(t0 + Duration::from_millis(50)));
-        assert!(ui.error_border(t0 + Duration::from_millis(900)));
-        ui.tick(t0 + Duration::from_millis(1100));
-        assert_eq!(ui.phase, Phase::Idle, "back to idle after shake + border");
-        assert!(!ui.animating_at(t0 + Duration::from_millis(1100)));
+        ui.tick(t0 + Duration::from_millis(260));
+        assert_eq!(ui.phase, Phase::Idle, "back to idle after the shake");
+        assert!(ui.gate_open());
+        assert!(!ui.animating_at(t0 + Duration::from_millis(260)));
         assert!(ui.message.is_some(), "error text stays until typing");
         ui.input(LockInput::Char('a'));
         assert!(ui.message.is_none());
@@ -749,12 +788,19 @@ mod tests {
             ui.tick(now);
         }
         // 5th failure happened 2 s ago → 3 s left
-        typed(&mut ui, "y");
+        assert_eq!(ui.input_at(LockInput::Char('y'), now), LockAction::Redraw);
+        assert_eq!(ui.password_len(), 0, "LockWait: the field is shut");
         assert_eq!(ui.input_at(LockInput::Submit, now), LockAction::Redraw, "blocked during delay");
-        assert_eq!(ui.password_len(), 1, "password kept while blocked");
-        assert_eq!(ui.error_text(now).as_deref(), Some("Too many attempts · wait 3 s"));
+        assert_eq!(ui.error_text(now).as_deref(), Some("Too many tries. Wait 3 s."));
+        assert_eq!(ui.wait_secs(now), Some(3));
+        ui.input_at(LockInput::Escape, now);
+        assert!(!ui.gate_open());
+        ui.input_at(LockInput::Char('y'), now);
+        assert!(ui.gate_open() && ui.waiting(now), "Escape does not shorten the wait");
         now += Duration::from_secs(4);
         ui.tick(now);
+        assert_eq!(ui.wait_secs(now), None);
+        let _ = ui.input_at(LockInput::Char('y'), now);
         assert!(matches!(ui.input_at(LockInput::Submit, now), LockAction::Authenticate(_)));
     }
 
@@ -778,8 +824,12 @@ mod tests {
         assert_eq!(ui.phase, Phase::Unlocked);
         assert!(!ui.unlock_ready(t0 + Duration::from_millis(100)));
         assert!(ui.animating_at(t0 + Duration::from_millis(100)));
-        assert!(ui.content_alpha(t0 + Duration::from_millis(150)) < 1.0);
-        assert!(ui.unlock_ready(t0 + FADE_OUT));
+        assert_eq!(ui.shown_len(), 1, "LockOpen: the dots stay");
+        assert_eq!(ui.content_alpha(t0 + OPEN_HOLD), 1.0, "the open line first");
+        assert!(ui.content_alpha(t0 + OPEN_HOLD + Duration::from_millis(150)) < 1.0);
+        assert!(!ui.unlock_ready(t0 + FADE_OUT));
+        assert_eq!(ui.next_wakeup(t0 + OPEN_HOLD), Some(t0 + OPEN_HOLD + FADE_OUT), "also when nothing can be drawn");
+        assert!(ui.unlock_ready(t0 + OPEN_HOLD + FADE_OUT));
         assert_eq!(ui.input(LockInput::Char('a')), LockAction::None);
     }
 
@@ -794,41 +844,160 @@ mod tests {
         assert!(!ui.caret_visible(t0 + Duration::from_millis(600)));
     }
 
-    #[test]
-    fn hint_line_says_how_to_get_in_while_nothing_runs() {
-        let mut ui = LockUi::new(ThemeName::Ash, "me".into());
-        assert_eq!(ui.hint(), None, "nothing by default (the greeter-style desktop field)");
-        ui.awaiting_input = true;
-        assert_eq!(ui.hint(), Some(AWAIT_INPUT_HINT));
-        assert_eq!(AWAIT_INPUT_HINT, "Press any key to unlock");
-        ui.set_info(Some("Password expires in 3 days".into()));
-        assert_eq!(ui.hint(), Some("Password expires in 3 days"), "PAM's own text wins");
-        ui.set_info(None);
-        ui.phase = Phase::Unlocked;
-        assert_eq!(ui.hint(), None, "not while fading out");
-        let t0 = Instant::now();
-        let mut ui = LockUi::new(ThemeName::Ash, "me".into());
-        ui.awaiting_input = true;
-        let mut scene = vello::Scene::new();
-        ui.draw(&mut scene, &mut Text::new(), (1504.0, 1003.0), 1.5, t0);
-        assert!(!ui.animating_at(t0), "a static hint draws no frames");
+    fn at_1451(ui: &mut LockUi) {
+        ui.set_clock(Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 13).unwrap().and_hms_opt(14, 51, 0).unwrap()));
+    }
+
+    fn drawn(ui: &mut LockUi, now: Instant) {
+        ui.draw(&mut vello::Scene::new(), &mut Text::new(), (1920.0, 1080.0), 1.0, now);
     }
 
     #[test]
-    fn face_row_only_when_a_face_module_ran() {
+    fn an_idle_lock_has_no_field_and_draws_nothing_by_itself() {
+        let t0 = Instant::now();
+        let size = (1920.0, 1080.0);
+        let mut ui = LockUi::new(ThemeName::Lumen, "me".into());
+        at_1451(&mut ui);
+        drawn(&mut ui, t0);
+        assert!(!ui.gate_open());
+        assert_eq!(AWAIT_INPUT_HINT, "Press any key to unlock");
+        assert_eq!(ui.spot_at(size, 960.0, 648.0), None);
+        assert!(!ui.animating_at(t0));
+        assert_eq!(ui.next_wakeup(t0), None, "no caret, only the clock's minutes");
+        // the pointer passing by is no wish to get in
+        assert_eq!(ui.pointer_at(LockPointer::Motion { x: 960.0, y: 648.0 }, size, t0), LockAction::None);
+        assert!(!ui.gate_open());
+    }
+
+    #[test]
+    fn a_click_or_any_key_opens_the_gate_and_escape_closes_it() {
+        let t0 = Instant::now();
+        let size = (1920.0, 1080.0);
+        let press = LockPointer::Press { x: 960.0, y: 300.0 };
+        let mut ui = LockUi::new(ThemeName::Lumen, "me".into());
+        drawn(&mut ui, t0);
+        assert_eq!(ui.pointer_at(press, size, t0), LockAction::Redraw);
+        assert!(ui.gate_open());
+        assert_eq!(ui.password_len(), 0);
+        drawn(&mut ui, t0);
+        assert!(ui.animating_at(t0 + Duration::from_millis(100)) && !ui.animating_at(t0 + Duration::from_millis(180)));
+        assert_eq!(ui.pointer_at(press, size, t0), LockAction::None, "open already");
+        assert_eq!(ui.input_at(LockInput::Escape, t0), LockAction::Redraw);
+        assert!(!ui.gate_open());
+
+        // the first character opens it and is typed
+        typed(&mut ui, "ab");
+        assert!(ui.gate_open());
+        assert_eq!(ui.password_len(), 2);
+        ui.input(LockInput::Escape);
+        assert!(!ui.gate_open());
+        assert_eq!(ui.password_len(), 0, "nothing stays behind the closed gate");
+
+        // a key without a character (Shift): the binary asks
+        assert!(ui.ask());
+        assert!(ui.gate_open() && !ui.ask());
+        // a power button does not
+        ui.input(LockInput::Escape);
+        drawn(&mut ui, t0);
+        let (x, y) = ui.middle(size, Spot::Button(Button::Reboot)).unwrap();
+        ui.pointer_at(LockPointer::Press { x, y }, size, t0);
+        assert!(!ui.gate_open());
+        assert_eq!(ui.armed(t0), Some(Button::Reboot));
+    }
+
+    #[test]
+    fn the_gate_is_never_closed_over_something_to_say() {
+        let mut ui = LockUi::new(ThemeName::Ash, "me".into());
+        ui.message = Some("Authentication unavailable".into());
+        assert!(ui.gate_open());
+        ui.input(LockInput::Escape);
+        assert!(!ui.gate_open());
+        for face in [Face::Scanning, Face::NotRecognized, Face::Unavailable] {
+            ui.face = face;
+            ui.input(LockInput::Escape);
+            assert!(ui.gate_open(), "{face:?}: Escape asks for another scan");
+        }
+    }
+
+    #[test]
+    fn a_face_match_opens_without_showing_or_keeping_what_was_typed() {
+        let t0 = Instant::now();
+        let mut ui = LockUi::new(ThemeName::Ash, "me".into());
+        ui.face = Face::Scanning;
+        typed(&mut ui, "hun");
+        ui.auth_result_at(true, None, t0);
+        assert_eq!((ui.password_len(), ui.shown_len()), (0, 3));
+        assert_eq!(ui.input_at(LockInput::Submit, t0), LockAction::None);
+    }
+
+    #[test]
+    fn only_a_scan_moves() {
         assert_eq!(Face::default(), Face::Off);
         assert_eq!(Face::Off.text(), None, "desktop: nothing extra");
-        assert_eq!(Face::Scanning.text(), Some("Looking for you…"));
         let t0 = Instant::now();
-        let mut text = Text::new();
+        let later = t0 + Duration::from_secs(3);
         for face in [Face::Off, Face::Scanning, Face::NotRecognized, Face::Unavailable] {
             let mut ui = LockUi::new(ThemeName::Ash, "me".into());
             ui.face = face;
-            let mut scene = vello::Scene::new();
-            ui.draw(&mut scene, &mut text, (1504.0, 1003.0), 1.5, t0);
-            assert!(!ui.animating_at(t0), "a static face row draws no frames");
-            assert_eq!(ui.button_at((1504.0, 1003.0), 1.0, 1.0), None);
+            drawn(&mut ui, t0);
+            assert_eq!(ui.animating_at(later), face == Face::Scanning, "{face:?}");
+            ui.set_reduce_motion(true);
+            assert!(!ui.animating_at(later), "{face:?}");
         }
+    }
+
+    #[test]
+    fn reduced_motion_unlocks_after_a_short_fade_and_does_not_shake() {
+        let t0 = Instant::now();
+        let mut ui = LockUi::new(ThemeName::Ash, "me".into());
+        ui.set_reduce_motion(true);
+        typed(&mut ui, "x");
+        let _ = ui.input_at(LockInput::Submit, t0);
+        assert!(!ui.animating_at(t0));
+        ui.auth_result_at(false, None, t0);
+        assert_eq!(ui.shake_offset(t0 + Duration::from_millis(65)), 0.0);
+        assert!(!ui.unlock_ready(t0 + Duration::from_secs(9)));
+        ui.auth_result_at(true, None, t0);
+        assert!(!ui.unlock_ready(t0 + Duration::from_millis(79)));
+        assert!(ui.unlock_ready(t0 + Duration::from_millis(80)));
+    }
+
+    #[test]
+    fn the_arrow_and_the_player() {
+        let t0 = Instant::now();
+        let size = (1920.0, 1080.0);
+        let mut ui = LockUi::new(ThemeName::Lumen, "me".into());
+        ui.media = Some(Media { title: "Night ferry".into(), artist: "Halden".into(), playing: true });
+        ui.ask();
+        drawn(&mut ui, t0);
+        // LockAsk: 40×40 at 1162,628, only with something typed
+        assert_eq!(ui.spot_at(size, 1182.0, 648.0), Some(Spot::Field));
+        ui.input_at(LockInput::Char('x'), t0);
+        drawn(&mut ui, t0);
+        assert_eq!(ui.middle(size, Spot::Submit), Some((1182.0, 647.5)));
+        let p = LockPointer::Press { x: 1182.0, y: 648.0 };
+        assert!(matches!(ui.pointer_at(p, size, t0), LockAction::Authenticate(pw) if pw.as_str() == "x"));
+        assert_eq!(ui.pointer_at(p, size, t0), LockAction::None, "being checked");
+        // the pause button stands at 40, the row 32 from the bottom
+        let p = LockPointer::Press { x: 48.0, y: 1037.0 };
+        assert_eq!(ui.pointer_at(p, size, t0), LockAction::PlayPause);
+        ui.media = None;
+        drawn(&mut ui, t0);
+        assert_eq!(ui.middle(size, Spot::Media), None);
+    }
+
+    #[test]
+    fn five_tries_count_down() {
+        let mut ui = LockUi::new(ThemeName::Ash, "me".into());
+        let texts: Vec<String> = (1..=6)
+            .map(|n| {
+                ui.failures = n;
+                ui.failure_text()
+            })
+            .collect();
+        assert_eq!(texts[0], "Wrong password, 4 tries left.");
+        assert_eq!(texts[3], "Wrong password, 1 try left.");
+        assert_eq!(texts[4..], ["Wrong password.", "Wrong password."]);
     }
 
     #[test]
@@ -839,12 +1008,9 @@ mod tests {
         let mut scene = vello::Scene::new();
         let mut text = Text::new();
         ui.draw(&mut scene, &mut text, size, 1.0, t0);
-        let (_, rects) = ui.hits.iter().find(|(k, _)| *k == (1920, 1080)).unwrap().clone();
-        assert_eq!(rects.len(), 2, "no Suspend unless logind can");
-        let (b, [x, y, w, h]) = rects[0];
-        assert_eq!(b, Button::Reboot);
-        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-        assert!(cy > 1080.0 - 48.0 - 30.0 && cy < 1080.0 - 48.0, "footer row 48 px from the bottom");
+        assert_eq!(ui.middle(size, Spot::Button(Button::Suspend)), None, "not unless logind can");
+        let (cx, cy) = ui.middle(size, Spot::Button(Button::Reboot)).unwrap();
+        assert_eq!(cy, 1037.5, "Lock: a 21 px row 32 px from the bottom");
         assert_eq!(ui.pointer_at(LockPointer::Press { x: cx, y: cy }, size, t0), LockAction::Redraw);
         assert_eq!(ui.armed(t0), Some(Button::Reboot));
         // too late: re-arms instead of firing

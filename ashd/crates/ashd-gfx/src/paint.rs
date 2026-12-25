@@ -4,11 +4,35 @@
 use vello::{
     Scene,
     kurbo::{Affine, BezPath, Cap, Circle, Join, Point, Rect, RoundedRect, Stroke},
-    peniko::{Fill, Gradient, Mix},
+    peniko::{BrushRef, Extend, Fill, Gradient, Mix},
 };
 
 use crate::{color, icon::Icon, text::TextLayout};
 use ashd_tokens::Rgba;
+
+/// A horizontal gradient that runs from `x0` to `x1` (logical px of the painter, whatever box
+/// is filled with it). Interpolated in sRGB, as CSS does.
+#[derive(Clone, Copy, Debug)]
+pub struct Sweep<'a> {
+    pub x0: f64,
+    pub x1: f64,
+    /// `(offset 0..=1, colour)`, ascending.
+    pub stops: &'a [(f32, Rgba)],
+    /// Tile the gradient (CSS `background-repeat`) instead of holding the end colours.
+    pub repeat: bool,
+}
+
+impl Sweep<'_> {
+    /// `origin`: physical x of the space the brush is used in.
+    fn brush(&self, scale: f64, origin: f64) -> Option<Gradient> {
+        if self.stops.is_empty() {
+            return None;
+        }
+        let stops: Vec<(f32, vello::peniko::Color)> = self.stops.iter().map(|(at, c)| (*at, color(*c))).collect();
+        let g = Gradient::new_linear((self.x0 * scale - origin, 0.0), (self.x1 * scale - origin, 0.0)).with_stops(stops.as_slice());
+        Some(if self.repeat { g.with_extend(Extend::Repeat) } else { g })
+    }
+}
 
 /// Wraps a scene with a logical → physical `scale`.
 pub struct Painter<'a> {
@@ -44,21 +68,11 @@ impl<'a> Painter<'a> {
         self.scene.fill(Fill::NonZero, Affine::IDENTITY, color(c), None, &r);
     }
 
-    /// Filled box with a horizontal gradient of evenly spaced `stops` that runs from `gx0`
-    /// to `gx1` (so several boxes can share one gradient, like a frame's four sides).
-    /// Interpolated in sRGB, as CSS does. No stops: nothing is drawn.
-    #[allow(clippy::too_many_arguments)]
-    pub fn fill_rect_gradient(&mut self, x: f64, y: f64, w: f64, h: f64, gx0: f64, gx1: f64, stops: &[Rgba]) {
-        match stops {
-            [] => {}
-            [one] => self.fill_rect(x, y, w, h, *one),
-            _ => {
-                let r = self.snap_rect(x, y, w, h);
-                let last = (stops.len() - 1) as f32;
-                let stops: Vec<(f32, vello::peniko::Color)> = stops.iter().enumerate().map(|(i, c)| (i as f32 / last, color(*c))).collect();
-                let g = Gradient::new_linear((gx0 * self.scale, 0.0), (gx1 * self.scale, 0.0)).with_stops(stops.as_slice());
-                self.scene.fill(Fill::NonZero, Affine::IDENTITY, &g, None, &r);
-            }
+    /// Filled box with a horizontal gradient (see [`Sweep`]). No stops: nothing is drawn.
+    pub fn fill_rect_gradient(&mut self, x: f64, y: f64, w: f64, h: f64, sweep: &Sweep<'_>) {
+        let r = self.snap_rect(x, y, w, h);
+        if let Some(g) = sweep.brush(self.scale, 0.0) {
+            self.scene.fill(Fill::NonZero, Affine::IDENTITY, &g, None, &r);
         }
     }
 
@@ -116,16 +130,6 @@ impl<'a> Painter<'a> {
         self.scene.fill(Fill::NonZero, Affine::IDENTITY, color(c), None, &circle);
     }
 
-    /// Filled polygon of logical points (not snapped).
-    pub fn fill_polygon(&mut self, points: &[(f64, f64)], c: Rgba) {
-        let mut path = BezPath::new();
-        for (i, &pt) in points.iter().enumerate() {
-            if i == 0 { path.move_to(pt) } else { path.line_to(pt) }
-        }
-        path.close_path();
-        self.scene.fill(Fill::NonZero, Affine::scale(self.scale), color(c), None, &path);
-    }
-
     /// Stroke an arbitrary logical-px path.
     pub fn stroke_path(&mut self, path: &BezPath, width: f64, c: Rgba) {
         let stroke = Stroke::new(width).with_caps(Cap::Round).with_join(Join::Round);
@@ -135,6 +139,18 @@ impl<'a> Painter<'a> {
     /// Text with its line box's top-left at (`x`, `y`). The layout must have been made at
     /// this painter's scale (`Text::layout(.., painter.scale)`).
     pub fn text(&mut self, layout: &TextLayout, x: f64, y: f64) {
+        self.glyphs(layout, x, y, None);
+    }
+
+    /// [`Painter::text`] filled with a horizontal gradient instead of the layout's colour
+    /// (CSS `background-clip: text`).
+    pub fn text_gradient(&mut self, layout: &TextLayout, x: f64, y: f64, sweep: &Sweep<'_>) {
+        // glyph runs are painted in their own space, which starts at the layout's origin
+        let brush = sweep.brush(self.scale, self.px(x));
+        self.glyphs(layout, x, y, brush.as_ref());
+    }
+
+    fn glyphs(&mut self, layout: &TextLayout, x: f64, y: f64, gradient: Option<&Gradient>) {
         let origin = Affine::translate((self.px(x), self.px(y)));
         for line in layout.layout.lines() {
             for item in line.items() {
@@ -143,12 +159,14 @@ impl<'a> Painter<'a> {
                 let r = run.run();
                 let font = r.font();
                 let coords: Vec<i16> = r.normalized_coords().iter().map(|c| c.to_bits()).collect();
+                let solid = color(style.brush);
+                let brush: BrushRef<'_> = gradient.map_or_else(|| (&solid).into(), Into::into);
                 self.scene
                     .draw_glyphs(font)
                     .transform(origin)
                     .font_size(r.font_size())
                     .normalized_coords(&coords)
-                    .brush(color(style.brush))
+                    .brush(brush)
                     .hint(false)
                     .draw(
                         Fill::NonZero,
@@ -191,22 +209,6 @@ impl<'a> Painter<'a> {
         let clip = self.snap_rect(x, y, w, h);
         self.scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
         f(self);
-        self.scene.pop_layer();
-    }
-
-    /// Draw `image` into the logical box `x, y, w, h` like CSS `object-fit: cover`: scaled
-    /// to fill the box, centred, the overflow clipped.
-    pub fn image(&mut self, image: &vello::peniko::ImageData, x: f64, y: f64, w: f64, h: f64) {
-        if image.width == 0 || image.height == 0 {
-            return;
-        }
-        let r = self.snap_rect(x, y, w, h);
-        let (iw, ih) = (f64::from(image.width), f64::from(image.height));
-        let k = (r.width() / iw).max(r.height() / ih);
-        let (ox, oy) = (r.x0 + (r.width() - iw * k) / 2.0, r.y0 + (r.height() - ih * k) / 2.0);
-        let brush = vello::peniko::ImageBrush::new(image.clone()).with_quality(vello::peniko::ImageQuality::High);
-        self.scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &r);
-        self.scene.draw_image(&brush, Affine::translate((ox, oy)) * Affine::scale(k));
         self.scene.pop_layer();
     }
 

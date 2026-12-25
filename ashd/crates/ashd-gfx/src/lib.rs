@@ -33,7 +33,7 @@ mod paint;
 pub mod text;
 pub mod wl;
 
-pub use paint::Painter;
+pub use paint::{Painter, Sweep};
 pub use text::{Text, TextLayout, TextStyle};
 pub use {parley, vello, wgpu};
 

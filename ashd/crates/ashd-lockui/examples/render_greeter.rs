@@ -1,31 +1,116 @@
-//! Offscreen renders of the greeter for pixel checks against the boards
-//! `docs/design/pages/lumen-login.html` and `lumen-login-face.html`, no Wayland:
+//! Offscreen renders of the login screen for pixel checks against the boards, no Wayland:
 //!
-//!     cargo run -p ashd-lockui --example render_greeter -- ashd/target-notes
+//!     cargo run -p ashd-lockui --example render_greeter -- <dir>
 //!
-//! Writes `greeter-*.png` (fixed clock 04:26, Wednesday 16 December).
+//! Writes `<Board>.png` for `Login`, `LoginFace`, `LoginUnknown` (14:51, Fri 13 Nov,
+//! 1920×1080, Lumen), `-ash` and `-surface` (1664×1109 at 1.5) variants of each, and
+//! `login-*.png` for the states no board shows.
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use ashd_gfx::{Gfx, Text};
 use ashd_lockui::{FaceReason, GreeterAction, GreeterInput, GreeterUi, GreetdEvent, PromptKind};
 use ashd_tokens::ThemeName;
 
-type Shot = (&'static str, GreeterUi, (f64, f64), f64, std::time::Instant);
+/// What happens to a fresh login at `t0`; the picture is taken `ms` later.
+type Shot = (&'static str, fn(&mut GreeterUi, Instant), u64);
 
-fn greeter(theme: ThemeName, sessions: &[&str], user: Option<&str>) -> GreeterUi {
-    let mut ui = GreeterUi::new(theme, sessions.iter().map(|s| s.to_string()).collect(), user.map(String::from));
-    ui.lock.host = "rice".into();
-    ui.lock.can_suspend = true;
-    ui.lock.layout = Some("EN".into());
-    ui.set_clock(Some(chrono::NaiveDate::from_ymd_opt(2026, 12, 16).unwrap().and_hms_opt(4, 26, 0).unwrap()));
-    ui
-}
+const FULL: (f64, f64) = (1920.0, 1080.0);
+const SURFACE: (f64, f64) = (1664.0, 1109.0);
 
-fn typed(ui: &mut GreeterUi, s: &str, at: std::time::Instant) {
+fn typed(ui: &mut GreeterUi, s: &str, at: Instant) {
     for c in s.chars() {
         ui.input_at(GreeterInput::Char(c), at);
     }
+}
+
+fn ask(ui: &mut GreeterUi, kind: PromptKind, text: &str, at: Instant) {
+    ui.greetd_event_at(GreetdEvent::Prompt { kind, text: text.into() }, at);
+}
+
+fn scanning(ui: &mut GreeterUi, at: Instant) {
+    assert!(matches!(ui.enable_face(false, at), GreeterAction::Scan(_)));
+    ui.greetd_event_at(GreetdEvent::Message { error: false, text: "Attempting facial authentication".into() }, at);
+}
+
+fn no_user(ui: &mut GreeterUi, at: Instant) {
+    ui.input_at(GreeterInput::Tab, at);
+    ui.input_at(GreeterInput::ClearLine, at);
+}
+
+const BOARDS: [Shot; 3] = [
+    ("Login", |_, _| {}, 1000),
+    // the still board shows both loops in the middle of their way
+    ("LoginFace", scanning, 850),
+    ("LoginUnknown", |ui, t| {
+        scanning(ui, t);
+        ask(ui, PromptKind::Secret, "Password:", t);
+    }, 1000),
+];
+
+const STATES: [Shot; 14] = [
+    ("login-typed", |ui, t| typed(ui, "corridor11", t), 400),
+    ("login-checking", |ui, t| {
+        typed(ui, "corridor11", t);
+        ui.input_at(GreeterInput::Submit, t);
+    }, 700),
+    ("login-open", |ui, t| {
+        typed(ui, "corridor11", t);
+        ui.input_at(GreeterInput::Submit, t);
+        ui.greetd_event_at(GreetdEvent::Authenticated, t);
+    }, 260),
+    ("login-wrong", |ui, t| {
+        typed(ui, "nope", t);
+        ui.input_at(GreeterInput::Submit, t);
+        ui.greetd_event_at(GreetdEvent::Failed { auth: true, text: String::new() }, t);
+    }, 1000),
+    ("login-first-boot", no_user, 400),
+    ("login-long-name", |ui, t| {
+        no_user(ui, t);
+        typed(ui, "a-user-name-of-sixty-four-characters-that-does-not-fit-the-title", t);
+    }, 400),
+    ("login-name-selected", |ui, t| {
+        ui.input_at(GreeterInput::Tab, t);
+        ui.input_at(GreeterInput::SelectAll, t);
+    }, 400),
+    ("login-visible-prompt", |ui, t| {
+        ui.input_at(GreeterInput::Submit, t);
+        ui.greetd_event_at(GreetdEvent::Message { error: false, text: "Your password expires in 3 days".into() }, t);
+        ask(ui, PromptKind::Visible, "Verification code:", t);
+        ui.input_at(GreeterInput::Backspace, t);
+    }, 400),
+    ("login-visible-answer", |ui, t| {
+        ui.input_at(GreeterInput::Submit, t);
+        ask(ui, PromptKind::Visible, "Verification code:", t);
+        typed(ui, "482913", t);
+    }, 400),
+    ("login-face-held", |ui, t| {
+        scanning(ui, t);
+        typed(ui, "hunter2", t);
+        ui.input_at(GreeterInput::Submit, t);
+    }, 700),
+    ("login-face-ok", |ui, t| {
+        scanning(ui, t);
+        ui.greetd_event_at(GreetdEvent::Authenticated, t);
+    }, 400),
+    ("login-face-none", |ui, t| {
+        scanning(ui, t);
+        ui.face_unavailable(FaceReason::NoModel);
+    }, 400),
+    ("login-face-waiting", |ui, t| _ = ui.enable_face(true, t), 400),
+    ("login-fatal", |ui, _| ui.set_fatal("cannot connect to greetd at /run/greetd-1234.sock: No such file or directory (os error 2)"), 400),
+];
+
+fn login(theme: ThemeName, sessions: &[&str]) -> GreeterUi {
+    let mut ui = GreeterUi::new(theme, sessions.iter().map(|s| s.to_string()).collect(), Some("vxwwx".into()));
+    ui.lock.host = "forge".into();
+    ui.lock.can_suspend = true;
+    ui.lock.layout = Some("EN".into());
+    ui.set_clock(Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 13).unwrap().and_hms_opt(14, 51, 0).unwrap()));
+    ui
 }
 
 fn main() -> anyhow::Result<()> {
@@ -33,108 +118,41 @@ fn main() -> anyhow::Result<()> {
     std::fs::create_dir_all(&out)?;
     let mut gfx = Gfx::new()?;
     let mut text = Text::new();
-    let t0 = std::time::Instant::now();
-    let ms = |v| t0 + Duration::from_millis(v);
-    let full = (1920.0, 1080.0);
-    let mut shots: Vec<Shot> = Vec::new();
-
-    // First boot: empty, focused name field.
-    shots.push(("greeter-empty", greeter(ThemeName::Lumen, &["niri"], None), full, 1.0, ms(10)));
-
-    // Name typed, password field focused (remembered user), 9 dots, caps lock.
-    let mut idle = greeter(ThemeName::Lumen, &["niri"], Some("user"));
-    typed(&mut idle, "hunter2xy", t0);
-    idle.lock.caps_lock = true;
-    shots.push(("greeter-user", idle, full, 1.0, ms(100)));
-
-    // Name being typed.
-    let mut name = greeter(ThemeName::Lumen, &["niri"], None);
-    typed(&mut name, "ali", t0);
-    shots.push(("greeter-typing-name", name, full, 1.0, ms(100)));
-
-    // Waiting for greetd.
-    let mut checking = greeter(ThemeName::Lumen, &["niri"], Some("user"));
-    typed(&mut checking, "hunter2", t0);
-    assert!(matches!(checking.input_at(GreeterInput::Submit, t0), GreeterAction::CreateSession(_)));
-    shots.push(("greeter-checking", checking, full, 1.0, ms(300)));
-
-    // Wrong password: shake + error line.
-    let mut wrong = greeter(ThemeName::Lumen, &["niri"], Some("user"));
-    typed(&mut wrong, "nope", t0);
-    wrong.input_at(GreeterInput::Submit, t0);
-    wrong.greetd_event_at(GreetdEvent::Prompt { kind: PromptKind::Secret, text: "Password:".into() }, t0);
-    wrong.greetd_event_at(GreetdEvent::Failed { auth: true, text: String::new() }, t0);
-    shots.push(("greeter-wrong", wrong, full, 1.0, ms(42)));
-
-    // Two sessions, selectable.
-    let mut sessions = greeter(ThemeName::Lumen, &["niri", "sway"], Some("user"));
-    sessions.input_at(GreeterInput::Submit, t0);
-    sessions.greetd_event_at(GreetdEvent::Prompt { kind: PromptKind::Secret, text: "Password:".into() }, t0);
-    typed(&mut sessions, "abc", t0);
-    shots.push(("greeter-sessions", sessions, full, 1.0, ms(100)));
-
-    // Visible prompt (second factor) + info message.
-    let mut otp = greeter(ThemeName::Lumen, &["niri"], Some("user"));
-    otp.input_at(GreeterInput::Submit, t0);
-    otp.greetd_event_at(GreetdEvent::Message { error: false, text: "Your password expires in 3 days".into() }, t0);
-    otp.greetd_event_at(GreetdEvent::Prompt { kind: PromptKind::Visible, text: "Verification code:".into() }, t0);
-    typed(&mut otp, "482913", t0);
-    shots.push(("greeter-visible-prompt", otp, full, 1.0, ms(100)));
-
-    // Fatal: no greetd.
-    let mut fatal = greeter(ThemeName::Lumen, &["niri"], None);
-    fatal.set_fatal("greetd is not running (GREETD_SOCK is not set) · restarting in 20 s");
-    shots.push(("greeter-fatal", fatal, full, 1.0, ms(100)));
-
-    // Other sizes and a theme.
-    let mut small = greeter(ThemeName::Lumen, &["niri"], Some("user"));
-    typed(&mut small, "hunter2", t0);
-    shots.push(("greeter-1366x768", small, (1366.0, 768.0), 1.0, ms(100)));
-    shots.push(("greeter-hidpi-1.5", greeter(ThemeName::Lumen, &["niri"], Some("user")), (1280.0, 720.0), 1.5, ms(10)));
-    shots.push(("greeter-surface", greeter(ThemeName::Lumen, &["niri"], Some("user")), (1504.0, 1003.0), 1.5, ms(10)));
-    let mut ash = greeter(ThemeName::Ash, &["niri"], Some("user"));
-    typed(&mut ash, "hunter2", t0);
-    shots.push(("greeter-ash", ash, full, 1.0, ms(100)));
-    shots.push(("greeter-idle", greeter(ThemeName::Lumen, &["niri"], Some("user")), full, 1.0, ms(10)));
-
-    // ── face sign-in ─────────────────────────────────────────────────────────
-    let notice = || GreetdEvent::Message { error: false, text: "Attempting facial authentication".into() };
-    let ask = || GreetdEvent::Prompt { kind: PromptKind::Secret, text: "Password:".into() };
-    let scanning = |after_logout| {
-        let mut ui = greeter(ThemeName::Lumen, &["niri"], Some("user"));
-        if ui.enable_face(after_logout, t0) != GreeterAction::Redraw {
-            ui.greetd_event_at(notice(), t0);
-        }
-        ui
-    };
-    shots.push(("greeter-face-scanning", scanning(false), full, 1.0, ms(400)));
-    let mut held = scanning(false);
-    typed(&mut held, "hunte", t0);
-    held.input_at(GreeterInput::Submit, t0);
-    shots.push(("greeter-face-held", held, full, 1.0, ms(500)));
-    let mut ok = scanning(false);
-    ok.greetd_event_at(GreetdEvent::Authenticated, ms(1000));
-    shots.push(("greeter-face-ok", ok, full, 1.0, ms(1400)));
-    let mut closing = scanning(false);
-    closing.greetd_event_at(GreetdEvent::Authenticated, ms(1000));
-    shots.push(("greeter-face-closing", closing, full, 1.0, ms(1030)));
-    let mut miss = scanning(false);
-    miss.greetd_event_at(ask(), ms(1000));
-    shots.push(("greeter-face-miss", miss, full, 1.0, ms(2100)));
-    let mut none = scanning(false);
-    none.face_unavailable(FaceReason::NoModel, ms(10));
-    shots.push(("greeter-face-none", none, full, 1.0, ms(2100)));
-    shots.push(("greeter-face-waiting", scanning(true), full, 1.0, ms(400)));
-
-    for (name, mut ui, size, scale, at) in shots {
-        // draw once to learn the hit rects like a live run would
-        gfx.render_offscreen(&mut text, &mut ui, size, scale, at)?;
-        let img = gfx.render_offscreen(&mut text, &mut ui, size, scale, at)?;
+    let t0 = Instant::now();
+    let mut shoot = |name: String, ui: &mut GreeterUi, size, scale, ms| -> anyhow::Result<()> {
+        // the clocks of the transitions start with the first frame
+        gfx.render_offscreen(&mut text, ui, size, scale, t0)?;
+        let img = gfx.render_offscreen(&mut text, ui, size, scale, t0 + Duration::from_millis(ms))?;
         let path = out.join(format!("{name}.png"));
-        image::RgbaImage::from_raw(img.width, img.height, img.data)
-            .ok_or_else(|| anyhow::anyhow!("bad image buffer"))?
-            .save(&path)?;
+        image::RgbaImage::from_raw(img.width, img.height, img.data).ok_or_else(|| anyhow::anyhow!("bad image buffer"))?.save(&path)?;
         println!("{}", path.display());
+        Ok(())
+    };
+
+    for (theme, theme_suffix) in [(ThemeName::Lumen, ""), (ThemeName::Ash, "-ash")] {
+        for (size, scale, size_suffix) in [(FULL, 1.0, ""), (SURFACE, 1.5, "-surface")] {
+            for (name, setup, ms) in BOARDS {
+                let mut ui = login(theme, &["niri"]);
+                setup(&mut ui, t0);
+                shoot(format!("{name}{theme_suffix}{size_suffix}"), &mut ui, size, scale, ms)?;
+            }
+        }
+        for (name, setup, ms) in STATES {
+            let mut ui = login(theme, &["niri"]);
+            setup(&mut ui, t0);
+            shoot(format!("{name}{theme_suffix}"), &mut ui, FULL, 1.0, ms)?;
+        }
+    }
+
+    let mut ui = login(ThemeName::Lumen, &["niri", "sway"]);
+    ui.lock.battery = Some(86);
+    ui.lock.caps_lock = true;
+    scanning(&mut ui, t0);
+    shoot("login-sessions-laptop-caps".into(), &mut ui, FULL, 1.0, 400)?;
+    for (name, size) in [("login-1504x1003", (1504.0, 1003.0)), ("login-1366x768", (1366.0, 768.0)), ("login-portrait", (1080.0, 1920.0))] {
+        let mut ui = login(ThemeName::Lumen, &["niri"]);
+        typed(&mut ui, "corridor11", t0);
+        shoot(name.into(), &mut ui, size, if size.0 == 1504.0 { 1.5 } else { 1.0 }, 400)?;
     }
     Ok(())
 }

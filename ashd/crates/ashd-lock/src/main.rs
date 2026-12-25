@@ -7,7 +7,7 @@
 //!
 //! - **Only a successful authentication unlocks.** `unlock_and_destroy` is sent in exactly
 //!   one place, after PAM (or, in debug `test-auth` builds, the test password) accepted
-//!   the password and the 300 ms fade finished.
+//!   the password and the 260 ms of the open line and the 300 ms fade finished.
 //! - **Dying never unlocks.** SIGTERM, SIGINT, SIGKILL, a panic or any error exit leave
 //!   the compositor locked: ext-session-lock-v1 keeps the session locked when the locker
 //!   disconnects without `unlock_and_destroy` (niri then shows its own locked screen).
@@ -28,7 +28,7 @@ mod keyboard;
 mod logind;
 mod media;
 mod pam;
-mod status;
+mod settings;
 
 use std::{
     process::ExitCode,
@@ -125,31 +125,21 @@ fn main() -> ExitCode {
     }
 }
 
-struct User {
-    login: String,
-    display: String,
-}
-
-fn current_user() -> anyhow::Result<User> {
+/// Login name of the session's user, the one whose password unlocks.
+fn current_user() -> anyhow::Result<String> {
     let uid = nix::unistd::getuid();
     let u = nix::unistd::User::from_uid(uid)?.with_context(|| format!("no passwd entry for uid {uid}"))?;
-    let gecos = u.gecos.to_string_lossy();
-    let full = gecos.split(',').next().unwrap_or("").trim().to_string();
-    Ok(User { display: if full.is_empty() { u.name.clone() } else { full }, login: u.name })
+    Ok(u.name)
 }
 
 fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
     let user = current_user()?;
     let theme = theme.unwrap_or_else(ashd_tokens::state::current_theme);
-    let mut ui = LockUi::new(theme, user.login.clone());
-    ui.display_name = user.display;
-    ui.host = rustix::system::uname().nodename().to_string_lossy().into_owned();
-    ui.compositor = if std::env::var_os("NIRI_SOCKET").is_some() {
-        "niri".into()
-    } else {
-        std::env::var("XDG_CURRENT_DESKTOP").map(|d| d.to_lowercase()).unwrap_or_else(|_| "wayland".into())
-    };
-    ui.status = status::read();
+    let mut ui = LockUi::new(theme, user.clone());
+    ui.set_reduce_motion(settings::reduce_motion());
+    ui.battery = ashd_lockui::battery::read();
+    // `ui.notifications` ("3 notifications") stays unknown until `ashd-ipc` can ask the shell
+    // for the count: set it here, and where a change is reported.
 
     let conn = Connection::connect_to_env().context("connect to the Wayland display")?;
     let (globals, event_queue) = registry_queue_init(&conn).context("Wayland registry")?;
@@ -173,11 +163,11 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
         })
         .map_err(|e| anyhow::anyhow!("channel source: {e}"))?;
     let auth_reply = msg_tx.clone();
-    let auth_tx = pam::spawn_worker(user.login, move |ev| {
+    let auth_tx = pam::spawn_worker(user, move |ev| {
         let _ = auth_reply.send(Msg::Auth(ev));
     })?;
     let media_reply = msg_tx.clone();
-    media::spawn(move |m| {
+    let media = media::spawn(move |m| {
         let _ = media_reply.send(Msg::Media(m));
     });
     let suspend_reply = msg_tx;
@@ -193,6 +183,7 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
         ui,
         auth_tx,
         logind,
+        media,
     })?;
     WaylandSource::new(conn.clone(), event_queue)
         .insert(event_loop.handle())
@@ -218,7 +209,7 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
         }
         if now.duration_since(last_status) >= Duration::from_secs(60) {
             last_status = now;
-            app.ui.status = status::read();
+            app.ui.battery = ashd_lockui::battery::read();
             app.mark_all_dirty();
         }
         if let Some(exit) = app.exit_requested() {

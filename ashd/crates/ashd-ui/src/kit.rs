@@ -1503,6 +1503,9 @@ impl Setting {
         self
     }
 
+    /// The sentence under the name.
+    // Named after what it is in the design; nobody subtracts settings.
+    #[allow(clippy::should_implement_trait)]
     pub fn sub(mut self, text: impl Into<SharedString>) -> Self {
         self.sub = Some(text.into());
         self

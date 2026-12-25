@@ -38,7 +38,7 @@ pub(crate) struct Palette {
     /// The filled button under the pointer.
     pub accent_hover: Rgba,
     pub on_accent: Rgba,
-    /// Secondary text on a filled card (#4A4A4A on Lumen's white).
+    /// Secondary text on a filled card (the tokens' `now_muted`).
     pub on_accent_muted: Rgba,
     /// The rainbow; a theme without one has its accent here five times.
     pub spectrum: [Rgba; 5],
@@ -55,12 +55,12 @@ impl Palette {
             muted: c.fg_muted,
             subtle: r.subtle,
             line: c.line,
-            line_2: c.frame,
+            line_2: r.line_2,
             line_3: r.line_3,
             accent: c.accent,
             accent_hover: if t.prism.is_some() { c.fg } else { mix(c.accent, c.bg, 0.08) },
             on_accent: c.on_accent,
-            on_accent_muted: mix(c.on_accent, c.accent, 0.26),
+            on_accent_muted: r.now_muted,
             spectrum: t.prism.unwrap_or([c.accent; 5]),
         }
     }

@@ -77,8 +77,8 @@ pub enum GreeterInput {
     /// Ctrl+A: select the whole field (the next character replaces it).
     SelectAll,
     Submit,
-    /// Scans again after a miss; else cancels the greetd session, or clears the focused
-    /// field.
+    /// Scans again after a miss; else cancels the greetd session, or clears the
+    /// password, or gives back the name as it was before it was edited.
     Escape,
     /// Tab: switch between the name and the prompt field.
     Tab,
@@ -187,6 +187,8 @@ pub struct GreeterUi {
     session: usize,
     focus: Focus,
     name: Field,
+    /// The name as it was before it was edited; Escape gives it back.
+    name_before: Option<String>,
     answer: Field,
     conv: Conv,
     queued: Option<Zeroizing<String>>,
@@ -226,6 +228,7 @@ impl GreeterUi {
             session: 0,
             focus,
             name,
+            name_before: None,
             answer: Field::default(),
             conv: Conv::Closed,
             queued: None,
@@ -472,10 +475,10 @@ impl GreeterUi {
                 GreeterAction::Redraw
             }
             GreeterInput::Tab | GreeterInput::BackTab => {
-                self.focus = match self.focus {
+                self.set_focus(match self.focus {
                     Focus::Name => Focus::Prompt,
                     Focus::Prompt => Focus::Name,
-                };
+                });
                 self.name.selected = false;
                 self.answer.selected = false;
                 if self.focus == Focus::Prompt {
@@ -491,6 +494,14 @@ impl GreeterUi {
         }
     }
 
+    /// Leaving the name keeps what was typed.
+    fn set_focus(&mut self, focus: Focus) {
+        self.focus = focus;
+        if focus == Focus::Prompt {
+            self.name_before = None;
+        }
+    }
+
     fn focused_mut(&mut self) -> &mut Field {
         match self.focus {
             Focus::Name => &mut self.name,
@@ -503,6 +514,9 @@ impl GreeterUi {
     fn edit(&mut self, f: impl FnOnce(&mut Field)) -> GreeterAction {
         match self.focus {
             Focus::Name => {
+                if self.name_before.is_none() {
+                    self.name_before = Some(self.name.text.to_string());
+                }
                 f(&mut self.name);
                 self.face.scanned_for = None;
                 if matches!(self.conv, Conv::Prompting { .. } | Conv::Scanning) {
@@ -554,9 +568,14 @@ impl GreeterUi {
             Focus::Prompt if !self.answer.is_empty() => self.answer.clear(),
             Focus::Prompt => {
                 // Nothing to clear here: step back to the name.
-                self.focus = Focus::Name;
+                self.set_focus(Focus::Name);
             }
-            Focus::Name => self.name.clear(),
+            Focus::Name => {
+                self.name.selected = false;
+                if let Some(before) = self.name_before.take() {
+                    self.name.text = Zeroizing::new(before);
+                }
+            }
         }
         GreeterAction::Redraw
     }
@@ -578,7 +597,7 @@ impl GreeterUi {
         match self.conv.clone() {
             Conv::Prompting { .. } => {
                 if self.answer.is_empty() {
-                    self.focus = Focus::Prompt;
+                    self.set_focus(Focus::Prompt);
                     return GreeterAction::Redraw;
                 }
                 if self.penalty_active(now) {
@@ -592,7 +611,7 @@ impl GreeterUi {
             Conv::Closed => {
                 let user = self.name.text.trim().to_string();
                 if user.is_empty() {
-                    self.focus = Focus::Name;
+                    self.set_focus(Focus::Name);
                     return GreeterAction::Redraw;
                 }
                 if self.face.enabled && self.answer.is_empty() {
@@ -600,7 +619,7 @@ impl GreeterUi {
                     // nothing (there is no question to fetch: the password is the
                     // fallback of the scan).
                     let from_name = self.focus == Focus::Name;
-                    self.focus = Focus::Prompt;
+                    self.set_focus(Focus::Prompt);
                     self.engaged = true;
                     return if from_name { self.left_name(now) } else { GreeterAction::Redraw };
                 }
@@ -616,7 +635,7 @@ impl GreeterUi {
                 GreeterAction::CreateSession(user)
             }
             Conv::Scanning => {
-                self.focus = Focus::Prompt;
+                self.set_focus(Focus::Prompt);
                 self.engaged = true;
                 self.held = !self.answer.is_empty();
                 GreeterAction::Redraw
@@ -719,7 +738,7 @@ impl GreeterUi {
                 }
                 self.conv = Conv::Prompting { kind, text };
                 self.answer.clear();
-                self.focus = Focus::Prompt;
+                self.set_focus(Focus::Prompt);
                 self.engaged = true;
                 self.pending_len = 0;
                 self.lock.phase = Phase::Idle;
@@ -749,7 +768,7 @@ impl GreeterUi {
                 self.engaged = true;
                 self.face.set(FaceState::Off);
                 self.lock.opened = None;
-                self.focus = if self.name.is_empty() { Focus::Name } else { Focus::Prompt };
+                self.set_focus(if self.name.is_empty() { Focus::Name } else { Focus::Prompt });
                 self.lock.last_input = now;
                 let message = if auth {
                     None
@@ -789,7 +808,7 @@ impl GreeterUi {
         {
             match self.lock.spot_at(size, x, y) {
                 Some(Spot::Name) => {
-                    self.focus = Focus::Name;
+                    self.set_focus(Focus::Name);
                     self.lock.last_input = now;
                     return GreeterAction::Redraw;
                 }
@@ -800,12 +819,12 @@ impl GreeterUi {
                     };
                 }
                 Some(Spot::Submit) if !self.answer.is_empty() => {
-                    self.focus = Focus::Prompt;
+                    self.set_focus(Focus::Prompt);
                     return self.input_at(GreeterInput::Submit, now);
                 }
                 Some(Spot::Field | Spot::Submit) => {
                     let from_name = self.focus == Focus::Name;
-                    self.focus = Focus::Prompt;
+                    self.set_focus(Focus::Prompt);
                     self.engaged = true;
                     self.lock.last_input = now;
                     return if from_name { self.left_name(now) } else { GreeterAction::Redraw };
@@ -1104,6 +1123,32 @@ mod tests {
         assert_eq!(ui.input(GreeterInput::Escape), GreeterAction::Redraw);
         assert_eq!(ui.focus(), Focus::Name);
         assert_eq!(ui.input(GreeterInput::Escape), GreeterAction::Redraw);
+        assert_eq!(ui.user(), "frank", "nothing was edited");
+    }
+
+    #[test]
+    fn escape_gives_back_the_name_from_before_the_edit() {
+        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("frank".into()));
+        ui.input(GreeterInput::Tab);
+        ui.input(GreeterInput::SelectAll);
+        typed(&mut ui, "bob");
+        ui.input(GreeterInput::Escape);
+        assert_eq!((ui.user(), ui.focus()), ("frank", Focus::Name));
+        // a second edit can be taken back too
+        ui.input(GreeterInput::ClearLine);
+        ui.input(GreeterInput::Escape);
+        assert_eq!(ui.user(), "frank");
+        // leaving the field keeps the new name, and later edits go back to that one
+        typed(&mut ui, "y");
+        ui.input(GreeterInput::Tab);
+        ui.input(GreeterInput::BackTab);
+        typed(&mut ui, "z");
+        ui.input(GreeterInput::Escape);
+        assert_eq!(ui.user(), "franky");
+        // no name to begin with
+        let mut ui = self::ui();
+        typed(&mut ui, "al");
+        ui.input(GreeterInput::Escape);
         assert_eq!(ui.user(), "");
     }
 

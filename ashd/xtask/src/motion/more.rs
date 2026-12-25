@@ -1,5 +1,5 @@
 //! The second batch of `cargo xtask motion` scenarios: the shell crates (bar, launcher, OSD,
-//! canvas HUD / strip header / minimap) and the frame surfaces. Each one judges a *region*
+//! canvas minimap) and the frame surfaces. Each one judges a *region*
 //! of the screenshot (the whole picture changes for unrelated reasons: a clock, a window), with
 //! the same rules as the first batch: a burst of screenshots taken while the change runs must
 //! hold at least two frames that differ from both settled end states, and the settled end
@@ -40,17 +40,17 @@ const BAR: Rect = (80, 1034, 1840, 46);
 /// The lower part of the status block, below the shadow of a toast standing on the bar.
 const STATUS_LOW: Rect = (80, 1048, 540, 26);
 /// The launcher card.
-const LAUNCHER: Rect = (640, 170, 640, 480);
+const LAUNCHER: Rect = (620, 212, 680, 480);
 /// The launcher's list (below the input row).
-const LIST: Rect = (650, 236, 620, 370);
-/// The launcher's input row (mode chip, query).
-const HEAD: Rect = (650, 181, 620, 52);
+const LIST: Rect = (621, 273, 678, 370);
+/// The launcher's input row (mode glyph, query).
+const HEAD: Rect = (621, 213, 678, 59);
 /// The OSD card.
-const OSD: Rect = (820, 950, 280, 70);
-/// The strip header's right end (`‹ ›` and the key hint); empty in Canvas mode.
-const STRIP_END: Rect = (1680, 8, 240, 30);
-/// The minimap card / chip at the bottom right of the main area.
-const MINIMAP: Rect = (1640, 780, 270, 245);
+const OSD: Rect = (800, 950, 320, 80);
+/// The bar's mode buttons and what stands left of them (the column map, on a strip only).
+const MODES: Rect = (1600, 1030, 220, 50);
+/// The minimap (224×126) at the bottom right of the main area.
+const MINIMAP: Rect = (1670, 876, 250, 152);
 
 fn crop(f: &RgbaImage, r: Rect) -> RgbaImage {
     image::imageops::crop_imm(f, r.0, r.1, r.2, r.3).to_image()
@@ -152,7 +152,7 @@ fn say(child: &mut Child, line: &str) -> Result<()> {
     Ok(())
 }
 
-/// Now-playing and the unread dot come and go in the bar's status block.
+/// Now-playing and the count of unread notifications come and go in the bar's status block.
 pub(super) fn bar_items(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== bar items ==");
     let before = run.settled(&run.path("bar-items", "before", 0), settle)?;
@@ -168,18 +168,18 @@ pub(super) fn bar_items(run: &Run<'_>, table: &mut Table, settle: Duration) -> R
         println!("  (skipped: the mock_player example is not built)");
     }
 
-    // The unread dot (fixture `worst-read`: only real notifications set it).
+    // The unread count (fixture `worst-read`: only real notifications set it).
     let mut id = String::new();
-    let (with, _) = step(run, table, settle, "bar", "the unread dot pops in", STATUS_LOW, &before, SMALL, &mut |r| {
+    let (with, _) = step(run, table, settle, "bar", "the unread count comes in", STATUS_LOW, &before, SMALL, &mut |r| {
         id = notify(r, "Bell dot")?;
         Ok(())
     })?;
-    let (gone, _) = step(run, table, settle, "bar", "the unread dot shrinks away", STATUS_LOW, &with, SMALL, &mut |r| close_notification(r, &id))?;
-    restored(table, "bar: the dot is gone again", &before, &gone, STATUS);
+    let (gone, _) = step(run, table, settle, "bar", "the unread count leaves", STATUS_LOW, &with, SMALL, &mut |r| close_notification(r, &id))?;
+    restored(table, "bar: the count is gone again", &before, &gone, STATUS);
     Ok(())
 }
 
-/// The launcher: the selection plate glides, the mode chip swaps, an inline command's output
+/// The launcher: the selection plate glides, the mode glyph swaps, an inline command's output
 /// enters, and the card leaves with a command still running.
 pub(super) fn launcher(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== launcher ==");
@@ -188,11 +188,11 @@ pub(super) fn launcher(run: &Run<'_>, table: &mut Table, settle: Duration) -> Re
     ashd(run, &["launcher", "--open", "--mode", "emoji"])?;
     let open = run.settled(&run.path("launcher-ui", "emoji", 0), settle)?;
 
-    let (down, _) = step(run, table, settle, "launcher", "the selection plate glides to the hovered row", LIST, &open, BIG, &mut |r| pointer_to(r, 900, 392))?;
-    let (_, _) = step(run, table, settle, "launcher", "and glides back", LIST, &down, BIG, &mut |r| pointer_to(r, 900, 260))?;
+    let (down, _) = step(run, table, settle, "launcher", "the selection plate glides to the hovered row", LIST, &open, BIG, &mut |r| pointer_to(r, 900, 391))?;
+    let (_, _) = step(run, table, settle, "launcher", "and glides back", LIST, &down, BIG, &mut |r| pointer_to(r, 900, 303))?;
 
-    // the chip: a click on it leaves the mode
-    let (_, _) = step(run, table, settle, "launcher", "the mode chip swaps when the mode is left", HEAD, &open, ONE, &mut |r| click(r, 677, 206))?;
+    // a click on the mode's glyph leaves the mode
+    let (_, _) = step(run, table, settle, "launcher", "the mode glyph swaps when the mode is left", HEAD, &open, ONE, &mut |r| click(r, 650, 242))?;
     pointer_to(run, 1700, 500)?;
     ashd(run, &["launcher", "--close"])?;
     let closed2 = run.settled(&run.path("launcher-ui", "closed", 1), settle)?;
@@ -301,9 +301,8 @@ pub(super) fn osd(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<
     Ok(())
 }
 
-/// Scroll to Canvas and back with a window open: the strip header, the canvas chip and the
-/// minimap swap in 280 ms; then the minimap's card collapses into its chip and expands again.
-/// Also: a settled Canvas desktop draws no frames (the minimap is at 0 while hidden).
+/// Strip to canvas and back with a window open: the bar's mode buttons swap and the minimap comes
+/// and goes. Also: a settled canvas draws no frames (the minimap is at 0 while hidden).
 pub(super) fn mode(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<Option<std::process::Child>> {
     println!("== mode ==");
     let Some(kitty) = util::find_in_path("kitty") else {
@@ -312,20 +311,20 @@ pub(super) fn mode(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result
     };
     pointer_to(run, 1000, 300)?;
     let mut cmd = run.h.session.command(kitty);
-    cmd.args(["--class", "motionmode", "-o", "confirm_os_window_close=0"]).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.args(["--class", "motionmode", "-o", "confirm_os_window_close=0"]).args(util::STAND_IN).stdout(Stdio::null()).stderr(Stdio::null());
     let child = cmd.spawn().context("starting kitty")?;
     util::sleep_ms(2500);
     let scroll = run.settled(&run.path("mode", "scroll", 0), settle)?;
 
     let (canvas, frames) =
-        step(run, table, settle, "mode", "the strip header leaves for Canvas", STRIP_END, &scroll, BIG, &mut |r| ashd(r, &["canvas", "toggle"]))?;
-    // the minimap card is shown around the switch and hidden again once it is idle
+        step(run, table, settle, "mode", "the mode buttons swap for the canvas", MODES, &scroll, TWO_SMALL, &mut |r| ashd(r, &["canvas", "toggle"]))?;
+    // the minimap is shown around the switch and hidden again once it is idle
     let rf: Vec<RgbaImage> = frames.iter().map(|f| crop(f, MINIMAP)).collect();
     let shown = between_crop(&rf, &crop(&scroll, MINIMAP), &crop(&canvas, MINIMAP));
-    table.add("mode: the minimap card shows around the switch", frames.iter().any(|f| same(f, &scroll, MINIMAP) > 400), format!("{shown} in-between frames, {} frames with the card", frames.iter().filter(|f| same(f, &scroll, MINIMAP) > 400).count()));
+    table.add("mode: the minimap shows around the switch", frames.iter().any(|f| same(f, &scroll, MINIMAP) > 400), format!("{shown} in-between frames, {} frames with it", frames.iter().filter(|f| same(f, &scroll, MINIMAP) > 400).count()));
     restored(table, "mode: the minimap is hidden (0 frames) once the view is idle", &scroll, &canvas, MINIMAP);
 
-    // idle in Canvas: the chip and the (hidden) minimap draw nothing
+    // idle on a canvas: the (hidden) minimap draws nothing
     let mark = std::fs::read_to_string(&run.h.shell_log).unwrap_or_default().lines().count();
     util::sleep_ms(4200);
     let log = std::fs::read_to_string(&run.h.shell_log).unwrap_or_default();
@@ -340,29 +339,14 @@ pub(super) fn mode(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result
         }
     }
     table.add(
-        "mode: a settled Canvas desktop (chip up, minimap hidden) draws no frames",
+        "mode: a settled canvas (minimap hidden) draws no frames",
         samples >= 3 && max_passive == 0,
         format!("{samples} one-second samples; max frames per second of the overlays, rail and scratchpad: {max_passive}"),
     );
 
-    // the card collapses into its chip (a click on its header) and expands again
-    ashd(run, &["canvas", "zoom-in"])?;
-    pointer_to(run, 1680, 807)?;
-    util::sleep_ms(1800);
-    wlrctl(run, &["pointer", "move", "1", "0"])?;
-    wlrctl(run, &["pointer", "move", "-1", "0"])?;
-    let card_path = run.path("mode", "card", 0);
-    shot::capture(&run.h.session, &card_path, run.h.via)?;
-    let card = shot::load(&card_path)?;
-    let (chip, _) = step(run, table, settle, "mode", "the minimap card collapses into its chip", MINIMAP, &card, ONE, &mut |r| {
-        wlrctl(r, &["pointer", "click", "left"])?;
-        pointer_to(r, 1856, 1006)
-    })?;
-    let (_, _) = step(run, table, settle, "mode", "and the chip expands into the card", MINIMAP, &chip, ONE, &mut |r| wlrctl(r, &["pointer", "click", "left"]))?;
     pointer_to(run, 1000, 300)?;
-
-    let (back, _) = step(run, table, settle, "mode", "the strip header returns for Scroll", STRIP_END, &canvas, BIG, &mut |r| ashd(r, &["canvas", "toggle"]))?;
-    restored(table, "mode: Scroll again looks like the start", &scroll, &back, STRIP_END);
+    let (back, _) = step(run, table, settle, "mode", "and swap back for the strip", MODES, &canvas, TWO_SMALL, &mut |r| ashd(r, &["canvas", "toggle"]))?;
+    restored(table, "mode: the strip again looks like the start", &scroll, &back, MODES);
     Ok(Some(child))
 }
 

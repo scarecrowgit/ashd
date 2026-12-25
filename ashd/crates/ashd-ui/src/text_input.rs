@@ -726,9 +726,9 @@ impl Element for TextElement {
         let style = window.text_style();
 
         let t = theme(cx);
-        let (accent, muted) = (t.accent, t.fg_muted);
+        let (accent, quiet) = (t.accent, t.subtle);
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), muted)
+            (input.placeholder.clone(), quiet)
         } else {
             (content, style.color)
         };
@@ -833,7 +833,9 @@ impl Element for TextElement {
         line.paint(bounds.origin, window.line_height(), TextAlign::Left, None, window, cx)
             .unwrap();
 
+        // (a surface that lost the keyboard keeps its focused element)
         if focus_handle.is_focused(window)
+            && window.is_window_active()
             && let Some(cursor) = prepaint.cursor.take()
         {
             window.paint_quad(cursor);
@@ -854,6 +856,8 @@ impl Render for TextInput {
             .min_w_0()
             .items_center()
             .overflow_hidden()
+            // where a browser starts the text of an input
+            .pl(px(2.))
             .key_context("TextInput")
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)

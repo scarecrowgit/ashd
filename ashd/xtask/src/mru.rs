@@ -130,7 +130,7 @@ impl Run {
     fn kitty(&mut self, class: &str) -> Result<u64> {
         let kitty = util::find_in_path("kitty").context("kitty is not on PATH")?;
         let mut cmd = self.session.command(kitty);
-        cmd.args(["--class", class, "-o", "confirm_os_window_close=0"]).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.args(["--class", class, "-o", "confirm_os_window_close=0"]).args(util::STAND_IN).stdout(Stdio::null()).stderr(Stdio::null());
         self.children.push(cmd.spawn().context("starting kitty")?);
         self.wait_window(class)
     }
@@ -281,7 +281,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
         let before: Vec<u64> = r.windows()?.iter().filter_map(|w| w["id"].as_u64()).collect();
         let kitty = util::find_in_path("kitty").context("kitty is not on PATH")?;
         let mut cmd = r.session.command(kitty);
-        cmd.args(["--class", "mru-same", "-o", "confirm_os_window_close=0"]).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.args(["--class", "mru-same", "-o", "confirm_os_window_close=0"]).args(util::STAND_IN).stdout(Stdio::null()).stderr(Stdio::null());
         r.children.push(cmd.spawn()?);
         util::wait_until(Duration::from_secs(30), Duration::from_millis(200), || {
             r.windows().ok()?.iter().filter_map(|w| w["id"].as_u64()).find(|id| !before.contains(id))

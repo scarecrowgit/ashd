@@ -987,7 +987,7 @@ impl DockWindowsPanel {
                 RowAct::Close => (Icon::Close, "Close window", "Ctrl+W"),
             };
             rows.push(
-                menu::row(i, m.on == i, glyph, label, Some(key), cx)
+                menu::row(i, m.on == i, glyph, label, Some(key))
                     .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                         if let Some(m) = this.row_menu.as_mut().filter(|m| *over && m.on != i) {
                             m.on = i;
@@ -1018,7 +1018,7 @@ impl DockWindowsPanel {
             .occlude()
             .on_any_mouse_down(dismiss)
             .child(
-                menu::menu_box(cx)
+                kit::menu(cx)
                     .absolute()
                     .left(px(left))
                     .top(px(top))

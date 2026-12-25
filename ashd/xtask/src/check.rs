@@ -527,7 +527,7 @@ fn dock_states(hs: &mut Harness, themes: &[ThemeName], (w, h): (i32, i32), notes
     let mut children = Vec::new();
     for class in [dock::PINS[dock::RUNNING].class, dock::PINS[dock::FOCUSED].class] {
         let mut cmd = hs.session.command(&kitty);
-        cmd.args(["--class", class, "-o", "confirm_os_window_close=0"])
+        cmd.args(["--class", class, "-o", "confirm_os_window_close=0"]).args(util::STAND_IN)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());

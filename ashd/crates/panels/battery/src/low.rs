@@ -85,7 +85,7 @@ pub fn notice(level: Level, b: &BatteryInfo, saver: bool) -> LocalNotification {
             Level::Last => "Plug in a charger now.",
         }
         .into(),
-        icon: Some(format!("{ASHD_ICON_PREFIX}bat")),
+        icon: Some(format!("{ASHD_ICON_PREFIX}battery_0")),
         // "It needs you now": the white card.
         urgency: Urgency::Critical,
         timeout: None,

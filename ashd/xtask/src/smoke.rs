@@ -329,7 +329,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
             continue;
         }
         if client.is_none() && matches!(s.name, "scratch-hide" | "scratch-show") {
-            let why = "no client window ($SMOKE_CLIENT or foot in PATH)".into();
+            let why = "no client window ($SMOKE_CLIENT, or foot or kitty in PATH)".into();
             rows.push(Row { name: s.name.into(), cmd, outcome: Outcome::Skipped(why), note: String::new(), alive: true });
             continue;
         }
@@ -454,11 +454,15 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     Ok(failed == 0 && final_panics == 0)
 }
 
-/// A plain Wayland client window inside the session (`$SMOKE_CLIENT`, else `foot` from
-/// `PATH`); torn down with the session.
+/// A plain Wayland client window inside the session (`$SMOKE_CLIENT`, else `foot` or `kitty` from
+/// `PATH`, running nothing); torn down with the session.
 fn start_client(hs: &Harness) -> Option<std::process::Child> {
-    let bin = std::env::var_os("SMOKE_CLIENT").map(std::path::PathBuf::from).or_else(|| util::find_in_path("foot"))?;
+    let own = std::env::var_os("SMOKE_CLIENT").map(|c| (std::path::PathBuf::from(c), &[][..]));
+    let (bin, args) = own
+        .or_else(|| Some((util::find_in_path("foot")?, &["sh", "-c", "sleep 3600"][..])))
+        .or_else(|| Some((util::find_in_path("kitty")?, &util::STAND_IN[..])))?;
     let mut c = hs.session.command(&bin);
+    c.args(args);
     c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     match c.spawn() {
         Ok(child) => {

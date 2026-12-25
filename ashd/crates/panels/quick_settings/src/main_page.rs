@@ -4,11 +4,10 @@ use std::time::Instant;
 
 use gpui::{AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px};
 use ashd_svc_audio::Target;
-use ashd_svc_nightlight::local_now;
 use ashd_tokens::metrics::popup;
 use ashd_ui::{Icon, hovered, icon, kit, mix, theme};
 
-use crate::{QuickSettingsPanel, Page, battery, bluetooth, display, dnd, effective, network, percent, rows::{self, row, value_row}, themes, wifi};
+use crate::{QuickSettingsPanel, Page, battery, bluetooth, display, effective, network, percent, rows::{self, row, value_row}, themes, wifi};
 
 fn volume_icon(volume: f32, muted: bool) -> Icon {
     if muted {
@@ -114,9 +113,11 @@ impl QuickSettingsPanel {
             out.push(r.into_any_element());
         }
 
-        let on = self.ctx.services.notifications.state.read(cx).dnd;
+        let (on, text) = {
+            let n = self.ctx.services.notifications.state.read(cx);
+            (n.dnd, n.dnd_line())
+        };
         let flip = move |this: &mut Self| this.ctx.services.notifications.handle.set_dnd(!on);
-        let text = dnd::text(on, self.state.quiet.as_ref(), &local_now().to_string());
         out.push(
             row("dnd", if on { Icon::BellOff } else { Icon::Bell }, "Do not disturb", text)
                 .line(!out.is_empty())

@@ -729,7 +729,7 @@ pub(crate) fn open_modal(
         }
         let entry = rank::entry(prev_rank, instance.rank, &shell.read(cx).waiting);
         if entry == Entry::Wait {
-            tracing::info!("{panel} waits for {}", prev.panel);
+            tracing::debug!("{panel} waits for {}", prev.panel);
             shell.update(cx, |s, _| s.waiting.add(panel, instance.rank));
             return;
         }

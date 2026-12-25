@@ -85,8 +85,6 @@ impl CheatsheetPanel {
                 div()
                     .flex_1()
                     .min_w_0()
-                    // where a browser starts the text of an input
-                    .pl(px(2.))
                     .text_size(px(ts::TITLE.0))
                     .line_height(px(ts::TITLE.1))
                     .font_weight(FontWeight::MEDIUM)

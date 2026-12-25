@@ -90,8 +90,6 @@ impl ClipboardPanel {
                     .min_w_0()
                     .flex()
                     .items_center()
-                    // where a browser starts the text of an input
-                    .pl(px(2.))
                     .text_size(px(ts::LEAD.0))
                     .line_height(px(ts::LEAD.1))
                     .text_color(t.strong)
@@ -169,8 +167,9 @@ impl ClipboardPanel {
         let glyph = if on { t.strong } else { t.fg_muted };
         let number = if offset < 9 { (offset + 1).to_string() } else { String::new() };
         kit::item(("clipboard-row", ix as u32), on)
-            .child(kit::num(number, cx).w(px(10.)).text_color(t.subtle))
-            .child(icon(kind_icon(e.kind), GLYPH).flex_none().text_color(glyph))
+            .lead(kit::num(number, cx).w(px(10.)).text_color(t.subtle))
+            .icon(kind_icon(e.kind))
+            .icon_size(GLYPH)
             .child(
                 kit::clip(div())
                     .flex_1()

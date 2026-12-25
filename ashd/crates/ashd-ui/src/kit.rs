@@ -1356,6 +1356,7 @@ pub fn item(id: impl Into<ElementId>, on: bool) -> Item {
         trailing: None,
         disabled: false,
         focusable: false,
+        icon_size: 20.,
         children: Vec::new(),
         on_click: None,
         on_hover: None,
@@ -1373,6 +1374,7 @@ pub struct Item {
     trailing: Option<SharedString>,
     disabled: bool,
     focusable: bool,
+    icon_size: f32,
     children: Vec<AnyElement>,
     on_click: Option<Click>,
     on_hover: Option<Set<bool>>,
@@ -1380,6 +1382,12 @@ pub struct Item {
 }
 
 impl Item {
+    /// The glyph's size; 20 unless set.
+    pub fn icon_size(mut self, px: f32) -> Self {
+        self.icon_size = px;
+        self
+    }
+
     pub fn icon(mut self, ic: Icon) -> Self {
         self.icon = Some(ic);
         self
@@ -1464,7 +1472,7 @@ impl RenderOnce for Item {
             )
             .when(!self.disabled && !self.on, |d| d.child(hover_wash(plate, None, px(radius::ROW))).hover(move |s| s.text_color(strong)))
             .children(self.lead)
-            .children(self.icon.map(|ic| icon(ic, 20.).flex_none().text_color(glyph)))
+            .children(self.icon.map(|ic| icon(ic, self.icon_size).flex_none().text_color(glyph)))
             .children(self.title.map(|s| clip(div()).flex_1().child(s)))
             .children(self.children)
             .children(self.trailing.map(|s| meta(s, cx).flex_none()))
@@ -1652,11 +1660,11 @@ pub fn usage(name: impl Into<SharedString>, share: f32, value: impl Into<SharedS
 
 // ── menu, tip ─────────────────────────────────────────────────────────────────
 
-/// A context menu: the popup box, 240 wide, 6 px inside. Rows are [`item`]s with an icon, a
+/// A context menu: the popup box, 240 wide, 6 px inside its border. Rows are [`item`]s with an icon, a
 /// title and a trailing hint; [`rule`] with `.mx(px(12.)).my(px(6.))` between groups.
 #[track_caller]
 pub fn menu(cx: &App) -> Lit<Div> {
-    popup(cx).w(px(240.)).p(px(5.))
+    popup(cx).w(px(240.)).p(px(6.))
 }
 
 /// The tooltip (`.s-tip`): 32 high, `surface`, `line_2`, radius 8, 13 strong, a keycap after it.
@@ -1664,8 +1672,8 @@ pub fn tip(text: impl Into<SharedString>, key: Option<SharedString>, cx: &App) -
     let t = theme(cx);
     div()
         .h(px(32.))
-        .pl(px(11.))
-        .pr(px(if key.is_some() { 9. } else { 11. }))
+        .pl(px(12.))
+        .pr(px(if key.is_some() { 10. } else { 12. }))
         .flex()
         .flex_none()
         .items_center()
@@ -1869,9 +1877,9 @@ impl RenderOnce for Toast {
             .flex_none()
             .flex()
             .flex_col()
-            .pt(px(13.))
-            .px(px(15.))
-            .pb(px(15.))
+            .pt(px(14.))
+            .px(px(16.))
+            .pb(px(16.))
             .bg(bg)
             .border_1()
             .border_color(border)

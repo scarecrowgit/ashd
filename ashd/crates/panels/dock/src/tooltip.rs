@@ -13,7 +13,7 @@ use ashd_shell_core::{ModalAnchor, Panel, PanelContext, PanelId, Placement, Shel
 use ashd_ui::{anim::{self, motion}, kit};
 use gpui::{
     AnimationExt as _, App, Context, DisplayId, Global, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px,
+    Window, div, px,
 };
 
 use crate::geom;
@@ -112,10 +112,6 @@ impl Render for DockTooltipPanel {
         root.child(
             place.put(div()).flex().justify_center().child(
                 kit::tip(tip.text.clone(), tip.key.clone(), cx)
-                    // 12 and 10 px inside the border, as the board has them
-                    .pl(px(12.))
-                    .when(tip.key.is_some(), |d| d.pr(px(10.)))
-                    .when(tip.key.is_none(), |d| d.pr(px(12.)))
                     .max_w(px(geom::TIP_MAX_W))
                     .overflow_hidden()
                     .with_animation(

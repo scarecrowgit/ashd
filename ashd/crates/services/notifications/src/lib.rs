@@ -39,10 +39,8 @@ pub const DEFAULT_TIMEOUT_MS: u32 = 5000;
 /// [`LocalNotification::icon`] prefix of a ashd glyph name.
 pub const ASHD_ICON_PREFIX: &str = "ashd:";
 
-/// Advertise the `inline-reply` capability. Off: the toasts live on a passive layer
-/// surface that cannot take keyboard input, so a reply field there would be a lie. Turn it
-/// on once the notification centre (a modal, keyboard exclusive) hosts the reply field;
-/// the service side (hint parsing, `NotificationReplied`, [`Handle::reply`]) is complete.
+/// Advertise the `inline-reply` capability: the notification centre has the reply field (a toast
+/// cannot take the keyboard; its "Reply" opens the centre on the note).
 pub const ADVERTISE_INLINE_REPLY: bool = true;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]

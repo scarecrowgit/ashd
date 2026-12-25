@@ -112,8 +112,6 @@ pub mod geom {
     pub const TIP_TITLE_MAX: usize = 48;
 
     // ── menu ──
-    /// Inside the border.
-    pub const MENU_PAD: f32 = 6.0;
     pub const MENU_ICON: f32 = 18.0;
 
     // ── windows: cards ──

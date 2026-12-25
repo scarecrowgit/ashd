@@ -26,6 +26,10 @@ fn is_executable(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
 
+/// What every test window (kitty) runs: nothing. Without a program kitty starts the user's own
+/// shell with its history, and keys meant for ashd-shell could land on its prompt. Goes last.
+pub const STAND_IN: [&str; 5] = ["-o", "shell_integration=disabled", "sh", "-c", "sleep 3600"];
+
 pub fn find_in_path(name: &str) -> Option<PathBuf> {
     let path = env::var_os("PATH")?;
     env::split_paths(&path).map(|d| d.join(name)).find(|p| is_executable(p))

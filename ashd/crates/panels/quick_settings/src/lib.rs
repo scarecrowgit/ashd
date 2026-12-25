@@ -25,7 +25,6 @@
 mod battery;
 mod bluetooth;
 mod display;
-mod dnd;
 mod main_page;
 mod network;
 mod rows;
@@ -103,8 +102,6 @@ pub struct QuickSettingsPanelState {
     pending_brightness: HashMap<String, (f32, Instant)>,
     /// What is open on the network and Bluetooth pages.
     conn: network::ConnState,
-    /// The do-not-disturb window, read when the panel opens.
-    quiet: Option<dnd::Quiet>,
 }
 
 pub struct QuickSettingsPanel {
@@ -147,7 +144,6 @@ impl Panel for QuickSettingsPanel {
             pending_temp: None,
             pending_brightness: HashMap::new(),
             conn: network::ConnState::default(),
-            quiet: None,
         };
         Self { ctx, state }
     }
@@ -191,16 +187,6 @@ impl Panel for QuickSettingsPanel {
         }
         // Re-read the displays (rate-limited in the service) in case a monitor's own buttons were used.
         self.ctx.services.brightness.handle.refresh();
-        let task = cx.background_executor().spawn(async { dnd::load(&ashd_tokens::state::state_dir()) });
-        cx.spawn(async move |this, cx| {
-            let quiet = task.await;
-            this.update(cx, |this, cx| {
-                this.state.quiet = quiet;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
     }
 
     fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {

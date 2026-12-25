@@ -137,8 +137,6 @@ impl LauncherPanel {
                     .min_w_0()
                     .flex()
                     .items_center()
-                    // where a browser starts the text of an input
-                    .pl(px(2.))
                     .text_size(px(17.))
                     .line_height(px(24.))
                     .text_color(t.strong)

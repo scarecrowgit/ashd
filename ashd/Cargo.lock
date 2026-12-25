@@ -488,8 +488,11 @@ dependencies = [
  "ashd-svc-apps",
  "ashd-tokens",
  "ashd-ui",
+ "chrono",
  "gpui",
  "image",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

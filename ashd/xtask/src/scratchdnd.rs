@@ -217,7 +217,8 @@ impl Run {
     }
 
     fn kitty(&mut self, class: &str) -> Result<()> {
-        self.spawn("kitty", &["--class", class, "-o", "confirm_os_window_close=0"], false)?;
+        let args: Vec<&str> = ["--class", class, "-o", "confirm_os_window_close=0"].into_iter().chain(util::STAND_IN).collect();
+        self.spawn("kitty", &args, false)?;
         util::wait_until(Duration::from_secs(30), Duration::from_millis(200), || self.window(class))
             .with_context(|| format!("window {class} did not open"))?;
         Ok(())

@@ -89,7 +89,7 @@ const SCENARIOS: &[Scenario] = &[
     Scenario { name: "cheatsheet", open: &["cheatsheet", "--open"], close: &["cheatsheet", "--close"], anchored: false },
     Scenario { name: "theme-pick", open: &["theme", "pick", "--open"], close: &["theme", "pick", "--close"], anchored: false },
     Scenario { name: "scratchpad", open: &["scratch", "open"], close: &["scratch", "close"], anchored: false },
-    // Scroll <-> Canvas: the bar's mode switch and the canvas chip swap (`toggle` is its own inverse)
+    // Strip <-> canvas: the bar's mode buttons and the empty desk swap (`toggle` is its own inverse)
     Scenario { name: "canvas", open: &["canvas", "toggle"], close: &["canvas", "toggle"], anchored: false },
 ];
 
@@ -292,13 +292,12 @@ fn pointer_to(run: &Run<'_>, x: i32, y: i32) -> Result<()> {
     Ok(())
 }
 
-/// A switch flips: the do-not-disturb toggle of the notification centre (knob, track and
-/// border glide for 120 ms).
+/// A switch flips: the do-not-disturb toggle at the bottom of the notification centre.
 fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== toggle ==");
     let wlrctl = util::resolve_tool("WLRCTL", "wlrctl", "wlrctl")?;
     let click = |run: &Run<'_>| -> Result<()> {
-        pointer_to(run, 497, 826)?;
+        pointer_to(run, 437, 986)?;
         let mut cmd = run.h.session.command(&wlrctl);
         cmd.args(["pointer", "click", "left"]);
         let c = util::run_captured(cmd, Duration::from_secs(10))?;
@@ -309,7 +308,7 @@ fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> 
     };
     pointer_to(run, 1000, 300)?;
     let _ = run.h.ashd(&["notifications", "--open"])?;
-    let crop = |f: &RgbaImage| image::imageops::crop_imm(f, 465, 808, 64, 36).to_image();
+    let crop = |f: &RgbaImage| image::imageops::crop_imm(f, 415, 970, 44, 32).to_image();
     let before = crop(&run.settled(&run.path("toggle", "off", 0), settle)?);
     click(run)?;
     let mut frames = Vec::new();
@@ -390,7 +389,7 @@ fn dock(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     };
     let before = run.settled(&run.path("dock", "before", 0), settle)?;
     let mut cmd = run.h.session.command(kitty);
-    cmd.args(["--class", "motiondock", "-o", "confirm_os_window_close=0"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    cmd.args(["--class", "motiondock", "-o", "confirm_os_window_close=0"]).args(util::STAND_IN).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     let mut child = cmd.spawn().context("starting kitty")?;
     let mut frames = Vec::new();
     for n in 0..run.frames {
@@ -400,7 +399,8 @@ fn dock(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     }
     let with = run.settled(&run.path("dock", "with", 0), settle)?;
     // The window itself changes the picture everywhere; judge the dock row only.
-    let row = |f: &RgbaImage| image::imageops::crop_imm(f, 600, 1036, 500, 44).to_image();
+    // (the dock is centred and 42 px per app wide: this holds 13)
+    let row = |f: &RgbaImage| image::imageops::crop_imm(f, 640, 1036, 640, 44).to_image();
     let (rb, rw): (RgbaImage, RgbaImage) = (row(&before), row(&with));
     let rf: Vec<RgbaImage> = frames.iter().map(row).collect();
     let grown = count_diff(&rb, &rw, 2);
@@ -435,7 +435,7 @@ fn second_desk(run: &Run<'_>) -> Result<Option<Vec<std::process::Child>>> {
     let mut children = Vec::new();
     for _ in 0..2 {
         let mut cmd = run.h.session.command(&kitty);
-        cmd.args(["--class", "motiondesk", "-o", "confirm_os_window_close=0"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        cmd.args(["--class", "motiondesk", "-o", "confirm_os_window_close=0"]).args(util::STAND_IN).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         children.push(cmd.spawn().context("starting kitty")?);
         util::sleep_ms(2500);
     }
@@ -452,10 +452,10 @@ fn second_desk(run: &Run<'_>) -> Result<Option<Vec<std::process::Child>>> {
     Ok(Some(children))
 }
 
-/// y of the top of the rail's active marker (accent pixels in the left column), if any.
+/// y of the top of the rail's tick (Rail.png: 2×20 on the hairline, accent in Ash), if any.
 fn marker_y(img: &RgbaImage) -> Option<u32> {
     (56..900u32).find(|y| {
-        let p = img.get_pixel(1, *y).0;
+        let p = img.get_pixel(62, *y).0;
         p[0].abs_diff(0xE0) < 8 && p[1].abs_diff(0xA4) < 8 && p[2].abs_diff(0x58) < 8
     })
 }
@@ -504,10 +504,10 @@ fn hovers(run: &mut Run<'_>, table: &mut Table, settle: Duration, only: &[String
     // (name, setup command, control centre, a point outside everything)
     let targets: [(&str, &[&str], (i32, i32)); 5] = [
         ("dock launcher button", &[], (680, 1057)),
-        ("bar Canvas segment", &[], (1805, 1057)),
-        ("bar power button", &[], (1893, 1057)),
-        ("rail workspace 02", &[], (31, 149)),
-        ("quick-settings tile", &["quick-settings", "--open"], (415, 720)),
+        ("bar canvas button", &[], (1796, 1054)),
+        ("bar power button", &[], (1892, 1054)),
+        ("rail workspace 2", &[], (31, 138)),
+        ("quick settings Bluetooth row", &["quick-settings", "--open"], (160, 616)),
     ];
     for (name, setup, (x, y)) in targets {
         if !only.is_empty() && !only.iter().any(|o| o == "hover") {

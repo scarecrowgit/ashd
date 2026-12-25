@@ -12,10 +12,10 @@
 use ashd_niri::niri_ipc::Action;
 use ashd_shell_core::{ModalAnchor, ModalStyle, Panel, PanelContext, PanelId, Placement, ShellHandle, Spot, dock_pins};
 use ashd_tokens::metrics;
-use ashd_ui::{Icon, icon, kit, theme};
+use ashd_ui::{Icon, kit};
 use gpui::{
     App, ClickEvent, Context, DisplayId, FocusHandle, Global, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
+    ParentElement as _, Render, SharedString, Styled as _, Window, div,
 };
 
 use crate::{DockItem, geom};
@@ -94,22 +94,17 @@ pub fn entries(t: &MenuTarget) -> Vec<Entry> {
     v
 }
 
+/// `kit::menu`'s padding inside its border.
+const MENU_PAD: f32 = 6.0;
+
 /// Height of a menu of `rows` rows (134 for the board's three).
 pub fn height(rows: usize) -> f32 {
-    rows as f32 * metrics::control::ITEM_H + 2.0 * (geom::MENU_PAD + 1.0)
-}
-
-/// The box of a dock menu: the kit's, with the board's 6 px inside its border.
-#[track_caller]
-pub fn menu_box(cx: &App) -> ashd_ui::light::Lit<gpui::Div> {
-    kit::menu(cx).p(px(geom::MENU_PAD))
+    rows as f32 * metrics::control::ITEM_H + 2.0 * (MENU_PAD + 1.0)
 }
 
 /// A row of a dock menu: an 18 px glyph, the label, a hint.
-pub fn row(id: usize, on: bool, glyph: Icon, label: impl Into<SharedString>, hint: Option<&'static str>, cx: &App) -> kit::Item {
-    let t = theme(cx);
-    let tint = if on { t.strong } else { t.fg_muted };
-    let item = kit::item(("dock-menu-row", id), on).lead(icon(glyph, geom::MENU_ICON).text_color(tint)).title(label);
+pub fn row(id: usize, on: bool, glyph: Icon, label: impl Into<SharedString>, hint: Option<&'static str>) -> kit::Item {
+    let item = kit::item(("dock-menu-row", id), on).icon(glyph).icon_size(geom::MENU_ICON).title(label);
     match hint {
         Some(h) => item.trailing(h),
         None => item,
@@ -211,7 +206,7 @@ impl Render for DockMenuPanel {
         let spot = self.ctx.shell.modal_anchor(Self::ID, cx).map_or(Spot::Middle, Spot::Over);
         let place = self.ctx.shell.popup_place(spot, metrics::MENU_W, cx);
         let rows = entries(&target).into_iter().enumerate().map(|(i, e)| {
-            row(i, self.on == i, e.icon(), e.label(), e.hint(), cx)
+            row(i, self.on == i, e.icon(), e.label(), e.hint())
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                     if *over && this.on != i {
                         this.on = i;
@@ -225,7 +220,7 @@ impl Render for DockMenuPanel {
                 }))
         });
         let rows: Vec<_> = rows.collect();
-        root.child(place.put(menu_box(cx)).children(rows))
+        root.child(place.put(kit::menu(cx)).children(rows))
     }
 }
 

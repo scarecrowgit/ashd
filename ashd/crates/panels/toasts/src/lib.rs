@@ -48,8 +48,8 @@ use model::{Queue, Tail, Toast, time_label};
 
 /// The ages ("now", "2 min") are refreshed at least this often while cards are up.
 const AGE_REFRESH: Duration = Duration::from_secs(15);
-/// Room for the title inside a card: 380 less the padding of 16 on both sides.
-const TITLE_W: f32 = popup::TOAST_W - 32.0;
+/// Room for the title inside a card: 380 less the border and the padding of 16 on both sides.
+const TITLE_W: f32 = popup::TOAST_W - 34.0;
 /// A sender's picture (an avatar), above the title.
 const PICTURE: f32 = 40.0;
 

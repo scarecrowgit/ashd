@@ -89,6 +89,8 @@ pub enum Cmd {
     Notifications(PanelArgs),
     /// Toggle quick settings.
     QuickSettings(PanelArgs),
+    /// Toggle quick settings on its Bluetooth page.
+    Bluetooth(PanelArgs),
     /// Toggle the calendar popup.
     Calendar(PanelArgs),
     /// Toggle the session / power menu.
@@ -435,6 +437,7 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
         Cmd::Clipboard(p) => Request::Clipboard { op: p.op() },
         Cmd::Notifications(p) => Request::Notifications { op: p.op() },
         Cmd::QuickSettings(p) => Request::QuickSettings { op: p.op() },
+        Cmd::Bluetooth(p) => Request::Bluetooth { op: p.op() },
         Cmd::Calendar(p) => Request::Calendar { op: p.op() },
         Cmd::Session(p) => Request::Session { op: p.op() },
         Cmd::Cheatsheet(p) => Request::Cheatsheet { op: p.op() },
@@ -569,6 +572,7 @@ mod tests {
         assert_eq!(req(&["clipboard"]), Request::Clipboard { op: PanelOp::Toggle });
         assert_eq!(req(&["notifications", "--close"]), Request::Notifications { op: PanelOp::Close });
         assert_eq!(req(&["quick-settings", "--open"]), Request::QuickSettings { op: PanelOp::Open });
+        assert_eq!(req(&["bluetooth", "--open"]), Request::Bluetooth { op: PanelOp::Open });
         assert_eq!(req(&["calendar"]), Request::Calendar { op: PanelOp::Toggle });
         assert_eq!(req(&["calendar", "--close"]), Request::Calendar { op: PanelOp::Close });
         assert_eq!(req(&["session"]), Request::Session { op: PanelOp::Toggle });

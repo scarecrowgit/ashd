@@ -175,7 +175,7 @@ impl Run {
     fn kitty(&mut self, class: &str) -> Result<u64> {
         let kitty = util::find_in_path("kitty").context("kitty is not on PATH")?;
         let mut cmd = self.hs.session.command(kitty);
-        cmd.args(["--class", class, "-o", "confirm_os_window_close=0"]).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.args(["--class", class, "-o", "confirm_os_window_close=0"]).args(util::STAND_IN).stdout(Stdio::null()).stderr(Stdio::null());
         self.children.push(cmd.spawn().context("starting kitty")?);
         util::wait_until(Duration::from_secs(30), Duration::from_millis(200), || self.window_id(class))
             .with_context(|| format!("window {class} did not open"))

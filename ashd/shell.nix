@@ -65,6 +65,7 @@ p.mkShell {
     mold
     perl
     git
+    glib.bin # gdbus, for xtask's notification checks
   ];
   buildInputs = libs;
 

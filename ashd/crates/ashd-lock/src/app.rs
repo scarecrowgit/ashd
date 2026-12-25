@@ -34,6 +34,7 @@ use wayland_client::{
 };
 use wayland_protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1};
 use crate::{
+    english::English,
     flow::{Cmd, Flow, Input},
     keyboard,
     logind::{self, Logind},
@@ -98,6 +99,7 @@ pub struct App {
     wake_pending: bool,
     pub logind: Logind,
     media: media::Control,
+    pub english: English,
     pub exit: Option<Exit>,
     gfx_failed: bool,
 }
@@ -112,11 +114,12 @@ pub struct AppInit {
     pub auth_tx: Worker,
     pub logind: Logind,
     pub media: media::Control,
+    pub english: English,
 }
 
 impl App {
     pub fn new(init: AppInit) -> anyhow::Result<Self> {
-        let AppInit { conn, globals, qh, loop_handle, ui, auth_tx, mut logind, media } = init;
+        let AppInit { conn, globals, qh, loop_handle, ui, auth_tx, mut logind, media, english } = init;
         if let Some(wake) = logind.take_wake()
             && let Err(e) = loop_handle.insert_source(wake, |ev, _, app: &mut App| {
                 if let smithay_client_toolkit::reexports::calloop::channel::Event::Msg(()) = ev {
@@ -169,6 +172,7 @@ impl App {
             wake_pending: false,
             logind,
             media,
+            english,
             exit: None,
             gfx_failed: false,
             conn,
@@ -360,6 +364,10 @@ impl App {
         }
         let cmds = self.flow.event(event, &mut self.ui, Instant::now());
         self.exec(cmds);
+        if self.ui.phase == ashd_lockui::Phase::Unlocked {
+            // The open line and the fade give niri the time; the user is in either way.
+            self.english.unlocked();
+        }
         self.mark_all_dirty();
     }
 
@@ -455,6 +463,10 @@ impl App {
     }
 
     fn update_layout_badge(&mut self) {
+        // The layout from before the lock comes back while the screen fades: no news here.
+        if self.ui.phase == ashd_lockui::Phase::Unlocked {
+            return;
+        }
         self.ui.layout = self.layouts.get(self.layout_index as usize).cloned();
     }
 }
@@ -466,6 +478,7 @@ impl SessionLockHandler for App {
         tracing::info!("session locked");
         self.locked = true;
         self.logind.send(logind::Command::SetLockedHint(true));
+        self.english.locked();
         self.begin_auth();
     }
 

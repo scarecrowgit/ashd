@@ -644,15 +644,13 @@ fn niri_window_frame(t: &Tokens, light: bool) -> String {
 /// An app glyph for niri: the shell's SVG file and the window app ids it stands for (lower case;
 /// compared without regard to case, like the dock does).
 struct AppGlyph {
-    /// File name in `assets/icons`, without `.svg`.
-    icon: &'static str,
     svg: &'static str,
     ids: &'static [&'static str],
 }
 
 macro_rules! app_glyph {
     ($icon:literal, $ids:expr) => {
-        AppGlyph { icon: $icon, svg: include_str!(concat!("../../../assets/icons/", $icon, ".svg")), ids: &$ids }
+        AppGlyph { svg: include_str!(concat!("../../../assets/icons/", $icon, ".svg")), ids: &$ids }
     };
 }
 
@@ -1557,7 +1555,8 @@ mod tests {
         assert_eq!(dock.len(), APP_GLYPHS.len());
         let only_here = ["ashd-fm-picker", "ashd-am"];
         for (glyph, (file, ids)) in APP_GLYPHS.iter().zip(&dock) {
-            assert_eq!(glyph.icon, file);
+            let svg = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/icons").to_string() + &format!("/{file}.svg");
+            assert_eq!(glyph.svg, std::fs::read_to_string(&svg).unwrap(), "{svg}");
             let shared: Vec<&str> = glyph.ids.iter().copied().filter(|id| !only_here.contains(id)).collect();
             assert_eq!(&shared, ids, "{file}");
         }

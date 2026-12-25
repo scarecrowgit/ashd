@@ -322,7 +322,8 @@ impl Render for BatteryPanel {
             kit::focus_scope(kit::now_card(cx))
                 .track_focus(&self.state.focus)
                 .w(px(popup::DIALOG_W))
-                .p(px(24.))
+                // 24 and the border the board has around it, which is white too.
+                .p(px(25.))
                 .child(kit::now_strong(kit::display(format!("{percent}%"), cx), cx))
                 .child(kit::now_strong(kit::heading(words.heading, cx), cx).mt(px(14.)))
                 .child(kit::body(words.sentence, cx).mt(px(4.)).text_color(muted))

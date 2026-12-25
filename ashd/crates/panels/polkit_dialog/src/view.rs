@@ -35,7 +35,7 @@ pub(crate) fn render(
 
     let card = kit::popup(cx)
         .w(px(popup::DIALOG_W))
-        .p(px(PAD - 1.))
+        .p(px(PAD))
         .track_focus(&p.state.focus)
         .key_context("PolkitDialog")
         .on_action(cx.listener(|this, _: &crate::EscapeRequest, _, cx| this.escape(cx)))
@@ -98,7 +98,7 @@ fn user_field(p: &PolkitDialogPanel, req: &AuthRequest, cx: &mut Context<PolkitD
         // Part of the dialog, which has the light already.
         let mut list = kit::menu(cx)
             .lit(false)
-            .w(px(popup::DIALOG_W - 2.0 * PAD))
+            .w(px(popup::DIALOG_W - 2.0 - 2.0 * PAD))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         for (ix, ident) in req.identities.iter().enumerate() {
             let uid = ident.uid;

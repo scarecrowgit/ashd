@@ -3,15 +3,14 @@
 //! a click outside cancels.
 
 use gpui::{
-    App, AppContext as _, Context, DisplayId, Entity, Focusable as _, FontWeight, Global, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Styled as _, Window, div, point, prelude::*, px,
+    App, AppContext as _, Context, DisplayId, Entity, Focusable as _, FontWeight, Global, IntoElement,
+    ParentElement as _, Render, Styled as _, Window, div, point, px,
 };
 use ashd_niri::niri_ipc::{Action, WorkspaceReferenceArg};
 use ashd_shell_core::{ModalAnchor, ModalStyle, Panel, PanelContext, PanelId, Placement, ShellHandle};
-use ashd_tokens::metrics;
-use ashd_ui::{TextInput, TextInputEvent, label, theme};
+use ashd_ui::{TextInput, TextInputEvent, kit, theme};
 
-use crate::{geom, workspace_title};
+use crate::geom;
 
 /// What is being renamed (set by the flyout right before it opens this modal).
 #[derive(Clone, Debug, PartialEq)]
@@ -95,57 +94,21 @@ impl Panel for RailRenamePanel {
 impl Render for RailRenamePanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
-        let anchor = self.ctx.shell.modal_anchor(Self::ID, cx);
-        let origin =
-            anchor.map(|a| a.origin).unwrap_or(point(t.rail_w + px(geom::flyout_offset_x(&t)), px(geom::BUTTONS_TOP)));
-        let title = self.target.as_ref().map(|t| workspace_title(t.idx, None)).unwrap_or_default();
+        let beside_rail = point(t.rail_w + px(geom::FLYOUT_OFFSET_X), px(geom::CELLS_TOP));
+        let origin = self.ctx.shell.modal_anchor(Self::ID, cx).map_or(beside_rail, |a| a.origin);
+        let title = self.target.as_ref().map(|t| format!("Rename workspace {}", t.idx)).unwrap_or_default();
         div().size_full().relative().child(
-            div()
+            kit::popup(cx)
                 .absolute()
                 .left(origin.x)
                 .top(origin.y)
-                .occlude()
                 .w(px(geom::FLYOUT_W))
-                .p(px(geom::FLYOUT_PAD))
-                .flex()
-                .flex_col()
+                .px(px(geom::FLYOUT_PAD))
+                .py(px(geom::FLYOUT_PAD_Y))
                 .gap(px(geom::FLYOUT_GAP))
-                .bg(t.surface)
-                .border_1()
-                .border_color(t.frame)
-                .rounded(t.radius_panel)
-                .shadow(t.shadow_flyout())
-                .child(
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .justify_between()
-                        .child(
-                            div()
-                                .font_family(t.font_sans.clone())
-                                .text_size(px(metrics::type_scale::TITLE.0))
-                                .line_height(px(metrics::type_scale::TITLE.1))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(t.fg)
-                                .child(format!("Rename {title}")),
-                        )
-                        .child(label("enter · esc", cx)),
-                )
-                .child(
-                    div()
-                        .h(px(metrics::INPUT_H))
-                        .px(px(10.))
-                        .flex()
-                        .items_center()
-                        .border_1()
-                        .border_color(t.accent)
-                        .rounded(t.radius_control)
-                        .bg(t.bg)
-                        .font_family(t.font_sans.clone())
-                        .text_size(px(metrics::type_scale::BODY.0))
-                        .text_color(t.fg)
-                        .child(self.input.clone()),
-                ),
+                .child(kit::body(title, cx).font_weight(FontWeight::MEDIUM).text_color(t.strong))
+                .child(kit::field(true, cx).child(div().flex_1().min_w_0().child(self.input.clone())))
+                .child(kit::key_hints([(&["Enter"][..], "Rename"), (&["Esc"][..], "Cancel")], cx)),
         )
     }
 }

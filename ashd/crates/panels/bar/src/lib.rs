@@ -1,16 +1,17 @@
-//! Bottom row (desk-05 `top 1034, 1920 × 46`), two panels of this crate (the dock in the
-//! middle is `ashd-panel-dock`):
+//! The bar (kit/mock Bar.png, BarStates.png): 52 px at the bottom of the output, two panels of
+//! this crate, with the dock (`ashd-panel-dock`) in the middle of the output between them.
 //!
-//! - [`BarPanel`] (`Slot::BarStart`, `STATUS_W` 560 at most, hugging its content): clock + date,
-//!   cpu/mem meters (a flip slot that alternates with Bluetooth device batteries while an
-//!   audio device is connected or a device is pinned: [`flip`], `btface`), the network +
-//!   volume control (with the battery, if any), keyboard layout chip, the now-playing
-//!   control (only while a player is active), bell. Controls
-//!   open popups owned by other panels through `ShellHandle::request` with their own
-//!   bounds as anchor (`DisplayInfo::bar_to_output`), and show the "open" look
-//!   (surface-2 + 2px accent underline) while their popup is the open modal.
-//! - [`BarEndPanel`] (`Slot::BarEnd`): workspace label ("02 code scroll"), Scroll | Canvas,
-//!   session button.
+//! - [`BarPanel`] (`Slot::BarStart`), the status block: clock and date, the cpu and mem meters,
+//!   the settings button (network, volume, battery, Bluetooth devices kept in the bar), the
+//!   keyboard layout, now playing (only while there is a player), the bell with the number of
+//!   new notifications. It hugs its content; on a narrow screen it gives things up in a fixed
+//!   order so that the dock can stay in the middle ([`geom::fit`]).
+//! - [`BarEndPanel`] (`Slot::BarEnd`): a running recording, the column map with "2/3" (the zoom
+//!   on a canvas), strip | canvas, the scratchpad, the session menu.
+//!
+//! Every control is as high as the bar, down to the edge of the screen. It has no plate: under the
+//! pointer it turns white ([`lights`]), and while its popup is open a white line stands on the
+//! bar's top edge over it (`ashd_ui::open_line`).
 //!
 //! Owner: shell frame.
 
@@ -18,19 +19,20 @@ mod btface;
 pub mod colmap;
 mod end;
 mod fixture;
-pub mod flip;
-mod nowplaying;
 pub mod geom;
+mod nowplaying;
 mod status;
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 pub use end::BarEndPanel;
 use gpui::{
-    App, Bounds, Div, Hsla, IntoElement, ParentElement as _, Pixels, SharedString, Styled as _, canvas, div, px,
+    App, Bounds, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, SharedString,
+    Stateful, Styled as _, TextRun, Window, canvas, div, font, px,
 };
 use ashd_shell_core::{ModalAnchor, PanelContext, PanelId};
-use ashd_ui::{Theme, theme};
+use ashd_tokens::metrics::text;
+use ashd_ui::{Theme, anim::motion, follow, hovered, mix, presence::Timing, theme};
 pub use status::{BarPanel, layout_code};
 
 /// Panel ids of the popups the bar opens (no crate dependency between panels).
@@ -42,6 +44,9 @@ pub mod ids {
     pub const SESSION: PanelId = PanelId("session");
     pub const MEDIA: PanelId = PanelId("media");
 }
+
+/// Colours and fades of the bar: 180 ms on the moving curve.
+pub(crate) const FADE: Timing = Timing::new(motion::lumen::HOVER, motion::EASE_MOVE);
 
 /// Last painted bounds of the bar's controls (bar-surface px), for popup anchors. Also
 /// publishes them as shell-core named anchors (`ashd_shell_core::anchors`), so popups
@@ -112,57 +117,58 @@ pub(crate) fn is_open(panel: PanelId, ctx: &PanelContext, cx: &App) -> bool {
     m.panel == panel && ctx.display.as_ref().is_none_or(|d| d.id == m.display)
 }
 
-/// The "my popup is open" look: surface-2 background + 2px accent underline, fading in and
-/// out (120 ms) with the popup. A layer under the control's content: add it as the *first
-/// child* of a control that has an element id.
-pub(crate) fn open_layer(open: bool, t: &Theme) -> ashd_ui::Follow<Div> {
-    let (s2, accent, radius) = (t.surface_2, t.accent, t.radius_control);
-    ashd_ui::follow(
-        "open-look",
-        if open { 1.0 } else { 0.0 },
-        ashd_ui::presence::Timing::new(ashd_ui::anim::motion::timing::SWAP, ashd_ui::anim::EASE_STANDARD),
-        move |p| {
-            let clear = gpui::transparent_black();
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .rounded(radius)
-                .bg(ashd_ui::mix(clear, s2, p))
-                .child(
-                    div().absolute().left_0().right_0().bottom_0().h(px(geom::UNDERLINE_H)).bg(ashd_ui::mix(clear, accent, p)),
-                )
-        },
-    )
+/// A control of the bar: as high as the bar, its content in a row.
+pub(crate) fn control(id: impl Into<ElementId>) -> Stateful<Div> {
+    div().id(id.into()).relative().flex_none().h(px(geom::BUTTON_H)).flex().items_center().cursor_pointer()
+}
+
+/// Something built with a colour that is `rest` and turns `strong` under the pointer and while
+/// `on` (its popup is open, its mode is chosen).
+pub(crate) fn eased<E: IntoElement + 'static>(on: bool, rest: Hsla, t: &Theme, build: impl FnOnce(Hsla) -> E + 'static) -> impl IntoElement {
+    let strong = t.strong;
+    follow("lights-on", if on { 1. } else { 0. }, FADE, move |on| {
+        hovered("lights-hover", move |p| build(mix(rest, strong, on.max(p))))
+    })
     .fade()
 }
 
-/// Hover fill of a bar control (not while its own popup is open: the open layer has it).
-pub(crate) fn hover_layer(t: &Theme) -> ashd_ui::HoverWash {
-    ashd_ui::hover_wash(t.surface_2, None, t.radius_control)
+/// [`eased`] glyph and text of a [`control`], over the whole height of the bar.
+pub(crate) fn lights<E: IntoElement + 'static>(on: bool, rest: Hsla, t: &Theme, build: impl FnOnce(Hsla) -> E + 'static) -> impl IntoElement {
+    eased(on, rest, t, move |c| line_up(div()).child(build(c)))
 }
 
-/// Mono label text (labels, values) at `size`: caps, or as written in themes without
-/// label caps.
-pub(crate) fn caps(text: impl Into<SharedString>, size: f32, color: Hsla, t: &Theme) -> Div {
-    let text: SharedString = text.into();
+/// A row over the whole height of the bar. 16 px things in 51 stand on half a pixel, which GPUI
+/// rounds up the screen and the boards down: hence the pixel at the top.
+pub(crate) fn line_up(el: Div) -> Div {
+    el.h_full().pt(px(1.)).flex().flex_none().items_center()
+}
+
+/// 12/16 mono on one line: every figure of the bar.
+pub(crate) fn num(s: impl Into<SharedString>, color: Hsla, t: &Theme) -> Div {
+    let (size, line) = text::NUM;
     div()
         .flex_none()
         .font_family(t.font_mono.clone())
         .text_size(px(size))
-        .line_height(px((size * 1.3).round()))
+        .line_height(px(line))
+        .whitespace_nowrap()
         .text_color(color)
-        .child(t.label_text(&text))
+        .child(s.into())
 }
 
-/// A numeric readout: mono text right-aligned in a slot as wide as its widest value
-/// (`chars` characters), so digits appearing or disappearing move nothing.
-pub(crate) fn slot(text: impl Into<SharedString>, chars: usize, size: f32, color: Hsla, t: &Theme) -> Div {
-    caps(text, size, color, t).min_w(px(geom::slot_w(chars, size))).flex().justify_end()
+/// Width of `s` on one line, px (rounded up to a hundredth: a box of this width does not cut it).
+pub(crate) fn text_width(s: &str, family: &SharedString, size: f32, weight: FontWeight, window: &Window) -> f32 {
+    if s.is_empty() {
+        return 0.0;
+    }
+    let mut f = font(family.clone());
+    f.weight = weight;
+    let run = TextRun { len: s.len(), font: f, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
+    let line = window.text_system().shape_line(s.to_string().into(), px(size), &[run], None);
+    (f32::from(line.width) * 100.0).ceil() / 100.0
 }
 
-/// 1×22 vertical separator.
-pub(crate) fn sep(t: &Theme) -> Div {
-    div().flex_none().w(px(1.)).h(px(geom::SEP_H)).bg(t.line)
+/// [`text_width`] of a figure ([`num`]).
+pub(crate) fn num_width(s: &str, t: &Theme, window: &Window) -> f32 {
+    text_width(s, &t.font_mono, text::NUM.0, FontWeight::NORMAL, window)
 }

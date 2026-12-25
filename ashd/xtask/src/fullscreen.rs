@@ -5,13 +5,13 @@
 //!
 //! 1. the window goes fullscreen: niri lists a workspace with `fullscreen_origin_id` /
 //!    `fullscreen_window_id` and `idx` 0; the rail and the bar are covered (the compositor
-//!    does it, the shell does not blank anything); the strip header (overlay layer) stays off;
+//!    does it, the shell does not blank anything);
 //!    the OSD and a toast (overlay layer) still show over the window;
 //! 2. the pointer stops at the left edge for a moment: nothing (the rail waits `left-dwell-ms`, so
 //!    that it does not cover the left sidebar of a fullscreen app); it rests there: the rail
 //!    slides in over the window with its real content (the desk and the compact app entry, whose
-//!    active marker is lit); at the bottom edge: the bar, after the shorter `dwell-ms`, with the status block exactly as before and one "Fullscreen" segment where
-//!    the Scroll | Canvas switch is;
+//!    tick is lit); at the bottom edge: the bar, after the shorter `dwell-ms`, with the status block exactly as before and one pressed fullscreen button where
+//!    the strip | canvas switch is;
 //! 3. the pointer leaves: both go again; `ashd scratch open` shows the scratchpad over the
 //!    window (overlay layer), `close` takes it away; leaving fullscreen puts everything back.
 //!
@@ -60,24 +60,23 @@ type Rect = (u32, u32, u32, u32);
 const BAR_DWELL_MS: u128 = 150;
 const RAIL_DWELL_MS: u128 = 600;
 
-/// The bar end's mode control (Scroll | Canvas, or the one Fullscreen segment).
-const MODES: Rect = (1680, 1040, 172, 34);
+/// The bar end's mode buttons (strip | canvas, or the one that leaves fullscreen), with nothing
+/// hidden in the scratchpad: 70 px that end 106 from the right edge.
+const MODES: Rect = (1740, 1038, 78, 34);
 /// The scratchpad column (attached Ash: 340 wide, full height above the bar).
 const SCRATCH: Rect = (1580, 0, 340, 1034);
 /// The rail column.
 const RAIL: Rect = (0, 0, 64, 1034);
-/// The rail's fullscreen entry (right under the first desk button) and the desk's own button.
-const FS_ENTRY: Rect = (0, 126, 64, 34);
-const DESK_BUTTON: Rect = (0, 64, 64, 56);
-/// The active marker column of the entry / of the desk.
-const FS_MARKER: Rect = (0, 126, 4, 34);
-const DESK_MARKER: Rect = (0, 64, 4, 56);
-/// The status block of the bar without the clock (the pointer rests at the middle of the bar).
+/// The cell of the first desk (under the prism, Rail.png) and the fullscreen entry right under it.
+const DESK_CELL: Rect = (0, 72, 64, 44);
+const FS_ENTRY: Rect = (0, 116, 64, 34);
+/// Where the tick stands on the rail's hairline at the entry / at the desk.
+const FS_MARKER: Rect = (60, 116, 4, 34);
+const DESK_MARKER: Rect = (60, 72, 4, 44);
+/// The status block of the bar without the time (the pointer rests at the middle of the bar).
 const STATUS: Rect = (80, 1036, 540, 44);
 const OSD: Rect = (820, 950, 280, 70);
 const TOAST: Rect = (0, 860, 420, 170);
-/// The strip header's right end.
-const STRIP_END: Rect = (1680, 8, 240, 30);
 
 fn crop(f: &RgbaImage, r: Rect) -> RgbaImage {
     image::imageops::crop_imm(f, r.0, r.1, r.2, r.3).to_image()
@@ -253,7 +252,6 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
     run.check("the shell is alive", alive, "");
     run.check("the rail is covered by the window", changed(&windowed, &covered, RAIL) > 500 && flat(&covered, (0, 300, 64, 400)), format!("{} px of the rail column changed", changed(&windowed, &covered, RAIL)));
     run.check("the bar is covered by the window", changed(&windowed, &covered, STATUS) > 300, format!("{} px of the status block changed", changed(&windowed, &covered, STATUS)));
-    run.check("the strip header (overlay layer) is not drawn over the window", flat(&covered, STRIP_END), "");
 
     println!("== overlays over the fullscreen window ==");
     let _ = run.h.ashd(&["osd", "volume", "+5"])?;
@@ -269,7 +267,7 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
     util::sleep_ms(1000);
     let passed = run.shot("rail-short-stop")?;
     run.check("a stop of 300 ms at the left edge does not bring the rail in", changed(&covered, &passed, RAIL) < 60, format!("{} px of the rail column changed", changed(&covered, &passed, RAIL)));
-    let rail = run.reveal(0, 500, &covered, DESK_BUTTON)?;
+    let rail = run.reveal(0, 500, &covered, RAIL)?;
     run.check(
         "the rail waits for its own dwell (left-dwell-ms 600)",
         rail.as_ref().is_some_and(|t| t.out_until > 2 * BAR_DWELL_MS && t.in_by >= RAIL_DWELL_MS && t.in_by < 2 * RAIL_DWELL_MS),
@@ -277,13 +275,13 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
     );
     util::sleep_ms(1500);
     let rail_in = run.shot("rail-revealed")?;
-    let desk_btn = changed(&normal, &rail_in, DESK_BUTTON);
+    let desk_btn = changed(&normal, &rail_in, DESK_CELL);
     run.check("the rail slides in over the window", changed(&covered, &rail_in, RAIL) > 1500, format!("{} px of the rail column differ from the covered picture", changed(&covered, &rail_in, RAIL)));
     run.check(
-        "the revealed rail has real content: the desk and the lit marker of the app entry",
+        "the revealed rail has real content: the desk and the tick at the app entry",
         accent(&rail_in, FS_MARKER) >= 10 && accent(&rail_in, DESK_MARKER) == 0 && changed(&windowed, &rail_in, FS_ENTRY) > 60,
         format!(
-            "{} accent px at the entry's marker, {} at the desk's; entry differs from the windowed rail by {} px; desk button by {desk_btn}",
+            "{} accent px at the entry's tick, {} at the desk's; entry differs from the windowed rail by {} px; desk cell by {desk_btn}",
             accent(&rail_in, FS_MARKER),
             accent(&rail_in, DESK_MARKER),
             changed(&windowed, &rail_in, FS_ENTRY)
@@ -304,7 +302,7 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
         format!("{} px differ from the windowed bar", changed(&windowed, &bar_in, STATUS)),
     );
     run.check(
-        "the revealed bar shows one Fullscreen segment instead of Scroll | Canvas",
+        "the revealed bar shows one fullscreen button instead of strip | canvas",
         changed(&windowed, &bar_in, MODES) > 150,
         format!("{} px of the mode control differ from the windowed bar", changed(&windowed, &bar_in, MODES)),
     );

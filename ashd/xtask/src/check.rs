@@ -1,12 +1,11 @@
 //! `cargo xtask shot-check`: start `ashd-shell` in a nested session, screenshot the output
 //! and assert frame geometry and token colours with pixel probes.
 //!
-//! Geometry comes from the theme's `Shape` (TOKENS.md §6) and the desktop boards
-//! (desk-05..09): attached themes have no margin (rail and scratchpad stop above the
-//! full-width bar); floating themes inset every surface by `gap`, the rail loses
-//! `bar_h + 3*gap` of height (it ends `gap` above the bottom row), the scratchpad is full
-//! height (`h - 2*gap`, desk-06 `340 × 1060`), and the bottom row is a status pill
-//! (content width, at most 560) followed by the dock pill(s), not one bordered bar.
+//! Geometry comes from the theme's `Shape` and the boards (kit/mock Main.png, Rail.png,
+//! Bar.png): rail, bar and scratchpad are attached, square and as dark as the page (`bg`), so
+//! what tells them apart is their hairline; the clock's cell continues the rail's; the tick of the
+//! current workspace stands on it. (A floating layout, which no theme has, insets every
+//! surface by `gap`: only its rectangles are known here.)
 //!
 //! The session's dock is the fixture of `dock.rs` (nine app glyphs, the task monitor, fm, one
 //! app without a glyph): with every app idle the glyph buttons must be monochrome and the unmatched one
@@ -81,11 +80,6 @@ pub struct Layout {
     pub rail: Rect,
     /// The bar surface (full width minus margins).
     pub bar: Rect,
-    /// The status block (attached: inside the bar, right border) / status pill (floating).
-    pub status: Rect,
-    /// Row of the bar used for horizontal border scans: below the rounded corners and
-    /// above the 22px separators.
-    pub probe_y: i32,
     pub scratch: Rect,
 }
 
@@ -95,14 +89,12 @@ pub fn layout_for(t: &Tokens, w: i32, h: i32) -> Layout {
     let rail_w = t.shape.rail_width.round() as i32;
     let bar_h = t.shape.dock_height.round() as i32;
     let scratch_w = metrics::SCRATCH_W.round() as i32;
-    let status_w = metrics::STATUS_W.round() as i32;
     // Bar: L|R|B, margin gap, zone bar_h + gap; rail: T|B, margin gap on top only (the
     // bar's zone ends gap above the bar); scratchpad: attached like the rail, floating
     // full height (zone -1, margin gap).
     let side_h = h - bar_h - 3 * gap;
     let scratch_h = if floating { h - 2 * gap } else { side_h };
     let bar = Rect { x: gap, y: h - gap - bar_h, w: w - 2 * gap, h: bar_h };
-    let radius = t.radius.panel.round() as i32;
     Layout {
         w,
         h,
@@ -110,8 +102,6 @@ pub fn layout_for(t: &Tokens, w: i32, h: i32) -> Layout {
         floating,
         rail: Rect { x: gap, y: gap, w: rail_w, h: side_h },
         bar,
-        status: Rect { x: bar.x, y: bar.y, w: status_w, h: bar_h },
-        probe_y: bar.y + 3.max(radius + 2),
         scratch: Rect { x: w - gap - scratch_w, y: gap, w: scratch_w, h: scratch_h },
     }
 }
@@ -249,112 +239,77 @@ fn run_len(img: &RgbaImage, mut x: i32, mut y: i32, dx: i32, dy: i32, stop: [u8;
 pub fn check_image(img: &RgbaImage, lay: &Layout, t: &Tokens, scratch: bool) -> Report {
     let mut r = Report::default();
     let c = &t.colors;
-    let (bg, surface, line, frame) = (rgb(c.bg), rgb(c.surface), rgb(c.line), rgb(c.frame));
-    let borders = [("line", line), ("frame", frame)];
+    let (bg, line, light) = (rgb(c.bg), rgb(c.line), rgb(c.accent));
 
     r.eq("image size", format!("{}x{}", lay.w, lay.h), format!("{}x{}", img.width(), img.height()));
 
     let (rail, bar, sc) = (lay.rail, lay.bar, lay.scratch);
     let ys = rail.y + rail.h * 85 / 100; // empty lower part of the rail / scratchpad
-    let bxp = bar.x + bar.w * 62 / 100; // right of the dock, left of the bar's right group
+    let bx = bar.x + bar.w * 70 / 100; // right of the dock, left of the bar's end group
 
-    // main area and gaps
     r.pixel("main area = bg", img, lay.w / 2, lay.h / 2, &[("bg", bg)]);
-    if lay.floating {
-        r.pixel("screen-edge gap = bg", img, lay.gap / 2, rail.y + rail.h / 2, &[("bg", bg)]);
-        r.pixel("rail/strip gap = bg", img, rail.x + rail.w, ys, &[("bg", bg)]);
-    } else {
-        r.pixel("main area right of rail = bg", img, rail.x + rail.w, ys, &[("bg", bg)]);
-    }
+    r.pixel("main area right of rail = bg", img, rail.x + rail.w, ys, &[("bg", bg)]);
 
-    // rail
-    r.pixel("rail fill = surface", img, rail.x + 2, ys, &[("surface", surface)]);
-    r.pixel("rail fill beside border = surface", img, rail.x + rail.w - 2, ys, &[("surface", surface)]);
-    r.pixel("rail right border", img, rail.x + rail.w - 1, ys, &borders);
-    r.eq(
-        format!("rail width measured on row {ys}"),
-        rail.w,
-        run_len(img, rail.x, ys, 1, 0, bg),
-    );
-
-    // bar: attached — the full-width bar, probed right of the dock; floating — the status
-    // pill, probed in its clock area (clear of rounded corners and the text).
-    let st = lay.status;
-    let bx = if lay.floating { st.x + 40 } else { bxp };
-    r.pixel("bar fill = surface", img, bx, bar.y + 3, &[("surface", surface)]);
-    r.pixel("bar top border", img, bx, bar.y, &borders);
+    // rail and bar: `bg` up to a hairline
+    r.pixel("rail fill = bg", img, rail.x + 2, ys, &[("bg", bg)]);
+    r.pixel("rail fill beside the hairline = bg", img, rail.x + rail.w - 2, ys, &[("bg", bg)]);
+    r.eq(format!("rail width up to its hairline on row {ys}"), rail.w, run_len(img, rail.x, ys, 1, 0, line) + 1);
+    r.pixel("bar fill = bg", img, bx, bar.y + 3, &[("bg", bg)]);
     r.pixel("above the bar = bg", img, bx, bar.y - 1, &[("bg", bg)]);
-    r.eq(format!("bar height measured on column {bx}"), bar.h, run_len(img, bx, bar.y + bar.h - 1, 0, -1, bg));
+    r.eq(format!("bar height up to its hairline on column {bx}"), bar.h, run_len(img, bx, bar.y + bar.h - 1, 0, -1, line) + 1);
 
-    // status block (BarStart): hugs its content, at most STATUS_W wide, 1px border on its
-    // right edge (attached: the separator to the dock; floating: the pill's own frame).
-    let first_border = (st.x + 1..bar.x + bar.w).find(|&x| px(img, x, lay.probe_y).is_some_and(|p| p == line || p == frame));
-    let measured_w = first_border.map_or(-1, |x| x - st.x + 1);
-    r.push("status width measured (content width, at most STATUS_W)", measured_w > 1 && measured_w <= st.w, format!("<= {}", st.w), measured_w.to_string());
-    let status_edge = st.x + measured_w.max(2) - 1;
-    let ey = if lay.floating { bar.y + bar.h / 2 } else { bar.y + 3 };
-    r.pixel("status fill beside border = surface", img, status_edge - 1, ey, &[("surface", surface)]);
-    r.pixel("status right border", img, status_edge, ey, &borders);
-    if lay.floating {
-        // gap between the status pill and the dock row; the row ends at the main area's
-        // right edge, `gap` left of a shown scratchpad.
-        r.pixel("status/dock gap = bg", img, status_edge + 1 + lay.gap / 2, bar.y + bar.h / 2, &[("bg", bg)]);
-        if scratch {
-            r.pixel("dock row/scratchpad gap = bg", img, sc.x - lay.gap / 2, bar.y + bar.h / 2, &[("bg", bg)]);
-            r.pixel("scratchpad beside the bottom row = surface", img, sc.x + sc.w / 2, bar.y + bar.h / 2, &[("surface", surface)]);
-        }
-    }
+    // the clock's cell: its hairline goes on where the rail's ends
+    let edge = rail.x + rail.w - 1;
+    let gap = (bar.y..bar.y + bar.h).find(|&y| px(img, edge, y) != Some(line));
+    r.marks.push(Mark { x: edge, y: gap.unwrap_or(bar.y + bar.h / 2), ok: gap.is_none() });
+    r.push(
+        format!("the clock's hairline continues the rail's at x {edge}"),
+        gap.is_none(),
+        format!("line {} from {} to {}", hex(line), bar.y, bar.y + bar.h - 1),
+        gap.map_or("line".into(), |y| format!("{} at y {y}", px(img, edge, y).map_or("nothing".into(), hex))),
+    );
 
     // scratchpad
     if scratch {
-        r.pixel("scratchpad fill = surface", img, sc.x + sc.w / 2, ys, &[("surface", surface)]);
-        r.pixel("scratchpad left border", img, sc.x, ys, &borders);
-        r.pixel("left of scratchpad = bg", img, sc.x - 1, ys, &[("bg", bg)]);
-        r.eq(
-            format!("scratchpad width measured on row {ys}"),
-            sc.w,
-            run_len(img, sc.x + sc.w - 1, ys, -1, 0, bg),
-        );
+        r.pixel("scratchpad fill = bg", img, sc.x + sc.w / 2, ys, &[("bg", bg)]);
+        // Its left edge carries the hairline, or the lit frame while it has the keyboard (as here): in
+        // Lumen a colour of the spectrum, half a pixel outside and with a glow around it.
+        let mid = sc.x + sc.w / 2;
+        let mut edge = mid;
+        while px(img, edge, ys) == Some(bg) {
+            edge -= 1;
+        }
+        r.marks.push(Mark { x: edge, y: ys, ok: edge == sc.x });
+        r.push(format!("scratchpad left edge on row {ys}"), edge == sc.x, format!("bg up to x {}", sc.x), format!("something else at x {edge}"));
+        r.pixel("clear of the scratchpad's glow = bg", img, sc.x - metrics::light::GLOW_REACH as i32 - 6, ys, &[("bg", bg)]);
     } else {
         r.pixel("hidden scratchpad area = bg", img, sc.x + sc.w / 2, ys, &[("bg", bg)]);
+        r.pixel("no scratchpad border while hidden", img, sc.x, ys, &[("bg", bg)]);
         r.pixel("right screen edge = bg", img, lay.w - lay.gap - 1, ys, &[("bg", bg)]);
     }
 
-    // the active workspace somewhere in the rail (the first one here): an accent bar, or with a
-    // prism its dot in the first prism colour at full strength
-    let (what, marker) = active_marker(t);
-    let mut n = 0;
-    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, -1, -1);
-    for y in rail.y..rail.y + rail.h {
-        for x in rail.x..rail.x + rail.w {
-            if px(img, x, y) == Some(marker) {
-                n += 1;
-                x0 = x0.min(x);
-                y0 = y0.min(y);
-                x1 = x1.max(x);
-                y1 = y1.max(y);
-            }
-        }
-    }
-    let ok = n >= 8;
-    if ok {
-        r.marks.push(Mark { x: (x0 + x1) / 2, y: (y0 + y1) / 2, ok });
-    }
+    // the tick of the current workspace (the first one here), and no other on the rail's hairline
+    let tick = tick_box(lay);
+    let lit = |x: i32, y: i32| px(img, x, y) == Some(light);
+    let inside = (tick.y..tick.y + tick.h).flat_map(|y| (tick.x..tick.x + tick.w).map(move |x| (x, y))).filter(|&(x, y)| lit(x, y)).count() as i32;
+    let on_edge = (rail.y..rail.y + rail.h).filter(|&y| lit(edge, y)).count() as i32;
+    let ok = inside == tick.w * tick.h && on_edge == tick.h;
+    r.marks.push(Mark { x: tick.x, y: tick.y + tick.h / 2, ok });
     r.push(
-        format!("{what} (active workspace) in the rail"),
+        "tick of the current workspace on the rail's hairline",
         ok,
-        format!("{what} {} on >= 8 px", hex(marker)),
-        if n > 0 { format!("{n} px in ({x0},{y0})-({x1},{y1})") } else { format!("no {what} pixel") },
+        format!("{} filling {}x{} at ({},{})", hex(light), tick.w, tick.h, tick.x, tick.y),
+        format!("{inside} px in the box, {on_edge} on the hairline"),
     );
     r
 }
 
-/// What marks the active first workspace in the rail of `t`: its name and colour.
-fn active_marker(t: &Tokens) -> (&'static str, [u8; 3]) {
-    match t.prism {
-        Some(prism) => ("prism dot", rgb(prism[0])),
-        None => ("accent", rgb(t.colors.accent)),
-    }
+/// Where the tick stands while the first workspace is the current one: 2×20 over the hairline,
+/// in the middle of the cell under the prism (Rail.png: y 84 for workspace 1).
+fn tick_box(lay: &Layout) -> Rect {
+    use metrics::{bar, light};
+    let (w, h) = (light::TICK_W as i32, bar::RAIL_TICK_H as i32);
+    Rect { x: lay.rail.x + lay.rail.w - w, y: lay.rail.y + (bar::PRISM_H + (bar::WORKSPACE_H - bar::RAIL_TICK_H) / 2.0) as i32, w, h }
 }
 
 /// Draw the probe points on a copy: a 9x9 hollow square (green pass, red fail) with a dot.
@@ -632,24 +587,16 @@ mod tests {
     fn synth(theme: ThemeName, scratch: bool) -> (RgbaImage, Layout) {
         let t = ashd_tokens::tokens(theme);
         let lay = layout_for(t, 1920, 1080);
-        let (bg, surface, line) = (rgb(t.colors.bg), rgb(t.colors.surface), rgb(t.colors.line));
+        let (bg, line) = (rgb(t.colors.bg), rgb(t.colors.line));
         let mut img = RgbaImage::from_pixel(1920, 1080, Rgba([bg[0], bg[1], bg[2], 255]));
-        let border = |img: &mut RgbaImage, r: Rect| {
-            fill(img, Rect { x: r.x, y: r.y, w: r.w, h: 1 }, line);
-            fill(img, Rect { x: r.x, y: r.y + r.h - 1, w: r.w, h: 1 }, line);
-            fill(img, Rect { x: r.x, y: r.y, w: 1, h: r.h }, line);
-            fill(img, Rect { x: r.x + r.w - 1, y: r.y, w: 1, h: r.h }, line);
-        };
-        // floating: the status pill stands alone (the dock pills are not probed)
-        let bottom = if lay.floating { lay.status } else { lay.bar };
-        for r in [lay.rail, bottom].into_iter().chain(scratch.then_some(lay.scratch)) {
-            fill(&mut img, r, surface);
-            border(&mut img, r);
+        // the hairlines: right of the rail and on through the bar (the clock's cell), top of the bar
+        fill(&mut img, Rect { x: 63, y: 0, w: 1, h: 1080 }, line);
+        fill(&mut img, Rect { x: 0, y: 1028, w: 1920, h: 1 }, line);
+        if scratch {
+            fill(&mut img, Rect { w: 1, ..lay.scratch }, rgb(t.roles.line_2));
         }
-        // status separator (attached) / the pill's right border (floating)
-        fill(&mut img, Rect { x: lay.status.x + 559, y: lay.bar.y, w: 1, h: lay.bar.h }, line);
-        // active workspace: a 3x40 bar in the marker colour
-        fill(&mut img, Rect { x: lay.rail.x + 2, y: lay.rail.y + 70, w: 3, h: 40 }, active_marker(t).1);
+        // Rail.png, the first workspace current
+        fill(&mut img, Rect { x: 62, y: 84, w: 2, h: 20 }, rgb(t.colors.accent));
         (img, lay)
     }
 
@@ -674,13 +621,10 @@ mod tests {
         // desk-10 Lumen: the Ash frame.
         let lumen = g(ThemeName::Lumen);
         assert_eq!((lumen.rail, lumen.bar, lumen.scratch), (ash.rail, ash.bar, ash.scratch));
-        // desk-06..08: full-height floating scratchpads and the status pills.
+        // desk-06..08: full-height floating scratchpads.
         assert_eq!(desk_06.scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
         assert_eq!(desk_07.scratch, Rect { x: 1570, y: 10, w: 340, h: 1060 });
         assert_eq!(desk_08.scratch, Rect { x: 1572, y: 8, w: 340, h: 1064 });
-        assert_eq!(desk_06.status, Rect { x: 10, y: 1018, w: 560, h: 52 });
-        assert_eq!(desk_07.status, Rect { x: 10, y: 1016, w: 560, h: 54 });
-        assert_eq!(desk_08.status, Rect { x: 8, y: 1020, w: 560, h: 52 });
     }
 
     #[test]
@@ -700,18 +644,31 @@ mod tests {
     #[test]
     fn probes_catch_wrong_colours_and_sizes() {
         let (mut img, lay) = synth(ThemeName::Ash, true);
-        // rail painted 4 px too narrow
-        fill(&mut img, Rect { x: 60, y: 0, w: 4, h: 1028 }, [0x11, 0x11, 0x10]);
+        // rail 4 px too narrow: its hairline at x 59, and the clock's does not meet it
+        fill(&mut img, Rect { x: 63, y: 0, w: 1, h: 1028 }, [0x11, 0x11, 0x10]);
+        fill(&mut img, Rect { x: 59, y: 0, w: 1, h: 1028 }, rgb(ashd_tokens::tokens(ThemeName::Ash).colors.line));
         let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Ash), true);
         let failed: Vec<&str> = rep.checks.iter().filter(|c| !c.ok).map(|c| c.name.as_str()).collect();
         assert!(failed.iter().any(|n| n.starts_with("rail width")), "{failed:?}");
-        assert!(failed.iter().any(|n| n.starts_with("rail right border")), "{failed:?}");
+        assert!(failed.iter().any(|n| n.starts_with("tick")), "{failed:?}");
 
-        // wrong accent
+        // the clock's cell a pixel off
         let (mut img, lay) = synth(ThemeName::Ash, true);
-        fill(&mut img, Rect { x: 2, y: 70, w: 3, h: 40 }, [0xFF, 0x5B, 0x3A]);
+        fill(&mut img, Rect { x: 63, y: 1029, w: 1, h: 51 }, [0x11, 0x11, 0x10]);
         let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Ash), true);
-        assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("accent")));
+        assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("the clock's hairline")));
+
+        // wrong accent; the tick at the second workspace; two ticks
+        let accent = rgb(ashd_tokens::tokens(ThemeName::Ash).colors.accent);
+        for (y, color, also) in [(84, [0xFF, 0x5B, 0x3A], false), (128, accent, false), (128, accent, true)] {
+            let (mut img, lay) = synth(ThemeName::Ash, true);
+            if !also {
+                fill(&mut img, Rect { x: 62, y: 84, w: 2, h: 20 }, [0x11, 0x11, 0x10]);
+            }
+            fill(&mut img, Rect { x: 62, y, w: 2, h: 20 }, color);
+            let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Ash), true);
+            assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("tick")), "{y} {also}");
+        }
 
         // a one-bit colour error is a failure (exact tokens)
         let (mut img, lay) = synth(ThemeName::Ash, true);

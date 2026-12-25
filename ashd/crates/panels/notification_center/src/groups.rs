@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local};
+use ashd_shell_core::apps::dock_glyph;
 use ashd_svc_apps::{App, find_app_for_window};
 use ashd_svc_notifications::{Notification, NotificationImage};
 use ashd_ui::Icon;
@@ -21,9 +22,9 @@ impl Group {
         self.items.first().map_or(0, |n| n.seq)
     }
 
-    /// Header text: the app name, or `unknown` when the app sent none.
+    /// Header text: the app name, or `Unknown` when the app sent none.
     pub fn title(&self) -> &str {
-        if self.app.trim().is_empty() { "unknown" } else { self.app.trim() }
+        if self.app.trim().is_empty() { "Unknown" } else { self.app.trim() }
     }
 }
 
@@ -43,26 +44,57 @@ pub fn group_by_app(notifications: &[Notification]) -> Vec<Group> {
     groups
 }
 
-/// `now`, `5m`, `3h`, `2d` (shown upper-case in the list).
-pub fn age_label(received: DateTime<Local>, now: DateTime<Local>) -> String {
-    let secs = (now - received).num_seconds().max(0);
-    match secs {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", secs / 60),
-        3600..=86_399 => format!("{}h", secs / 3600),
-        _ => format!("{}d", secs / 86_400),
+/// Notes shown per app before "N more from X" (board Notifications).
+pub const SHOWN: usize = 2;
+
+/// Which of a group's rows to draw: the [`SHOWN`] newest (all of them once expanded), plus rows
+/// that are fading out among them; and how many are left for "N more". `present[i]` is false
+/// for a row that is leaving.
+pub fn visible(present: &[bool], expanded: bool) -> (Vec<usize>, usize) {
+    let (mut rows, mut live, mut more) = (Vec::new(), 0, 0);
+    for (ix, &here) in present.iter().enumerate() {
+        if expanded || live < SHOWN {
+            rows.push(ix);
+        } else if here {
+            more += 1;
+        }
+        live += usize::from(here);
+    }
+    (rows, more)
+}
+
+/// The time of a group: the clock today ("14:48"), then the weekday, then the date.
+pub fn time_label(received: DateTime<Local>, now: DateTime<Local>) -> String {
+    let days = (now.date_naive() - received.date_naive()).num_days();
+    match days {
+        ..=0 => received.format("%H:%M").to_string(),
+        1..=6 => received.format("%a %H:%M").to_string(),
+        _ => received.format("%-d %b").to_string(),
     }
 }
 
-/// The colour icon file of the app that sent `n`: the installed app named by the
-/// `desktop-entry` hint, else the one whose id / name / executable matches the app name
-/// (the dock's window rules), else the picture the app sent if it is an icon-theme file
-/// (an `app_icon` name the service resolved; avatars and screenshots are not).
-pub fn app_icon_path(apps: &[App], n: &Notification) -> Option<PathBuf> {
-    let by_entry = n.desktop_entry.as_deref().map(|e| e.trim()).map(|e| e.strip_suffix(".desktop").unwrap_or(e)).filter(|e| !e.is_empty()).and_then(|e| {
-        apps.iter().find(|a| a.id.eq_ignore_ascii_case(e)).or_else(|| find_app_for_window(apps, e))
+/// An old note is one from before today: it is drawn dimmer.
+pub fn is_old(received: DateTime<Local>, now: DateTime<Local>) -> bool {
+    received.date_naive() < now.date_naive()
+}
+
+/// The installed app that sent `n`: the one named by the `desktop-entry` hint, else the one
+/// whose id / name / executable matches the app name (the dock's window rules).
+pub fn sender_app<'a>(apps: &'a [App], n: &Notification) -> Option<&'a App> {
+    let entry = n.desktop_entry.as_deref().map(str::trim).filter(|e| !e.is_empty());
+    let by_entry = entry.and_then(|e| {
+        let id = e.strip_suffix(".desktop").unwrap_or(e);
+        // `com.ayugram.desktop` is a whole id: as written first.
+        apps.iter().find(|a| a.id.eq_ignore_ascii_case(e)).or_else(|| apps.iter().find(|a| a.id.eq_ignore_ascii_case(id))).or_else(|| find_app_for_window(apps, id))
     });
-    let app = by_entry.or_else(|| find_app_for_window(apps, n.app_name.trim()));
+    by_entry.or_else(|| find_app_for_window(apps, n.app_name.trim()))
+}
+
+/// The colour icon file of the app that sent `n`: that of [`sender_app`], else the picture the
+/// app sent if it is an icon-theme file (an `app_icon` name the service resolved; avatars and
+/// screenshots are not).
+pub fn app_icon_path(apps: &[App], n: &Notification) -> Option<PathBuf> {
+    let app = sender_app(apps, n);
     if let Some(path) = app.and_then(|a| a.icon_path.clone()) {
         return Some(path);
     }
@@ -77,40 +109,32 @@ fn is_theme_icon(p: &Path) -> bool {
     p.components().any(|c| matches!(c.as_os_str().to_str(), Some("icons" | "pixmaps")))
 }
 
-/// The 13px glyph of a group header, guessed from the app name / category / desktop entry.
-pub fn group_icon(n: &Notification) -> Icon {
-    let hay = format!(
-        "{} {} {}",
-        n.app_name.to_lowercase(),
-        n.category.as_deref().unwrap_or("").to_lowercase(),
-        n.desktop_entry.as_deref().unwrap_or("").to_lowercase()
-    );
-    let has = |words: &[&str]| words.iter().any(|w| hay.contains(w));
-    if has(&["battery", "upower"]) {
-        Icon::Battery
-    } else if has(&["transfer", "download"]) {
-        Icon::Download
-    } else if has(&["network", "wifi", "networkmanager"]) {
-        Icon::Wifi
-    } else if has(&["volume", "audio", "sound"]) {
-        Icon::Volume
-    } else if has(&["screenshot", "screencast"]) {
-        Icon::Camera
-    } else if has(&["system", "update", "upgrade", "settings", "power", "nix", "pacman", "apt"]) {
-        Icon::Sliders
-    } else if ["fm", "ashd-fm"].iter().any(|name| n.app_name.eq_ignore_ascii_case(name)) || has(&["file", "nautilus", "thunar", "dolphin", "folder", "device", "storage", "udisks"]) {
-        Icon::Folder
-    } else if has(&["mail", "calendar", "reminder"]) {
-        Icon::Clock
-    } else {
-        Icon::Chat
+/// `assets/icons/<name>.svg`.
+fn named_icon(name: &str) -> Option<Icon> {
+    Icon::ALL.iter().copied().find(|ic| ic.path().strip_prefix("icons/").and_then(|p| p.strip_suffix(".svg")) == Some(name))
+}
+
+/// The line glyph of the sender when it has one of its own: the one a shell notice names, else
+/// the mock's glyph of the app.
+pub fn own_glyph(n: &Notification, app: Option<&App>) -> Option<Icon> {
+    if let Some(NotificationImage::Name(name)) = &n.image
+        && let Some(ic) = named_icon(name)
+    {
+        return Some(ic);
     }
+    let name = n.app_name.trim();
+    dock_glyph(app, n.desktop_entry.as_deref().unwrap_or(name), name)
+}
+
+/// The glyph of a sender that has neither a glyph nor an icon of its own.
+pub fn guessed_glyph(n: &Notification) -> Icon {
+    named_icon(n.glyph_name()).unwrap_or(Icon::Chat)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Duration;
+    use chrono::TimeZone as _;
     use ashd_svc_notifications::Urgency;
 
     fn n(id: u32, seq: u64, app: &str) -> Notification {
@@ -160,34 +184,59 @@ mod tests {
     #[test]
     fn empty_app_name_is_titled_unknown() {
         let groups = group_by_app(&[n(1, 1, "  ")]);
-        assert_eq!(groups[0].title(), "unknown");
+        assert_eq!(groups[0].title(), "Unknown");
         assert!(group_by_app(&[]).is_empty());
     }
 
     #[test]
-    fn ages() {
-        let now = Local::now();
-        assert_eq!(age_label(now, now), "now");
-        assert_eq!(age_label(now - Duration::seconds(59), now), "now");
-        assert_eq!(age_label(now - Duration::seconds(60), now), "1m");
-        assert_eq!(age_label(now - Duration::minutes(18), now), "18m");
-        assert_eq!(age_label(now - Duration::minutes(59), now), "59m");
-        assert_eq!(age_label(now - Duration::hours(1), now), "1h");
-        assert_eq!(age_label(now - Duration::hours(23), now), "23h");
-        assert_eq!(age_label(now - Duration::hours(50), now), "2d");
-        assert_eq!(age_label(now + Duration::minutes(5), now), "now", "clock skew never goes negative");
+    fn two_notes_per_app_then_n_more() {
+        assert_eq!(visible(&[true, true, true, true], false), (vec![0, 1], 2));
+        assert_eq!(visible(&[true, true, true, true], true), (vec![0, 1, 2, 3], 0));
+        assert_eq!(visible(&[true, true], false), (vec![0, 1], 0));
+        // the newest is fading out: the third takes its place, and is not counted any more
+        assert_eq!(visible(&[false, true, true, true], false), (vec![0, 1, 2], 1));
+        // one that was out of sight leaves unseen
+        assert_eq!(visible(&[true, true, false], false), (vec![0, 1], 0));
     }
 
     #[test]
-    fn icons_follow_the_app() {
-        assert_eq!(group_icon(&n(1, 1, "matrix")), Icon::Chat);
-        assert_eq!(group_icon(&n(1, 1, "fm")), Icon::Folder);
-        assert_eq!(group_icon(&n(1, 1, "ashd-fm")), Icon::Folder);
-        assert_eq!(group_icon(&n(1, 1, "system")), Icon::Sliders);
-        assert_eq!(group_icon(&n(1, 1, "upower")), Icon::Battery);
-        let mut x = n(1, 1, "x");
-        x.category = Some("transfer.complete".into());
-        assert_eq!(group_icon(&x), Icon::Download);
+    fn times_and_old_notes() {
+        let now = Local.with_ymd_and_hms(2026, 11, 20, 14, 50, 0).unwrap();
+        let at = |d, h, m| Local.with_ymd_and_hms(2026, 11, d, h, m, 0).unwrap();
+        assert_eq!(time_label(at(20, 14, 48), now), "14:48");
+        assert_eq!(time_label(at(19, 23, 59), now), "Thu 23:59");
+        assert_eq!(time_label(at(14, 9, 0), now), "Sat 09:00");
+        assert_eq!(time_label(at(12, 9, 0), now), "12 Nov");
+        assert_eq!(time_label(at(20, 14, 55), now), "14:55", "clock skew stays today");
+        assert!(is_old(at(19, 23, 59), now) && !is_old(at(20, 0, 0), now));
+    }
+
+    #[test]
+    fn glyphs_follow_the_sender() {
+        assert_eq!(own_glyph(&n(1, 1, "kitty"), None), Some(Icon::AppKitty));
+        assert_eq!(own_glyph(&n(1, 1, "AyuGram"), None), Some(Icon::AppAyugram));
+        let mut x = n(1, 1, "Network");
+        x.image = Some(NotificationImage::Name("ethernet_off".into()));
+        assert_eq!(own_glyph(&x, None), Some(Icon::EthernetOff), "a shell notice names its own");
+        x.image = Some(NotificationImage::Name("some-theme-icon".into()));
+        assert_eq!(own_glyph(&x, None), None);
+        // every name the service can guess is a glyph we have
+        for (app, glyph) in [
+            ("matrix", Icon::Chat),
+            ("fm", Icon::Folder),
+            ("System", Icon::Window),
+            ("nixos", Icon::Sliders),
+            ("upower", Icon::Battery),
+            ("Network", Icon::Wifi),
+            ("Bluetooth", Icon::Bluetooth),
+            ("screenshot", Icon::Camera),
+            ("audio", Icon::Volume),
+            ("downloads", Icon::Download),
+            ("Mail", Icon::AppMail),
+            ("calendar", Icon::Calendar),
+        ] {
+            assert_eq!(guessed_glyph(&n(1, 1, app)), glyph, "{app}");
+        }
     }
 
     fn app(id: &str, name: &str, icon: &str) -> App {

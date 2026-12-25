@@ -1,20 +1,20 @@
-//! Notification centre with groups and DND (det-05). Modal, 400 px, growing up from the
-//! bell in the status bar.
+//! Notification centre (boards `Notifications`, `NotificationStates`, `DeskNotes`). Modal,
+//! 400 px, at the popups' place: x 76, 12 px above the bar.
 //!
 //! Owner: notification centre. Contract: ARCHITECTURE.md "Panels" — `NotificationCenterPanel`
 //! is registered by `ashd-shell` with `reg.register::<NotificationCenterPanel>()`; it
-//! answers `Request::Notifications`. The bar's bell sends that request with its own bounds
-//! as anchor.
+//! answers `Request::Notifications`. A toast's "Reply" opens it on one note
+//! (`ashd_shell_core::notes`).
 //!
-//! Top to bottom: header ("Notifications", "Clear all"), the do-not-disturb row (toggle;
-//! click the text to edit the schedule), then the history grouped by app — newest group
-//! first, newest item first, scrollable — or the "All caught up" empty state.
+//! Top to bottom: header ("Notifications", "Clear all"), a quiet line while do-not-disturb is
+//! on, the history grouped by app — newest group first, newest note first, two per app and
+//! "N more from X", scrolling inside 620 px — or "All caught up"; at the bottom the
+//! do-not-disturb row (switch; its text unfolds the schedule: days, from, to).
 //!
-//! * [`groups`] — grouping, ages, group glyphs (no GPUI, unit-tested).
-//! * [`schedule`] — the DND window and its persistence under the ashd state dir. The panel
-//!   re-evaluates it once a minute (a timer task that lives as long as the shell) and on
-//!   every edit; it switches DND on when the window opens and off when it closes, and
-//!   never fights a manual toggle in between.
+//! * [`groups`] — grouping, times, glyphs (no GPUI, unit-tested).
+//! * [`schedule`] — the file of the do-not-disturb schedule. The schedule itself lives in the
+//!   notifications service, which follows it; this panel hands it the stored one at start and
+//!   writes every change down.
 //!
 //! "Unread": the bar's bell dot compares the service's `seq` with the highest one it saw
 //! while this panel was the open modal (`BarPanel::seen_seq`), so nothing needs persisting
@@ -23,77 +23,121 @@
 pub mod groups;
 pub mod schedule;
 
-/// Group header: colour app icon, and the stroke glyph used when the app has none.
-const GROUP_ICON: f32 = 16.;
-const GROUP_GLYPH: f32 = 13.;
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
-use std::time::{Duration, Instant};
-
+use ashd_ipc::{PanelOp, Request, Response};
+use ashd_shell_core::{
+    ModalStyle, Panel, PanelContext, PanelId, Placement, Spot,
+    notes::{self, NoteTarget},
+};
+use ashd_svc_notifications::{Days, Notification, Schedule, Tod};
+use ashd_tokens::{
+    metrics::popup,
+    motion::{self, lumen},
+};
+use ashd_ui::{
+    Icon, TextInput, TextInputEvent, follow, icon, kit, light_line,
+    presence::{Presence, PresenceList, Timing},
+    reveal, theme,
+};
 use chrono::Local;
 use gpui::{
-    ClickEvent, Context, Div, ElementId, Entity, FocusHandle, Focusable as _, FontWeight, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Task, Window, div, prelude::*, px,
-};
-use ashd_ipc::{PanelOp, Request, Response};
-use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
-use ashd_svc_notifications::{Notification, Urgency};
-use ashd_tokens::{LayoutVariant, metrics, motion};
-use ashd_ui::{
-    ButtonKind, FieldState, Icon, TextInput, TextInputEvent, anim, button_small, field, flip, hover_wash, icon,
-    icon_button_sized, label,
-    presence::{Presence, PresenceList, Timing},
-    reveal,
-    progress, theme, toggle,
+    AnyElement, ClickEvent, Context, Div, ElementId, Entity, FocusHandle, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, prelude::*, px,
 };
 
-use crate::{
-    groups::{Group, age_label, app_icon_path, group_by_app, group_icon},
-    schedule::{STEP_MINUTES, Schedule, Tod},
-};
+use crate::groups::{Group, group_by_app};
 
-/// How often the age labels refresh while the centre is open.
+/// Geometry of the board (`.s-group`, `.s-note`, `.s-day` in ashd.css).
+mod geom {
+    /// The scrolling part never grows past this.
+    pub const LIST_MAX_H: f32 = 620.0;
+    /// Glyph of the sender.
+    pub const GLYPH: f32 = 18.0;
+    /// Notes start under the app's name.
+    pub const NOTE_INDENT: f32 = 28.0;
+    /// The schedule starts under "Do not disturb" (20 + glyph 20 + 14).
+    pub const PLAN_INDENT: f32 = 54.0;
+    /// A day button.
+    pub const DAY: f32 = 34.0;
+    pub const TIME_W: f32 = 72.0;
+}
+
+/// How often the times are looked at while the centre is open (a note gets old at midnight).
 const AGE_REFRESH: Duration = Duration::from_secs(30);
-/// Height of the empty state.
-const EMPTY_H: f32 = 170.0;
-/// Space kept above the card.
-const TOP_GAP: f32 = 12.0;
+
+/// Which end of the schedule a time field edits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum End {
+    From,
+    To,
+}
+
+/// Where the keyboard goes once the window is at hand (text input events come without it).
+#[derive(Clone, Debug)]
+enum FocusNext {
+    Panel,
+    /// The control after this stop (Tab in a text field).
+    After(FocusHandle),
+}
+
+/// The tab stops of the text fields. A [`TextInput`] is not one itself: its frame takes the
+/// focus on the way and hands it in.
+struct Stops {
+    from: FocusHandle,
+    to: FocusHandle,
+    reply: FocusHandle,
+}
 
 /// Panel state (fm rule: everything this region needs lives here).
 pub struct NotificationCenterPanelState {
     focus: FocusHandle,
-    pub schedule: Schedule,
-    /// The schedule editor under the DND row is expanded.
+    focus_next: Option<FocusNext>,
+    stops: Stops,
+    /// The schedule as last read from or written to its file (`None`: not read yet).
+    stored: Option<Schedule>,
+    /// The schedule under the do-not-disturb row is unfolded.
     schedule_open: bool,
-    /// ... and how far it has opened (it unfolds and folds over 140 ms).
+    /// ... and how far (it unfolds upwards, the popup hangs on its bottom edge).
     schedule_view: Presence,
-    /// What the schedule last asked for (`None` = disabled / not evaluated yet).
-    applied: Option<bool>,
-    /// The once-a-minute schedule timer.
-    timer: Option<Task<()>>,
-    /// Repaints the ages while the centre is open.
+    /// The two time fields, and the one that had the keyboard in the last frame.
+    from: Entity<TextInput>,
+    to: Entity<TextInput>,
+    typing: Option<End>,
+    /// Looks at the times while the centre is open.
     ticker: Option<Task<()>>,
     /// The one inline-reply field, shown under the notification `reply_for`.
     reply: Entity<TextInput>,
     reply_for: Option<u32>,
-    /// The rows as drawn: a dismissed notification fades out before the rest closes up,
-    /// a new one fades in. Rebuilt at every opening (what was there is not "new").
+    /// The note under the pointer: it shows its ×.
+    hovered: Option<u32>,
+    /// The app whose header is under the pointer: its × clears the app.
+    hovered_group: Option<String>,
+    /// Apps (lower case) whose notes are all shown, for this opening.
+    expanded: HashSet<String>,
+    /// A note to scroll to (the centre was opened on it).
+    reveal_note: Option<u32>,
+    scroll: ScrollHandle,
+    /// The rows as drawn: a dismissed notification fades and folds, a new one unfolds. Rebuilt
+    /// at every opening (what was there is not "new").
     items: PresenceList<u32, Notification>,
 }
 
-fn page_in() -> Timing {
-    Timing::new(motion::timing::PAGE, anim::EASE_OUT_EXPO)
-}
-
-fn page_out() -> Timing {
-    Timing::new(motion::timing::ITEM_OUT, anim::EASE_OUT_QUAD)
+fn unfold() -> Presence {
+    Presence::absent(Timing::new(lumen::BASE, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE), Instant::now())
 }
 
 fn item_presence() -> PresenceList<u32, Notification> {
-    PresenceList::new(
-        Timing::new(motion::timing::ITEM_IN, anim::EASE_OUT_EXPO),
-        Timing::new(motion::timing::ITEM_OUT, anim::EASE_OUT_QUAD),
-    )
+    PresenceList::new(Timing::new(lumen::HOVER, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE))
+}
+
+/// The key of an app in `expanded`.
+fn app_key(name: &str) -> String {
+    name.trim().to_lowercase()
 }
 
 pub struct NotificationCenterPanel {
@@ -108,50 +152,90 @@ impl NotificationCenterPanel {
 
     // ── schedule ──
 
-    /// Make DND follow the schedule when the window opens or closes.
-    fn apply_schedule(&mut self, cx: &mut Context<Self>) {
-        let schedule = self.state.schedule;
-        if !schedule.enabled {
-            self.state.applied = None;
-            return;
-        }
-        let want = schedule.wants_dnd(Tod::now());
-        if self.state.applied == Some(want) {
-            return;
-        }
-        let prev = self.state.applied.replace(want);
-        let notifications = &self.ctx.services.notifications;
-        let dnd = notifications.state.read(cx).dnd;
-        if want && !dnd {
-            notifications.handle.set_dnd(true);
-        } else if !want && prev == Some(true) && dnd {
-            notifications.handle.set_dnd(false);
-        }
-        cx.notify();
+    fn schedule(&self, cx: &gpui::App) -> Schedule {
+        self.ctx.services.notifications.state.read(cx).schedule
     }
 
-    fn start_timer(&mut self, cx: &mut Context<Self>) {
-        self.state.timer = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(schedule::until_next_minute()).await;
-                if this.update(cx, |this, cx| this.apply_schedule(cx)).is_err() {
-                    break;
-                }
-            }
-        }));
-    }
-
-    /// Edit the schedule: persist it (off the main thread) and apply it right away.
-    fn edit_schedule(&mut self, edit: impl FnOnce(&mut Schedule), cx: &mut Context<Self>) {
-        edit(&mut self.state.schedule);
-        let (path, schedule) = (schedule::path(), self.state.schedule);
+    /// Write the schedule down when it changed, whoever changed it.
+    fn store_schedule(&mut self, cx: &mut Context<Self>) {
+        let st = self.ctx.services.notifications.state.read(cx);
+        let (schedule, known) = (st.schedule, st.schedule_known);
+        if !known || self.state.stored.is_none_or(|s| s == schedule) {
+            return;
+        }
+        self.state.stored = Some(schedule);
+        let path = schedule::path();
         cx.background_spawn(async move {
             if let Err(e) = schedule::save(&path, &schedule) {
                 tracing::warn!("dnd schedule: cannot save {}: {e}", path.display());
             }
         })
         .detach();
-        self.apply_schedule(cx);
+    }
+
+    fn edit_schedule(&mut self, edit: impl FnOnce(&mut Schedule), cx: &mut Context<Self>) {
+        let mut schedule = self.schedule(cx);
+        edit(&mut schedule);
+        self.ctx.services.notifications.handle.set_schedule(schedule);
+    }
+
+    fn time_field(&self, end: End) -> &Entity<TextInput> {
+        match end {
+            End::From => &self.state.from,
+            End::To => &self.state.to,
+        }
+    }
+
+    /// The field shows the schedule's own time again (nothing typed, or not a time).
+    fn show_time(&mut self, end: End, schedule: Schedule, cx: &mut Context<Self>) {
+        let time = if end == End::From { schedule.start } else { schedule.end };
+        self.time_field(end).clone().update(cx, |input, cx| {
+            if input.text() != time.label() {
+                input.set_text(time.label(), cx);
+            }
+        });
+    }
+
+    /// Take the typed time; what is not a time leaves the old one.
+    fn commit_time(&mut self, end: End, cx: &mut Context<Self>) {
+        let mut schedule = self.schedule(cx);
+        if let Some(time) = Tod::parse(self.time_field(end).read(cx).text()) {
+            let slot = if end == End::From { &mut schedule.start } else { &mut schedule.end };
+            if *slot != time {
+                *slot = time;
+                self.ctx.services.notifications.handle.set_schedule(schedule);
+            }
+        }
+        self.show_time(end, schedule, cx);
+    }
+
+    fn on_time_event(&mut self, end: End, ev: &TextInputEvent, cx: &mut Context<Self>) {
+        self.state.focus_next = Some(match ev {
+            TextInputEvent::Submit => {
+                self.commit_time(end, cx);
+                FocusNext::Panel
+            }
+            TextInputEvent::Cancel => {
+                let schedule = self.schedule(cx);
+                self.show_time(end, schedule, cx);
+                FocusNext::Panel
+            }
+            // Leaving the field takes the time (see `render`).
+            TextInputEvent::Tab => FocusNext::After(match end {
+                End::From => self.state.stops.from.clone(),
+                End::To => self.state.stops.to.clone(),
+            }),
+            _ => return,
+        });
+        cx.notify();
+    }
+
+    fn toggle_plan(&mut self, cx: &mut Context<Self>) {
+        self.state.schedule_open = !self.state.schedule_open;
+        self.state.schedule_view.set_present(self.state.schedule_open, Instant::now());
+        let schedule = self.schedule(cx);
+        self.show_time(End::From, schedule, cx);
+        self.show_time(End::To, schedule, cx);
         cx.notify();
     }
 
@@ -180,9 +264,48 @@ impl NotificationCenterPanel {
         cx.notify();
     }
 
+    /// Go to the app that sent `n`: its window last used, else start it. The centre closes.
+    fn open_app(&mut self, app_id: &str, cx: &mut Context<Self>) {
+        match self.app_window(app_id, cx) {
+            Some((id, on_canvas)) => {
+                self.niri(serde_json::json!({ "FocusWindow": { "id": id } }), cx);
+                if on_canvas {
+                    self.niri(serde_json::json!({ "CanvasFlyToWindow": { "id": id } }), cx);
+                }
+            }
+            None => {
+                self.ctx.shell.launch(app_id, cx);
+            }
+        }
+        self.ctx.shell.close_modal(cx);
+    }
+
+    /// The window of app `app_id` that had the focus last, and whether it is on a canvas.
+    fn app_window(&self, app_id: &str, cx: &gpui::App) -> Option<(u64, bool)> {
+        let apps = self.ctx.services.apps.state.read(cx);
+        let niri = self.ctx.niri.read(cx);
+        let mine = |w: &str| w == app_id || ashd_svc_apps::find_app_for_window(&apps.apps, w).is_some_and(|a| a.id == app_id);
+        let newest = niri
+            .windows
+            .values()
+            .filter(|w| w.app_id.as_deref().is_some_and(mine))
+            .max_by_key(|w| w.focus_timestamp.as_ref().map(|t| (t.secs, t.nanos)))?;
+        Some((newest.id, newest.workspace_id.is_some_and(|ws| niri.is_canvas(ws))))
+    }
+
+    /// A niri action by its IPC form: this crate has no other use for the protocol's types.
+    fn niri(&self, action: serde_json::Value, cx: &gpui::App) {
+        match serde_json::from_value(action) {
+            Ok(action) => self.ctx.shell.niri_action(action, cx),
+            Err(e) => tracing::warn!("notification centre: {e}"),
+        }
+    }
+
     /// Show the reply field under notification `id` and focus it.
     fn begin_reply(&mut self, id: u32, placeholder: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.state.reply_for = Some(id);
+        // An app's own words stay; an empty hint gets the board's.
+        let placeholder = if placeholder.trim().is_empty() { "Reply" } else { placeholder };
         self.state.reply.update(cx, |input, cx| {
             input.set_text("", cx);
             input.set_placeholder(placeholder.to_string(), cx);
@@ -193,6 +316,7 @@ impl NotificationCenterPanel {
 
     fn end_reply(&mut self, cx: &mut Context<Self>) {
         self.state.reply_for = None;
+        self.state.focus_next = Some(FocusNext::Panel);
         self.state.reply.update(cx, |input, cx| input.set_text("", cx));
         cx.notify();
     }
@@ -214,8 +338,24 @@ impl NotificationCenterPanel {
         match ev {
             TextInputEvent::Submit => self.send_reply(cx),
             TextInputEvent::Cancel => self.end_reply(cx),
+            TextInputEvent::Tab => {
+                self.state.focus_next = Some(FocusNext::After(self.state.stops.reply.clone()));
+                cx.notify();
+            }
             _ => {}
         }
+    }
+
+    /// The centre was opened on one note: show it, with its reply field.
+    fn go_to(&mut self, target: NoteTarget, window: &mut Window, cx: &mut Context<Self>) {
+        let st = self.ctx.services.notifications.state.read(cx);
+        let Some(n) = st.notifications.iter().find(|n| n.id == target.id).cloned() else { return };
+        self.state.expanded.insert(app_key(&n.app_name));
+        self.state.reveal_note = Some(n.id);
+        if let Some(placeholder) = n.reply_placeholder.as_deref().filter(|_| target.reply) {
+            self.begin_reply(n.id, placeholder, window, cx);
+        }
+        cx.notify();
     }
 
     fn dismiss(&mut self, id: u32, cx: &mut Context<Self>) {
@@ -237,33 +377,59 @@ impl Panel for NotificationCenterPanel {
     const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::BELL];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        cx.observe(&ctx.services.notifications.state, |_, _, cx| cx.notify()).detach();
-        // app icons in the group headers follow installs / icon-theme changes
+        cx.observe(&ctx.services.notifications.state, |this: &mut Self, _, cx| {
+            this.store_schedule(cx);
+            // Changed elsewhere (quick settings): the fields follow, but not under the hand.
+            let schedule = this.schedule(cx);
+            for end in [End::From, End::To] {
+                if this.state.typing != Some(end) {
+                    this.show_time(end, schedule, cx);
+                }
+            }
+            cx.notify();
+        })
+        .detach();
+        // app glyphs in the group headers follow installs / icon-theme changes
         cx.observe(&ctx.services.apps.state, |_, _, cx| cx.notify()).detach();
-        let reply = cx.new(|cx| TextInput::new("Reply…", cx));
+        let reply = cx.new(|cx| TextInput::new("Reply", cx));
         cx.subscribe(&reply, |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_reply_event(ev, cx)).detach();
+        let time = |end: End, cx: &mut Context<Self>| {
+            let input = cx.new(|cx| TextInput::new("00:00", cx));
+            cx.subscribe(&input, move |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_time_event(end, ev, cx)).detach();
+            input
+        };
         let state = NotificationCenterPanelState {
             focus: cx.focus_handle(),
-            schedule: Schedule::default(),
+            focus_next: None,
+            stops: Stops {
+                from: cx.focus_handle().tab_stop(true),
+                to: cx.focus_handle().tab_stop(true),
+                reply: cx.focus_handle().tab_stop(true),
+            },
+            stored: None,
             schedule_open: false,
-            schedule_view: Presence::absent(page_in(), page_out(), Instant::now()),
-            applied: None,
-            timer: None,
+            schedule_view: unfold(),
+            from: time(End::From, cx),
+            to: time(End::To, cx),
+            typing: None,
             ticker: None,
             reply,
             reply_for: None,
+            hovered: None,
+            hovered_group: None,
+            expanded: HashSet::new(),
+            reveal_note: None,
+            scroll: ScrollHandle::new(),
             items: item_presence(),
         };
-        // The schedule is read off the main thread; the timer starts once it is known.
+        // The stored schedule is read off the main thread, then the service follows it.
         let path = schedule::path();
         let load = cx.background_executor().spawn(async move { schedule::load(&path) });
         cx.spawn(async move |this, cx| {
             let loaded = load.await;
-            this.update(cx, |this, cx| {
-                this.state.schedule = loaded;
-                this.apply_schedule(cx);
-                this.start_timer(cx);
-                cx.notify();
+            this.update(cx, |this, _| {
+                this.state.stored = Some(loaded);
+                this.ctx.services.notifications.handle.set_schedule(loaded);
             })
             .ok();
         })
@@ -287,7 +453,7 @@ impl Panel for NotificationCenterPanel {
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.focus.focus(window, cx);
         self.state.items = item_presence();
-        self.state.schedule_view = Presence::absent(page_in(), page_out(), Instant::now());
+        self.state.scroll = ScrollHandle::new();
         self.state.ticker = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(AGE_REFRESH).await;
@@ -296,481 +462,491 @@ impl Panel for NotificationCenterPanel {
                 }
             }
         }));
+        if let Some(target) = notes::take(cx) {
+            self.go_to(target, window, cx);
+        }
+    }
+
+    /// Escape in the reply field or a time field ends the typing first (the field does that
+    /// itself); here only a schedule or a reply left open without the keyboard.
+    fn on_escape(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.state.reply_for.is_none() {
+            return false;
+        }
+        self.end_reply(cx);
+        true
     }
 
     fn on_close(&mut self, cx: &mut Context<Self>) {
+        if let Some(end) = self.state.typing.take() {
+            self.commit_time(end, cx);
+        }
         self.state.ticker = None;
         self.state.schedule_open = false;
-        self.state.schedule_view = Presence::absent(page_in(), page_out(), Instant::now());
+        self.state.schedule_view = unfold();
         self.state.reply_for = None;
+        self.state.hovered = None;
+        self.state.hovered_group = None;
+        self.state.expanded.clear();
+        self.state.reveal_note = None;
         cx.notify();
     }
 }
 
 // ── view ──────────────────────────────────────────────────────────────────────
 
-/// Mono caps text (group names, counts) in `color`.
-fn caps(text: &str, size: f32, color: gpui::Hsla, cx: &gpui::App) -> Div {
-    let t = theme(cx);
-    div()
-        .flex_none()
-        .font_family(t.font_mono.clone())
-        .text_size(px(size))
-        .line_height(px(size + 3.))
-        .text_color(color)
-        .child(SharedString::from(text.to_uppercase()))
+/// A row as drawn: how visible it is, how far it is unfolded, and whether it is still there.
+#[derive(Clone, Copy)]
+struct Shown {
+    fade: f32,
+    unfolded: f32,
+    here: bool,
+}
+
+/// The × of a note or a group: there under the pointer and with the keyboard on it.
+fn fading_close(id: ElementId, on: bool, top: f32, close: kit::Button, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+    let inside = window.use_keyed_state(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "inside".into()), cx, |_, cx| cx.focus_handle());
+    let inside = inside.read(cx).clone();
+    let on = on || (inside.contains_focused(window, cx) && window.last_input_was_keyboard());
+    let close = div().track_focus(&inside).child(close);
+    follow(id, if on { 1. } else { 0. }, Timing::new(lumen::HOVER, motion::EASE_MOVE), move |p| {
+        div().absolute().right(px(-6.)).top(px(top)).opacity(p).child(close)
+    })
+    .fade()
 }
 
 impl NotificationCenterPanel {
     fn header(&self, empty: bool, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .h(px(26.))
-            .child(ashd_ui::title("Notifications", cx))
-            .when(!empty, |d| {
-                d.child(
-                    button_small("nc-clear-all", "Clear all", ButtonKind::Ghost, cx).on_click(cx.listener(
-                        |this, _: &ClickEvent, _, cx| {
-                            this.ctx.services.notifications.handle.dismiss_all();
-                            cx.notify();
-                        },
-                    )),
-                )
-            })
+        kit::head("Notifications", cx).when(!empty, |d| {
+            d.child(kit::link("nc-clear-all", "Clear all").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.ctx.services.notifications.handle.dismiss_all();
+                this.state.items = item_presence();
+                cx.notify();
+            })))
+        })
     }
 
-    fn dnd_subtitle(&self, dnd: bool) -> String {
-        let s = &self.state.schedule;
-        match (s.enabled, dnd) {
-            (true, true) if s.contains(Tod::now()) => format!("on until {}", s.end.label()),
-            (true, _) => format!("scheduled {}", s.window_label()),
-            (false, true) => "on · until turned off".into(),
-            (false, false) => "off · click to schedule".into(),
+    /// One note: title, text, progress, then its buttons or the reply field.
+    fn note(&self, n: &Notification, here: bool, old: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let id = n.id;
+        let now = n.needs_you_now();
+        let (title_ink, text_ink) = match (now, old) {
+            (true, _) => (t.on_accent, t.now_muted),
+            (_, true) => (t.fg_muted, t.subtle),
+            _ => (t.strong, t.fg_muted),
+        };
+        let own = |what: &str| ElementId::from(SharedString::from(format!("nc-{id}-{what}")));
+        let small = |b: kit::Button| if now { b.small().on_white() } else { b.small() };
+
+        let close = kit::close_button(own("close"));
+        let close = if now { close.on_white() } else { close }.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.dismiss(id, cx);
+        }));
+
+        let title = if n.summary.trim().is_empty() { n.app_name.clone() } else { n.summary.clone() };
+        let mut el = div()
+            .id(ElementId::from(("nc-item", id)))
+            .relative()
+            .cursor_pointer()
+            .map(|d| {
+                // The white card inside the list keeps the text where the other notes have it.
+                if now {
+                    d.ml(px(geom::NOTE_INDENT - 12.)).mt(px(4.)).mb(px(10.)).py(px(8.)).px(px(12.)).rounded(px(10.)).bg(t.accent)
+                } else {
+                    d.pt(px(6.)).pb(px(10.)).pl(px(geom::NOTE_INDENT))
+                }
+            })
+            .child(
+                kit::clip(kit::body(title, cx))
+                    .pr(px(28.))
+                    .font_weight(if old && !now { FontWeight::NORMAL } else { FontWeight::MEDIUM })
+                    .text_color(title_ink),
+            );
+        if !n.body.trim().is_empty() {
+            el = el.child(kit::body(n.body.clone(), cx).text_color(text_ink).line_clamp(3).text_ellipsis());
+        }
+        if let Some(p) = n.progress {
+            let line = light_line(f32::from(p) / 100.0).key("progress");
+            el = el.child(div().mt(px(10.)).mb(px(2.)).child(if now { line.on_white() } else { line }));
+        }
+        if self.state.reply_for == Some(id) {
+            // Clicks inside the field must not reach the note (that would dismiss it).
+            el = el.child(
+                div()
+                    .id(own("reply-row"))
+                    .mt(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .cursor_default()
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(
+                        kit::field(self.state.reply.read(cx).is_focused(window), cx)
+                            .flex_1()
+                            .min_w_0()
+                            .track_focus(&self.state.stops.reply)
+                            .child(div().flex_1().min_w_0().child(self.state.reply.clone())),
+                    )
+                    .child(small_send(own("send"), now).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.send_reply(cx);
+                    }))),
+            );
+        } else {
+            let reply = n.reply_placeholder.clone().map(|placeholder| {
+                small(kit::button(own("reply"), "Reply")).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.begin_reply(id, &placeholder, window, cx);
+                }))
+            });
+            let mut buttons: Vec<kit::Button> = reply.into_iter().collect();
+            for (ix, a) in n.button_actions().enumerate() {
+                let key = a.key.clone();
+                let b = kit::button(own(&format!("action-{ix}")), a.label.clone());
+                let b = if now && buttons.is_empty() { b.primary() } else { b };
+                buttons.push(small(b).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.invoke(id, &key, cx);
+                })));
+            }
+            if !buttons.is_empty() {
+                el = el.child(div().flex().flex_wrap().gap(px(8.)).mt(px(10.)).children(buttons));
+            }
+        }
+        let close = fading_close(own("x"), self.state.hovered == Some(id), 2., close, window, cx);
+        let n = n.clone();
+        el.child(close)
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                if *on {
+                    this.state.hovered = Some(id);
+                } else if this.state.hovered == Some(id) {
+                    this.state.hovered = None;
+                }
+                cx.notify();
+            }))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                // A row that is fading out is already gone.
+                if here {
+                    this.activate(&n, cx)
+                }
+            }))
+            .into_any_element()
+    }
+
+    /// The sender's glyph, 18 px: the line glyph of an app that has one, else the app's own
+    /// icon, else a guess.
+    fn group_icon(&self, group: &Group, cx: &gpui::App) -> AnyElement {
+        let muted = theme(cx).fg_muted;
+        let glyph = |ic: Icon| icon(ic, geom::GLYPH).text_color(muted).into_any_element();
+        let Some(newest) = group.items.first() else { return glyph(Icon::Chat) };
+        let apps = &self.ctx.services.apps.state.read(cx).apps;
+        if let Some(ic) = groups::own_glyph(newest, groups::sender_app(apps, newest)) {
+            return glyph(ic);
+        }
+        let guess = groups::guessed_glyph(newest);
+        match group.items.iter().find_map(|n| groups::app_icon_path(apps, n)) {
+            Some(path) => ashd_ui::theme_icon(path, geom::GLYPH)
+                .with_fallback(move || icon(guess, geom::GLYPH).text_color(muted).into_any_element())
+                .into_any_element(),
+            None => glyph(guess),
         }
     }
 
-    fn time_stepper(
-        &self,
-        id: &'static str,
-        caption: &str,
-        value: Tod,
-        edit: fn(&mut Schedule, i32),
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let t = theme(cx).clone();
-        let step = i32::from(STEP_MINUTES);
+    /// The right end of a group's header: its time, and under the pointer a × that clears the
+    /// app (a single note has its own).
+    fn group_end(&self, key: &str, group: &Group, time: String, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let time = kit::num(time, cx).text_color(theme(cx).subtle);
+        if group.items.len() < 2 {
+            return time;
+        }
+        let on = self.state.hovered_group.as_deref() == Some(key);
+        let own = |what: &str| ElementId::from(SharedString::from(format!("nc-group-{key}-{what}")));
+        let ids: Vec<u32> = group.items.iter().map(|n| n.id).collect();
+        let close = kit::close_button(own("close")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.clear_group(&ids, cx)));
         div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(label(caption, cx))
-            .child(icon_button_sized(ElementId::from((id, 0u32)), Icon::Minus, 24., 12., cx).on_click(
-                cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_schedule(|s| edit(s, -step), cx)),
-            ))
-            .child(
-                div()
-                    .w(px(40.))
-                    .flex()
-                    .justify_center()
-                    .font_family(t.font_mono.clone())
-                    .text_size(px(12.))
-                    .text_color(t.fg)
-                    .child(value.label()),
-            )
-            .child(icon_button_sized(ElementId::from((id, 1u32)), Icon::Plus, 24., 12., cx).on_click(
-                cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_schedule(|s| edit(s, step), cx)),
-            ))
+            .relative()
+            .flex_none()
+            .child(follow(own("time"), if on { 0. } else { 1. }, Timing::new(lumen::HOVER, motion::EASE_MOVE), move |p| div().opacity(p).child(time)).fade())
+            .child(fading_close(own("x"), on, -6., close, window, cx))
     }
 
-    fn dnd_row(&self, dnd: bool, cx: &mut Context<Self>) -> Div {
+    fn group(&self, group: &Group, rows: &HashMap<u32, Shown>, now: chrono::DateTime<Local>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
-        let schedule = self.state.schedule;
-        let top = div()
+        let key = app_key(&group.app);
+        let own = |what: &str| ElementId::from(SharedString::from(format!("nc-group-{key}-{what}")));
+        let shown = |id: u32| rows.get(&id).copied().unwrap_or(Shown { fade: 1., unfolded: 1., here: true });
+        let title = group.title().to_string();
+        let app_id = group.items.first().and_then(|n| {
+            groups::sender_app(&self.ctx.services.apps.state.read(cx).apps, n).map(|a| a.id.clone())
+        });
+        let name: AnyElement = match app_id {
+            // The app's name goes to the app.
+            Some(id) => {
+                let (muted, strong, text) = (t.fg_muted, t.strong, title.clone());
+                div()
+                    .id(own("open"))
+                    .min_w_0()
+                    .cursor_pointer()
+                    .child(ashd_ui::hovered("name", move |p| {
+                        div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(ashd_ui::mix(muted, strong, p)).child(text)
+                    }))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_app(&id, cx)))
+                    .into_any_element()
+            }
+            None => kit::clip(div()).child(title.clone()).into_any_element(),
+        };
+        let time = group.items.first().map(|n| groups::time_label(n.received, now)).unwrap_or_default();
+        let header = div()
+            .relative()
             .flex()
             .items_center()
             .gap(px(10.))
-            .p(px(10.))
-            .child(icon(Icon::Pause, 14.).text_color(if dnd { t.accent } else { t.fg }))
-            .child(
-                div()
-                    .id("nc-dnd-text")
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .cursor_pointer()
-                    .child(
-                        div()
-                            .font_family(t.font_sans.clone())
-                            .text_size(px(metrics::type_scale::UI.0))
-                            .text_color(t.fg)
-                            .child("Do not disturb"),
-                    )
-                    .child(label(self.dnd_subtitle(dnd), cx))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.state.schedule_open = !this.state.schedule_open;
-                        this.state.schedule_view.set_present(this.state.schedule_open, Instant::now());
-                        cx.notify();
-                    })),
-            )
-            .child(toggle(
-                "nc-dnd",
-                dnd,
-                {
-                    let handle = self.ctx.services.notifications.handle.clone();
-                    move |on, _, _| handle.set_dnd(*on)
-                },
-                cx,
-            ));
-        let mut row = div().mt(px(8.)).border_1().border_color(t.line).rounded(t.radius_control).child(top);
-        let now = Instant::now();
-        let view = self.state.schedule_view;
-        if !view.is_gone(now) {
-            let (fade, open) = (view.value(now), view.movement(now));
-            let editor = {
-                div()
-                    .opacity(fade)
-                    .p(px(10.))
-                    .border_t_1()
-                    .border_color(t.line)
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .font_family(t.font_sans.clone())
-                                    .text_size(px(metrics::type_scale::UI.0))
-                                    .text_color(t.fg)
-                                    .child("Turn on automatically"),
-                            )
-                            .child(toggle(
-                                "nc-schedule",
-                                schedule.enabled,
-                                cx.listener(|this, on: &bool, _, cx| {
-                                    let on = *on;
-                                    this.edit_schedule(|s| s.enabled = on, cx);
-                                }),
-                                cx,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(self.time_stepper(
-                                "nc-from",
-                                "from",
-                                schedule.start,
-                                |s, d| s.start = s.start.shifted(d),
-                                cx,
-                            ))
-                            .child(self.time_stepper("nc-to", "to", schedule.end, |s, d| s.end = s.end.shifted(d), cx)),
-                    )
-            };
-            row = row.child(reveal("nc-schedule-reveal", open, move |_| editor));
+            .min_h(px(24.))
+            .text_size(px(13.))
+            .line_height(px(18.))
+            .text_color(t.fg_muted)
+            .child(self.group_icon(group, cx))
+            .child(div().flex_1().min_w_0().flex().child(name))
+            .child(self.group_end(&key, group, time, window, cx))
+            .id(own("head"))
+            .on_hover(cx.listener({
+                let key = key.clone();
+                move |this, on: &bool, _, cx| {
+                    this.state.hovered_group = on.then(|| key.clone());
+                    cx.notify();
+                }
+            }));
+
+        let present: Vec<bool> = group.items.iter().map(|n| shown(n.id).here).collect();
+        let (visible, more) = groups::visible(&present, self.state.expanded.contains(&key));
+        // The last note takes its header with it.
+        let whole = group.items.iter().map(|n| shown(n.id)).fold((0f32, 0f32), |(f, u), s| (f.max(s.fade), u.max(s.unfolded)));
+        let going = !present.contains(&true);
+        let mut col = div().w_full().flex().flex_col().opacity(whole.0).border_t_1().border_color(t.line).pt(px(14.)).px(px(popup::PAD)).pb(px(4.)).child(header);
+        for ix in visible {
+            let n = &group.items[ix];
+            let s = shown(n.id);
+            let note = self.note(n, s.here, groups::is_old(n.received, now), window, cx);
+            let (fade, open) = if going { (1., 1.) } else { (s.fade, s.unfolded) };
+            col = col.child(reveal(ElementId::from(("nc-row", n.id)), open, move |_| div().w_full().opacity(fade).child(note)));
         }
-        row
+        if more > 0 {
+            let key = key.clone();
+            let link = kit::link(own("more"), format!("{more} more from {title}")).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.state.expanded.insert(key.clone());
+                cx.notify();
+            }));
+            col = col.child(div().flex().ml(px(geom::NOTE_INDENT)).mb(px(12.)).child(link));
+        }
+        reveal(own("fold"), whole.1, move |_| col).into_any_element()
     }
 
-    /// One notification: title + age (a close button on hover), body, progress, actions.
-    fn item(&self, n: &Notification, first: bool, fade: f32, alive: bool, now: chrono::DateTime<Local>, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// "Do not disturb": the switch, what it does in words, and the schedule under it.
+    fn quiet_block(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
-        let id = n.id;
-        let critical = n.urgency == Urgency::Critical;
-        let group: SharedString = format!("nc-item-{id}").into();
-        let s2 = t.surface_2;
-
-        let age = div()
+        let st = self.ctx.services.notifications.state.read(cx);
+        let (dnd, line, schedule) = (st.dnd, st.dnd_line(), st.schedule);
+        let handle = self.ctx.services.notifications.handle.clone();
+        let plan_focus = window.use_keyed_state("nc-plan-focus", cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
+        let row = div()
+            .id("nc-dnd-text")
             .relative()
-            .flex_none()
-            .child(
-                caps(&age_label(n.received, now), 10., t.fg_muted, cx).group_hover(group.clone(), |s| s.opacity(0.)),
-            )
-            .child(
-                div()
-                    .id(ElementId::from(("nc-close", id)))
-                    .absolute()
-                    .right(px(-4.))
-                    .top(px(-3.))
-                    .size(px(18.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(t.radius_control)
-                    .opacity(0.)
-                    .group_hover(group.clone(), |s| s.opacity(1.))
-                    .cursor_pointer()
-                    .child(hover_wash(t.line, None, t.radius_control))
-                    .child(icon(Icon::Close, 11.).text_color(t.fg_muted))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.dismiss(id, cx);
-                    })),
-            );
-
-        let mut el = div()
-            .id(ElementId::from(("nc-item", id)))
-            .group(group)
-            .flex()
-            .flex_col()
-            .gap(px(3.))
-            .px(px(10.))
-            .py(px(8.))
-            .rounded(t.radius_control)
-            .when(first, |d| d.bg(s2))
-            .when(!first, |d| d.child(hover_wash(s2, None, t.radius_control)))
-            .when(critical, |d| d.border_l_2().border_color(t.err))
-            .opacity(fade)
             .cursor_pointer()
+            .track_focus(&plan_focus)
+            .child(kit::focus_mark(&plan_focus, 8.))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_plan(cx)))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_family(t.font_sans.clone())
-                            .text_size(px(metrics::type_scale::UI.0))
-                            .line_height(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if critical { t.err } else { t.fg })
-                            .child(SharedString::from(if n.summary.is_empty() { n.app_name.clone() } else { n.summary.clone() })),
-                    )
-                    .child(age),
+                kit::setting("nc-dnd-row", "Do not disturb")
+                    .icon(if dnd { Icon::BellOff } else { Icon::Bell })
+                    .sub(line)
+                    .line(false)
+                    .focusable(false)
+                    .control(kit::toggle("nc-dnd", dnd).on_change(move |on, _, _| handle.set_dnd(*on))),
             );
-        if !n.body.is_empty() {
-            el = el.child(
-                div()
-                    .font_family(t.font_sans.clone())
-                    .text_size(px(12.))
-                    .line_height(px(12. * 1.4))
-                    .text_color(t.fg_muted)
-                    .line_clamp(3)
-                    .text_ellipsis()
-                    .child(SharedString::from(n.body.clone())),
-            );
+        let mut block = div().flex_none().border_t_1().border_color(t.line).child(row);
+
+        let at = Instant::now();
+        let view = self.state.schedule_view;
+        if view.is_gone(at) {
+            return block;
         }
-        if let Some(p) = n.progress {
-            el = el.child(div().mt(px(2.)).child(progress(f32::from(p) / 100.0, metrics::PROGRESS_MID, cx)));
-        }
-        let mut buttons: Vec<Stateful<Div>> = Vec::new();
-        if let Some(placeholder) = n.reply_placeholder.clone() {
-            buttons.push(
-                button_small(
-                    ElementId::from(SharedString::from(format!("nc-{id}-reply"))),
-                    "Reply",
-                    ButtonKind::Secondary,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.begin_reply(id, &placeholder, window, cx);
-                })),
-            );
-        }
-        let action_buttons: Vec<_> = n
-            .button_actions()
-            .enumerate()
-            .map(|(ix, a)| {
-                let key = a.key.clone();
-                button_small(
-                    ElementId::from(SharedString::from(format!("nc-{id}-action-{ix}"))),
-                    a.label.clone(),
-                    if ix == 0 && n.reply_placeholder.is_none() { ButtonKind::Secondary } else { ButtonKind::Ghost },
-                    cx,
-                )
+        let (fade, open) = (view.value(at), view.movement(at));
+        let days = (0..7).map(|day| {
+            let on = schedule.days.has(day);
+            let (ink, edge) = if on { (t.strong, t.subtle) } else { (t.subtle, t.line_2) };
+            let name = Days::NAMES[day];
+            let focus = window.use_keyed_state(ElementId::from(("nc-day-focus", day)), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
+            div()
+                .id(ElementId::from(("nc-day", day)))
+                .relative()
+                .track_focus(&focus)
+                .child(kit::focus_mark(&focus, geom::DAY / 2.))
+                .size(px(geom::DAY))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(edge)
+                .text_size(px(13.))
+                .text_color(ink)
+                .cursor_pointer()
+                .child(SharedString::from(&name[..1]))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.invoke(id, &key, cx);
+                    this.edit_schedule(|s| s.days = s.days.with(day, !s.days.has(day)), cx)
                 }))
-            })
-            .collect();
-        buttons.extend(action_buttons);
-        if !buttons.is_empty() {
-            el = el.child(div().flex().gap(px(6.)).mt(px(6.)).children(buttons));
-        }
-        if self.state.reply_for == Some(id) {
-            // Clicks inside the field must not reach the item (that would dismiss it).
-            el = el.child(
-                div()
-                    .id(ElementId::from(("nc-reply", id)))
-                    .mt(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .cursor_default()
-                    .on_click(|_, _, cx| cx.stop_propagation())
-                    .child(field(FieldState::Focus, cx).flex_1().min_w_0().child(div().flex_1().child(self.state.reply.clone())))
-                    .child(
-                        button_small(
-                            ElementId::from(SharedString::from(format!("nc-{id}-send"))),
-                            "Send",
-                            ButtonKind::Primary,
-                            cx,
-                        )
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.send_reply(cx);
-                        })),
-                    ),
-            );
-        }
-        let n = n.clone();
-        el.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            // A row that is fading out is already gone.
-            if alive {
-                this.activate(&n, cx)
-            }
-        }))
-    }
-
-    /// The app's own colour icon (installed app / icon-theme `app_icon`), else the stroke
-    /// glyph guessed from the app name. Both sit in the same box so titles line up.
-    fn group_icon(&self, group: &Group, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let muted = theme(cx).fg_muted;
-        let glyph = group.items.first().map_or(Icon::Chat, group_icon);
-        let fallback = move || icon(glyph, GROUP_GLYPH).text_color(muted).into_any_element();
-        let apps = self.ctx.services.apps.state.read(cx).apps.clone();
-        let path = group.items.iter().find_map(|n| app_icon_path(&apps, n));
-        let inner = match path {
-            Some(path) => ashd_ui::theme_icon(path, GROUP_ICON).with_fallback(fallback).into_any_element(),
-            None => fallback(),
+        });
+        let days = div().flex().gap(px(6.)).mb(px(14.)).children(days.collect::<Vec<_>>());
+        let time = |input: &Entity<TextInput>, stop: &FocusHandle, cx: &gpui::App| {
+            // `.s-field.s-num`: the mono face at the field's own 14 px.
+            kit::field_small(input.read(cx).is_focused(window), cx)
+                .w(px(geom::TIME_W))
+                .px(px(11.))
+                .text_size(px(14.))
+                .line_height(px(20.))
+                .track_focus(stop)
+                .child(div().flex_1().min_w_0().child(input.clone()))
         };
-        div().size(px(GROUP_ICON)).flex_none().flex().items_center().justify_center().child(inner).into_any_element()
-    }
-
-    fn group(&self, ix: usize, group: &Group, last: bool, fades: &std::collections::HashMap<u32, (f32, bool)>, now: chrono::DateTime<Local>, cx: &mut Context<Self>) -> Div {
-        let t = theme(cx).clone();
-        let ids: Vec<u32> = group.items.iter().map(|n| n.id).collect();
-        let title = group.title().to_string();
-        let header = div()
+        let times = div()
             .flex()
             .items_center()
-            .gap(px(8.))
-            .px(px(4.))
-            .pb(px(6.))
-            .child(self.group_icon(group, cx))
-            .child(caps(&title, 10.5, t.fg, cx))
-            .child(caps(&group.items.len().to_string(), 10., t.fg_muted, cx))
-            .child(div().flex_1())
+            .gap(px(10.))
+            .text_size(px(13.))
+            .text_color(t.fg_muted)
+            .child("From")
+            .child(time(&self.state.from, &self.state.stops.from, cx))
+            .child("to")
+            .child(time(&self.state.to, &self.state.stops.to, cx));
+        let plan = div()
+            .w_full()
+            .opacity(fade)
+            .pl(px(geom::PLAN_INDENT))
+            .pr(px(popup::PAD))
+            .pb(px(20.))
             .child(
-                div()
-                    .id(ElementId::from(("nc-clear-group", ix as u32)))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(20.))
-                    .rounded(t.radius_control)
-                    .cursor_pointer()
-                    .child(hover_wash(t.surface_2, None, t.radius_control))
-                    .child(icon(Icon::Trash, 13.).text_color(t.fg_muted))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.clear_group(&ids, cx))),
-            );
-        let mut col = div().flex().flex_col().gap(px(2.)).py(px(12.)).child(header);
-        if !last {
-            col = col.border_b_1().border_color(t.line);
-        }
-        for (i, n) in group.items.iter().enumerate() {
-            let (fade, alive) = fades.get(&n.id).copied().unwrap_or((1.0, true));
-            // The rows below glide up when this one is gone.
-            col = col.child(flip(ElementId::from(("nc-flip", n.id)), self.item(n, i == 0, fade, alive, now, cx)));
-        }
-        col
+                div().flex().items_center().mb(px(14.)).child(kit::small("Turn on by itself", cx).flex_1()).child(
+                    kit::toggle("nc-schedule", schedule.enabled).on_change(cx.listener(|this, on: &bool, _, cx| {
+                        let on = *on;
+                        this.edit_schedule(|s| s.enabled = on, cx);
+                    })),
+                ),
+            )
+            .child(days)
+            .child(times);
+        block = block.child(reveal("nc-schedule-reveal", open, move |_| plan));
+        block
     }
+}
+
+/// The white arrow that sends a reply (40×40).
+fn small_send(id: ElementId, on_white: bool) -> kit::Button {
+    let b = kit::icon_button(id, Icon::ArrowUp).primary();
+    if on_white { b.on_white() } else { b }
 }
 
 impl Render for NotificationCenterPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = theme(cx).clone();
+        // The keyboard: where a text field sent it, and a time field that lost it takes its time.
+        if let Some(next) = self.state.focus_next.take() {
+            let panel = self.state.focus.clone();
+            window.defer(cx, move |window, cx| match next {
+                FocusNext::Panel => panel.focus(window, cx),
+                FocusNext::After(stop) => {
+                    stop.focus(window, cx);
+                    window.focus_next(cx);
+                }
+            });
+        }
+        // A control that had the focus may be gone with its note ("Clear all"): the panel takes
+        // it back, or Escape would reach nobody.
+        let (panel, this) = (self.state.focus.clone(), cx.entity());
+        window.on_next_frame(move |window, cx| {
+            let me = this.read(cx);
+            // A field that was just given the focus is not drawn yet.
+            let field = [&me.state.reply, &me.state.from, &me.state.to].into_iter().any(|i| i.read(cx).is_focused(window));
+            if me.is_open(cx) && !field && !panel.contains_focused(window, cx) {
+                panel.focus(window, cx);
+            }
+        });
+        for (stop, input) in [
+            (&self.state.stops.from, &self.state.from),
+            (&self.state.stops.to, &self.state.to),
+            (&self.state.stops.reply, &self.state.reply),
+        ] {
+            if stop.is_focused(window) {
+                let input = input.focus_handle(cx);
+                window.defer(cx, move |window, cx| input.focus(window, cx));
+            }
+        }
+        let typing = [End::From, End::To].into_iter().find(|e| self.time_field(*e).read(cx).is_focused(window));
+        if let Some(left) = self.state.typing.filter(|was| Some(*was) != typing) {
+            let this = cx.entity();
+            window.defer(cx, move |_, cx| this.update(cx, |this, cx| this.commit_time(left, cx)));
+        }
+        self.state.typing = typing;
+
         let st = self.ctx.services.notifications.state.read(cx).clone();
-        let dnd = st.dnd;
+        // The note went (its app withdrew it) while a reply was being typed.
+        if self.state.reply_for.is_some_and(|id| !st.notifications.iter().any(|n| n.id == id)) {
+            self.state.reply_for = None;
+            self.state.focus.clone().focus(window, cx);
+        }
         let tick = Instant::now();
         self.state.items.sync(tick, st.notifications.iter().map(|n| (n.id, n.clone())));
         if self.state.items.is_animating(tick) || self.state.schedule_view.is_animating(tick) {
             window.request_animation_frame();
         }
-        // Present and still-leaving rows (the latter fade out in place).
-        let shown: Vec<_> = self.state.items.entries(tick).to_vec();
-        let fades: std::collections::HashMap<u32, (f32, bool)> =
-            shown.iter().map(|e| (e.key, (e.presence.value(tick), e.is_present()))).collect();
-        let displayed: Vec<Notification> = shown.iter().map(|e| e.value.clone()).collect();
+        // Present and still-leaving rows (the latter fade and fold in place).
+        let entries = self.state.items.entries(tick).to_vec();
+        let rows: HashMap<u32, Shown> = entries
+            .iter()
+            .map(|e| (e.key, Shown { fade: e.presence.value(tick), unfolded: e.presence.movement(tick), here: e.is_present() }))
+            .collect();
+        let displayed: Vec<Notification> = entries.into_iter().map(|e| e.value).collect();
+        let empty = displayed.is_empty();
         let groups = group_by_app(&displayed);
-        let empty = st.notifications.is_empty() && displayed.is_empty();
+        if let Some(id) = self.state.reveal_note.take()
+            && let Some(ix) = groups.iter().position(|g| g.items.iter().any(|n| n.id == id))
+        {
+            self.state.scroll.scroll_to_item(ix);
+        }
+
         let now = Local::now();
-
-        // ── placement: bottom = bar_h + POPUP_GAP, right edge on the bell ──
-        let anchor = self.ctx.shell.modal_anchor(Self::ID, cx);
-        let display = self.ctx.shell.modal_display(cx).map(|d| d.size());
-        let output_w: f32 = display.map(|s| s.width.into()).unwrap_or(1920.0);
-        let output_h: f32 = display.map(|s| s.height.into()).unwrap_or(1080.0);
-        let margin = if t.layout == LayoutVariant::Floating { f32::from(t.gap) } else { 0.0 };
-        let bottom = f32::from(t.bar_h) + margin + metrics::POPUP_GAP;
-        let width = metrics::NOTIFICATION_CENTER_W;
-        let right_edge = anchor
-            .map(|a| f32::from(a.origin.x) + f32::from(a.size.width))
-            .unwrap_or(margin + metrics::STATUS_W - 90.0);
-        let left = (right_edge - width).min(output_w - width - margin).max(margin);
-        let max_h = (output_h - bottom - TOP_GAP - margin).max(200.0);
-
         let list = if empty {
-            let (ic, hint) = if dnd {
-                (Icon::Pause, "Do not disturb is on — new notifications arrive silently.")
-            } else {
-                (Icon::Check, "Nothing new. Notifications from your apps show up here.")
-            };
+            let t = theme(cx);
             div()
-                .h(px(EMPTY_H))
                 .flex_none()
-                .child(ashd_ui::empty_state(ic, "All caught up", hint, Vec::new(), cx))
+                .border_t_1()
+                .border_color(t.line)
+                .child(kit::empty("All caught up", "Notifications from your apps show up here.", cx).pt(px(28.)).pb(px(36.)))
                 .into_any_element()
         } else {
-            let count = groups.len();
-            let mut col = div().px(px(16.)).pb(px(4.)).flex().flex_col();
-            for (ix, g) in groups.iter().enumerate() {
-                col = col.child(flip(SharedString::from(format!("nc-group-{}", g.title())), self.group(ix, g, ix + 1 == count, &fades, now, cx)));
+            let mut list = div()
+                .id("nc-list")
+                .min_h(px(0.))
+                .max_h(px(geom::LIST_MAX_H))
+                .flex()
+                .flex_col()
+                .overflow_y_scroll()
+                .track_scroll(&self.state.scroll);
+            for g in &groups {
+                list = list.child(div().flex_none().child(self.group(g, &rows, now, window, cx)));
             }
-            div().id("nc-list").min_h(px(0.)).overflow_y_scroll().child(col).into_any_element()
+            list.into_any_element()
         };
+        let quiet = st.dnd.then(|| kit::small("New ones arrive silently and wait here.", cx).px(px(popup::PAD)).pb(px(14.)));
 
-        let panel = ashd_ui::overlay_panel(cx)
-            .occlude()
-            .track_focus(&self.state.focus)
-            .key_context("NotificationCenter")
-            .absolute()
-            .left(px(left))
-            .bottom(px(bottom))
-            .w(px(width))
-            .max_h(px(max_h))
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .text_color(t.fg)
-            .child(
-                div()
-                    .flex_none()
-                    .px(px(16.))
-                    .pt(px(16.))
-                    .pb(px(if empty { 0. } else { 4. }))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(self.header(empty, cx))
-                    .child(self.dnd_row(dnd, cx)),
-            )
-            .child(list);
+        let place = self.ctx.shell.popup_place(Spot::Left, popup::NOTIFICATIONS_W, cx);
+        let panel = kit::focus_scope(
+            place.put(kit::popup(cx)).track_focus(&self.state.focus).key_context("NotificationCenter").overflow_hidden(),
+        )
+        .child(self.header(empty, cx).flex_none())
+        .children(quiet)
+        .child(list)
+        .child(self.quiet_block(window, cx));
         div().size_full().relative().child(panel)
     }
 }

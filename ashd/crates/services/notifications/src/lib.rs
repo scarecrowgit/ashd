@@ -13,6 +13,9 @@
 //! `synchronous` / `x-canonical-private-synchronous` / `x-dunst-stack-tag` hint) keeps the
 //! id, bumps `seq`, moves the entry to the end and revives it (`expired = false`).
 //!
+//! Do-not-disturb: [`Handle::set_dnd`] by hand, or by the [`schedule`] (weekdays, from, to),
+//! which the service itself follows: see that module for how a panel reads and writes it.
+//!
 //! Testing: only ever run the server on a private bus (the nested session starts one; the
 //! tests start their own `dbus-daemon`); on the live session bus it would fight the user's
 //! notification daemon. Use [`start_at`] with the private bus address.
@@ -21,13 +24,17 @@ mod bus;
 pub mod core;
 pub mod image;
 pub mod markup;
+pub mod schedule;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use async_channel::{Receiver, Sender};
 
-/// Toast lifetime when the app does not ask for one (the timer bar of det-05).
-pub const DEFAULT_TIMEOUT_MS: u32 = 6000;
+pub use schedule::{Days, Schedule, Tod, WeekTime};
+
+/// Toast lifetime when the app does not ask for one (Rules board: "a toast
+/// stays, its line runs out", 5 s).
+pub const DEFAULT_TIMEOUT_MS: u32 = 5000;
 
 /// [`LocalNotification::icon`] prefix of a ashd glyph name.
 pub const ASHD_ICON_PREFIX: &str = "ashd:";
@@ -97,10 +104,52 @@ pub struct Notification {
 }
 
 impl Notification {
-    /// How long a toast stays: critical never expires, `Some(0)` means never, `None` the
-    /// default [`DEFAULT_TIMEOUT_MS`].
+    /// "It needs you now" (the white card): critical urgency, or a `*.critical` category of the
+    /// shell's own (a device battery at 10 %).
+    pub fn needs_you_now(&self) -> bool {
+        self.urgency == Urgency::Critical || self.category.as_deref().is_some_and(|c| c.ends_with(".critical"))
+    }
+
+    /// The name of a ashd glyph (`assets/icons/<name>.svg`) for the sender, guessed from the app
+    /// name, the category and the desktop entry. Panels first ask for the glyph a local
+    /// notification names (`image`) and for the app table.
+    pub fn glyph_name(&self) -> &'static str {
+        let lower = |s: Option<&str>| s.unwrap_or("").to_lowercase();
+        let app = lower(Some(&self.app_name));
+        let hay = format!("{app} {} {}", lower(self.category.as_deref()), lower(self.desktop_entry.as_deref()));
+        let has = |words: &[&str]| words.iter().any(|w| hay.contains(w));
+        if has(&["battery", "upower"]) {
+            "bat"
+        } else if has(&["transfer", "download"]) {
+            "download"
+        } else if has(&["network", "wifi"]) {
+            "wifi"
+        } else if has(&["bluetooth", "blueman"]) {
+            "bluetooth"
+        } else if has(&["volume", "audio", "sound"]) {
+            "vol"
+        } else if has(&["screenshot", "screencast"]) {
+            "camera"
+        } else if app == "system" {
+            // The disk card of the Toasts board.
+            "window"
+        } else if has(&["system", "update", "upgrade", "settings", "power", "nix", "pacman", "apt"]) {
+            "sliders"
+        } else if matches!(app.as_str(), "fm" | "ashd-fm") || has(&["file", "nautilus", "thunar", "dolphin", "folder", "device", "storage", "udisks"]) {
+            "folder"
+        } else if has(&["mail"]) {
+            "app_mail"
+        } else if has(&["calendar", "reminder"]) {
+            "calendar"
+        } else {
+            "chat"
+        }
+    }
+
+    /// How long a toast stays: one that needs you now never expires, `Some(0)` means never,
+    /// `None` the default [`DEFAULT_TIMEOUT_MS`].
     pub fn timeout(&self) -> Option<Duration> {
-        if self.urgency == Urgency::Critical {
+        if self.needs_you_now() {
             return None;
         }
         match self.expire_timeout_ms {
@@ -112,7 +161,7 @@ impl Notification {
 
     /// Whether this one may pop up as a toast given the do-not-disturb flag.
     pub fn toast_allowed(&self, dnd: bool) -> bool {
-        !self.expired && (!dnd || self.urgency == Urgency::Critical)
+        !self.expired && (!dnd || self.needs_you_now())
     }
 
     /// The actions to draw as buttons: everything but `default` and `inline-reply`.
@@ -136,7 +185,7 @@ pub struct NotificationsState {
     pub available: bool,
     /// Oldest first.
     pub notifications: Vec<Notification>,
-    /// Do-not-disturb: notifications are stored but toasts do not pop (critical still does).
+    /// Do-not-disturb: notifications are stored but toasts do not pop (what needs you now still does).
     pub dnd: bool,
     /// Highest `seq` so far.
     pub last_seq: u64,
@@ -144,6 +193,25 @@ pub struct NotificationsState {
     /// notifications have no app to signal: the shell watches this instead (a counter, like
     /// every one-shot signal of the services).
     pub last_action: Option<InvokedAction>,
+    /// When do-not-disturb turns itself on ([`Handle::set_schedule`]).
+    pub schedule: Schedule,
+    /// `schedule` was set at least once (the stored one arrived); before that it is the default.
+    pub schedule_known: bool,
+    /// The schedule turned do-not-disturb on, and will turn it off at this time. `None` when
+    /// it is off or was turned on by hand.
+    pub dnd_until: Option<Tod>,
+}
+
+impl NotificationsState {
+    /// The line under "Do not disturb": what it does now, else when it turns itself on.
+    pub fn dnd_line(&self) -> String {
+        match (self.dnd, self.dnd_until) {
+            (true, Some(end)) => format!("On until {}", end.label()),
+            (true, None) => "On until you turn it off".into(),
+            (false, _) if self.schedule.enabled => self.schedule.phrase(),
+            (false, _) => "Off".into(),
+        }
+    }
 }
 
 /// [`NotificationsState::last_action`].
@@ -231,6 +299,7 @@ pub enum Command {
     InvokeAction { id: u32, key: String },
     Reply { id: u32, text: String },
     SetDnd(bool),
+    SetSchedule(Schedule),
 }
 
 #[derive(Clone)]
@@ -262,8 +331,14 @@ impl Handle {
     pub fn reply(&self, id: u32, text: &str) {
         self.send(Command::Reply { id, text: text.into() });
     }
+    /// By hand: the schedule leaves it alone until its next window opens.
     pub fn set_dnd(&self, on: bool) {
         self.send(Command::SetDnd(on));
+    }
+    /// Replace the schedule; it takes effect at once (inside its window do-not-disturb turns
+    /// on). The notification centre's crate stores it.
+    pub fn set_schedule(&self, schedule: Schedule) {
+        self.send(Command::SetSchedule(schedule));
     }
     /// Raise a shell-originated notification (toast + history), no D-Bus involved.
     pub fn post(&self, n: LocalNotification) {
@@ -294,7 +369,23 @@ async fn run(commands: Receiver<Command>, state: Sender<NotificationsState>, add
     let shared = Arc::new(bus::Shared::new(state));
     shared.publish();
     let conn_task = smol::spawn(bus::manage(shared.clone(), address));
-    while let Ok(cmd) = commands.recv().await {
+    loop {
+        // Window edges are whole minutes; without a schedule nothing wakes up.
+        let minute = async {
+            if !shared.has_schedule() {
+                std::future::pending::<()>().await;
+            }
+            smol::Timer::after(schedule::until_next_minute()).await;
+            None
+        };
+        let cmd = match futures_lite::future::or(async { Some(commands.recv().await) }, minute).await {
+            Some(Ok(cmd)) => cmd,
+            Some(Err(_)) => break,
+            None => {
+                shared.follow_schedule();
+                continue;
+            }
+        };
         if let Command::Post(n) = cmd {
             let (mut req, spec) = n.into_request();
             req.image = match spec.app_icon.strip_prefix(ASHD_ICON_PREFIX) {
@@ -314,6 +405,10 @@ async fn run(commands: Receiver<Command>, state: Sender<NotificationsState>, add
             Command::Reply { id, text } => c.reply(id, text),
             Command::SetDnd(on) => {
                 c.set_dnd(on);
+                vec![]
+            }
+            Command::SetSchedule(schedule) => {
+                c.set_schedule(schedule, WeekTime::now());
                 vec![]
             }
         });
@@ -361,11 +456,32 @@ mod tests {
 
     #[test]
     fn timeout_rules() {
-        assert_eq!(n(Urgency::Normal, None).timeout(), Some(Duration::from_millis(6000)));
+        assert_eq!(n(Urgency::Normal, None).timeout(), Some(Duration::from_millis(5000)));
         assert_eq!(n(Urgency::Low, Some(2500)).timeout(), Some(Duration::from_millis(2500)));
         assert_eq!(n(Urgency::Normal, Some(0)).timeout(), None);
         assert_eq!(n(Urgency::Critical, None).timeout(), None);
         assert_eq!(n(Urgency::Critical, Some(3000)).timeout(), None);
+    }
+
+    #[test]
+    fn a_battery_at_ten_percent_needs_you_now() {
+        let mut b = n(Urgency::Normal, Some(6000));
+        b.category = Some("device.battery.warning".into());
+        assert!(!b.needs_you_now() && b.timeout().is_some());
+        b.category = Some("device.battery.critical".into());
+        assert!(b.needs_you_now() && b.timeout().is_none() && b.toast_allowed(true));
+    }
+
+    #[test]
+    fn glyphs_follow_the_sender() {
+        let glyph = |app: &str| Notification { app_name: app.into(), ..n(Urgency::Normal, None) }.glyph_name().to_string();
+        assert_eq!(glyph("matrix"), "chat");
+        assert_eq!((glyph("fm"), glyph("ashd-fm")), ("folder".into(), "folder".into()));
+        assert_eq!((glyph("System"), glyph("systemd")), ("window".into(), "sliders".into()));
+        assert_eq!((glyph("upower"), glyph("Mail")), ("bat".into(), "app_mail".into()));
+        let mut x = n(Urgency::Normal, None);
+        x.category = Some("transfer.complete".into());
+        assert_eq!(x.glyph_name(), "download");
     }
 
     #[test]
@@ -376,6 +492,19 @@ mod tests {
         let mut e = n(Urgency::Critical, None);
         e.expired = true;
         assert!(!e.toast_allowed(false));
+    }
+
+    /// The sub-lines of the `Notifications` and `NotificationStates` boards.
+    #[test]
+    fn dnd_lines() {
+        let mut s = NotificationsState::default();
+        assert_eq!(s.dnd_line(), "Off");
+        s.schedule.enabled = true;
+        assert_eq!(s.dnd_line(), "Weeknights from 23:00 to 08:00");
+        s.dnd = true;
+        assert_eq!(s.dnd_line(), "On until you turn it off");
+        s.dnd_until = Some(Tod::new(8, 0));
+        assert_eq!(s.dnd_line(), "On until 08:00");
     }
 
     #[test]

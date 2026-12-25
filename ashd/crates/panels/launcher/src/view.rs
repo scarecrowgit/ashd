@@ -403,7 +403,9 @@ impl LauncherPanel {
             Some(LauncherMode::Run) if self.rows.is_empty() => "No history yet, type a command".into(),
             Some(LauncherMode::Run) => "Ctrl+Enter in a terminal, Ctrl+C copies".into(),
             Some(LauncherMode::Emoji) => "Enter copies".into(),
-            Some(LauncherMode::Web) if !typed => "Enter picks an engine".into(),
+            Some(LauncherMode::Web) if matches!(self.rows.get(self.selected), Some(Row { primary: Act::Put(_), .. })) => {
+                "Enter picks the engine".into()
+            }
             Some(LauncherMode::Web) => "Enter opens your browser".into(),
         }
     }

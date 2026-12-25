@@ -370,16 +370,17 @@ pub struct WebTarget {
 
 /// Engines for a web query, with a leading engine key (`gh rust async`) moving that engine
 /// to the front and stripped from the query. `custom` is an extra URL template (`$ASHD_SEARCH_URL`).
+/// A key and a space with nothing after them (`gh `) name the engine for a query to come.
 pub fn web_targets(query: &str, custom: Option<&str>) -> Vec<WebTarget> {
-    let query = query.trim();
+    let query = query.trim_start();
     let (key, rest) = match query.split_once(char::is_whitespace) {
         Some((k, r)) => (Some(k), r.trim()),
         None => (None, query),
     };
-    let keyed = key.and_then(|k| ENGINES.iter().position(|e| e.key == k)).filter(|_| !rest.is_empty());
+    let keyed = key.and_then(|k| ENGINES.iter().position(|e| e.key == k));
     let (q, first) = match keyed {
         Some(ix) => (rest, Some(ix)),
-        None => (query, None),
+        None => (query.trim_end(), None),
     };
     let target = |name: &str, key, url: &str| WebTarget {
         name: name.to_string(),
@@ -492,6 +493,10 @@ mod tests {
         assert_eq!(web_targets("g", None)[0].name, "DuckDuckGo");
         let t = web_targets("x", Some("https://s.example/?q={}"));
         assert_eq!((t[0].url.as_str(), t[0].key), ("https://s.example/?q=x", None));
+        // a key and a space: that engine, waiting for the query
+        let t = web_targets("gh ", None);
+        assert_eq!((t[0].name.as_str(), t[0].query.as_str()), ("GitHub", ""));
+        assert_eq!(web_targets("rust ", None)[0].query, "rust");
         // a named engine wins over the custom one
         assert_eq!(web_targets("w prism", Some("https://s.example/?q={}"))[0].name, "Wikipedia");
     }

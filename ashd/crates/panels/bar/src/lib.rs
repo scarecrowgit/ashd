@@ -119,7 +119,9 @@ pub(crate) fn is_open(panel: PanelId, ctx: &PanelContext, cx: &App) -> bool {
 
 /// A control of the bar: as high as the bar, its content in a row.
 pub(crate) fn control(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id.into()).relative().flex_none().h(px(geom::BUTTON_H)).flex().items_center().cursor_pointer()
+    // From the top, not in the middle of the row: at a scale of 1.5 the button and the bar are not the
+    // same number of pixels high, and half a pixel up there swallowed the line on the bar's edge.
+    div().id(id.into()).relative().self_start().flex_none().h(px(geom::BUTTON_H)).flex().items_center().cursor_pointer()
 }
 
 /// Something built with a colour that is `rest` and turns `strong` under the pointer and while

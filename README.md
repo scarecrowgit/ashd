@@ -85,6 +85,7 @@ nix build .#ashd                                   # ashd, ashd-shell, ashd-lock
 nix build .#fm                                     # File Manager
 nix build .#am                                     # Activity Monitor
 nix build .#checks.x86_64-linux.vm                 # VM test (needs KVM)
+nix build .#checks.x86_64-linux.greeter-pam        # VM test: who gets in at the login screen
 
 sudo nixos-rebuild build  --flake .#Ivant-main     # build only, nothing activates
 sudo nixos-rebuild switch --flake .#Ivant-main     # activate now (the `rebuild` zsh alias)

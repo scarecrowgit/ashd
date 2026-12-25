@@ -119,7 +119,7 @@ pub struct LauncherPanel {
 impl Panel for LauncherPanel {
     const ID: PanelId = PanelId("launcher");
     // The mockup shows no dim behind the launcher.
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new(placeholder(None), cx));

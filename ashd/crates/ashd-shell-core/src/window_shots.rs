@@ -1,5 +1,5 @@
 //! Window pictures: one window at a time rendered by niri into a PNG, decoded and scaled for
-//! the panels that show what a window looks like (the dock's preview cards, the overview's tiles).
+//! the panels that show what a window looks like (the dock's preview cards, the canvas map's tiles).
 //!
 //! niri renders one window on its own: `ScreenshotWindow { id }` with the ashd fork fields
 //! `copy_to_clipboard: false, notify: false` (the screenshot panel's "Window" capture uses the

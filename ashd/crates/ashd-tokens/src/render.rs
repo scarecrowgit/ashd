@@ -540,7 +540,8 @@ pub fn niri_default_mode(t: &Tokens) -> &'static str {
 /// plus the theme gap when floating), work-area outline and clip (floating themes), 1 px `frame` window border plus 1 px accent focus ring 4 px outside it (on
 /// canvases the window border takes the ring colour, `canvas-style "border"`), title-strip
 /// colours and the theme's mono font, canvas grid / plane background / region colours and
-/// font, insert hint, overview backdrop and the window corner radius.
+/// font, insert hint, the overview's backdrop (`line`: the workspaces have the `bg` colour and read as
+/// cards on it) and workspace labels (the block turns them on) and the window corner radius.
 pub fn niri_kdl(t: &Tokens) -> String {
     let c = &t.colors;
     let (grid, grid_spacing, grid_width, grid_color) = niri_canvas_grid(t);
@@ -595,7 +596,12 @@ pub fn niri_kdl(t: &Tokens) -> String {
 }}
 
 overview {{
-    backdrop-color "{bg}"
+    backdrop-color "{line}"
+    workspace-label {{
+        font "{mono}"
+        active-color "{fg}"
+        inactive-color "{muted}"
+    }}
 }}
 
 window-rule {{
@@ -1045,7 +1051,7 @@ mod tests {
         assert!(ash.contains("gaps 12"));
         assert!(ash.contains("geometry-corner-radius 0"));
         assert!(ash.contains("active-color \"#E0A458\""));
-        assert!(ash.contains("backdrop-color \"#111110\""));
+        assert!(ash.contains("backdrop-color \"#2A2A27\""));
         assert!(ash.contains("default-workspace-mode \"strip\""));
         // Attached layout: the strip header only; the fragment owns the top strut.
         assert!(ash.contains("struts {\n        top 39\n    }"));
@@ -1129,6 +1135,39 @@ mod tests {
         assert!(out.contains(block), "missing work-area in\n{out}");
         assert!(out.find("layout {").unwrap() < out.find("work-area").unwrap());
         assert!(out.find("work-area").unwrap() < out.find("overview {").unwrap());
+    }
+
+    #[test]
+    fn niri_overview_labels_per_theme() {
+        let rows = [
+            (ThemeName::Ash, "JetBrains Mono", "#DAD7CF", "#96938B"),
+            (ThemeName::Lumen, "Geist Mono", "#EDEDED", "#A1A1A1"),
+        ];
+        for (name, mono, active, inactive) in rows {
+            let t = tokens(name);
+            let c = &t.colors;
+            let out = niri_kdl(t);
+            // the block turns the labels on, so no `off` in it
+            let block = format!(
+                "overview {{\n    backdrop-color \"{}\"\n    workspace-label {{\n        font \"{mono}\"\n        active-color \"{active}\"\n        inactive-color \"{inactive}\"\n    }}\n}}\n",
+                c.line.hex()
+            );
+            assert!(out.contains(&block), "{name}: missing\n{block}in\n{out}");
+            // the colours niri is told, not the tokens they should come from
+            let color = |key: &str| {
+                let (_, rest) = out.split_once("\noverview {").unwrap().1.split_once(&format!("{key} \"")).unwrap();
+                crate::color::Rgba::parse(rest.split_once('"').unwrap().0).unwrap()
+            };
+            let backdrop = color("backdrop-color");
+            // the title strip's colours, but on the backdrop
+            for text in [color("inactive-color"), color("active-color")] {
+                assert!(text.contrast(backdrop) >= 4.5, "{name}: {} on {}", text.hex(), backdrop.hex());
+            }
+            // the workspaces (`layout { background-color }`) read as cards on it
+            assert!(out.contains(&format!("\n    background-color \"{}\"\n", c.bg.hex())), "{name}");
+            let contrast = backdrop.contrast(c.bg);
+            assert!(contrast >= 1.2, "{name}: backdrop {} on {}: {contrast}", backdrop.hex(), c.bg.hex());
+        }
     }
 
     /// `ASHD_DUMP_DIR=/some/dir cargo test -p ashd-tokens dump_generated -- --ignored`

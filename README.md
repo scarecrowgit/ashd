@@ -22,8 +22,8 @@ ties them together. No scripts: every helper is the `ashd` binary.
   signals.
 - **File Manager** (`ashd-fm`): keyboard-first, tabs, quick look, archives, git status,
   devices, and the system file chooser (xdg-desktop-portal) and "show in folder" service.
-- **Overview** (Super+Esc): every workspace and window on every output, search as you type,
-  move windows between workspaces (a fullscreen window's own workspace takes no others).
+- **Overview** (Super+Esc): niri's own, with live windows to drag between workspaces and
+  monitors, and a search field: type and the windows that do not match dim.
 
 The screenshots are taken in a nested test session.
 

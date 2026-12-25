@@ -204,14 +204,17 @@ impl Harness {
         }
     }
 
-    /// Lines of the shell log that report a panic.
+    /// Lines of the shell's and niri's logs that report a panic.
     pub fn panics(&self) -> Vec<String> {
-        fs::read_to_string(&self.shell_log)
-            .unwrap_or_default()
-            .lines()
-            .filter(|l| l.contains("panicked at") || l.contains("PANIC"))
-            .map(str::to_string)
-            .collect()
+        self.panics_by_log().concat()
+    }
+
+    /// [`Self::panics`] of the shell's log and of niri's. Both only grow.
+    pub fn panics_by_log(&self) -> [Vec<String>; 2] {
+        [self.shell_log.clone(), self.session.root.join("niri.log")].map(|path| {
+            let log = fs::read_to_string(path).unwrap_or_default();
+            log.lines().filter(|l| l.contains("panicked at") || l.contains("PANIC")).map(str::to_string).collect()
+        })
     }
 
     pub fn screenshot(&self, out: &Path) -> Result<()> {

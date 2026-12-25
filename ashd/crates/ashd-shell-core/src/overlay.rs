@@ -8,7 +8,9 @@
 //!   settings, session menu, popups. Exists only while a modal is open (keyboard
 //!   interactivity cannot change on a live layer surface, so it is created on open and
 //!   destroyed on close; ~50 ms). A click outside the panel's `.occlude()`d content or
-//!   Escape (`ModalDismiss` in key context `AshdModal`) dismisses it.
+//!   Escape (`ModalDismiss` in key context `AshdModal`) dismisses it. A panel with
+//!   [`ModalInput::Hits`] takes pointer input like a passive one, only inside its
+//!   [`hit_area`]s; clicks elsewhere fall through and do not dismiss it.
 
 use std::{collections::HashMap, time::Instant};
 
@@ -23,7 +25,7 @@ use ashd_ui::{
 };
 
 use crate::{
-    ModalAnchor, ModalState, PanelId, PanelInstance, PanelMotion, Placement, Shell,
+    ModalAnchor, ModalInput, ModalState, ModalStyle, PanelId, PanelInstance, PanelMotion, Placement, Shell,
     surfaces::{self, SurfaceKind, SurfaceRoot},
 };
 
@@ -64,7 +66,8 @@ pub(crate) fn bind_keys(cx: &mut App) {
 //    `LINGER_MAX` passes. Opening another modal meanwhile does not wait for it.
 // 2. **Inherit.** A modal surface opened while keys pressed in a previous one are still
 //    down swallows those keys (their repeats) until they are released or another key is
-//    pressed; it never acts on a press it did not see start.
+//    pressed; it never acts on a press it did not see start. Not from a modal on another
+//    display (`ModalKeys::leaves_display`).
 
 /// Longest a closed modal surface waits for the release of keys pressed in it.
 pub const LINGER_MAX: std::time::Duration = std::time::Duration::from_millis(1000);
@@ -116,6 +119,14 @@ impl ModalKeys {
         if !self.down.is_empty() {
             self.inherited.insert(id, self.down.clone());
         }
+    }
+
+    /// The open modal is about to be replaced by one on another display. The keyboard goes there
+    /// before the new surface exists, so the release may reach no GPUI window, and the platform
+    /// repeat stops when the old surface loses the keyboard: there is nothing to inherit, and a key
+    /// kept as down would swallow its next real press.
+    fn leaves_display(&mut self) {
+        self.down.clear();
     }
 
     fn closed(&mut self, id: WindowId) {
@@ -176,6 +187,13 @@ pub(crate) fn end_all_lingering(cx: &mut App) {
     }
 }
 
+/// Whether the window of `h` still exists. `h.update` fails the same way for one that is gone (the
+/// compositor closed its surface) and for one that is only checked out, and only the latter is worth
+/// trying again: a `defer` that defers itself for a gone window never lets the effect cycle end.
+fn exists(h: gpui::WindowHandle<SurfaceRoot>, cx: &App) -> bool {
+    cx.windows().iter().any(|w| w.window_id() == h.window_id())
+}
+
 /// Close the modal surface `h`: at once if no key pressed in a modal is down, else after
 /// the release (see the section comment).
 fn retire_modal_surface(h: gpui::WindowHandle<SurfaceRoot>, cx: &mut App) {
@@ -194,6 +212,10 @@ fn retire_modal_surface(h: gpui::WindowHandle<SurfaceRoot>, cx: &mut App) {
             cx.notify();
         })
         .is_ok();
+    if !ok && !exists(h, cx) {
+        end_linger(h, cx);
+        return;
+    }
     if !ok {
         // Checked out (closing from inside its own dispatch): decide again afterwards.
         cx.defer(move |cx| retire_modal_surface(h, cx));
@@ -212,7 +234,7 @@ fn retire_modal_surface(h: gpui::WindowHandle<SurfaceRoot>, cx: &mut App) {
     .detach();
 }
 
-// ── passive input regions ─────────────────────────────────────────────────────
+// ── input regions ─────────────────────────────────────────────────────────────
 
 #[derive(Default)]
 struct HitRegions {
@@ -223,7 +245,23 @@ impl Global for HitRegions {}
 
 #[derive(Default)]
 pub(crate) struct HitState {
+    /// The surface's input region; `None` = all of it, as a new surface has it.
     pub(crate) applied: Option<Vec<Bounds<Pixels>>>,
+}
+
+impl HitState {
+    fn apply(&mut self, region: Option<Vec<Bounds<Pixels>>>, window: &Window) {
+        if self.applied != region {
+            window.set_input_region(region.as_deref());
+            self.applied = region;
+        }
+    }
+}
+
+/// The hit rects `window` recorded in this frame.
+fn take_hits(window: &Window, cx: &mut App) -> Vec<Bounds<Pixels>> {
+    let id = window.window_handle().window_id();
+    cx.default_global::<HitRegions>().by_window.remove(&id).unwrap_or_default()
 }
 
 /// Drop the hit rects recorded for a window that is going away.
@@ -235,9 +273,13 @@ pub(crate) fn forget_window(id: WindowId, cx: &mut App) {
     }
 }
 
-/// Wrap the interactive part of a passive-overlay panel (a toast, the OSD, a flyout):
-/// its bounds are added to the passive surface's input region every frame. Outside all
-/// hit areas the passive overlay is click-through.
+/// Wrap the interactive part of a passive-overlay panel (a toast, the OSD, a flyout) or of
+/// a modal with [`ModalInput::Hits`]: its bounds are added to the surface's input region
+/// every frame. Outside all hit areas the surface is click-through. The bounds are taken as they
+/// are, not clipped to the content mask: in a scrolled or `overflow_hidden` parent the part out of
+/// sight takes input too, so mark the parent. Not inside `deferred`, which is laid out after the
+/// region is set, nor inside a `.cached(..)` view, which is not laid out in every frame: its area
+/// would be missing from the region.
 ///
 /// ```ignore
 /// ashd_shell_core::hit_area(toast_card.on_click(…))
@@ -262,12 +304,12 @@ pub fn hit_area(element: impl IntoElement) -> Div {
 /// both overlays) — panels use plain GPUI `.hover()`, `on_hover`, `group_hover`.
 ///
 /// GPUI keeps a window's last pointer position after `wl_pointer.leave` and hit-tests
-/// hover against it, so a control the pointer left through the surface edge (or through
-/// the edge of a passive overlay's input region) stays "hovered": its `.hover()` style
-/// sticks, `on_hover(false)` never fires, hover-pauses never resume. On the leave this
-/// dispatches one synthetic mouse move far outside the surface: every hitbox is then
-/// un-hovered exactly as if the pointer had moved away inside the window. Skipped while a
-/// button is held (a drag leaving the surface keeps its state).
+/// hover against it, so a control the pointer left through the surface edge (or through the
+/// edge of the input region of a passive overlay or a [`ModalInput::Hits`] modal) stays
+/// "hovered": its `.hover()` style sticks, `on_hover(false)` never fires, hover-pauses never
+/// resume. On the leave this dispatches one synthetic mouse move far outside the surface:
+/// every hitbox is then un-hovered exactly as if the pointer had moved away inside the
+/// window. Skipped while a button is held (a drag leaving the surface keeps its state).
 pub fn pointer_exit_reset() -> impl IntoElement {
     canvas(
         |_, _, _| {},
@@ -308,13 +350,8 @@ pub(crate) fn render_passive(root: &mut SurfaceRoot, _window: &mut Window, cx: &
         .child(
             canvas(
                 move |_, window, cx| {
-                    let id = window.window_handle().window_id();
-                    let rects = cx.default_global::<HitRegions>().by_window.remove(&id).unwrap_or_default();
-                    let mut hit = hit.borrow_mut();
-                    if hit.applied.as_ref() != Some(&rects) {
-                        window.set_input_region(Some(&rects));
-                        hit.applied = Some(rects);
-                    }
+                    let rects = take_hits(window, cx);
+                    hit.borrow_mut().apply(Some(rects), window);
                 },
                 |_, _, _, _| {},
             )
@@ -348,28 +385,43 @@ pub(crate) fn refresh_passive(shell: &Entity<Shell>, cx: &mut App) {
 
 // ── modal ─────────────────────────────────────────────────────────────────────
 
+/// The input region of a modal surface (`None`: all of it, empty: click-through). `closing`:
+/// dismissed, so the next click belongs to what is below. An open `Hits` modal with nothing
+/// laid out yet is click-through too: an invisible surface must not take the click.
+fn modal_region(input: ModalInput, closing: bool, hits: &[Bounds<Pixels>]) -> Option<Vec<Bounds<Pixels>>> {
+    if closing {
+        return Some(Vec::new());
+    }
+    match input {
+        ModalInput::Full => None,
+        ModalInput::Hits => Some(hits.to_vec()),
+    }
+}
+
+/// Applies [`modal_region`] every frame. Must be the last child: its prepaint then runs after
+/// every `hit_area`'s, so the region belongs to the frame being drawn.
+fn modal_input_region(root: &SurfaceRoot, input: ModalInput, closing: bool) -> impl IntoElement {
+    let hit = root.hit.clone();
+    canvas(
+        move |_, window, cx| {
+            let hits = take_hits(window, cx);
+            hit.borrow_mut().apply(modal_region(input, closing, &hits), window);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_0()
+}
+
 pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut Context<SurfaceRoot>) -> impl IntoElement {
     let focus = root.focus.get_or_insert_with(|| cx.focus_handle()).clone();
     if root.lingering {
         // Closed, waiting for key releases: nothing drawn, nothing clickable, no actions.
-        let hit = root.hit.clone();
         return div()
             .size_full()
             .track_focus(&focus)
             .capture_key_up(|ev, _, cx| modal_key_up(ev, cx))
-            .child(
-                canvas(
-                    move |_, window, _| {
-                        let mut hit = hit.borrow_mut();
-                        if hit.applied.as_ref().is_none_or(|r| !r.is_empty()) {
-                            window.set_input_region(Some(&[]));
-                            hit.applied = Some(Vec::new());
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .size_0(),
-            )
+            .child(modal_input_region(root, ModalInput::default(), true))
             .into_any_element();
     }
     let t = theme(cx).clone();
@@ -380,25 +432,22 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
     if root.presence.is_animating(now) {
         window.request_animation_frame();
     }
-    if root.region_closed != root.closing {
-        // A leaving panel is click-through: the next click belongs to what is below.
-        window.set_input_region(if root.closing { Some(&[]) } else { None });
-        root.region_closed = root.closing;
-    }
     let closing = root.closing;
-    let (view, scrim, slide) = root
+    let (view, style, slide) = root
         .shell
         .upgrade()
         .and_then(|s| {
             let s = s.read(cx);
             let id = root.modal_panel.or_else(|| s.modal.as_ref().map(|m| m.panel))?;
             let p = s.modal_panels.iter().find(|p| p.id == id)?;
-            let scrim = matches!(p.placement, Placement::Modal(style) if style.scrim);
-            let slide = p.motion == PanelMotion::Auto && !scrim;
-            Some((p.view.clone(), scrim, slide))
+            let style = match p.placement {
+                Placement::Modal(style) => style,
+                _ => ModalStyle::default(),
+            };
+            let slide = p.motion == PanelMotion::Auto && !style.scrim;
+            Some((Some(p.view.clone()), style, slide))
         })
-        .map(|(v, s, sl)| (Some(v), Some(s), sl))
-        .unwrap_or((None, None, false));
+        .unwrap_or((None, ModalStyle::default(), false));
     let shell = root.shell.clone();
     // Deferred: these handlers run inside this very window's event dispatch, where
     // `remove_window` on it cannot run (the window is checked out) — closing inline left a
@@ -427,13 +476,17 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
                 .top_0()
                 .left_0()
                 .size_full()
-                .when(scrim == Some(true), |d| d.bg(t.scrim_power()).opacity(fade))
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| dismiss2(cx))
-                .on_mouse_down(MouseButton::Right, |_, _, _| {}),
+                .when(style.scrim, |d| d.bg(t.scrim_power()).opacity(fade))
+                // With `Hits` a click outside goes to what is below: nothing to dismiss on.
+                .when(style.input == ModalInput::Full, |d| {
+                    d.on_mouse_down(MouseButton::Left, move |_, _, cx| dismiss2(cx))
+                        .on_mouse_down(MouseButton::Right, |_, _, _| {})
+                }),
         )
         .children(view.map(|v| {
             ashd_ui::fx::fade_slide(div().absolute().left_0().size_full().child(v), fade, travel, dy)
         }))
+        .child(modal_input_region(root, style.input, closing))
         .into_any_element()
 }
 
@@ -524,6 +577,12 @@ fn begin_closing(
             root.presence.remaining(now)
         })
         .ok();
+    if started.is_none() && !exists(h, cx) {
+        // No surface to fade out.
+        instance.on_close(cx);
+        end_linger(h, cx);
+        return;
+    }
     let Some(wait) = started else {
         // Checked out (dismissed from inside its own dispatch): decide again afterwards.
         cx.defer(move |cx| begin_closing(h, instance, display, anchor, cx));
@@ -639,6 +698,9 @@ pub(crate) fn open_modal(
             });
             return;
         }
+        if prev.display != display && cx.try_global::<ModalKeys>().is_some() {
+            cx.global_mut::<ModalKeys>().leaves_display();
+        }
         close_modal(shell, cx);
     }
 
@@ -705,9 +767,10 @@ pub(crate) fn close_modal(shell: &Entity<Shell>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Keystroke, WindowId};
+    use gpui::{Bounds, Keystroke, WindowId, point, px, size};
 
-    use super::ModalKeys;
+    use super::{ModalKeys, modal_region};
+    use crate::ModalInput;
 
     fn key(k: &'static str) -> Keystroke {
         Keystroke::parse(k).unwrap()
@@ -743,6 +806,22 @@ mod tests {
     }
 
     #[test]
+    fn a_modal_on_another_display_inherits_nothing() {
+        let (a, b, c) = (WindowId::from(1u64), WindowId::from(2u64), WindowId::from(3u64));
+        let mut keys = ModalKeys::default();
+        keys.opened(a);
+        // Ctrl+Right in A moves the focus to the other display: A loses the keyboard, nobody
+        // hears the release, B opens there while A fades out.
+        assert!(!keys.record_down(a, &key("right")));
+        keys.leaves_display();
+        keys.opened(b);
+        assert!(!keys.record_down(b, &key("right")), "a fresh press acts");
+        // C takes B's place on the same display with that key still down.
+        keys.opened(c);
+        assert!(keys.record_down(c, &key("right")), "its repeat is swallowed as ever");
+    }
+
+    #[test]
     fn nothing_down_without_modal_windows() {
         let a = WindowId::from(1u64);
         let mut keys = ModalKeys::default();
@@ -754,5 +833,26 @@ mod tests {
         let b = WindowId::from(2u64);
         keys.opened(b);
         assert!(!keys.record_down(b, &key("escape")), "a stale press is not inherited");
+    }
+
+    #[test]
+    fn modal_region_open_and_closing() {
+        let field = Bounds::new(point(px(700.), px(24.)), size(px(520.), px(44.)));
+        let results = Bounds::new(point(px(700.), px(76.)), size(px(520.), px(300.)));
+        let hits = [field, results];
+
+        assert_eq!(modal_region(ModalInput::Full, false, &hits), None, "the whole surface, marked areas or not");
+        assert_eq!(modal_region(ModalInput::Hits, false, &hits), Some(hits.to_vec()));
+        for input in [ModalInput::Full, ModalInput::Hits] {
+            assert_eq!(modal_region(input, true, &hits), Some(vec![]), "{input:?}: a leaving modal takes nothing");
+        }
+    }
+
+    #[test]
+    fn modal_region_without_hits_never_means_the_whole_surface() {
+        // Nothing marked or laid out yet: an invisible full-output surface must not take the
+        // click meant for what is below it.
+        assert_eq!(modal_region(ModalInput::Hits, false, &[]), Some(vec![]));
+        assert_eq!(modal_region(ModalInput::Full, false, &[]), None);
     }
 }

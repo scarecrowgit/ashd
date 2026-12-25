@@ -11,7 +11,9 @@ only, it does not wait for the rest of the workspace.)
 
 Headless sway (wlroots headless backend) → niri (winit) with `assets/nested-niri.kdl`, in
 a private `XDG_RUNTIME_DIR` (`/tmp/ashd-nested.XXXXXX`, mode 0700): the root holds the
-compositor configs, logs, pid files, sockets and an `env` file to `source`.
+compositor configs, logs, pid files, sockets and an `env` file to `source`. The harness adds the
+`overview` section of the shell's theme fragment (backdrop, workspace labels) to the config when the
+niri takes it; stock niri runs without it.
 
 | command | what |
 |---|---|
@@ -101,10 +103,10 @@ locks the nested session; `record toggle` only opens the overlay in Record — n
 `workspace "scratch" { hidden }` (e.g. `crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl`);
 without a client window they are skipped. Each answer is classified `ok`, `not-impl`
 (documented "no panel handles `x` yet", "… unavailable", "no active media player") or
-`FAIL`; after each step the shell must be alive with no new panic line in its log (and
+`FAIL`; after each step the shell must be alive with no new panic line in its or niri's log (and
 `smoke` refuses to start unless `ASHD_FAKE_POWER=1` and `ASHD_NO_RELOAD=1` are in the shell's
 own environment), and shell-core-guaranteed state is verified (modal open/closed,
-scratchpad surface, theme). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
+scratchpad surface, theme; the `overview` steps compare it with `niri msg overview-state`). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
 table; exit 1 on any FAIL, dead shell or panic.
 
 ## dock-menu

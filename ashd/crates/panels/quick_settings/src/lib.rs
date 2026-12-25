@@ -81,7 +81,7 @@ pub struct QuickSettingsPanel {
 
 impl Panel for QuickSettingsPanel {
     const ID: PanelId = PanelId("quick-settings");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
     const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::NETWORK, ashd_shell_core::anchors::names::VOLUME];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {

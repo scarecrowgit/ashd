@@ -146,17 +146,16 @@ pub enum Cmd {
         #[arg(value_enum)]
         op: CanvasArg,
     },
-    /// Overview: every output, workspace and window; Tab inside it opens the canvas map.
-    #[command(long_about = "Overview: every output, workspace and window in one screen.\n\n\
-        Scroll workspaces show their column strip and what the monitor shows; canvas workspaces \
-        a minimap with their groups. Type to search, Enter focuses, Tab opens the canvas map.\n\n\
-        --map    open straight into the canvas map\n\
-        --find   open with the search field focused")]
+    /// Overview: every workspace and window; type to search, Tab opens the canvas map.
+    #[command(long_about = "Overview: niri's overview with a search field.\n\n\
+        Type to search, Enter goes to the first match, Tab opens the canvas map.\n\n\
+        --map    the canvas map instead\n\
+        --find   the same as without it: the field always has the keyboard")]
     Overview {
         /// Open the canvas map instead of the overview.
         #[arg(long, conflicts_with = "find")]
         map: bool,
-        /// Open with the search field focused.
+        /// The same overview: its search field always has the keyboard.
         #[arg(long)]
         find: bool,
         #[command(flatten)]

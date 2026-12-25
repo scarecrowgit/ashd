@@ -51,6 +51,26 @@ pub struct ModalStyle {
     /// Dim everything behind (60 % `scrim_power`): launcher, session, polkit, dialogs.
     /// Popups growing out of the bar (quick settings, calendar, …) use `false`.
     pub scrim: bool,
+    /// Which part of the output takes pointer and touch input while the modal is open.
+    pub input: ModalInput,
+}
+
+impl ModalStyle {
+    /// Dimmed background, input on the whole output.
+    pub const SCRIM: Self = Self { scrim: true, input: ModalInput::Full };
+    /// No dimming, input on the whole output.
+    pub const PLAIN: Self = Self { scrim: false, input: ModalInput::Full };
+}
+
+/// Where an open modal takes pointer and touch input. The keyboard is Exclusive either way.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ModalInput {
+    /// The whole output; a click outside the panel's `.occlude()`d content dismisses it.
+    #[default]
+    Full,
+    /// Only the panel's [`hit_area`](crate::hit_area)s. Clicks and drags elsewhere reach what
+    /// is below and do not dismiss it; Escape, `--close` and another modal still do.
+    Hits,
 }
 
 /// How the overlay host moves a modal panel in and out (ARCHITECTURE.md "Overlay host

@@ -494,7 +494,7 @@ impl DockWindowsPanel {
 
 impl Panel for DockWindowsPanel {
     const ID: PanelId = PanelId("dock-windows");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("type to filter · title or app id", cx));

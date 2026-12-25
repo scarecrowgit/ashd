@@ -1,19 +1,20 @@
-//! The canvas map page ("how do I get there"): the whole plane of one canvas workspace with
+//! The page of the canvas map ("how do I get there"): the whole plane of one canvas workspace with
 //! its groups, windows, the viewport and the jump trail; on the left the groups (fly targets),
 //! the five saved views and the windows nearest first.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
+    ParentElement as _, PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
+    canvas, div, fill, img, point, px, size,
 };
 use ashd_niri::PlaneRect;
-use ashd_ui::{Icon, Theme, alpha, hover_wash, icon};
+use ashd_ui::{Icon, Theme, alpha, hover_wash, icon, theme};
 
 use crate::{
-    OverviewPanel, Page, geom,
+    CanvasMapPanel, geom, glyph,
     model::{self, CanvasRow},
-    view::{caps, dots, ghost, kc, mono, out_size, sans, tile},
+    view::{caps, ghost, kc, mono, sans},
 };
 
 /// Share of the larger side added around the canvas bounds.
@@ -60,9 +61,192 @@ pub fn map_bounds(c: &CanvasRow, trail: &[(f64, f64)]) -> PlaneRect {
     b
 }
 
-impl OverviewPanel {
+/// The plane's dot grid (`line` dots every `step` px), painted.
+fn dots(step: f32, color: Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |b: Bounds<Pixels>, _, window: &mut Window, _| {
+            let (w, h): (f32, f32) = (b.size.width.into(), b.size.height.into());
+            let mut y = step / 2.0;
+            while y < h {
+                let mut x = step / 2.0;
+                while x < w {
+                    window.paint_quad(fill(Bounds { origin: point(b.origin.x + px(x), b.origin.y + px(y)), size: size(px(1.), px(1.)) }, color));
+                    x += step;
+                }
+                y += step;
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// Look of a window tile.
+struct TileLook {
+    selected: bool,
+    focused: bool,
+    glyph: Icon,
+}
+
+/// A window tile: its picture (the app's glyph until one arrives), app badge, title on hover /
+/// when selected. A click focuses the window (and closes the map); the right button selects it.
+fn tile(
+    panel: &CanvasMapPanel,
+    id: u64,
+    r: PlaneRect,
+    look: TileLook,
+    cx: &mut Context<CanvasMapPanel>,
+) -> AnyElement {
+    let t = theme(cx).clone();
+    let Some(w) = panel.model.wins.get(&id) else { return div().into_any_element() };
+    let bw = if look.selected { 2.0 } else { 1.0 };
+    let (tw, th) = (r.w as f32, r.h as f32);
+    let bd = if look.selected {
+        t.accent
+    } else if look.focused {
+        t.fg
+    } else {
+        t.line
+    };
+    let group: SharedString = format!("ov-tile-{id}").into();
+    let badge = (tw.min(th) * 0.28).clamp(geom::BADGE_MIN, geom::BADGE_MAX);
+    let show_badge = panel.shots.image(id).is_some() && th >= badge + 8.0 && tw >= badge + 8.0;
+    let gc = if look.selected || look.focused { t.accent } else { t.fg_muted };
+    div()
+        .id(("ov-tile", id))
+        .group(group.clone())
+        .absolute()
+        .left(px(r.x as f32))
+        .top(px(r.y as f32))
+        .w(px(tw.max(2.0)))
+        .h(px(th.max(2.0)))
+        .border(px(bw))
+        .border_color(bd)
+        .bg(if look.selected { t.surface_2 } else { t.surface })
+        .overflow_hidden()
+        .cursor_pointer()
+        .child(match panel.shots.image(id) {
+            Some(i) => img(i).size_full().object_fit(ObjectFit::Cover).into_any_element(),
+            None => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(look.glyph, (tw.min(th) * 0.4).clamp(geom::GLYPH_MIN, geom::GLYPH_MAX)).text_color(t.fg_muted))
+                .into_any_element(),
+        })
+        .when(show_badge, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .left(px(5.))
+                    .bottom(px(5.))
+                    .size(px(badge))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(t.surface_2)
+                    .border_1()
+                    .border_color(t.line)
+                    .rounded(t.radius_control)
+                    .child(icon(look.glyph, (badge - 6.0).clamp(10.0, 15.0)).text_color(gc)),
+            )
+        })
+        .when(th >= 22.0, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .top_0()
+                    .px(px(6.))
+                    .py(px(3.))
+                    .bg(alpha(t.bg, 0.88))
+                    .font_family(t.font_mono.clone())
+                    .text_size(px(10.5))
+                    .line_height(px(14.))
+                    .text_color(t.fg)
+                    .truncate()
+                    .opacity(if look.selected { 1.0 } else { 0.0 })
+                    .group_hover(group, |s| s.opacity(1.0))
+                    .child(SharedString::from(w.label().to_string())),
+            )
+        })
+        // A click (or a tap) goes to the window; the right button only selects it.
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.focus_window(id, cx);
+        }))
+        .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.select(id, cx);
+        }))
+        .into_any_element()
+}
+
+/// The modal's output size.
+fn out_size(panel: &CanvasMapPanel, cx: &App) -> (f32, f32) {
+    panel
+        .ctx
+        .shell
+        .modal_display(cx)
+        .map(|d| {
+            let s = d.size();
+            (f32::from(s.width), f32::from(s.height))
+        })
+        .unwrap_or((1920.0, 1080.0))
+}
+
+impl Render for CanvasMapPanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx).clone();
+        div()
+            .id("canvas-map")
+            .size_full()
+            .relative()
+            .occlude()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .bg(alpha(t.bg, 0.97))
+            .font_family(t.font_sans.clone())
+            .text_color(t.fg)
+            .child(self.map_page(&t, cx))
+            .children(self.toast.clone().map(|text| {
+                div().absolute().left_0().right_0().bottom(px(22.)).flex().justify_center().child(
+                    div()
+                        .px(px(14.))
+                        .py(px(9.))
+                        .bg(t.surface_2)
+                        .relative()
+                        .border_1()
+                        .border_color(t.line)
+                        .rounded(t.radius_control)
+                        .child(div().absolute().left(px(-1.)).top(px(-1.)).bottom(px(-1.)).w(px(2.)).bg(t.accent))
+                        .shadow(t.shadow_overlay())
+                        .font_family(t.font_mono.clone())
+                        .text_size(px(12.))
+                        .text_color(t.fg)
+                        .child(text),
+                )
+            }))
+    }
+}
+
+impl CanvasMapPanel {
+    fn look(&self, id: u64, cx: &App) -> TileLook {
+        let w = self.model.wins.get(&id);
+        TileLook {
+            selected: self.sel == Some(id),
+            focused: w.is_some_and(|w| w.focused),
+            glyph: glyph(&self.ctx, w.map_or("", |w| w.app_id.as_str()), cx),
+        }
+    }
+
     /// The map's size for the modal's output.
-    fn map_size(&self, cx: &gpui::App) -> (f32, f32) {
+    fn map_size(&self, cx: &App) -> (f32, f32) {
         let (w, h) = out_size(self, cx);
         (
             (w - geom::MAP_ASIDE_W - 2.0 * geom::MAP_PAD_X).max(200.0),
@@ -70,7 +254,7 @@ impl OverviewPanel {
         )
     }
 
-    pub(crate) fn map_page(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn map_page(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(row) = self.model.map_canvas(self.sel).cloned() else {
             return div()
                 .absolute()
@@ -159,8 +343,8 @@ impl OverviewPanel {
                 ghost("map-back", t)
                     .child(icon(Icon::ChevronLeft, 14.).text_color(t.fg))
                     .child("overview")
-                    .child(kc("Esc", t))
-                    .on_click(cx.listener(|this, _, _, cx| this.set_page(Page::Overview, cx))),
+                    .child(kc("Tab", t))
+                    .on_click(cx.listener(|this, _, _, _| this.open_overview())),
             )
             .child(mono(crumb, 14., t.fg, t).font_weight(FontWeight::MEDIUM))
             .child(div().flex_1())
@@ -287,7 +471,7 @@ impl OverviewPanel {
         let mut near = div().flex().flex_col().gap(px(2.)).min_h_0().child(caps("windows · nearest first", t).mb(px(4.)));
         for (id, d, arrow) in model::nearest(c) {
             let Some(w) = self.model.wins.get(&id) else { continue };
-            let glyph = self.glyph(&w.app_id, cx);
+            let glyph = glyph(&self.ctx, &w.app_id, cx);
             let on = self.sel == Some(id);
             let (dist, dc) = match arrow {
                 None if visible.is_some() => ("in view".to_string(), t.ok),
@@ -343,7 +527,6 @@ impl OverviewPanel {
             let m = xf.rect(&r);
             div().absolute().left(px(m.x as f32)).top(px(m.y as f32)).w(px((m.w as f32).max(2.0))).h(px((m.h as f32).max(2.0)))
         };
-        let q = self.q();
         let bounds_cell = self.map_bounds.clone();
         let mut map = div()
             .id("map")
@@ -410,7 +593,7 @@ impl OverviewPanel {
             );
         }
         for (id, r) in &c.windows {
-            let look = self.look(*id, &q, cx);
+            let look = self.look(*id, cx);
             map = map.child(tile(self, *id, xf.rect(r), look, cx));
         }
         let zoom_pct = c.view.as_ref().map(|v| (v.target_zoom * 100.0).round() as i64);

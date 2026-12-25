@@ -1,6 +1,6 @@
 //! Saved views of canvas workspaces ("Overview · canvas map": five views on 1–5,
 //! Ctrl+number saves the current one): `<state dir>/canvas-views.json`. No GPUI; the shell's
-//! overview panel and `ashd canvas-view <N> [--save]` share this module.
+//! canvas map panel and `ashd canvas-view <N> [--save]` share this module.
 //!
 //! ```json
 //! { "canvases": { "board": { "1": { "cx": 7350.0, "cy": 1800.0, "zoom": 0.7 } } } }

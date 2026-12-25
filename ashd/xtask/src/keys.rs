@@ -9,7 +9,8 @@
 //! (`$root/$WAYLAND_DISPLAY`), never to the environment of the calling process.
 //!
 //! `cargo xtask keys <root> <seq>`: `+super` press, `-super` release, `tab` tap, `@300` wait
-//! 300 ms; names: super shift ctrl alt tab grave space esc return up down left right, a–z. The keymap is the
+//! 300 ms; names: super shift ctrl alt tab grave space esc return up down left right
+//! backspace delete, 0–9, a–z. The keymap is the
 //! desktop's: `us,ru` with `grp:ctrl_space_toggle` (Ctrl+Space switches the layout).
 
 use std::{
@@ -77,7 +78,10 @@ pub fn code(name: &str) -> Option<u32> {
         "right" => 106,
         "down" => 108,
         "super" => 125,
-        // letters (us layout)
+        "backspace" => 14,
+        "delete" => 111,
+        // digits and letters (us layout)
+        "1" => 2, "2" => 3, "3" => 4, "4" => 5, "5" => 6, "6" => 7, "7" => 8, "8" => 9, "9" => 10, "0" => 11,
         "q" => 16, "w" => 17, "e" => 18, "r" => 19, "t" => 20, "y" => 21, "u" => 22, "i" => 23,
         "o" => 24, "p" => 25, "a" => 30, "s" => 31, "d" => 32, "f" => 33, "g" => 34, "h" => 35,
         "j" => 36, "k" => 37, "l" => 38, "z" => 44, "x" => 45, "c" => 46, "v" => 47, "b" => 48,
@@ -181,6 +185,7 @@ mod tests {
     fn key_names() {
         assert_eq!(super::code("super"), Some(125));
         assert_eq!(super::code("tab"), Some(15));
+        assert_eq!(super::code("3"), Some(4));
         assert_eq!(super::code("nope"), None);
     }
 }

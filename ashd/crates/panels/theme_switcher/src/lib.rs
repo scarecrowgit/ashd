@@ -59,7 +59,7 @@ pub struct ThemeSwitcherPanel {
 
 impl Panel for ThemeSwitcherPanel {
     const ID: PanelId = PanelId("theme-switcher");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: true });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let themes = ThemeName::ALL.map(|name| Theme::resolved(name, cx));

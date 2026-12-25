@@ -233,7 +233,7 @@ impl NotificationCenterPanel {
 
 impl Panel for NotificationCenterPanel {
     const ID: PanelId = PanelId("notification-center");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
     const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::BELL];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {

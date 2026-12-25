@@ -25,6 +25,10 @@ pub struct NiriState {
     pub windows: HashMap<u64, Window>,
     pub keyboard_layouts: Option<KeyboardLayouts>,
     pub overview_open: bool,
+    /// Counts the times the overview opened since the shell connected. A snapshot can cover several
+    /// events: with another value the overview was closed in between, also when [`Self::overview_open`]
+    /// is true in both. Compare with `!=`, a reconnect starts again.
+    pub overview_seq: u64,
     /// The last config (re)load failed.
     pub config_failed: bool,
     pub casts: HashMap<u64, Cast>,
@@ -78,6 +82,9 @@ impl NiriState {
 
         let mut ov = OverviewState { is_open: self.overview_open };
         let rest = ov.apply(event);
+        if ov.is_open && !self.overview_open {
+            self.overview_seq += 1;
+        }
         self.overview_open = ov.is_open;
         let Some(event) = rest else { return outputs_may_change };
 
@@ -570,10 +577,19 @@ pub(crate) mod tests {
         assert_eq!(s.current_layout(), None, "out-of-range index is not a panic");
 
         assert!(!s.overview_open);
-        s.apply(Event::OverviewOpenedOrClosed { is_open: true });
-        assert!(s.overview_open);
         s.apply(Event::OverviewOpenedOrClosed { is_open: false });
-        assert!(!s.overview_open);
+        assert_eq!(s.overview_seq, 0);
+        for seq in 1..3 {
+            // niri may repeat itself: still one opening
+            for _ in 0..2 {
+                s.apply(Event::OverviewOpenedOrClosed { is_open: true });
+                assert!(s.overview_open);
+                assert_eq!(s.overview_seq, seq);
+            }
+            s.apply(Event::OverviewOpenedOrClosed { is_open: false });
+            assert!(!s.overview_open);
+            assert_eq!(s.overview_seq, seq);
+        }
 
         assert!(s.apply(Event::ConfigLoaded { failed: true }), "a config load may change outputs");
         assert!(s.config_failed);

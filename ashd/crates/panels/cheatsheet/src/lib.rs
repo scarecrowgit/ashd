@@ -41,7 +41,7 @@ pub struct CheatsheetPanel {
 
 impl Panel for CheatsheetPanel {
     const ID: PanelId = PanelId("cheatsheet");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: true });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new("filter", cx));

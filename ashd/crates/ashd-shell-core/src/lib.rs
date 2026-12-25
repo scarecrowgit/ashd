@@ -35,7 +35,7 @@ use gpui::{App, AppContext as _, Entity, QuitMode};
 pub use config::{AppsConfig, ShellConfig, config};
 pub use ipc::dispatch;
 pub use overlay::{LINGER_MAX, ModalDismiss, hit_area, pointer_exit_reset};
-pub use panel::{ModalAnchor, ModalStyle, Panel, PanelMotion, PanelContext, PanelId, PanelInstance, PanelRegistry, Placement, Slot};
+pub use panel::{ModalAnchor, ModalInput, ModalStyle, Panel, PanelMotion, PanelContext, PanelId, PanelInstance, PanelRegistry, Placement, Slot};
 use ashd_tokens::ThemeName;
 pub use shell::{ModalState, Service, Services, Shell, ShellHandle};
 pub use surfaces::{DisplayInfo, ShapeKey, SurfaceKind, SurfaceRoot, layer_options, output_uuid};

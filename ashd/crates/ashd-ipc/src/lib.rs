@@ -198,12 +198,12 @@ pub enum ThemeRequest {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[serde(rename_all = "kebab-case")]
 pub enum OverviewPage {
-    /// Every output, workspace and window (`ashd overview`).
+    /// niri's overview with the search field (`ashd overview`).
     #[default]
     Windows,
     /// The canvas map of the infinite workspace (`ashd overview --map`).
     Map,
-    /// The overview with the search field focused (`ashd overview --find`).
+    /// The same as [`Self::Windows`]: the field always has the keyboard (`ashd overview --find`).
     Find,
 }
 
@@ -304,9 +304,8 @@ pub enum Request {
     Screenshot(ScreenshotRequest),
     /// Stop (or toggle) the running screen recording (`ashd record stop|toggle`).
     Record(RecordOp),
-    /// Overview: every output, workspace and window; Tab switches to the canvas map
-    /// (`ashd overview [--map|--find] [--open|--close]`). A toggle while the overview is open
-    /// on another page switches the page.
+    /// niri's overview, or the canvas map (`ashd overview [--map|--find] [--open|--close]`). Each
+    /// takes the place of the other; closing the overview closes the map too.
     Overview {
         #[serde(default)]
         op: PanelOp,

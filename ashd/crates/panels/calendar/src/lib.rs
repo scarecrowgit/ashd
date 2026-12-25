@@ -112,7 +112,7 @@ impl CalendarPanel {
 
 impl Panel for CalendarPanel {
     const ID: PanelId = PanelId("calendar");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
     const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::CLOCK];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {

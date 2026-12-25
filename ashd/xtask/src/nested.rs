@@ -349,7 +349,12 @@ impl Session {
             }
             None => NIRI_KDL.to_string(),
         };
-        fs::write(root.join("niri.kdl"), themed_niri_config(&base, opts.theme))?;
+        let config = root.join("niri.kdl");
+        fs::write(&config, themed_niri_config(&base, opts.theme) + &overview_kdl(opts.theme))?;
+        if !accepts_config(niri, &config)? {
+            // A niri without the fork's workspace labels, or a base with its own `overview`.
+            fs::write(&config, themed_niri_config(&base, opts.theme))?;
+        }
 
         if let Some(dbus) = dbus {
             self.start_bus(dbus, opts)?;
@@ -473,7 +478,12 @@ impl Session {
     /// Rewrite niri's config for `theme` (niri live-reloads it).
     pub fn set_niri_theme(&self, theme: ThemeName) -> Result<()> {
         let base = fs::read_to_string(self.root.join(NIRI_BASE)).unwrap_or_else(|_| NIRI_KDL.to_string());
-        fs::write(self.root.join("niri.kdl"), themed_niri_config(&base, theme)).context("rewriting niri.kdl")
+        let path = self.root.join("niri.kdl");
+        let mut text = themed_niri_config(&base, theme);
+        if fs::read_to_string(&path).is_ok_and(|old| old.contains(OVERVIEW_MARK)) {
+            text += &overview_kdl(theme);
+        }
+        fs::write(path, text).context("rewriting niri.kdl")
     }
 }
 
@@ -484,6 +494,7 @@ pub fn niri_config(theme: ThemeName) -> String {
 }
 
 /// [`niri_config`] for any base config text (the Ash colours in it are swapped for `theme`'s).
+/// [`overview_kdl`] comes after it if the niri takes that.
 pub fn themed_niri_config(base: &str, theme: ThemeName) -> String {
     let ash = ashd_tokens::tokens(ThemeName::Ash);
     let t = ashd_tokens::tokens(theme);
@@ -491,6 +502,25 @@ pub fn themed_niri_config(base: &str, theme: ThemeName) -> String {
         .replace("#111110", &t.colors.bg.hex())
         .replace(&ash.colors.accent.hex(), &t.colors.accent.hex())
         .replace(&ash.colors.frame.hex(), &t.colors.frame.hex())
+}
+
+/// First line of [`overview_kdl`], to find it again in a running session's config.
+const OVERVIEW_MARK: &str = "// `overview` of the shell's niri fragment";
+
+/// The `overview` section (backdrop, workspace labels) that `ashd theme apply` writes for `theme`.
+/// Only this one: the rest of the fragment (gaps, struts, title strips) would move the windows of
+/// every harness command.
+fn overview_kdl(theme: ThemeName) -> String {
+    let fragment = ashd_tokens::render::niri_kdl(ashd_tokens::tokens(theme));
+    let section = fragment.split_once("\noverview {").and_then(|(_, rest)| rest.split_once("\n}\n"));
+    section.map_or(String::new(), |(body, _)| format!("\n{OVERVIEW_MARK}\noverview {{{body}\n}}\n"))
+}
+
+/// Whether `niri` takes this config file (`niri validate`).
+fn accepts_config(niri: &Path, config: &Path) -> Result<bool> {
+    let mut cmd = Command::new(niri);
+    cmd.arg("validate").arg("-c").arg(config);
+    Ok(scrub(&mut cmd).output().with_context(|| format!("running {} validate", niri.display()))?.status.success())
 }
 
 fn make_root() -> Result<PathBuf> {
@@ -812,6 +842,17 @@ mod tests {
         assert_eq!(parse_size("1920x1080").unwrap(), (1920, 1080));
         assert!(parse_size("1920").is_err());
         assert!(parse_size("10x10").is_err());
+    }
+
+    #[test]
+    fn overview_section_of_every_theme() {
+        for theme in ThemeName::ALL {
+            let kdl = overview_kdl(theme);
+            assert!(kdl.contains(OVERVIEW_MARK), "{theme}: no overview section in the fragment");
+            assert!(kdl.contains("workspace-label {") && kdl.contains("backdrop-color"), "{theme}: {kdl}");
+            assert_eq!(kdl.matches('{').count(), kdl.matches('}').count(), "{theme}: {kdl}");
+            assert!(!kdl.contains("window-rule") && !kdl.contains("layout"), "{theme}: {kdl}");
+        }
     }
 
     #[test]

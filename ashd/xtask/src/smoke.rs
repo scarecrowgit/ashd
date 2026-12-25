@@ -6,7 +6,9 @@
 //! shell core guarantees one (modal open/closed, scratchpad surface, theme), screenshot.
 //! "no panel handles `x` yet" / "unavailable" / "no active media player" are reported as
 //! not-impl, not failed. `scratch hide|show` act on a client window (`$SMOKE_CLIENT`, else
-//! foot) and need the ashd niri fork with a hidden scratch workspace (`--niri-config`).
+//! foot) and need the ashd niri fork with a hidden scratch workspace (`--niri-config`). The
+//! `overview` steps also look at niri (`niri msg overview-state`): the search surface and niri's
+//! overview are open together or not at all. A niri that cannot tell skips them.
 
 use std::{process::ExitCode, time::Duration};
 
@@ -63,6 +65,10 @@ enum After {
     /// A modal is open (only checked when the answer was `ok`).
     ModalOpen,
     ModalClosed,
+    /// niri's overview and the search surface over it are both open, or both closed.
+    Overview(bool),
+    /// The canvas map is the modal, and niri's overview is closed.
+    CanvasMap,
     Scratch(bool),
     /// The scratchpad surface appeared or disappeared (toggle).
     ScratchFlip,
@@ -118,8 +124,8 @@ fn steps() -> Vec<Step> {
         step("canvas-zoom-out", &["canvas", "zoom-out"], Nothing, 300),
         step("canvas-fit", &["canvas", "fit"], Nothing, 300),
         step("canvas-home", &["canvas", "home"], Nothing, 300),
-        // the overview's canvas map and saved views, on the canvas made above
-        step("overview-map", &["overview", "--map"], ModalOpen, 700),
+        // the canvas map and saved views, on the canvas made above
+        step("overview-map", &["overview", "--map"], CanvasMap, 700),
         step("canvas-view-save", &["canvas-view", "1", "--save"], Nothing, 200),
         step("canvas-view-go", &["canvas-view", "1"], Nothing, 400),
         step("dismiss-overview-map", &["dismiss"], ModalClosed, 300),
@@ -142,10 +148,17 @@ fn steps() -> Vec<Step> {
         // Opens the overlay in "Record"; nothing records until a region is confirmed.
         step("record-toggle", &["record", "toggle"], ModalOpen, 900),
         step("dismiss-11", &["dismiss"], ModalClosed, 400),
-        step("overview", &["overview"], ModalOpen, 700),
-        // a toggle for another page switches the page instead of closing
-        step("overview-find", &["overview", "--find"], ModalOpen, 500),
-        step("overview-close", &["overview", "--close"], ModalClosed, 400),
+        step("overview", &["overview"], Overview(true), 700),
+        step("overview-close", &["overview", "--close"], Overview(false), 400),
+        // `--find` toggles too
+        step("overview-find", &["overview", "--find"], Overview(true), 700),
+        step("overview-find-again", &["overview", "--find"], Overview(false), 400),
+        step("overview-reopen", &["overview"], Overview(true), 700),
+        // the map takes the overview's place, and the overview the map's
+        step("overview-to-map", &["overview", "--map"], CanvasMap, 700),
+        step("map-to-overview", &["overview", "--open"], Overview(true), 700),
+        // dismissing the search surface closes niri's overview
+        step("dismiss-overview", &["dismiss"], Overview(false), 400),
         // hide / show the client window started before the steps (ashd fork + a
         // `workspace "scratch" { hidden }` niri config)
         step("scratch-hide", &["scratch", "hide"], Nothing, 500),
@@ -179,6 +192,17 @@ impl Outcome {
             Self::NotImplemented(s) | Self::Fail(s) | Self::Skipped(s) => s,
         }
     }
+}
+
+/// The panics that came since the last call. `seen`: how many of each log are known already (a new
+/// one in the first log would otherwise shift the old ones of the second).
+fn new_panics(logs: &[Vec<String>; 2], seen: &mut [usize; 2]) -> Vec<String> {
+    let mut new = Vec::new();
+    for (log, seen) in logs.iter().zip(seen) {
+        new.extend(log.iter().skip(*seen).cloned());
+        *seen = log.len();
+    }
+    new
 }
 
 /// Classify the CLI's answer.
@@ -216,12 +240,34 @@ fn surfaces_of(st: &ShellStatus, kind: &str) -> usize {
     st.surfaces.iter().filter(|s| s.kind == kind).count()
 }
 
-/// Check the post-condition; returns a failure description.
-fn check_after(after: After, resp_ok: bool, before_theme: ThemeName, before_scratch: bool, st: &ShellStatus) -> Option<String> {
+/// Whether niri's overview is open; `None` when niri cannot tell.
+fn niri_overview(hs: &Harness) -> Option<bool> {
+    let mut cmd = hs.session.command(util::resolve_tool("NIRI", "niri", "niri").ok()?);
+    cmd.args(["msg", "--json", "overview-state"]);
+    let out = util::run_captured(cmd, Duration::from_secs(10)).ok()?;
+    serde_json::from_str::<serde_json::Value>(&out.stdout).ok()?.get("is_open")?.as_bool()
+}
+
+/// Check the post-condition; returns a failure description. `overview`: is niri's open.
+fn check_after(
+    after: After,
+    resp_ok: bool,
+    before_theme: ThemeName,
+    before_scratch: bool,
+    st: &ShellStatus,
+    overview: Option<bool>,
+) -> Option<String> {
+    let modal = st.modal.as_deref();
     match after {
         After::Nothing => None,
         After::ModalOpen => (resp_ok && st.modal.is_none()).then(|| "answered ok but no modal is open".into()),
         After::ModalClosed => st.modal.as_ref().map(|m| format!("modal `{m}` is still open")),
+        After::Overview(want) => {
+            let have = (overview == Some(true), modal == Some("overview"));
+            (have != (want, want)).then(|| format!("niri overview open = {}, search surface = {}, expected {want}", have.0, have.1))
+        }
+        After::CanvasMap => (overview == Some(true) || modal != Some("canvas-map"))
+            .then(|| format!("modal is {modal:?}, niri overview {overview:?}; expected the canvas map alone")),
         After::Scratch(want) => {
             let have = surfaces_of(st, "scratchpad") > 0;
             (have != want).then(|| format!("scratchpad surface present = {have}, expected {want}"))
@@ -262,7 +308,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
 
     let mut rows: Vec<Row> = Vec::new();
     let mut dead = false;
-    let mut seen_panics = 0usize;
+    let mut seen_panics = [0usize; 2];
     let first = hs.status().ok();
     let mut theme_now = first.as_ref().map(|s| s.theme).unwrap_or(ThemeName::Ash);
     let mut scratch_now = first.as_ref().is_some_and(|s| surfaces_of(s, "scratchpad") > 0);
@@ -284,6 +330,12 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
         }
         if client.is_none() && matches!(s.name, "scratch-hide" | "scratch-show") {
             let why = "no client window ($SMOKE_CLIENT or foot in PATH)".into();
+            rows.push(Row { name: s.name.into(), cmd, outcome: Outcome::Skipped(why), note: String::new(), alive: true });
+            continue;
+        }
+        let looks_at_niri = matches!(s.after, After::Overview(_) | After::CanvasMap);
+        if looks_at_niri && niri_overview(&hs).is_none() {
+            let why = "niri does not report its overview".into();
             rows.push(Row { name: s.name.into(), cmd, outcome: Outcome::Skipped(why), note: String::new(), alive: true });
             continue;
         }
@@ -315,7 +367,8 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
                 let r = hs.status();
                 let done = match &r {
                     Ok(st) => {
-                        failure = check_after(s.after, resp_ok, theme_now, scratch_now, st);
+                        let overview = looks_at_niri.then(|| niri_overview(&hs)).flatten();
+                        failure = check_after(s.after, resp_ok, theme_now, scratch_now, st, overview);
                         failure.is_none()
                     }
                     Err(_) => true,
@@ -343,10 +396,9 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
                 outcome = Outcome::Fail(format!("theme get says {t}, status says {theme_now}"));
             }
         }
-        let panics = hs.panics();
-        if panics.len() > seen_panics {
-            outcome = Outcome::Fail(format!("shell panicked: {}", panics[seen_panics]));
-            seen_panics = panics.len();
+        let panics = new_panics(&hs.panics_by_log(), &mut seen_panics);
+        if !panics.is_empty() {
+            outcome = Outcome::Fail(format!("panic: {}", panics.join("; ")));
         }
         if alive {
             let path = notes.join(format!("smoke-{}.png", s.name));
@@ -376,7 +428,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     let final_panics = panics.len();
     print_table(&rows);
     if final_panics > 0 {
-        println!("panics in the shell log:");
+        println!("panics in the logs of the shell and niri:");
         for p in panics.iter().take(5) {
             println!("  {p}");
         }
@@ -464,6 +516,17 @@ mod tests {
     }
 
     #[test]
+    fn a_new_panic_is_named_whatever_log_it_is_in() {
+        let log = |lines: &[&str]| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        let mut seen = [0; 2];
+        assert!(new_panics(&[log(&[]), log(&[])], &mut seen).is_empty());
+        assert_eq!(new_panics(&[log(&[]), log(&["niri 1"])], &mut seen), ["niri 1"]);
+        assert_eq!(new_panics(&[log(&["shell 1"]), log(&["niri 1"])], &mut seen), ["shell 1"], "not niri's old one");
+        assert!(new_panics(&[log(&["shell 1"]), log(&["niri 1"])], &mut seen).is_empty());
+        assert_eq!(new_panics(&[log(&["shell 1", "shell 2"]), log(&["niri 1", "niri 2"])], &mut seen), ["shell 2", "niri 2"]);
+    }
+
+    #[test]
     fn every_cli_request_is_covered() {
         let all: Vec<String> = steps().iter().map(|s| s.args.join(" ")).collect();
         for needle in [
@@ -472,7 +535,7 @@ mod tests {
             "scratch toggle", "scratch close", "scratch open", "canvas toggle", "canvas zoom-in", "canvas zoom-out",
             "canvas fit", "canvas home", "theme get", "theme cycle --no-reload", "dismiss", "app quit",
             "calendar", "media", "media play-pause", "theme pick", "screenshot --region", "record toggle",
-            "scratch hide", "scratch show", "overview", "overview --map", "overview --find", "overview --close",
+            "scratch hide", "scratch show", "overview", "overview --map", "overview --find", "overview --close", "overview --open",
             "canvas-view 1 --save", "canvas-view 1",
         ] {
             assert!(all.iter().any(|a| a == needle), "no smoke step for `ashd {needle}`");
@@ -491,17 +554,28 @@ mod tests {
             surfaces: vec![SurfaceStatus { kind: "scratchpad".into(), ..Default::default() }],
             ..Default::default()
         };
-        assert!(check_after(After::Scratch(true), true, ThemeName::Ash, false, &st).is_none());
-        assert!(check_after(After::Scratch(false), true, ThemeName::Ash, false, &st).is_some());
-        assert!(check_after(After::ScratchFlip, true, ThemeName::Ash, true, &st).is_some());
-        assert!(check_after(After::ScratchFlip, true, ThemeName::Ash, false, &st).is_none());
-        assert!(check_after(After::ModalOpen, true, ThemeName::Ash, false, &st).is_some());
+        assert!(check_after(After::Scratch(true), true, ThemeName::Ash, false, &st, None).is_none());
+        assert!(check_after(After::Scratch(false), true, ThemeName::Ash, false, &st, None).is_some());
+        assert!(check_after(After::ScratchFlip, true, ThemeName::Ash, true, &st, None).is_some());
+        assert!(check_after(After::ScratchFlip, true, ThemeName::Ash, false, &st, None).is_none());
+        assert!(check_after(After::ModalOpen, true, ThemeName::Ash, false, &st, None).is_some());
+        for (niri, modal, open, closed) in
+            [(true, Some("overview"), true, false), (false, None, false, true), (true, None, false, false), (false, Some("overview"), false, false)]
+        {
+            st.modal = modal.map(Into::into);
+            let ok = |want| check_after(After::Overview(want), true, ThemeName::Ash, false, &st, Some(niri)).is_none();
+            assert_eq!((ok(true), ok(false)), (open, closed), "{niri} {modal:?}");
+        }
+        st.modal = Some("canvas-map".into());
+        assert!(check_after(After::CanvasMap, true, ThemeName::Ash, false, &st, Some(false)).is_none());
+        assert!(check_after(After::CanvasMap, true, ThemeName::Ash, false, &st, Some(true)).is_some());
+        st.modal = None;
         // a not-implemented answer opens nothing, which is fine
-        assert!(check_after(After::ModalOpen, false, ThemeName::Ash, false, &st).is_none());
+        assert!(check_after(After::ModalOpen, false, ThemeName::Ash, false, &st, None).is_none());
         st.modal = Some("launcher".into());
-        assert!(check_after(After::ModalClosed, true, ThemeName::Ash, false, &st).is_some());
-        assert!(check_after(After::ThemeNext, true, ThemeName::Ash, false, &st).is_some());
+        assert!(check_after(After::ModalClosed, true, ThemeName::Ash, false, &st, None).is_some());
+        assert!(check_after(After::ThemeNext, true, ThemeName::Ash, false, &st, None).is_some());
         st.theme = ThemeName::Lumen;
-        assert!(check_after(After::ThemeNext, true, ThemeName::Ash, false, &st).is_none());
+        assert!(check_after(After::ThemeNext, true, ThemeName::Ash, false, &st, None).is_none());
     }
 }

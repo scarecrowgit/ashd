@@ -21,6 +21,7 @@ ashd-lockui.workspace = true
 ashd-tokens.workspace = true
 ashd-ipc.workspace = true
 ashd-svc-mpris.workspace = true
+niri-ipc.workspace = true
 anyhow.workspace = true
 smithay-client-toolkit.workspace = true
 wayland-client.workspace = true

@@ -163,6 +163,19 @@ pub fn value_row(
         .child(kit::num(value, cx).w(px(28.)).text_color(theme(cx).strong).flex().justify_end())
 }
 
+// ── a chart, or why there is none yet ─────────────────────────────────────────
+
+/// Do the points make a line? A single one is only a dot.
+pub fn has_line(points: &[Option<f32>]) -> bool {
+    points.windows(2).any(|w| w[0].is_some() && w[1].is_some())
+}
+
+/// In the place of a chart (`height` and its labels, so that the page does not jump when the line
+/// comes): what is going to stand there.
+pub fn no_line_yet(text: &'static str, height: f32, cx: &App) -> Div {
+    div().flex().flex_col().justify_center().h(px(height + 22.)).child(kit::meta(text, cx))
+}
+
 // ── "Looking for …" ───────────────────────────────────────────────────────────
 
 /// How bright the letter at `at` (0..=1 of the text) is when a sweep of 1.8 s is at `phase`:
@@ -198,7 +211,57 @@ pub fn looking(text: &'static str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+// ── the keyboard stays in the panel ───────────────────────────────────────────
+
+/// Notices that the control with the keyboard focus went off the screen ("Disconnect" on the page
+/// it takes away). GPUI then sends keys to the window's root, past the panel and past the host's
+/// Escape: the panel has to take the focus back.
+///
+/// Asked once after every frame. A control that has just been given the focus is drawn only with
+/// the next one, so a missing one counts when it is missing twice running.
+pub struct Lost<T>(Option<T>);
+
+impl<T> Default for Lost<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Keyboard {
+    /// It is on something one can see.
+    Here,
+    /// Ask again after the next frame.
+    Unsure,
+    /// Take it back.
+    Gone,
+}
+
+impl<T: PartialEq> Lost<T> {
+    /// `focused`: what has the focus, and whether the last frame drew it.
+    pub fn look(&mut self, focused: Option<(T, bool)>) -> Keyboard {
+        match focused {
+            Some((_, true)) => {
+                self.0 = None;
+                Keyboard::Here
+            }
+            Some((f, false)) if self.0.as_ref() != Some(&f) => {
+                self.0 = Some(f);
+                Keyboard::Unsure
+            }
+            _ => {
+                self.0 = None;
+                Keyboard::Gone
+            }
+        }
+    }
+}
+
 // ── the keyboard brings its row into view ─────────────────────────────────────
+
+/// Room for a focus outline (2 px, 2 px off the control) inside a scrolling box, which clips
+/// what stands out of it. The box takes it back with a margin of the same size: nothing moves.
+pub const OUTLINE: f32 = 4.0;
 
 /// The scroll offset (0 or less) that shows `top..bottom` in a view of `view` px; the three are
 /// measured from the view's top edge at the present `offset`. What is taller than the view shows
@@ -234,8 +297,9 @@ pub fn in_view(id: impl Into<ElementId>, el: impl IntoElement, scroll: &ScrollHa
                 }
                 let view = scroll.bounds();
                 let offset = scroll.offset();
-                let top = f32::from(b.top() - view.top());
-                let to = offset_for(f32::from(offset.y), f32::from(view.size.height), top, top + f32::from(b.size.height)).min(0.);
+                // with its outline
+                let top = f32::from(b.top() - view.top()) - OUTLINE;
+                let to = offset_for(f32::from(offset.y), f32::from(view.size.height), top, top + f32::from(b.size.height) + 2. * OUTLINE).min(0.);
                 if (to - f32::from(offset.y)).abs() > 0.5 {
                     scroll.set_offset(point(offset.x, px(to)));
                     window.on_next_frame(|window, _| window.refresh());
@@ -254,11 +318,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn one_measurement_is_no_line() {
+        assert!(!has_line(&[]));
+        assert!(!has_line(&[None, None, Some(6.2)]), "right after the start");
+        assert!(!has_line(&[Some(6.), None, Some(6.2)]));
+        assert!(has_line(&[None, Some(6.), Some(6.2)]));
+    }
+
+    #[test]
     fn the_band_crosses_the_text_and_leaves_it() {
         assert_eq!(sweep(0., 0.), 0., "a new round starts dark");
         assert!(sweep(1., 1.) < 1e-5, "and ends dark");
         assert!((sweep(0.5, 0.5) - 1.).abs() < 1e-5);
         assert_eq!(sweep(0., 0.5), 0.);
+    }
+
+    #[test]
+    fn a_control_that_left_the_screen_gives_the_keyboard_back() {
+        // "Disconnect" had the focus and went with its page
+        let mut l = Lost::default();
+        assert_eq!(l.look(Some(("disconnect", true))), Keyboard::Here);
+        assert_eq!(l.look(Some(("disconnect", false))), Keyboard::Unsure);
+        assert_eq!(l.look(Some(("disconnect", false))), Keyboard::Gone);
+        assert_eq!(l.look(Some(("panel", true))), Keyboard::Here);
+        // a password field gets the focus before it is drawn: hands off
+        assert_eq!(l.look(Some(("password", false))), Keyboard::Unsure);
+        assert_eq!(l.look(Some(("password", true))), Keyboard::Here);
+        // one goes and a new field takes over in between
+        assert_eq!(l.look(Some(("row", false))), Keyboard::Unsure);
+        assert_eq!(l.look(Some(("password", false))), Keyboard::Unsure);
+        assert_eq!(l.look(None), Keyboard::Gone, "nothing has it");
     }
 
     #[test]

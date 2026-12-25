@@ -416,6 +416,10 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<N
             }
             scan_at = None;
         }
+        // Nobody answered: back to the profile before, like the real service.
+        if s.pending_apply.as_ref().is_some_and(|p| Instant::now() >= p.deadline) {
+            apply_command(&mut s, Command::RevertApply, &mut sampling, &mut connect_at, &mut event_seq);
+        }
         if sampling && s.status() == LinkStatus::Connected {
             n += 1;
             if s.throughput.history.is_empty() {

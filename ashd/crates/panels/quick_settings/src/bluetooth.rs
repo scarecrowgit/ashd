@@ -251,9 +251,13 @@ impl QuickSettingsPanel {
             let now = battery::unix_now();
             if let Some(level) = d.level() {
                 let points = day(bt.history_of(&d.address), level, now);
-                col = col.child(
+                col = if !rows::has_line(&points) {
+                    col.child(rows::no_line_yet("Its battery is watched from now on. The last day will stand here.", 48., cx))
+                } else {
+                    col.child(
                     light_chart(("bt-day", ix), points).unit("%").format(|v| format!("{v:.0}%").into()).top(100.).height(48.).ends(format!("yesterday {}", local_now()), "now"),
-                );
+                )
+                };
             }
             let eta = eta_line(d, bt, now);
             if !eta.is_empty() {

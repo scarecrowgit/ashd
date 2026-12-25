@@ -220,7 +220,7 @@ Drag and drop (pointer, with the panel open):
 | --- | --- | --- |
 | Super+Ctrl+Q | `ashd lock` | **shell** |
 | Super+Alt+Escape | `ashd session` | **shell** |
-| Ctrl+Space | `switch-layout "next"` | `ashd.input.layoutSwitchKey`; also in the greeter and on the lock screen |
+| Ctrl+Space | `switch-layout "next"` | `ashd.input.layoutSwitchKey`; also in the greeter and on the lock screen. The lock screen switches to English by itself (and back on unlock), `sudo` in zsh before it asks for the password |
 
 ## Gestures
 

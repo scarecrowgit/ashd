@@ -133,7 +133,7 @@ virtual keyboard. Checks: right click on a running unpinned app opens the menu (
 pixels of the shared menu: `surface`, 1 px `line`, 240x40, centred above the button) and choosing
 pins it (state file = Nix list + app); a pinned app stays when its window closes; "Unpin from
 dock" removes a not-running app; an app without a desktop entry is pinned by its window app id;
-Escape and a click outside close the menu and change nothing; the launcher button has no menu;
+Escape and a click outside close the menu and change nothing; there is no launcher button;
 `ashd dock pin|unpin|reset` and a corrupt state file change the running dock at once. Screenshots
 and 4x crops of the menus: `<DIR>/dock-menu-*.png`.
 

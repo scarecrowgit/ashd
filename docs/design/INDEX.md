@@ -22,7 +22,8 @@ Ash has the layout of Lumen with its own palette: its accent where Lumen has the
   top edge. The rail has the prism, plain numbers and one 2×20 tick on the hairline. Headphones in the bar
   replace the rolling Bluetooth slot. The hover card is the popup box without the light, the rename card has it.
 - **Dock**: the glyph's brightness is the state; one mark per window up to four, the focused one 16 px in the
-  spectrum; from five one mark and the total.
+  spectrum; from five one mark and the total. No launcher button. Zen, Obsidian, Spotify, Claude and AyuGram
+  have their own marks, the other apps the boards' line glyphs.
 - **Launcher**: 680 wide at y 212 over the scrim; a thread of light runs from the field to the selected row;
   the footer of modes is always there. **Clipboard**: a 332 px list and a preview, actions in the footer; with
   nothing listed only the header and a sentence. **Cheatsheet**: four columns filled in order, one keycap per
@@ -32,11 +33,12 @@ Ash has the layout of Lumen with its own palette: its accent where Lumen has the
   three takes the countdown over, a 600 ms hold skips it. No scrim, no red.
 - **Notifications**: the centre stands at x 76 with two notes per app and do-not-disturb at the bottom. Toasts
   last 5 s and hide under popups but not under the overview. Network events are one line. The OSD is
-  300×56 with a line of light and a node; muted says "off".
+  300×56 with a line of light and a node; muted says "off". Over a fullscreen window all of them stand at the
+  edges of the screen and move when the bar or the rail comes in.
 - **Scratchpad**: four sections (three screenshots, four clipboard entries) between a fixed header and a fixed
   command row, no search. **Capture**: a three-pick toolbar with Cancel and Capture, a name-and-size tag, a 5 s
   card whose time stands while the pointer is on it. Nothing blinks.
-- **Canvas**: the minimap is centred on the view at a fixed frame size; the map and the overview share one
+- **Canvas**: the minimap shows the whole canvas with the view's coordinates and the zoom under it; the map and the overview share one
   search line.
 - **Lock and login**: the lock shows a clock, the date and a hint; any key, click, tap or resume opens the
   field. The line is grey when empty, white when typed, dim while waiting, has a moving band while busy and turns

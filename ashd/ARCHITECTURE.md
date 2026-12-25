@@ -469,7 +469,10 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   cards are outside the limit. The tail waits while timed cards are up, then lingers 6 s
   (hover pauses); when it goes, or is closed, what it summed up is expired like timed-out
   cards (still in the centre). Clicking it opens the centre. The capture's "saved" card and the
-  toasts share one stack (`corner::{seat, lift}`).
+  toasts share one stack (`corner::{seat, lift}`). Over a fullscreen window the bar and the rail are out of
+  sight: the stack then stands 12 px from the corner of the screen, the OSD and the capture's countdown at
+  its lower edge, and they make room when a panel slides in (`edges.rs`: niri does not report a reveal,
+  the pointer entering a covered panel is one; `edges::sight`, `ShellHandle::passive_place`).
 - **Modal** (launcher, quick settings, session, popups, dialogs): one at a time, on the
   focused display, keyboard Exclusive; opening another closes the current one (`on_close`).
   Modals that open by themselves have a rank (`Panel::RANK`, `rank.rs`): `Request` (polkit),
@@ -567,8 +570,9 @@ inotify (an `ashd dock` run or a hand edit shows in the dock at once, no signal,
 offers `pins(cx)` / `pin` / `unpin`. The dock panel (`ashd-panel-dock`) draws `dock_items(pins(cx), …)`
 and opens `DockMenuPanel` (a `Modal`, no scrim, id `dock-menu`) on a right click of an app button:
 "New window", "Pin to the dock" or "Unpin from the dock", "Close N windows", centred above the button.
-Unpinning a running app leaves it in the dock as a running app (`dock_items` order); the launcher
-button has no menu.
+Unpinning a running app leaves it in the dock as a running app (`dock_items` order). There
+is no launcher button (its key opens it). Apps that do not fit stand behind a last "…" button with a list
+(`overflow.rs`), which carries the mark of a hidden running or focused app.
 
 ### Dock window groups
 
@@ -653,7 +657,8 @@ region, `model::groups`, 600 px), windows as tiles (icon and title, no pictures)
 dotted jump trail; at the right the saved views 1–5. It follows the focused workspace, or closes when that is
 not a canvas. Keys are in `map_keys.rs`: letters search, digits and `+ - [ ] p` are commands only while the
 query is empty. On outputs narrower than 1920 the space right of the views shrinks first. `canvas-hud` only
-answers `Request::Canvas` and has no surface; the minimap (224×126) is centred on the view.
+answers `Request::Canvas` and has no surface; the minimap (224×126) shows
+the whole canvas, windows, regions and the view, with the middle of the view and the zoom in a line under it.
 Flying (`nav::fly`): focus the canvas if it is not focused (niri's canvas actions act on the
 focused workspace), `CanvasSetZoom`, read the view back (`Request::CanvasViews`), then
 `CanvasPanTo` for the zoom niri took. Jumps (fly, group, view, fit) go into a 30-entry history

@@ -170,6 +170,15 @@ show the desktop: niri has no output without GPU acceleration, so rendering is c
 `cargo xtask ci` instead. `.#checks.x86_64-linux.vm-greeter` is the same test with the
 graphical greeter and cannot pass in a VM for the same reason.
 
+Who gets in at the login screen, with greetd's real PAM stacks and logind, with and without the face:
+
+```sh
+nix build .#checks.x86_64-linux.greeter-pam -L --no-link   # each proven case prints a PROVEN line
+```
+
+It needs no GPU and passes without KVM too (5 to 8 minutes then). Run it after every change of
+`modules/desktop/session.nix` or `hosts/surface/face.nix`: a mistake there leaves only the ttys.
+
 ## First boot checklist
 
 Things only real hardware can show:

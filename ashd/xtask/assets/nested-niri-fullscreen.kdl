@@ -40,6 +40,12 @@ edge-reveal {
     namespace "^ashd-(rail|bar)$"
 }
 
+// As in the generated config: a cursor at rest is hidden, which also takes the pointer from the surface
+// under it.
+cursor {
+    hide-after-inactive-ms 3000
+}
+
 prefer-no-csd
 
 hotkey-overlay {

@@ -16,6 +16,7 @@ use gpui::{
     StyledImage as _, Window, div, img, px,
 };
 use ashd_shell_core::{
+    edges,
     Panel, PanelContext, PanelId, Placement, Spot,
     corner::{self, Seat},
     frame::bar_fit,
@@ -240,12 +241,14 @@ impl Render for ScreenshotHudPanel {
                     root = root.child(self.rec_pill(&rec, rise, window, cx));
                 }
                 HudItem::Countdown(c) => {
+                    // over a fullscreen window the bar is out of sight, and the pill goes down with it
+                    let bar = self.ctx.display.as_ref().map_or(1., |d| edges::sight(d.id, cx).bar);
                     root = root.child(
                         div()
                             .absolute()
                             .left_0()
                             .right_0()
-                            .bottom(t.bar_h + px(PILL_OVER_BAR))
+                            .bottom(t.bar_h * bar + px(PILL_OVER_BAR))
                             .flex()
                             .justify_center()
                             .child(rise(hit_area(self.countdown_pill(&c, cx)))),

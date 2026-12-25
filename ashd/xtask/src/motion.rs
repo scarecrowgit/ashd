@@ -507,8 +507,7 @@ fn rail_marker(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result
 /// Hover: the fill of a control eases in when the pointer arrives and out when it leaves.
 fn hovers(run: &mut Run<'_>, table: &mut Table, settle: Duration, only: &[String]) -> Result<()> {
     // (name, setup command, control centre, a point outside everything)
-    let targets: [(&str, &[&str], (i32, i32)); 5] = [
-        ("dock launcher button", &[], (803, 1053)),
+    let targets: [(&str, &[&str], (i32, i32)); 4] = [
         ("bar canvas button", &[], (1796, 1054)),
         ("bar power button", &[], (1892, 1054)),
         ("rail workspace 2", &[], (31, 138)),

@@ -25,6 +25,7 @@ mod theme_icon;
 pub mod overlays;
 pub mod text_input;
 pub mod theme;
+pub mod tips;
 pub mod ui;
 
 pub use assets::Assets;

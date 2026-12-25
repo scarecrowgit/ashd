@@ -24,6 +24,7 @@
 
 mod capture;
 mod hud;
+mod kept;
 mod output;
 mod recorder;
 mod view;
@@ -50,6 +51,7 @@ use capture::{
 };
 pub use hud::ScreenshotHudPanel;
 use hud::{Countdown, Hud, HudEvent, Stay, Toast, ToastBody};
+use kept::Pushed;
 use output::Still;
 
 /// How long niri gets to write the still.
@@ -68,6 +70,12 @@ pub(crate) struct Prefs {
     pub mode: CaptureMode,
     pub kind: Kind,
     pub delay: Delay,
+}
+
+/// A capture that something else pushed off the screen: it comes back when that is gone.
+struct Kept {
+    session: Session,
+    display: DisplayId,
 }
 
 /// What the overlay needs while it is open: the frozen still and the selection on it.
@@ -131,7 +139,14 @@ pub struct ScreenshotPanel {
     pub(crate) hud: Entity<Hud>,
     pub(crate) focus: FocusHandle,
     pub(crate) prefs: Prefs,
+    /// There while the overlay is up and wanted: whoever ends the capture takes it away first
+    /// ([`Self::end`]), so an `on_close` that still finds it was not the user's doing.
     pub(crate) session: Option<Session>,
+    /// The display of the session.
+    display: Option<DisplayId>,
+    kept: Option<Kept>,
+    /// The opening of niri's overview (`overview_seq`) that was told to close.
+    closed_overview: Option<u64>,
     probe: Probe,
     /// The initial still is being taken (dropping the task cancels the wait).
     capturing: Option<Task<()>>,
@@ -159,6 +174,10 @@ impl Panel for ScreenshotPanel {
             HudEvent::CloseToast => this.clear_toast(cx),
         })
         .detach();
+        cx.observe(&ctx.niri, |this: &mut Self, _, cx| this.look_after(cx)).detach();
+        if let Some(shell) = ctx.shell.entity() {
+            cx.observe(&shell, |this, _, cx| this.look_after(cx)).detach();
+        }
         // What is installed is looked up off the main thread (it stats PATH).
         let probe = cx.background_spawn(async { (recorder::detect().map(|(k, _)| k), output::has_files_app()) });
         cx.spawn(async move |this, cx| {
@@ -176,6 +195,9 @@ impl Panel for ScreenshotPanel {
             focus: cx.focus_handle(),
             prefs: Prefs { mode: CaptureMode::Region, kind: Kind::Shot, delay: Delay::Off },
             session: None,
+            display: None,
+            kept: None,
+            closed_overview: None,
             probe: Probe::Unknown,
             capturing: None,
             delayed: None,
@@ -221,9 +243,21 @@ impl Panel for ScreenshotPanel {
         cx.notify();
     }
 
-    fn on_close(&mut self, cx: &mut Context<Self>) {
+    fn on_escape(&mut self, _: &mut Window, _: &mut Context<Self>) -> bool {
         self.session = None;
+        false
+    }
+
+    fn on_close(&mut self, cx: &mut Context<Self>) {
         self.capturing = None;
+        if let (Some(session), Some(display)) = (self.session.take(), self.display) {
+            self.kept = Some(Kept { session, display });
+            // The one that took its place is known when this is over.
+            let this = cx.weak_entity();
+            cx.defer(move |cx| {
+                this.update(cx, |this, cx| this.pushed_away(cx)).ok();
+            });
+        }
         cx.notify();
     }
 }
@@ -233,6 +267,65 @@ impl ScreenshotPanel {
         self.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID)
     }
 
+    /// The user ends the capture (or it is confirmed): nothing of it stays.
+    fn end(&mut self, cx: &mut Context<Self>) {
+        self.session = None;
+        self.kept = None;
+        self.ctx.shell.close_modal(cx);
+    }
+
+    // ── something else over the capture ───────────────────────────────────────
+
+    /// The overlay was closed, and not by the user: keep the capture, or say that it is over.
+    fn pushed_away(&mut self, cx: &mut Context<Self>) {
+        let Some(kept) = &self.kept else { return };
+        let there = self.ctx.shell.display(kept.display, cx).is_some();
+        let by = Pushed {
+            overview: self.ctx.niri.read(cx).overview_open,
+            other: self.ctx.shell.modal(cx).is_some(),
+            display_there: there,
+            drawn: kept.session.selection.is_some_and(|r| r.is_usable()),
+        };
+        tracing::info!("the capture was pushed off the screen: {by:?}");
+        match by.then() {
+            kept::Then::ComeBack => self.look_after(cx),
+            kept::Then::Drop => self.kept = None,
+            kept::Then::Cancel => {
+                self.kept = None;
+                let why = if there { "Something else opened over it." } else { "Its screen is gone." };
+                let output = self.focused_output_label(cx);
+                self.show_toast(output, failed("Capture cancelled", why), cx);
+            }
+        }
+    }
+
+    /// While a capture is up or waits: niri's overview (a hot corner touched on the way) goes
+    /// away again, and the capture comes back as soon as the screen is free.
+    fn look_after(&mut self, cx: &mut Context<Self>) {
+        if self.kept.is_none() && !(self.session.is_some() && self.modal_open(cx)) {
+            return;
+        }
+        let niri = self.ctx.niri.read(cx);
+        let (open, seq) = (niri.overview_open, niri.overview_seq);
+        if open {
+            if self.closed_overview != Some(seq) {
+                self.closed_overview = Some(seq);
+                self.ctx.niri_handle.send_action(Action::CloseOverview {});
+            }
+            return;
+        }
+        if self.ctx.shell.modal(cx).is_some() {
+            return;
+        }
+        let Some(Kept { session, display }) = self.kept.take() else { return };
+        self.session = Some(session);
+        self.display = Some(display);
+        // Not from inside the change of the shell that told us.
+        let shell = self.ctx.shell.clone();
+        cx.defer(move |cx| shell.open_modal_on(Self::ID, display, None, cx));
+        cx.notify();
+    }
+
     /// `ashd screenshot …` / `ashd record toggle`: open, re-aim or close the overlay.
     fn open(&mut self, mode: Option<CaptureMode>, kind: Option<Kind>, op: PanelOp, cx: &mut Context<Self>) -> Response {
         let open = self.modal_open(cx) || self.capturing.is_some();
@@ -240,12 +333,12 @@ impl ScreenshotPanel {
             (PanelOp::Close, _) => {
                 self.cancel_pending(cx);
                 self.capturing = None;
-                self.ctx.shell.close_modal(cx);
+                self.end(cx);
                 Response::Ok
             }
             (PanelOp::Toggle, true) if mode.is_none_or(|m| m == self.prefs.mode) && kind.is_none_or(|k| k == self.prefs.kind) => {
                 self.capturing = None;
-                self.ctx.shell.close_modal(cx);
+                self.end(cx);
                 Response::Ok
             }
             (_, true) => {
@@ -307,6 +400,7 @@ impl ScreenshotPanel {
         let windows_unavailable =
             windows.is_empty() && active_ws.is_some_and(|ws| niri.windows.values().any(|w| w.workspace_id == Some(ws)));
         self.clear_toast(cx);
+        self.kept = None;
         let handle = self.ctx.niri_handle.clone();
         let id = display.id;
         self.capturing = Some(cx.spawn(async move |this, cx| {
@@ -332,6 +426,7 @@ impl ScreenshotPanel {
                 let bounds = out.bounds();
                 let picked = windows.iter().find(|w| w.focused).or(windows.first()).map(|w| w.id);
                 self.session = Some(Session { out, bounds, still, windows, windows_unavailable, selection: None, drag: None, picked });
+                self.display = Some(display);
                 self.ctx.shell.open_modal_on(Self::ID, display, None, cx);
             }
         }
@@ -368,7 +463,7 @@ impl ScreenshotPanel {
     pub(crate) fn on_mouse_down(&mut self, ev: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let p = Pt::new(f32::from(ev.position.x), f32::from(ev.position.y));
         if ev.button == MouseButton::Right {
-            self.ctx.shell.close_modal(cx);
+            self.end(cx);
             return;
         }
         let mode = self.prefs.mode;
@@ -481,7 +576,7 @@ impl ScreenshotPanel {
             .then(|| if s.windows_unavailable { WindowShot::Focused } else { s.picked.map_or(WindowShot::Focused, WindowShot::Id) });
         let Some(s) = self.session.take() else { return };
         let job = Job { out: s.out, rect, subject, still: s.still, kind: self.prefs.kind, delay: self.prefs.delay, window };
-        self.ctx.shell.close_modal(cx);
+        self.end(cx);
         if window == Some(WindowShot::Focused) && job.kind == Kind::Record {
             let msg = "This niri does not say where the windows are. Record a region or the screen.";
             self.show_toast(job.out.name.clone(), failed(REC_FAILED, msg), cx);

@@ -17,6 +17,7 @@ pub mod apps;
 pub mod config;
 pub mod corner;
 pub mod dock_pins;
+pub mod edges;
 pub mod frame;
 mod keyboard;
 mod framelog;
@@ -130,6 +131,7 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
             shell.update(cx, |s, _| s.modal_panels = modal_panels);
             surfaces::sync_displays(&shell, cx);
             surfaces::sync_shape(&shell, cx);
+            edges::wire(&shell, cx);
 
             // Display hotplug: create / destroy per-output surfaces and panels.
             let weak = shell.downgrade();

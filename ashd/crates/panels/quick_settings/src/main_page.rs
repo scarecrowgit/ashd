@@ -10,18 +10,6 @@ use ashd_ui::{Icon, hovered, icon, kit, mix, theme};
 
 use crate::{QuickSettingsPanel, Page, awake, battery, bluetooth, display, effective, network, percent, rows::{self, row, value_row}, themes, wifi};
 
-fn volume_icon(volume: f32, muted: bool) -> Icon {
-    if muted {
-        Icon::VolumeMute
-    } else if volume <= 0.001 {
-        Icon::Volume0
-    } else if volume < 0.5 {
-        Icon::Volume1
-    } else {
-        Icon::Volume
-    }
-}
-
 /// What a value line shows: a muted one lies at 0 and says "off", whatever its level.
 fn shown_value(level: f32, muted: bool) -> (f32, String) {
     if muted { (0., "off".into()) } else { (level.min(1.), percent(level)) }
@@ -162,9 +150,10 @@ impl QuickSettingsPanel {
             let level = effective(dev.volume, pending);
             let (at, text) = shown_value(level, dev.muted);
             let ic = match (input, dev.muted) {
-                (true, true) => Icon::MicOff,
-                (true, false) => Icon::Mic,
-                (false, muted) => volume_icon(level, muted),
+                (true, true) => (Icon::MicOff, Icon::MicOff),
+                (true, false) => (Icon::Mic, Icon::Mic),
+                // the same glyph as in the bar
+                (false, muted) => Icon::volume_level(level, muted),
             };
             let (id, mute, target) = if input { ("microphone", "microphone-mute", Target::DefaultSource) } else { ("volume", "volume-mute", Target::DefaultSink) };
             let slider = kit::slider(id, at).on_change(cx.listener(move |this, v: &f32, _, cx| this.set_volume(input, *v, cx)));
@@ -219,14 +208,6 @@ impl QuickSettingsPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn volume_icons_follow_level_and_mute() {
-        assert_eq!(volume_icon(0.9, true), Icon::VolumeMute);
-        assert_eq!(volume_icon(0.0, false), Icon::Volume0);
-        assert_eq!(volume_icon(0.3, false), Icon::Volume1);
-        assert_eq!(volume_icon(0.62, false), Icon::Volume);
-    }
 
     #[test]
     fn a_muted_line_lies_at_zero_and_a_loud_one_ends_at_the_edge() {

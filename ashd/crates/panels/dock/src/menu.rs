@@ -7,18 +7,22 @@
 //! outside, fades it in and out, and `Panel::on_close` runs after the exit. It stands centred over
 //! its button ([`Spot::Over`]).
 //!
+//! The same panel shows the apps that found no room in the dock ([`crate::overflow`]): a row per
+//! app that does what its button would (click, middle click; right click: its menu, in place).
+//!
 //! [`row`] is also what the window list's own row menu is made of ([`crate::preview`]).
 
 use ashd_niri::niri_ipc::Action;
 use ashd_shell_core::{ModalAnchor, ModalStyle, Panel, PanelContext, PanelId, Placement, ShellHandle, Spot, dock_pins};
 use ashd_tokens::metrics;
-use ashd_ui::{Icon, kit};
+use ashd_ui::{Icon, kit, theme};
 use gpui::{
-    App, ClickEvent, Context, DisplayId, FocusHandle, Global, InteractiveElement as _, IntoElement, KeyDownEvent,
-    ParentElement as _, Render, SharedString, Styled as _, Window, div,
+    App, ClickEvent, Context, DisplayId, Div, FocusHandle, Global, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, Pixels, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 
-use crate::{DockItem, geom};
+use crate::{DockItem, Light, Mark, geom};
 
 /// What the menu is for (set by the dock right before it opens the modal).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,16 +115,51 @@ pub fn row(id: usize, on: bool, glyph: Icon, label: impl Into<SharedString>, hin
     }
 }
 
+/// What the panel shows.
+#[derive(Clone, Debug)]
+enum Shown {
+    App(MenuTarget),
+    /// The apps (by their `DockItem::key`) behind the dock's last button, whose own key comes
+    /// first.
+    Rest(String, Vec<String>),
+}
+
+impl Shown {
+    /// The key of the button it belongs to.
+    fn button(self) -> String {
+        match self {
+            Shown::App(t) => t.key,
+            Shown::Rest(button, _) => button,
+        }
+    }
+}
+
 #[derive(Default)]
-struct PendingMenu(Option<MenuTarget>);
+struct PendingMenu(Option<Shown>);
 
 impl Global for PendingMenu {}
 
 /// Open the menu for `target`, above `anchor` (the clicked button, output-local).
 pub fn begin(target: MenuTarget, anchor: Option<ModalAnchor>, shell: &ShellHandle, cx: &mut App) {
     let display = target.display;
-    crate::set_opened(&target.key, display, cx);
-    cx.set_global(PendingMenu(Some(target)));
+    open(Shown::App(target), display, anchor, shell, cx);
+}
+
+/// Open the list of the apps `keys` above the dock's last button (`button`, at `anchor`).
+pub fn begin_rest(
+    button: &str,
+    keys: Vec<String>,
+    display: Option<DisplayId>,
+    anchor: Option<ModalAnchor>,
+    shell: &ShellHandle,
+    cx: &mut App,
+) {
+    open(Shown::Rest(button.into(), keys), display, anchor, shell, cx);
+}
+
+fn open(what: Shown, display: Option<DisplayId>, anchor: Option<ModalAnchor>, shell: &ShellHandle, cx: &mut App) {
+    crate::set_opened(&what.clone().button(), display, cx);
+    cx.set_global(PendingMenu(Some(what)));
     match display {
         Some(d) => shell.open_modal_on(DockMenuPanel::ID, d, anchor, cx),
         None => shell.open_modal(DockMenuPanel::ID, anchor, cx),
@@ -129,18 +168,58 @@ pub fn begin(target: MenuTarget, anchor: Option<ModalAnchor>, shell: &ShellHandl
 
 pub struct DockMenuPanel {
     ctx: PanelContext,
-    target: Option<MenuTarget>,
+    shown: Option<Shown>,
+    /// The list of the rest, when it is longer than the screen.
+    scroll: ScrollHandle,
     on: usize,
     focus: FocusHandle,
 }
 
 impl DockMenuPanel {
-    fn choose(&mut self, entry: Entry, cx: &mut Context<Self>) {
-        // a second click while the menu fades out does nothing
-        if self.ctx.shell.modal(cx).is_none_or(|m| m.panel != Self::ID) {
+    /// (a second click while the menu fades out does nothing)
+    fn is_open(&self, cx: &App) -> bool {
+        self.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID)
+    }
+
+    /// The apps of the list as they are now (one that was closed meanwhile is gone).
+    fn rest(&self, cx: &App) -> Vec<DockItem> {
+        let Some(Shown::Rest(_, keys)) = &self.shown else { return Vec::new() };
+        crate::items_now(&self.ctx, cx).into_iter().filter(|i| keys.contains(&i.key)).collect()
+    }
+
+    /// Do what `f` does to the app of row `i`, and close.
+    fn take(&mut self, i: usize, f: fn(&PanelContext, &DockItem, &mut App), cx: &mut Context<Self>) {
+        if !self.is_open(cx) {
             return;
         }
-        let Some(t) = self.target.clone() else { return };
+        if let Some(item) = self.rest(cx).get(i) {
+            f(&self.ctx, item, cx);
+        }
+        self.ctx.shell.close_modal(cx);
+    }
+
+    /// The menu of the app of row `i`, in place of the list.
+    fn menu_of(&mut self, i: usize, cx: &mut Context<Self>) {
+        if let Some(item) = self.rest(cx).get(i) {
+            let display = self.ctx.shell.modal(cx).map(|m| m.display);
+            self.shown = Some(Shown::App(MenuTarget::new(item, display)));
+            self.on = 0;
+            cx.notify();
+        }
+    }
+
+    fn hover(&mut self, i: usize, over: bool, cx: &mut Context<Self>) {
+        if over && self.on != i {
+            self.on = i;
+            cx.notify();
+        }
+    }
+
+    fn choose(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        if !self.is_open(cx) {
+            return;
+        }
+        let Some(Shown::App(t)) = self.shown.clone() else { return };
         match entry {
             Entry::NewWindow => {
                 if let Some(app) = &t.launch {
@@ -164,13 +243,27 @@ impl DockMenuPanel {
     }
 
     fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(rows) = self.target.as_ref().map(entries) else { return };
+        let rows = match &self.shown {
+            Some(Shown::App(t)) => entries(t).len(),
+            Some(Shown::Rest(..)) => self.rest(cx).len(),
+            None => 0,
+        };
+        if rows == 0 {
+            return;
+        }
+        self.on = self.on.min(rows - 1);
         match ev.keystroke.key.as_str() {
-            "down" | "tab" => self.on = (self.on + 1) % rows.len(),
-            "up" => self.on = (self.on + rows.len() - 1) % rows.len(),
-            "enter" | "space" => return self.choose(rows[self.on.min(rows.len() - 1)], cx),
+            "down" | "tab" => self.on = (self.on + 1) % rows,
+            "up" => self.on = (self.on + rows - 1) % rows,
+            "enter" | "space" => {
+                return match &self.shown {
+                    Some(Shown::App(t)) => self.choose(entries(t)[self.on], cx),
+                    _ => self.take(self.on, crate::activate, cx),
+                };
+            }
             _ => return,
         }
+        self.scroll.scroll_to_item(self.on);
         cx.stop_propagation();
         cx.notify();
     }
@@ -181,19 +274,27 @@ impl Panel for DockMenuPanel {
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        Self { ctx, target: None, on: 0, focus: cx.focus_handle() }
+        // the list of the rest follows the windows
+        cx.observe(&ctx.niri, |this, _, cx| {
+            if matches!(this.shown, Some(Shown::Rest(..))) {
+                cx.notify();
+            }
+        })
+        .detach();
+        Self { ctx, shown: None, scroll: ScrollHandle::new(), on: 0, focus: cx.focus_handle() }
     }
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.target = cx.try_global::<PendingMenu>().and_then(|p| p.0.clone());
+        self.shown = cx.try_global::<PendingMenu>().and_then(|p| p.0.clone());
         self.on = 0;
+        self.scroll.set_offset(Default::default());
         self.focus.focus(window, cx);
         cx.notify();
     }
 
     fn on_close(&mut self, cx: &mut Context<Self>) {
-        if let Some(t) = self.target.take() {
-            crate::preview::suppress(t.key, cx);
+        if let Some(what) = self.shown.take() {
+            crate::preview::suppress(what.button(), cx);
         }
         cx.set_global(PendingMenu(None));
     }
@@ -202,17 +303,15 @@ impl Panel for DockMenuPanel {
 impl Render for DockMenuPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div().size_full().relative().track_focus(&self.focus).on_key_down(cx.listener(Self::on_key_down));
-        let Some(target) = self.target.clone() else { return root };
+        let Some(shown) = self.shown.clone() else { return root };
         let spot = self.ctx.shell.modal_anchor(Self::ID, cx).map_or(Spot::Middle, Spot::Over);
         let place = self.ctx.shell.popup_place(spot, metrics::MENU_W, cx);
+        let Shown::App(target) = shown else {
+            return root.child(place.put(kit::menu(cx)).child(self.rest_rows(place.max_height, cx)));
+        };
         let rows = entries(&target).into_iter().enumerate().map(|(i, e)| {
             row(i, self.on == i, e.icon(), e.label(), e.hint())
-                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over && this.on != i {
-                        this.on = i;
-                        cx.notify();
-                    }
-                }))
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| this.hover(i, *over, cx)))
                 .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                     if ev.standard_click() {
                         this.choose(e, cx);
@@ -221,6 +320,46 @@ impl Render for DockMenuPanel {
         });
         let rows: Vec<_> = rows.collect();
         root.child(place.put(kit::menu(cx)).children(rows))
+    }
+}
+
+impl DockMenuPanel {
+    /// The apps without a button of their own: mark, name, how many windows.
+    fn rest_rows(&self, max_h: Pixels, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = theme(cx).clone();
+        let items = self.rest(cx);
+        let on = self.on.min(items.len().saturating_sub(1));
+        let rows = items.iter().enumerate().map(|(i, item)| {
+            // as bright as its button would be
+            let lead = Mark::of(item).draw_as(Light::of(item), geom::MENU_ICON, &t);
+            let mut row = kit::item(("dock-rest-row", i), i == on).lead(lead).title(crate::item_name(item));
+            if !item.windows.is_empty() {
+                row = row.trailing(item.windows.len().to_string());
+            }
+            let row = row
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| this.hover(i, *over, cx)))
+                .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                    if ev.standard_click() {
+                        this.take(i, crate::activate, cx);
+                    }
+                }));
+            div().id(("dock-rest-app", i)).flex_none().child(row).on_aux_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                if ev.is_middle_click() {
+                    this.take(i, |ctx, item, cx| crate::launch(ctx, item, cx), cx);
+                } else if ev.is_right_click() {
+                    this.menu_of(i, cx);
+                }
+            }))
+        });
+        let rows: Vec<_> = rows.collect();
+        div()
+            .id("dock-rest-list")
+            .flex()
+            .flex_col()
+            .max_h(max_h - px(2.0 * (MENU_PAD + 1.0)))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .children(rows)
     }
 }
 

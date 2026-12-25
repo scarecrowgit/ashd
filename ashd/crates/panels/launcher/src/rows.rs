@@ -13,7 +13,8 @@ use ashd_ui::Icon;
 
 use crate::{
     LauncherPanel, calc, emoji, files, history,
-    model::{Act, Row, RowIcon, ago, command_reads_like, human_age, human_size, looks_like_command, needs_shell, place_command, substring_indices, web_targets},
+    model::{Act, Row, RowIcon, ago, human_age, human_size, looks_like_command, needs_shell, substring_indices, web_targets},
+    rank::{self, What, WindowName},
 };
 
 /// App and window rows in a mixed result list.
@@ -120,45 +121,32 @@ impl LauncherPanel {
             return rows;
         }
 
-        let pattern = Pattern::parse(q.trim(), CaseMatching::Smart, Normalization::Smart);
-        let mut scored: Vec<(u32, Row)> = Vec::new();
-        let mut app_hits = 0;
-        for h in search(&apps, q, MIXED_LIMIT) {
-            app_hits += 1;
-            let a = &apps[h.index];
-            scored.push((h.score, app_row(a, h.name_indices, open_of(a))));
-        }
-        let mut buf = Vec::new();
-        let mut idx = Vec::new();
-        for w in &wins {
-            let hay = format!("{} {}", w.title, w.app_id);
-            if let Some(score) = pattern.score(Utf32Str::new(&hay, &mut buf), &mut self.matcher).map(|s| s * 7 / 10) {
-                idx.clear();
-                let mut matched = Vec::new();
-                if pattern.indices(Utf32Str::new(&w.title, &mut buf), &mut self.matcher, &mut idx).is_some() {
-                    idx.sort_unstable();
-                    idx.dedup();
-                    matched = idx.clone();
-                }
-                scored.push((score, window_row(w).matched(matched)));
-            }
-        }
-        scored.sort_by_key(|b| std::cmp::Reverse(b.0));
-        let mut rows: Vec<Row> = scored.into_iter().take(MIXED_LIMIT).map(|(_, r)| r).collect();
+        let names: Vec<WindowName> = wins
+            .iter()
+            .map(|w| WindowName { title: &w.title, app_name: w.app.map_or("", |a| &a.name), app_id: &w.app_id })
+            .collect();
+        let found = rank::find(&apps, &names, q, &mut self.matcher);
+        let app_hits = found.iter().filter(|f| matches!(f.what, What::App(_))).count();
+        let mut rows: Vec<Row> = found
+            .into_iter()
+            .take(MIXED_LIMIT)
+            .map(|f| {
+                let row = match f.what {
+                    What::App(i) => app_row(&apps[i], f.matched, open_of(&apps[i])),
+                    What::Window(i) => window_row(&wins[i]).matched(f.matched),
+                };
+                row.named(f.rank.named())
+            })
+            .collect();
 
-        // one matching command from the `>` history (the last one that contains the query, else
-        // the last one that matches at all), then the jump into file search
+        // the command from the `>` history that matches best, then the jump into file search
         let now = history::now();
-        let score = |cmd: &str, m: &mut nucleo_matcher::Matcher, buf: &mut Vec<char>| pattern.score(Utf32Str::new(cmd, buf), m);
-        let hits: Vec<&(String, u64)> =
-            self.run_history.iter().filter(|(c, _)| score(c, &mut self.matcher, &mut buf).is_some()).collect();
-        let mut cmd_hit = hits.iter().find(|(c, _)| command_reads_like(c, q)).or(hits.first()).map(|(cmd, at)| {
-            idx.clear();
-            pattern.indices(Utf32Str::new(cmd, &mut buf), &mut self.matcher, &mut idx);
-            idx.sort_unstable();
-            idx.dedup();
+        let pattern = rank::pattern(q);
+        let best = rank::best_command(&self.run_history, q, &mut self.matcher);
+        let mut cmd_hit = best.map(|(cmd, at)| {
+            let matched = rank::matched(&pattern, cmd, &mut self.matcher);
             let sub = format!("last run {}", ago(now.saturating_sub(*at)));
-            Row::command(RowIcon::Glyph(Icon::Terminal), cmd.clone(), sub, cmd).mono().matched(idx.clone()).hint("run")
+            Row::command(RowIcon::Glyph(Icon::Terminal), cmd.clone(), sub, cmd).mono().matched(matched).hint("run")
         });
         // A query that is no application (or reads as a command line) can be run: output
         // appears right here. Nothing else in the list is for it, so it comes before the
@@ -169,7 +157,7 @@ impl LauncherPanel {
             cmd_hit = None;
         }
         if let Some(cmd) = cmd_hit {
-            rows = place_command(rows, cmd, q);
+            rows = rank::place_command(rows, cmd, q);
         }
         rows.extend(typed);
         rows.push(

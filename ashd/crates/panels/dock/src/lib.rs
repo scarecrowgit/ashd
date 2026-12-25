@@ -1,5 +1,5 @@
-//! Dock (`Bar.dc.html` `.s-dock`, `DockPeek.dc.html`): the launcher button, a 1×20 separator, then
-//! the app buttons: pinned apps (`shell.json` `dock`) followed by other running apps (niri windows
+//! Dock (`Bar.dc.html` `.s-dock`, `DockPeek.dc.html`; without the board's launcher button, which the
+//! owner did not want: the launcher has its key): the app buttons: pinned apps (`shell.json` `dock`) followed by other running apps (niri windows
 //! matched to desktop entries).
 //!
 //! Every button is 42 wide and as high as the bar, without a plate or a border: the glyph says the
@@ -17,6 +17,9 @@
 //! Middle click: new window. Wheel: cycle. Right click: the menu ([`menu`]). Hover 300 ms: the
 //! windows ([`preview`]) for two or more of them, else the tooltip ([`tooltip`]).
 //!
+//! Apps that do not fit between the status block and the end group ([`overflow`]) are behind one
+//! last button that opens the list of them ([`menu`]).
+//!
 //! Where the row stands is the bar surface's business (`ashd_shell_core::frame::dock_left`): this
 //! view is as wide as its buttons.
 //!
@@ -31,6 +34,7 @@ pub mod binds;
 pub mod cycle;
 pub mod menu;
 pub mod model;
+pub mod overflow;
 pub mod preview;
 pub mod thumbs;
 pub mod tooltip;
@@ -43,12 +47,11 @@ use gpui::{
     ParentElement as _, Render, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::*, px,
 };
-use ashd_ipc::{PanelOp, Request};
 use ashd_niri::{NiriState, niri_ipc::Action};
 use ashd_shell_core::{
     ModalAnchor, Panel, PanelContext, PanelId, Placement, Slot,
     apps::{app_for_app_id, app_glyph, dock_glyph, pin_app},
-    dock_pins,
+    dock_pins, frame,
 };
 use ashd_svc_apps::App as DesktopApp;
 use ashd_tokens::dock_pins::same_pin;
@@ -60,9 +63,6 @@ use ashd_ui::{
     presence::{PresenceList, Timing},
     spectrum_bar, theme,
 };
-
-/// Id of the launcher panel (no crate dependency between panels: ids only).
-pub const LAUNCHER: PanelId = PanelId("launcher");
 
 /// Geometry and timing (`ashd.css` `.s-dock`, `.s-pips`, `.s-peek`; `DockPeek.dc.html`).
 pub mod geom {
@@ -76,10 +76,6 @@ pub mod geom {
     /// The glyph is centred in what is left over this.
     pub const GLYPH_PAD_BOTTOM: f32 = 5.0;
     pub const GLYPH: f32 = 20.0;
-    /// 1×20, 9 px from both neighbours, on the glyphs' line.
-    pub const SEP_H: f32 = 20.0;
-    pub const SEP_TOP: f32 = 13.0;
-    pub const SEP_GAP: f32 = 9.0;
     /// Opacity of the colour icon of a pinned app that does not run: reads as `subtle`.
     pub const IDLE_OPACITY: f32 = 0.5;
     /// Touchpad pixels per window step (GPUI scales Wayland axis values ×3).
@@ -287,6 +283,13 @@ impl Mark {
     }
 }
 
+impl Mark {
+    /// The mark as a button with this light has it, without its easing.
+    pub fn draw_as(self, light: Light, size: f32, t: &Theme) -> AnyElement {
+        self.draw(size, tint_at(t, light.level()), if light == Light::Idle { geom::IDLE_OPACITY } else { 1.0 })
+    }
+}
+
 /// How a button's glyph is lit: not running, running, in focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Light {
@@ -418,6 +421,8 @@ pub struct DockState {
     /// The buttons as drawn: a new app's button grows in, a closed app's shrinks away and
     /// the others glide (the row is laid out each frame while it moves).
     items: PresenceList<String, DockItem>,
+    /// The least room the bar's other groups take, learnt from its measurements.
+    sides: overflow::Sides,
 }
 
 impl Default for DockState {
@@ -430,6 +435,7 @@ impl Default for DockState {
                 Timing::new(timing::ITEM_IN, EASE_OUT_EXPO),
                 Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD),
             ),
+            sides: overflow::Sides::default(),
         }
     }
 }
@@ -437,43 +443,55 @@ impl Default for DockState {
 pub struct DockPanel {
     pub ctx: PanelContext,
     pub state: DockState,
-    launcher_bounds: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
     /// Where each app button was painted (bar-local), for the menu's anchor.
     button_bounds: Rc<RefCell<HashMap<String, gpui::Bounds<gpui::Pixels>>>>,
 }
 
+/// The dock's apps now: the pins, then the other running ones.
+pub(crate) fn items_now(ctx: &PanelContext, cx: &App) -> Vec<DockItem> {
+    dock_items(&dock_pins::pins(cx), &ctx.services.apps.state.read(cx).apps, ctx.niri.read(cx))
+}
+
+/// Click: cycle the app's windows (most recent first when it does not have the focus);
+/// only hidden windows: bring the newest back; none: launch it.
+pub(crate) fn activate(ctx: &PanelContext, item: &DockItem, cx: &mut App) {
+    if cycle::cycle(&ctx.shell, &ctx.niri, &item.key, &item.windows, 1, cx) {
+        return;
+    }
+    match bring_back(item) {
+        Some(action) => ctx.shell.niri_action(action, cx),
+        None => launch(ctx, item, cx),
+    }
+}
+
+/// Another window of the app (or its first).
+pub(crate) fn launch(ctx: &PanelContext, item: &DockItem, cx: &App) {
+    let what = item.app.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| item.app_id.clone());
+    ctx.shell.launch(&what, cx);
+}
+
+/// The key of the button behind which the apps are that do not fit (no app has it).
+const REST: &str = "\u{0}rest";
+
+/// How the button of the rest looks: as bright as the brightest app behind it, and with one mark
+/// while any of them runs, lit when it is the one in focus.
+fn rest_look(rest: &[DockItem], current: Option<u64>) -> (Light, Vec<(u64, bool)>) {
+    let light = rest.iter().map(Light::of).max_by_key(|l| *l as u8).unwrap_or(Light::Idle);
+    let mut windows = rest.iter().flat_map(|i| &i.windows).peekable();
+    if windows.peek().is_none() {
+        return (light, Vec::new());
+    }
+    (light, vec![(0, windows.any(|id| current == Some(*id)))])
+}
+
 impl DockPanel {
     fn items(&self, cx: &App) -> Vec<DockItem> {
-        let apps = self.ctx.services.apps.state.read(cx).apps.clone();
-        dock_items(&dock_pins::pins(cx), &apps, self.ctx.niri.read(cx))
-    }
-
-    /// Click: cycle the app's windows (most recent first when it does not have the focus);
-    /// only hidden windows: bring the newest back; none: launch it.
-    fn activate(&self, item: &DockItem, cx: &mut App) {
-        if cycle::cycle(&self.ctx.shell, &self.ctx.niri, &item.key, &item.windows, 1, cx) {
-            return;
-        }
-        match bring_back(item) {
-            Some(action) => self.ctx.shell.niri_action(action, cx),
-            None => self.launch(item, cx),
-        }
-    }
-
-    fn launch(&self, item: &DockItem, cx: &App) {
-        let what = item.app.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| item.app_id.clone());
-        self.ctx.shell.launch(&what, cx);
+        items_now(&self.ctx, cx)
     }
 
     /// This panel's niri output, once known.
     fn output(&self, cx: &App) -> Option<String> {
         self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).and_then(|d| d.output)
-    }
-
-    fn launcher_anchor(&self, cx: &App) -> Option<ModalAnchor> {
-        let b = self.launcher_bounds.get()?;
-        let info = self.ctx.shell.display(self.ctx.display.as_ref()?.id, cx)?;
-        Some(info.bar_to_output(b, theme(cx)))
     }
 
     /// The button of `key`, output-local (popup anchors).
@@ -498,6 +516,28 @@ impl DockPanel {
         }
         let (key, display) = cx.try_global::<Opened>()?.0.clone()?;
         (display == self.ctx.display.as_ref().map(|d| d.id)).then_some(key)
+    }
+
+    /// The tooltip of `item`: its name, and the title of its only window.
+    fn tip_text(&self, item: &DockItem, cx: &App) -> String {
+        let title = match item.windows.as_slice() {
+            [id] => self.ctx.niri.read(cx).windows.get(id).and_then(|w| w.title.clone()),
+            _ => None,
+        };
+        tooltip::text(&item_name(item), title.as_deref())
+    }
+
+    /// The windows changed while a tooltip is up: say what is true now.
+    fn refresh_tooltip(&self, cx: &mut App) {
+        let (Some(display), Some(key)) = (self.ctx.display.as_ref().map(|d| d.id), self.state.hovered.as_deref()) else { return };
+        if key == REST || !tooltip::is_shown(display, cx) {
+            return;
+        }
+        match self.items(cx).iter().find(|i| i.key == key) {
+            Some(item) => tooltip::retext(display, self.tip_text(item, cx), cx),
+            // its button goes with the app: nobody will see the pointer leave it
+            None => tooltip::hide(display, &self.ctx.shell, cx),
+        }
     }
 
     fn hide_tooltip(&self, cx: &mut App) {
@@ -538,9 +578,15 @@ impl DockPanel {
         if self.ctx.shell.modal(cx).is_some() {
             return;
         }
-        let Some(item) = self.items(cx).into_iter().find(|i| i.key == key) else { return };
         let Some(display) = self.ctx.display.as_ref().map(|d| d.id) else { return };
         let anchor = self.button_anchor(&key, cx);
+        if key == REST {
+            if let Some(anchor) = anchor {
+                tooltip::show(display, "More apps", None, anchor, &self.ctx.shell, cx);
+            }
+            return;
+        }
+        let Some(item) = self.items(cx).into_iter().find(|i| i.key == key) else { return };
         if item.windows.len() >= 2 {
             if !preview::suppressed(&key, cx) {
                 self.hide_tooltip(cx);
@@ -549,18 +595,13 @@ impl DockPanel {
                 preview::begin(target, &self.ctx.shell, cx);
             }
         } else if let Some(anchor) = anchor {
-            let title = item
-                .windows
-                .first()
-                .and_then(|id| self.ctx.niri.read(cx).windows.get(id))
-                .and_then(|w| w.title.clone());
-            let text = tooltip::text(&item_name(&item), title.as_deref());
             let seq = self.state.hover_seq;
             cx.spawn(async move |this, cx| {
                 // read each time: a rebuild changes the binds under a running shell
                 let binds = cx.background_executor().spawn(async { binds::load() }).await;
                 this.update(cx, |this, cx| {
                     if this.state.hover_seq == seq {
+                        let text = this.tip_text(&item, cx);
                         tooltip::show(display, text, binds::key_for(&binds, &item), anchor, &this.ctx.shell, cx);
                     }
                 })
@@ -577,8 +618,8 @@ impl Panel for DockPanel {
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         // Re-render only when the dock's inputs change (not on every window move): windows,
-        // their apps, focus and workspaces (hidden ones are not counted), and (split dock: the
-        // launcher pill's label) the active workspace of this output.
+        // their apps, focus and workspaces (hidden ones are not counted). A title matters to the
+        // tooltip alone.
         type Key = (
             Vec<(u64, Option<String>, bool, Option<u64>)>,
             Option<u64>,
@@ -586,13 +627,14 @@ impl Panel for DockPanel {
         );
         cx.observe(&ctx.niri, {
             let mut last: Option<Key> = None;
-            move |_: &mut Self, niri, cx| {
+            move |this: &mut Self, niri, cx| {
                 let n = niri.read(cx);
                 let mut wins: Vec<_> = n.windows.values().map(|w| (w.id, w.app_id.clone(), w.is_focused, w.workspace_id)).collect();
                 wins.sort_unstable();
                 let mut hidden: Vec<u64> = n.workspaces.values().filter(|w| w.is_hidden).map(|w| w.id).collect();
                 hidden.sort_unstable();
                 let key = (wins, model::current_window(n), hidden);
+                this.refresh_tooltip(cx);
                 if last.as_ref() != Some(&key) {
                     last = Some(key);
                     cx.notify();
@@ -606,42 +648,32 @@ impl Panel for DockPanel {
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |_, _, cx| cx.notify()).detach();
         }
-        Self { ctx, state: DockState::default(), launcher_bounds: Default::default(), button_bounds: Default::default() }
+        Self { ctx, state: DockState::default(), button_bounds: Default::default() }
     }
 }
 
 impl Render for DockPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
-        let items = self.items(cx);
+        let mut items = self.items(cx);
         let current = model::current_window(self.ctx.niri.read(cx));
         let opened = self.opened(cx);
 
         let now = Instant::now();
+        // What does not fit goes behind the last button. (A button that grows in or shrinks away
+        // makes no measurement worth learning from.)
+        if let Some(fit) = self.ctx.display.as_ref().and_then(|d| frame::bar_fit(d.id, cx))
+            && !self.state.items.is_animating(now)
+            && self.state.sides.learn(fit)
+        {
+            window.request_animation_frame();
+        }
+        let rest = items.split_off(self.state.sides.shown(items.len()));
         self.state.items.sync(now, items.iter().map(|i| (i.key.clone(), i.clone())));
         if self.state.items.is_animating(now) {
             window.request_animation_frame();
         }
         let shown: Vec<_> = self.state.items.entries(now).to_vec();
-
-        let launcher_open = self.ctx.shell.modal(cx).is_some_and(|m| m.panel == LAUNCHER);
-        let bounds = self.launcher_bounds.clone();
-        let launcher = div()
-            .id("dock-launcher")
-            .relative()
-            .flex_none()
-            .w(px(geom::BUTTON_W))
-            .h(px(geom::BUTTON_H))
-            .cursor_pointer()
-            .child(face(Mark::Glyph(Icon::Search), Light::Running, launcher_open, &t))
-            .child(open_line(launcher_open, cx))
-            .child(
-                gpui::canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {}).absolute().top_0().left_0().size_full(),
-            )
-            .on_click(cx.listener(|this, _, _, cx| {
-                let anchor = this.launcher_anchor(cx);
-                this.ctx.shell.request(Request::Launcher { op: PanelOp::Toggle, mode: None }, anchor, cx);
-            }));
 
         // The apps' width as laid out now (slots grow in and shrink away with the presence).
         let buttons: Vec<_> = shown.into_iter().map(|entry| {
@@ -682,7 +714,7 @@ impl Render for DockPanel {
                 .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                     if alive && ev.standard_click() {
                         this.hide_tooltip(cx);
-                        this.activate(&click, cx);
+                        activate(&this.ctx, &click, cx);
                     }
                 }))
                 .on_aux_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
@@ -691,7 +723,7 @@ impl Render for DockPanel {
                     }
                     this.hide_tooltip(cx);
                     if ev.is_middle_click() {
-                        this.launch(&aux, cx);
+                        launch(&this.ctx, &aux, cx);
                     } else if ev.is_right_click() {
                         this.open_menu(&aux, cx);
                     }
@@ -713,12 +745,46 @@ impl Render for DockPanel {
                 .child(button)
         }).collect();
 
-        let has_apps = !buttons.is_empty();
-        let apps = div().flex().flex_none().children(buttons);
-        let sep = || div().flex_none().w(px(1.)).h(px(geom::SEP_H)).mt(px(geom::SEP_TOP)).mx(px(geom::SEP_GAP)).bg(t.line_2);
+        let rest = (!rest.is_empty()).then(|| {
+            let open = opened.as_deref() == Some(REST);
+            let (light, windows) = rest_look(&rest, current);
+            let keys: Vec<String> = rest.into_iter().map(|i| i.key).collect();
+            let bounds = self.button_bounds.clone();
+            div()
+                .id("dock-rest")
+                .relative()
+                .flex_none()
+                .w(px(geom::BUTTON_W))
+                .h(px(geom::BUTTON_H))
+                .cursor_pointer()
+                .child(face(Mark::Glyph(Icon::Dots), light, open, &t))
+                .children(marks(&windows, &t))
+                .child(open_line(open, cx))
+                .child(
+                    gpui::canvas(
+                        move |b, _, _| {
+                            bounds.borrow_mut().insert(REST.into(), b);
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.hover(REST, *hovered, cx)))
+                .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                    if ev.standard_click() {
+                        this.hide_tooltip(cx);
+                        let anchor = this.button_anchor(REST, cx);
+                        let display = this.ctx.display.as_ref().map(|d| d.id);
+                        menu::begin_rest(REST, keys.clone(), display, anchor, &this.ctx.shell, cx);
+                    }
+                }))
+        });
         // As wide as its content: the bar's surface puts it in the middle of the output
         // (`ashd_shell_core::frame::bar_row`).
-        div().flex().flex_none().items_start().child(launcher).when(has_apps, |d| d.child(sep())).child(apps)
+        div().flex().flex_none().items_start().children(buttons).children(rest)
     }
 }
 
@@ -967,5 +1033,21 @@ mod tests {
         let at = |id, secs| Window { focus_timestamp: Some(Timestamp { secs, nanos: 0 }), ..win(id, "kitty", false) };
         n.apply(Event::WindowsChanged { windows: vec![at(1, 90), at(2, 50), at(3, 70)] });
         assert_eq!(windows_mru(&n, "kitty"), vec![2, 1, 3]);
+    }
+
+    #[test]
+    fn the_button_of_the_rest_speaks_for_the_apps_behind_it() {
+        let item = |windows: Vec<u64>, focused| DockItem {
+            key: "a".into(),
+            app: None,
+            app_id: "a".into(),
+            pinned: true,
+            windows,
+            hidden: vec![],
+            focused,
+        };
+        assert_eq!(rest_look(&[item(vec![], false)], Some(1)), (Light::Idle, vec![]));
+        assert_eq!(rest_look(&[item(vec![], false), item(vec![3, 4], false)], Some(1)), (Light::Running, vec![(0, false)]));
+        assert_eq!(rest_look(&[item(vec![3], true), item(vec![5], false)], Some(3)), (Light::Focused, vec![(0, true)]));
     }
 }

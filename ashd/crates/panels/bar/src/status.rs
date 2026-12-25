@@ -7,16 +7,19 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    AnyElement, ClickEvent, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
 };
 use ashd_ipc::{CaffeineOp, PanelOp, Request};
 use ashd_niri::niri_ipc::{Action, LayoutSwitchTarget};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, frame};
-use ashd_svc_network::barview::{Glyph, bar_net};
+use ashd_svc_network::{
+    IfKind, LinkStatus,
+    barview::{Glyph, bar_net},
+};
 use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus, LinkKind, NetState, PowerSample, RaplPower, SysinfoState, power};
 use ashd_tokens::metrics::text;
-use ashd_ui::{Icon, Theme, icon, kit, light_line, open_line, theme};
+use ashd_ui::{Icon, Theme, icon, icons::level_glyph, kit, light_line, open_line, theme};
 
 use crate::{BoundsStore, btface, control, eased, fixture, geom, ids, is_open, lights, line_up, num, num_width, text_width, tip};
 
@@ -130,13 +133,29 @@ pub fn unread_label(n: usize) -> String {
 /// The network as the settings button shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Net {
-    icon: Icon,
+    icon: NetIcon,
     text: String,
     /// `text` is a Wi-Fi's name: it may be cut, and goes when room is short.
     name: bool,
     /// Connecting: the glyph breathes.
     pulse: bool,
     shield: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum NetIcon {
+    Plain(Icon),
+    /// Connected through Wi-Fi: the arcs that are lit, 0 to 2.
+    Wifi(u8),
+}
+
+/// Lit arcs at a signal strength of 0..=100, the steps of the list in quick settings.
+fn wifi_arcs(strength: u8) -> u8 {
+    match strength {
+        0..=19 => 0,
+        20..=44 => 1,
+        _ => 2,
+    }
 }
 
 const NO_INTERNET: &str = "no internet";
@@ -154,18 +173,19 @@ fn net_of(svc: &ashd_svc_network::NetworkState, sum: &ashd_svc_sysinfo::NetworkS
             (NetState::NoCarrier, LinkKind::Wired) => (Icon::EthernetOff, Some("off".into())),
             (NetState::Unknown, _) => (Icon::GlobeOff, None),
         };
-        return Net { icon, text: text.unwrap_or_default(), name: false, pulse: false, shield: false };
+        return Net { icon: if icon == Icon::Wifi { NetIcon::Wifi(2) } else { NetIcon::Plain(icon) }, text: text.unwrap_or_default(), name: false, pulse: false, shield: false };
+    }
+    if let Some(net) = other_link(svc) {
+        return net;
     }
     let b = bar_net(svc);
     // (`warn_dot` is how the service says "connected, but no internet")
     let icon = match b.glyph {
-        Glyph::Ethernet if b.warn_dot => Icon::EthernetOff,
-        Glyph::Wifi(_) if b.warn_dot => Icon::WifiOff,
-        Glyph::Ethernet => Icon::Ethernet,
-        Glyph::EthernetOff => Icon::EthernetOff,
-        Glyph::Wifi(s) => Icon::wifi(Some(s)),
-        Glyph::WifiOff => Icon::WifiOff,
-        Glyph::GlobeOff => Icon::GlobeOff,
+        Glyph::Wifi(s) if !b.warn_dot => NetIcon::Wifi(wifi_arcs((s * 100.0).round() as u8)),
+        Glyph::Wifi(_) | Glyph::WifiOff => NetIcon::Plain(Icon::WifiOff),
+        Glyph::Ethernet if !b.warn_dot => NetIcon::Plain(Icon::Ethernet),
+        Glyph::Ethernet | Glyph::EthernetOff => NetIcon::Plain(Icon::EthernetOff),
+        Glyph::GlobeOff => NetIcon::Plain(Icon::GlobeOff),
     };
     let ssid = matches!(b.glyph, Glyph::Wifi(_)).then(|| svc.wifi.as_ref()?.active().map(|a| a.ssid.clone())).flatten();
     let (text, name) = match (b.warn_dot, b.text, ssid) {
@@ -177,8 +197,20 @@ fn net_of(svc: &ashd_svc_network::NetworkState, sum: &ashd_svc_sysinfo::NetworkS
     Net { icon, text, name, pulse: b.pulse, shield: b.vpn.is_some() }
 }
 
-fn volume_icon(percent: u32, muted: bool) -> Icon {
-    if percent == 0 { Icon::VolumeMute } else { Icon::volume(percent as f32 / 100.0, muted) }
+/// The link in use when it is not the service's primary one: that one is down (its cable is out, it
+/// was switched off) and the machine is connected through another.
+fn other_link(svc: &ashd_svc_network::NetworkState) -> Option<Net> {
+    let down = |p: &ashd_svc_network::Primary| matches!(p.status, LinkStatus::Unplugged | LinkStatus::Disconnected | LinkStatus::Unknown);
+    if !svc.primary.as_ref().is_none_or(down) {
+        return None;
+    }
+    let shield = svc.vpns.iter().any(|v| v.connected);
+    if let Some(ap) = svc.wifi.as_ref().and_then(|w| w.active()) {
+        return Some(Net { icon: NetIcon::Wifi(wifi_arcs(ap.strength)), text: ap.ssid.clone(), name: true, pulse: false, shield });
+    }
+    let primary = svc.primary.as_ref().map(|p| p.ifname.as_str());
+    let cable = svc.interfaces.iter().find(|i| i.kind == IfKind::Wired && Some(i.name.as_str()) != primary && i.has_carrier() && !i.ipv4.is_empty())?;
+    Some(Net { icon: NetIcon::Plain(Icon::Ethernet), text: cable.speed_short().unwrap_or_default(), name: false, pulse: false, shield })
 }
 
 /// Beside the cup when the lid does not put the machine to sleep either.
@@ -281,7 +313,13 @@ fn look(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Look {
         cpu_line: percent(sys.cpu),
         mem_line: percent(sys.mem_fraction()),
         mem_chars: mem_chars(sys.mem_total),
-        net: net_of(ctx.services.network.state.read(cx), &sys.network),
+        net: {
+            let net = net_of(ctx.services.network.state.read(cx), &sys.network);
+            match (net.icon, fixture::wifi_strength()) {
+                (NetIcon::Wifi(_), Some(s)) => Net { icon: NetIcon::Wifi(wifi_arcs(s)), ..net },
+                _ => net,
+            }
+        },
         volume,
         battery: Look::battery(&sys, power::unix_ms()),
         devices: btface::items(ctx.services.bluetooth.state.read(cx)),
@@ -393,6 +431,25 @@ fn meter(caption: &'static str, percent: u8, label: String, least: f32, captions
         )
 }
 
+/// The network's glyph. The Wi-Fi mark fills less of its grid than its neighbours do (14 of 24 units
+/// across, the shield 16, the speaker 20), so it is drawn at 20 px: then its ink is as wide as theirs.
+fn net_glyph(ic: NetIcon, color: Hsla) -> gpui::Div {
+    match ic {
+        NetIcon::Wifi(arcs) => level_glyph((Icon::Wifi, lit_arcs(arcs)), geom::WIFI_ICON, geom::ICON, color),
+        NetIcon::Plain(Icon::WifiOff) => level_glyph((Icon::WifiOff, Icon::WifiOff), geom::WIFI_ICON, geom::ICON, color),
+        NetIcon::Plain(ic) => level_glyph((ic, ic), geom::ICON, geom::ICON, color),
+    }
+}
+
+/// The dot with this many arcs over it.
+fn lit_arcs(arcs: u8) -> Icon {
+    match arcs {
+        0 => Icon::Wifi0,
+        1 => Icon::Wifi1,
+        _ => Icon::Wifi,
+    }
+}
+
 /// A glyph with its text.
 fn stat(ic: impl IntoElement) -> gpui::Div {
     div().flex().flex_none().items_center().gap(px(geom::ICON_GAP)).child(ic)
@@ -502,18 +559,18 @@ impl Render for BarPanel {
             lights(settings_open, t.fg_muted, &t, move |c| {
                 let t = tt;
                 let glyph = |ic: Icon, size: f32| icon(ic, size).text_color(c);
-                let net_glyph: AnyElement = if net.pulse {
+                let mark: AnyElement = if net.pulse {
                     use gpui::AnimationExt as _;
-                    glyph(net.icon, geom::ICON)
+                    net_glyph(net.icon, c)
                         .with_animation("net-pulse", gpui::Animation::new(Duration::from_millis(1200)).repeat(), |g, p| {
                             g.opacity(1.0 - 0.65 * (p * std::f32::consts::PI).sin())
                         })
                         .into_any_element()
                 } else {
-                    glyph(net.icon, geom::ICON).into_any_element()
+                    net_glyph(net.icon, c).into_any_element()
                 };
                 let net_text = Some(SharedString::from(net.text)).filter(|s| !s.is_empty() && (form.net_name || !net.name));
-                let net_stat = stat(net_glyph)
+                let net_stat = stat(mark)
                     .children(net_text.map(|s| {
                         let (color, tt) = (t.fg, t.clone());
                         ashd_ui::swap("net-text", s.clone(), move |p| {
@@ -522,7 +579,10 @@ impl Render for BarPanel {
                     }))
                     .when(net.shield, |d| d.child(glyph(Icon::Shield, geom::SHIELD_ICON)));
                 let volume_stat =
-                    sink.zip(volume).map(|((pct, muted), text)| stat(glyph(volume_icon(pct, muted), geom::ICON)).child(num(text, t.fg, &t)));
+                    sink.zip(volume).map(|((pct, muted), text)| {
+                        let speaker = Icon::volume_level(pct as f32 / 100.0, muted);
+                        stat(level_glyph(speaker, geom::ICON, geom::ICON, c)).child(num(text, t.fg, &t))
+                    });
                 let battery_stat = battery.map(|b| {
                     stat(glyph(b.icon, geom::BATTERY_ICON))
                         .child(num(b.percent, if b.low { t.strong } else { t.fg }, &t))
@@ -703,17 +763,17 @@ mod tests {
         let net = |name: &str| net_of(&scenario(name).unwrap(), &NetworkSummary::default());
         // BarStates.png: "1G", "VPN is on", "No internet", "Laptop"
         let n = net("connected");
-        assert_eq!((n.icon, n.text.as_str(), n.name, n.shield), (Icon::Ethernet, "1G", false, false));
+        assert_eq!((n.icon, n.text.as_str(), n.name, n.shield), (NetIcon::Plain(Icon::Ethernet), "1G", false, false));
         assert!(net("vpn").shield);
         let n = net("limited");
-        assert_eq!((n.icon, n.text.as_str(), n.name), (Icon::EthernetOff, "no internet", false));
+        assert_eq!((n.icon, n.text.as_str(), n.name), (NetIcon::Plain(Icon::EthernetOff), "no internet", false));
         let s = scenario("wifi").unwrap();
         let n = net("wifi");
         assert!(n.name);
         assert_eq!(Some(n.text), s.wifi.as_ref().and_then(|w| w.active()).map(|a| a.ssid.clone()));
         assert!(net("connecting").pulse);
         assert_eq!(net("unplugged").text, "off");
-        assert_eq!(net("offline").icon, Icon::GlobeOff);
+        assert_eq!(net("offline").icon, NetIcon::Plain(Icon::GlobeOff));
     }
 
     #[test]
@@ -747,9 +807,38 @@ mod tests {
     }
 
     #[test]
-    fn volume_glyphs() {
-        // Bar.png draws both waves at 62
-        assert_eq!([(62, false), (30, false), (0, false), (62, true)].map(|(v, m)| volume_icon(v, m)), [Icon::Volume, Icon::Volume1, Icon::VolumeMute, Icon::VolumeMute]);
+    fn the_network_is_the_link_in_use() {
+        let sum = NetworkSummary::default();
+        // Ethernet switched off, Wi-Fi connected
+        let mut s = scenario("nm").unwrap();
+        s.wifi = scenario("wifi").unwrap().wifi;
+        assert_eq!(net_of(&s, &sum).text, "1G", "both up: the primary one");
+        s.primary.as_mut().unwrap().status = LinkStatus::Disconnected;
+        let n = net_of(&s, &sum);
+        assert_eq!((n.text.as_str(), n.name), (s.wifi.as_ref().unwrap().active().unwrap().ssid.as_str(), true));
+        assert!(matches!(n.icon, NetIcon::Wifi(_)));
+        // Wi-Fi off too: off
+        s.wifi = None;
+        assert_eq!((net_of(&s, &sum).icon, net_of(&s, &sum).text.as_str()), (NetIcon::Plain(Icon::EthernetOff), "off"));
+        // the other way round: Wi-Fi without a network, the cable in
+        let mut s = scenario("wifi-disconnected").unwrap();
+        s.interfaces.retain(|i| i.kind != IfKind::Wired);
+        s.interfaces.extend(scenario("connected").unwrap().interfaces);
+        assert_eq!((net_of(&s, &sum).icon, net_of(&s, &sum).text.as_str()), (NetIcon::Plain(Icon::Ethernet), "1G"));
+    }
+
+    #[test]
+    fn wifi_levels() {
+        assert_eq!([0, 19, 20, 44, 45, 100].map(wifi_arcs), [0, 0, 1, 1, 2, 2]);
+        // the same steps as the list in quick settings (`AccessPoint::bars`: up to 1, 2, more)
+        for strength in 0..=100 {
+            let ap = ashd_svc_network::AccessPoint { strength, ..scenario("wifi").unwrap().wifi.unwrap().aps[0].clone() };
+            assert_eq!(wifi_arcs(strength), ap.bars().saturating_sub(1).min(2), "{strength}");
+        }
+        assert_eq!([0, 1, 2].map(lit_arcs), [Icon::Wifi0, Icon::Wifi1, Icon::Wifi]);
+        // as wide as the shield beside it, and no more than its own box with the stroke
+        let ink = 14.0 / 24.0 * geom::WIFI_ICON;
+        assert!(ink >= 16.0 / 24.0 * geom::ICON && ink + 1.6 <= geom::ICON, "{ink}");
     }
 
     #[test]

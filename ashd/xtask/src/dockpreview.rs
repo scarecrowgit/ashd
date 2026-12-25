@@ -182,14 +182,11 @@ impl Run {
         lay.bar.y + lay.bar.h / 2
     }
 
-    /// The app buttons' centres (the launcher excluded), from a settled screenshot.
+    /// The app buttons' centres (the dock has nothing else), from a settled screenshot.
     fn buttons(&self, name: &str) -> Result<(RgbaImage, Vec<i32>)> {
         let img = self.shot(name)?;
         let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
-        let mut v = crate::dock::dock_centres(&img, &layout_for(t, self.w, self.h), t);
-        if !v.is_empty() {
-            v.remove(0);
-        }
+        let v = crate::dock::dock_centres(&img, &layout_for(t, self.w, self.h), t);
         Ok((img, v))
     }
 

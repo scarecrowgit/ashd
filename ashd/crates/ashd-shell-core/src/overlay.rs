@@ -357,6 +357,9 @@ pub(crate) fn render_passive(root: &mut SurfaceRoot, _window: &mut Window, cx: &
                     hit.borrow_mut().apply(Some(rects), window);
                     if on == Placement::Passive {
                         crate::corner::settle(display, window, cx);
+                        if crate::edges::moving(display, cx) {
+                            window.request_animation_frame();
+                        }
                     }
                 },
                 |_, _, _, _| {},
@@ -364,6 +367,15 @@ pub(crate) fn render_passive(root: &mut SurfaceRoot, _window: &mut Window, cx: &
             .absolute()
             .size_0(),
         )
+}
+
+/// Draw the passive overlay of `display` again, if there is one (what stands in it has to move).
+pub(crate) fn repaint_passive(display: gpui::DisplayId, cx: &mut App) {
+    let Some(shell) = cx.try_global::<crate::ShellGlobal>().map(|s| s.0.clone()) else { return };
+    let handle = shell.read(cx).displays.get(&display).and_then(|d| d.windows.get(&SurfaceKind::OverlayPassive).copied());
+    if let Some(h) = handle {
+        let _ = h.update(cx, |_, _, cx| cx.notify());
+    }
 }
 
 /// Create / destroy passive overlays (and the desk surfaces) according to `Panel::is_live`.

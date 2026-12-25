@@ -75,7 +75,8 @@ const FS_MARKER: Rect = (60, 116, 4, 34);
 const DESK_MARKER: Rect = (60, 72, 4, 44);
 /// The status block of the bar without the time (the pointer rests at the middle of the bar).
 const STATUS: Rect = (80, 1036, 540, 44);
-const OSD: Rect = (820, 950, 280, 70);
+/// 12 px from the lower edge: the bar is out of sight there.
+const OSD: Rect = (810, 1012, 300, 56);
 const TOAST: Rect = (0, 860, 420, 170);
 
 fn crop(f: &RgbaImage, r: Rect) -> RgbaImage {

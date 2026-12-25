@@ -24,6 +24,8 @@ pub const METER_CHARS: usize = 4;
 pub const SETTINGS_GAP: f32 = 14.0;
 pub const ICON_GAP: f32 = 6.0;
 pub const ICON: f32 = 16.0;
+/// The Wi-Fi glyph, drawn over its 16 px box to look as large as the others.
+pub const WIFI_ICON: f32 = 20.0;
 pub const BATTERY_ICON: f32 = 18.0;
 pub const SHIELD_ICON: f32 = 15.0;
 /// A track title and a Wi-Fi name are cut at this width; under the other one a title is left out.

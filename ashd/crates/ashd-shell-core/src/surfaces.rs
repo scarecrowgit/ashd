@@ -460,6 +460,7 @@ impl Render for SurfaceRoot {
                 // The light is on while the panel has the keyboard: then no window has it, and
                 // niri's own ring is off (one rainbow at a time).
                 let lit = window.is_window_active() && !self.leaving;
+                crate::edges::keyboard(self.display, SurfaceKind::Scratchpad, lit, cx);
                 div()
                     .size_full()
                     .relative()
@@ -511,7 +512,13 @@ impl Render for SurfaceRoot {
             }
         };
         // Every surface: hover never outlives the pointer (see `pointer_exit_reset`).
-        div().size_full().relative().opacity(fade).child(el).child(overlay::pointer_exit_reset())
+        div()
+            .size_full()
+            .relative()
+            .opacity(fade)
+            .child(el)
+            .child(crate::edges::pointer_watch(self.display, self.kind))
+            .child(overlay::pointer_exit_reset())
     }
 }
 
@@ -622,6 +629,10 @@ pub(crate) fn close_surface(shell: &Entity<Shell>, display: DisplayId, kind: Sur
 /// its own event handler): retry at the end of the effect cycle so no layer surface is
 /// left behind.
 pub(crate) fn remove_window(h: WindowHandle<SurfaceRoot>, kind: SurfaceKind, attempt: u32, cx: &mut App) {
+    // Its last word about the pointer and the keyboard never comes.
+    if let Ok(display) = h.read(cx).map(|root| root.display) {
+        crate::edges::closed(display, kind, cx);
+    }
     if h.update(cx, |_, window, _| window.remove_window()).is_ok() {
         return;
     }

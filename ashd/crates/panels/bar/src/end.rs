@@ -27,7 +27,7 @@ use ashd_ui::{Icon, Theme, anim::motion, follow, icon, mix, open_line, presence:
 use crate::{
     BoundsStore, FADE,
     colmap::{self, HeaderColumn},
-    control, eased, geom, ids, is_open, lights, line_up, num, num_width,
+    control, geom, ids, is_open, lights, num, num_width,
 };
 
 /// What the active workspace of this output is.
@@ -193,25 +193,26 @@ impl BarEndPanel {
         })
     }
 
-    /// A 34×30 button of the mode switch: a plate while pressed.
+    /// A button of the mode switch: 34×30 to the eye, a plate while pressed; to the pointer as high
+    /// as the bar, like every control.
     fn mode(id: &'static str, ic: Icon, pressed: bool, t: &Theme) -> Stateful<gpui::Div> {
         let plate = t.line;
-        div()
-            .id(id)
-            .relative()
-            .flex_none()
-            .w(px(geom::MODE_W))
-            .h(px(geom::MODE_H))
-            .cursor_pointer()
-            .child(
-                follow("plate", if pressed { 1. } else { 0. }, FADE, move |p| {
-                    div().absolute().top_0().left_0().size_full().rounded(px(radius::ROW)).bg(mix(gpui::transparent_black(), plate, p))
-                })
-                .fade(),
-            )
-            .child(eased(pressed, t.fg_muted, t, move |c| {
-                div().size_full().flex().items_center().justify_center().child(icon(ic, geom::END_ICON).text_color(c))
-            }))
+        control(id).child(lights(pressed, t.fg_muted, t, move |c| {
+            div()
+                .relative()
+                .w(px(geom::MODE_W))
+                .h(px(geom::MODE_H))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    follow("plate", if pressed { 1. } else { 0. }, FADE, move |p| {
+                        div().absolute().top_0().left_0().size_full().rounded(px(radius::ROW)).bg(mix(gpui::transparent_black(), plate, p))
+                    })
+                    .fade(),
+                )
+                .child(icon(ic, geom::END_ICON).text_color(c))
+        }))
     }
 }
 
@@ -293,7 +294,7 @@ impl Render for BarEndPanel {
         });
 
         // ── strip | canvas: this display's workspace mode (a stock niri always says strip) ──
-        let modes = line_up(div()).gap(px(geom::MODE_GAP));
+        let modes = div().h_full().flex().flex_none().gap(px(geom::MODE_GAP));
         let modes = match &view {
             Some(View::Fullscreen { window }) => {
                 let window = *window;
@@ -328,12 +329,28 @@ impl Render for BarEndPanel {
 
         // ── session ──
         let session_open = is_open(ids::SESSION, &self.ctx, cx);
+        // The bar's padding on the right is the button's: a pointer thrown into the corner is on it. The
+        // line and the popup's anchor go by the 40 px of the board.
         let session = control("bar-session")
             .child(lights(session_open, t.fg_muted, &t, move |c| {
-                div().w(px(geom::SESSION_W)).flex().justify_center().child(icon(Icon::Power, geom::END_ICON).text_color(c))
+                div()
+                    .w(px(geom::SESSION_W + bar::END_PAD))
+                    .pr(px(bar::END_PAD))
+                    .flex()
+                    .justify_center()
+                    .child(icon(Icon::Power, geom::END_ICON).text_color(c))
             }))
-            .child(open_line(session_open, cx))
-            .child(self.bounds.track("session"))
+            .child(
+                div()
+                    .id("bar-session-box")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w(px(geom::SESSION_W))
+                    .h_full()
+                    .child(open_line(session_open, cx))
+                    .child(self.bounds.track("session")),
+            )
             .on_click(cx.listener(|this, _, _, cx| {
                 let anchor = this.bounds.anchor("session", &this.ctx, cx);
                 this.ctx.shell.request(Request::Session { op: PanelOp::Toggle }, anchor, cx);
@@ -341,7 +358,6 @@ impl Render for BarEndPanel {
 
         div()
             .h_full()
-            .pr(px(bar::END_PAD))
             .flex()
             .items_center()
             .gap(px(bar::END_GAP))
@@ -375,6 +391,16 @@ mod tests {
         assert_eq!(count_label(&strip(vec![col(false), col(false)], true)).as_deref(), Some("2"));
         assert_eq!(count_label(&strip(vec![], true)), None);
         assert_eq!(count_label(&View::Fullscreen { window: None }), None);
+    }
+
+    #[test]
+    fn every_button_takes_the_pointer_down_to_the_edge_of_the_screen() {
+        // 1 px of hairline and 51 of button are the 52 of the bar
+        assert_eq!(geom::BUTTON_H + 1.0, ashd_tokens::tokens(ashd_tokens::ThemeName::Lumen).shape.dock_height);
+        let t = Theme::get(ashd_tokens::ThemeName::Lumen);
+        for mut b in [control("any"), BarEndPanel::mode("mode", Icon::MODE_STRIP, true, &t), BarEndPanel::mode("mode", Icon::MODE_CANVAS, false, &t)] {
+            assert_eq!(b.style().size.height, Some(px(geom::BUTTON_H).into()));
+        }
     }
 
     #[test]

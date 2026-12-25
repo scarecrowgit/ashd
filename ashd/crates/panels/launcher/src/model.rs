@@ -108,6 +108,8 @@ pub struct Row {
     pub place: Option<String>,
     /// Right end, a keycap: "run", "/", "gh".
     pub hint: Option<String>,
+    /// An application or a window whose name the query is (see `rank`).
+    pub named: bool,
     /// Section label drawn above this row.
     pub section: Option<&'static str>,
     pub primary: Act,
@@ -128,6 +130,7 @@ impl Row {
             subtitle: subtitle.into(),
             place: None,
             hint: None,
+            named: false,
             section: None,
             primary,
             alt: None,
@@ -136,6 +139,10 @@ impl Row {
     }
     pub fn matched(mut self, m: Vec<u32>) -> Self {
         self.matched = m;
+        self
+    }
+    pub fn named(mut self, yes: bool) -> Self {
+        self.named = yes;
         self
     }
     pub fn mono(mut self) -> Self {
@@ -326,32 +333,6 @@ pub fn looks_like_command(q: &str) -> bool {
     q.split_whitespace().nth(1).is_some() || needs_shell(q)
 }
 
-/// Does every word of the query stand in what the row shows, letter for letter?
-fn reads_like(row: &Row, words: &[String]) -> bool {
-    let text = format!("{} {}", row.title, row.subtitle).to_lowercase();
-    words.iter().all(|w| text.contains(w.as_str()))
-}
-
-/// Does a command from the history contain every word of the query?
-pub fn command_reads_like(command: &str, q: &str) -> bool {
-    let command = command.to_lowercase();
-    q.split_whitespace().all(|w| command.contains(&w.to_lowercase()))
-}
-
-/// Where the matching command from the history stands among the applications and windows found
-/// (`rows`, best first). A command that contains the query stands right after the rows that show
-/// it too, above everything that only has its letters scattered about or matches in what is not
-/// shown; those keep their order. A command that matches loosely itself comes last, and so does
-/// any command for one or two letters: they stand in nearly every line of the history.
-pub fn place_command(rows: Vec<Row>, command: Row, q: &str) -> Vec<Row> {
-    let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
-    if q.trim().chars().count() < 3 || !command_reads_like(&command.title, q) {
-        return rows.into_iter().chain([command]).collect();
-    }
-    let (alike, loose): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|r| reads_like(r, &words));
-    alike.into_iter().chain([command]).chain(loose).collect()
-}
-
 /// Percent-encode a query for a URL component.
 pub fn url_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 3);
@@ -496,30 +477,6 @@ mod tests {
         assert!(looks_like_command("FOO=1 env"));
         assert!(!looks_like_command("firefox"));
         assert!(!looks_like_command("  gparted "));
-    }
-
-    /// Tester T2: "echo" listed Discord, Xarchiver and Flameshot above `echo cargo-history`.
-    #[test]
-    fn a_command_with_the_query_in_it_beats_scattered_letters() {
-        let app = |name: &str, sub: &str| Row::new(RowIcon::App(None), name, sub, Act::FocusWindow(0));
-        let command = |line: &str| Row::command(RowIcon::Glyph(Icon::Terminal), line, "last run 2 h ago", line);
-        let order = |rows: Vec<Row>, cmd: &str, q: &str| {
-            place_command(rows, command(cmd), q).into_iter().map(|r| r.title).collect::<Vec<_>>()
-        };
-        let found = || vec![app("Discord", "All-in-one voice and text chat"), app("Xarchiver", "Archive manager"), app("Flameshot", "Screenshot tool")];
-        assert_eq!(order(found(), "echo cargo-history", "echo"), ["echo cargo-history", "Discord", "Xarchiver", "Flameshot"]);
-        // an application or a window that shows the query stays above it, also one that was
-        // behind a loose match (board LauncherStates, "Results")
-        let mut rows = found();
-        rows.push(app("Echo Studio", "Audio editor"));
-        rows.push(app("Terminal", "an echo of the past"));
-        assert_eq!(order(rows, "echo cargo-history", "ECHO")[..3], ["Echo Studio", "Terminal", "echo cargo-history"]);
-        // two letters say too little (board LauncherStates, "Results": "ca")
-        assert_eq!(order(found(), "cargo nextest run", "ca").last().unwrap(), "cargo nextest run");
-        // a command that only has the letters stays last; every word counts
-        assert_eq!(order(found(), "cargo test --echo", "eco").last().unwrap(), "cargo test --echo");
-        assert_eq!(order(found(), "echo cargo-history", "echo his")[0], "echo cargo-history");
-        assert_eq!(order(found(), "echo cargo-history", "echo zz").last().unwrap(), "echo cargo-history");
     }
 
     #[test]

@@ -23,6 +23,7 @@
 //! 2 usage / refused to start.
 
 mod app;
+mod english;
 mod flow;
 mod keyboard;
 mod logind;
@@ -182,6 +183,7 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
         let _ = suspend_reply.send(Msg::CanSuspend(v));
     });
 
+    let english = english::English::start();
     let mut app = App::new(AppInit {
         conn: conn.clone(),
         globals,
@@ -191,6 +193,7 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
         auth_tx,
         logind,
         media,
+        english,
     })?;
     WaylandSource::new(conn.clone(), event_queue)
         .insert(event_loop.handle())
@@ -233,8 +236,11 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
     };
     if exit != Exit::Refused {
         app.logind.send(logind::Command::SetLockedHint(false));
+        // Already done after a login; niri can also end the lock by itself.
+        app.english.unlocked();
     }
-    let App { logind, .. } = app;
+    let App { logind, english, .. } = app;
+    english.finish();
     logind.finish(logind_thread, Duration::from_secs(2));
     Ok(exit)
 }

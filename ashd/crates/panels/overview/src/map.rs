@@ -155,8 +155,12 @@ impl Render for CanvasMapPanel {
                     this.fly_to(xf.to_plane(p), None, cx);
                 }
             }));
-        let total = shown.map_or(0, |(_, c)| c.windows.len());
-        let count = search::count(total, self.searching().then_some(self.matches.len()));
+        let found = self.searching().then_some(self.matches.len());
+        let count = match shown {
+            Some((_, c)) => search::count(c.windows.len(), found),
+            None if self.here_is_empty => search::count(0, None),
+            None => search::count_off_canvas(self.model.wins.len()),
+        };
         let line = ask(self.query.text(), count, w - geom::ASK_LEFT - geom::ASK_RIGHT, cx).occlude();
         let keys = if shown.is_some() { &KEYS[..] } else { &KEYS[3..] };
         let root = div()

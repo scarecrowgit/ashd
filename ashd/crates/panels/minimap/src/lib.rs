@@ -1,10 +1,13 @@
-//! Canvas minimap (board DeskCanvas): a bare 224×126 map 12 px from the bottom-right corner of
+//! Canvas minimap (board DeskCanvas): a 224×126 map 12 px from the bottom-right corner of
 //! the main area (above the bar, left of a shown scratchpad) while the display's active workspace
 //! is a canvas.
 //!
-//! - The frame in its middle is what the output shows now, always the same size: the map is drawn
-//!   around the view, and windows far from it are cut off at the map's edge or not on it (the edge
-//!   hints and the canvas map say where they are). It follows the live `CanvasViewChanged` events.
+//! - The whole canvas is on it: windows, regions and the view fit in, whatever their distance, and
+//!   the frame is what the output shows now. (The board draws the view at a fixed size and cuts off
+//!   what is far; the owner wants to see everything.) It follows the live `CanvasViewChanged`
+//!   events.
+//! - A line under the map, in the same box: the plane coordinates of the middle of the view, and
+//!   the zoom.
 //! - Windows are outlines, the focused one is filled with a `strong` outline; a pinned one has a
 //!   small mark. Regions are hairlines.
 //! - Input: click empty map = `canvas-pan-to` centred there; click a window =
@@ -44,7 +47,7 @@ use ashd_niri::{
 };
 use ashd_panel_canvas_hud::common::{self, ModeFade, SWAP_TRAVEL};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
-use ashd_ui::theme;
+use ashd_ui::{kit, theme};
 use visibility::{Timings, Visibility};
 
 /// The map, its 1 px border included, and its distance from the main area's bottom-right corner
@@ -54,10 +57,14 @@ pub const MAP_H: f32 = 126.0;
 pub const MARGIN: f32 = 12.0;
 /// Inside the border.
 const INNER: (f64, f64) = (MAP_W as f64 - 2.0, MAP_H as f64 - 2.0);
-/// The frame of the view: 180 px wide as on the board, or this high on an output that is taller
-/// than 16:9 (the Surface), so that some of the plane shows around it on every side.
-const VIEW_W: f64 = 180.0;
-const VIEW_H: f64 = 100.0;
+/// The line with the coordinates under the map, its hairline included: the box is that much higher.
+pub const FOOT_H: f32 = 22.0;
+/// Padding around everything, as a share of its larger side.
+const PAD_SHARE: f64 = 0.06;
+/// A window is drawn and hit at least this large, and the frame of the view can be grabbed at least
+/// this large: on a wide canvas both shrink to nothing.
+const MARK_MIN: f64 = 4.0;
+const GRAB_MIN: f64 = 12.0;
 /// Wheel: pixels of smooth scrolling per zoom step, and the shortest time between steps.
 const WHEEL_PX_PER_STEP: f32 = 40.0;
 const WHEEL_COOLDOWN: Duration = Duration::from_millis(120);
@@ -72,11 +79,12 @@ pub struct MapXform {
 }
 
 impl MapXform {
-    /// `view` in the middle of the map, as large as the frame is.
-    pub fn around(view: PlaneRect) -> Self {
-        let scale = (VIEW_W / view.w.max(1.0)).min(VIEW_H / view.h.max(1.0));
-        let shift = ((INNER.0 - view.w * scale) / 2.0, (INNER.1 - view.h * scale) / 2.0);
-        Self { origin: (view.x, view.y), scale, shift }
+    /// `bounds` (padded) as large as the map takes it, the aspect kept, in the middle.
+    pub fn fit(bounds: PlaneRect) -> Self {
+        let b = bounds.padded((bounds.w.max(bounds.h) * PAD_SHARE).max(1.0));
+        let scale = (INNER.0 / b.w).min(INNER.1 / b.h);
+        let shift = ((INNER.0 - b.w * scale) / 2.0, (INNER.1 - b.h * scale) / 2.0);
+        Self { origin: (b.x, b.y), scale, shift }
     }
 
     pub fn to_map(&self, p: (f64, f64)) -> (f64, f64) {
@@ -93,11 +101,24 @@ impl MapXform {
     }
 }
 
-/// The transform of a canvas: around the visible view. Before niri has told the view: around the
-/// windows.
+/// The transform of a canvas: windows ∪ regions ∪ the visible view.
 pub fn map_xform(windows: &[CanvasWindow], view: Option<&CanvasViewState>) -> MapXform {
-    let shown = view.map(visible_plane_rect).or_else(|| ashd_niri::canvas::bounds(windows, &[]));
-    MapXform::around(shown.unwrap_or(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0)))
+    let regions: &[CanvasRegion] = view.map(|v| v.regions.as_slice()).unwrap_or_default();
+    let all = ashd_niri::canvas::bounds(windows, regions);
+    let all = all.into_iter().chain(view.map(visible_plane_rect)).reduce(|a, b| a.union(&b));
+    MapXform::fit(all.unwrap_or(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0)))
+}
+
+/// `r` grown around its middle to at least `min` on both sides.
+fn at_least(r: PlaneRect, min: f64) -> PlaneRect {
+    let (w, h) = (r.w.max(min), r.h.max(min));
+    PlaneRect::new(r.x - (w - r.w) / 2.0, r.y - (h - r.h) / 2.0, w, h)
+}
+
+/// "x 1234 y -56": the plane point in the middle of the view.
+fn coordinates(view: &CanvasViewState) -> String {
+    let (x, y) = visible_plane_rect(view).center();
+    format!("x {} y {}", x.round() as i64, y.round() as i64)
 }
 
 /// What a press at map point `m` does.
@@ -112,17 +133,12 @@ pub enum MapHit {
 }
 
 pub fn hit_test(m: (f64, f64), xf: &MapXform, windows: &[CanvasWindow], view: Option<&CanvasViewState>) -> MapHit {
-    if let Some(v) = view
-        && xf.rect(&visible_plane_rect(v)).contains(m)
-    {
-        // Windows inside the viewport still win: clicking one flies to it.
-        if let Some(w) = draw_order(windows).iter().rev().find(|w| xf.rect(&w.rect).contains(m)) {
-            return MapHit::Window(w.id);
-        }
-        return MapHit::Viewport;
-    }
-    if let Some(w) = draw_order(windows).iter().rev().find(|w| xf.rect(&w.rect).contains(m)) {
+    // A window inside the frame of the view wins: clicking one flies to it.
+    if let Some(w) = draw_order(windows).iter().rev().find(|w| at_least(xf.rect(&w.rect), MARK_MIN).contains(m)) {
         return MapHit::Window(w.id);
+    }
+    if view.is_some_and(|v| at_least(xf.rect(&visible_plane_rect(v)), GRAB_MIN).contains(m)) {
+        return MapHit::Viewport;
     }
     let p = xf.to_plane(m);
     MapHit::Plane(p.0, p.1)
@@ -497,14 +513,15 @@ impl Render for MinimapPanel {
         let window_els = draw_order(&m.windows)
             .into_iter()
             .map(|w| {
-                let el = rect_el(xf.rect(&w.rect)).border_1();
+                let el = rect_el(at_least(xf.rect(&w.rect), MARK_MIN)).border_1();
                 let el = if w.focused { el.bg(t.line_2).border_color(t.strong) } else { el.border_color(t.line_3) };
                 el.when(w.pinned, |el| {
                     el.child(div().absolute().top(px(1.)).right(px(1.)).size(px(PIN_MARK)).bg(t.strong))
                 })
             })
             .collect::<Vec<_>>();
-        let viewport_el = visible.map(|v| rect_el(xf.rect(&v)).border_1().border_color(t.line_3));
+        // brighter than the windows, of which there may be many around it
+        let viewport_el = visible.map(|v| rect_el(at_least(xf.rect(&v), MARK_MIN)).border_1().border_color(t.fg_muted));
         let dragging = self.drag.is_some();
         let bounds_cell = self.map_bounds.clone();
         let this = cx.entity().downgrade();
@@ -538,32 +555,48 @@ impl Render for MinimapPanel {
             .id("minimap-map")
             .relative()
             .flex_none()
+            .w(px(INNER.0 as f32))
+            .h(px(INNER.1 as f32))
+            .overflow_hidden()
+            .cursor_pointer()
+            .children(region_els)
+            .children(window_els)
+            .children(viewport_el)
+            .child(recorder)
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, _, cx| this.on_map_down(ev, cx)));
+        let foot = view.as_ref().map(|v| {
+            let text = |s: String| kit::num(s, cx).text_color(t.subtle);
+            div()
+                .h(px(FOOT_H))
+                .flex_none()
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .border_t_1()
+                .border_color(t.line)
+                .child(text(coordinates(v)))
+                .child(text(format!("{}%", (v.zoom * 100.0).round() as i64)))
+        });
+        let height = MAP_H + if foot.is_some() { FOOT_H } else { 0.0 };
+        let map = div()
+            .id("minimap-box")
             .w(px(MAP_W))
-            .h(px(MAP_H))
+            .h(px(height))
+            .flex()
+            .flex_col()
             .bg(t.bg)
             .border_1()
             .border_color(t.line_2)
-            .overflow_hidden()
-            .cursor_pointer()
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .children(region_els)
-                    .children(window_els)
-                    .children(viewport_el)
-                    .child(recorder),
-            )
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, _, cx| this.on_map_down(ev, cx)))
+            .child(map)
+            .children(foot)
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.on_wheel(ev, cx)));
 
         root.child(card_exit_reset(cx)).child(
             div()
                 .absolute()
                 .left(right - px(MAP_W))
-                .top(bottom - px(MAP_H) + px(SWAP_TRAVEL * (1.0 - travel)))
+                .top(bottom - px(height) + px(SWAP_TRAVEL * (1.0 - travel)))
                 .opacity(frame.opacity * fade)
                 .child(
                     input_area(map, interactive)
@@ -595,27 +628,58 @@ mod tests {
         }
     }
 
-    /// Board DeskCanvas: the map is 224×126, the frame of a 1920×1028 view 180 wide in its middle.
+    fn inside(r: &PlaneRect) -> bool {
+        r.x >= -1e-6 && r.y >= -1e-6 && r.right() <= INNER.0 + 1e-6 && r.bottom() <= INNER.1 + 1e-6
+    }
+
+    /// The owner: "I want to see more, as on the old map". Every window is on it, however far.
     #[test]
-    fn the_view_is_the_middle_of_the_map() {
+    fn the_whole_canvas_is_on_the_map() {
+        let v = view((0.0, 0.0), 0.62);
+        for far in [3_000.0, 20_000.0, 90_000.0] {
+            let windows = [win(1, 100.0, 100.0, 900.0, 700.0, true), win(2, far, -far / 3.0, 800.0, 600.0, false), win(3, -far, 40.0, 800.0, 600.0, false)];
+            let xf = map_xform(&windows, Some(&v));
+            for w in &windows {
+                assert!(inside(&at_least(xf.rect(&w.rect), MARK_MIN)), "{far}: {:?}", xf.rect(&w.rect));
+            }
+            assert!(inside(&xf.rect(&visible_plane_rect(&v))));
+        }
+        // a region counts as well
+        let mut v = view((0.0, 0.0), 1.0);
+        v.regions = vec![CanvasRegion { name: "refs".into(), x: 9000.0, y: 0.0, w: 500.0, h: 500.0 }];
+        assert!(inside(&map_xform(&[], Some(&v)).rect(&PlaneRect::new(9000.0, 0.0, 500.0, 500.0))));
+    }
+
+    /// Everything in sight: the frame is as large as on the board DeskCanvas (180 px wide).
+    #[test]
+    fn a_canvas_in_one_view_looks_as_on_the_board() {
         let mut v = view((5000.0, -300.0), 0.62);
         v.view_size = (1856.0, 1028.0);
-        let r = map_xform(&[], Some(&v)).rect(&visible_plane_rect(&v));
-        assert!((r.w - 180.0).abs() < 1e-6 && (r.h - 99.7).abs() < 0.01, "{r:?}");
-        assert!((r.x - 21.0).abs() < 1e-6 && (r.y - (124.0 - r.h) / 2.0).abs() < 1e-6, "{r:?}");
-        // the Surface: a taller output keeps room above and below the frame
-        v.view_size = (1600.0, 1057.0);
-        let r = map_xform(&[], Some(&v)).rect(&visible_plane_rect(&v));
-        assert!((r.h - 100.0).abs() < 1e-6 && r.w < 180.0, "{r:?}");
+        let r = map_xform(&[win(1, 5400.0, 0.0, 900.0, 700.0, true)], Some(&v)).rect(&visible_plane_rect(&v));
+        assert!((r.w - 180.0).abs() < 5.0 && inside(&r), "{r:?}");
+        assert!((r.x + r.w / 2.0 - INNER.0 / 2.0).abs() < 1e-6, "in the middle");
     }
 
     #[test]
-    fn far_windows_do_not_shrink_the_map() {
-        let v = view((0.0, 0.0), 1.0);
-        let near = map_xform(&[win(1, 0.0, 0.0, 100.0, 100.0, true)], Some(&v));
-        let far = win(2, 90_000.0, 0.0, 800.0, 600.0, false);
-        assert_eq!(map_xform(&[win(1, 0.0, 0.0, 100.0, 100.0, true), far.clone()], Some(&v)), near);
-        assert!(near.rect(&far.rect).x > INNER.0, "outside the map, which clips");
+    fn far_apart_everything_can_still_be_hit() {
+        let windows = [win(1, 0.0, 0.0, 400.0, 300.0, false), win(2, 90_000.0, 0.0, 400.0, 300.0, false)];
+        let v = view((40_000.0, 0.0), 1.0);
+        let xf = map_xform(&windows, Some(&v));
+        let near = |id: usize, d: f64| {
+            let c = xf.to_map(windows[id].rect.center());
+            hit_test((c.0 + d, c.1), &xf, &windows, Some(&v))
+        };
+        assert_eq!((near(0, 1.5), near(1, -1.5)), (MapHit::Window(1), MapHit::Window(2)));
+        let c = xf.to_map(visible_plane_rect(&v).center());
+        assert_eq!(hit_test((c.0 + 5.0, c.1 - 5.0), &xf, &windows, Some(&v)), MapHit::Viewport);
+        assert!(matches!(hit_test((c.0 + 8.0, c.1), &xf, &windows, Some(&v)), MapHit::Plane(..)));
+    }
+
+    /// As the old minimap printed them.
+    #[test]
+    fn the_coordinates_are_the_middle_of_the_view() {
+        assert_eq!(coordinates(&view((0.0, 0.0), 1.0)), "x 960 y 540");
+        assert_eq!(coordinates(&view((-5000.4, 100.0), 0.5)), "x -3080 y 1180");
     }
 
     #[test]
@@ -624,9 +688,7 @@ mod tests {
         let p = (1234.0, -56.0);
         let back = xf.to_plane(xf.to_map(p));
         assert!((back.0 - p.0).abs() < 1e-9 && (back.1 - p.1).abs() < 1e-9);
-        // no view yet: around the windows
-        let w = win(1, 100.0, 100.0, 1800.0, 900.0, false);
-        assert!((map_xform(std::slice::from_ref(&w), None).rect(&w.rect).w - 180.0).abs() < 1e-6);
+        assert_eq!(map_xform(&[], None), MapXform::fit(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0)));
     }
 
     #[test]

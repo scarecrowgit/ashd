@@ -20,7 +20,7 @@ use ashd_svc_clipboard::{Entry, Kind};
 use ashd_tokens::metrics::{popup, radius};
 use ashd_ui::{
     Icon, Theme, alpha, hover_ring, hovered, icon,
-    kit::{self, KeyTone, TipExt as _},
+    kit::{self, KeyTone},
     mix, theme,
 };
 
@@ -165,6 +165,7 @@ impl ScratchpadPanel {
 impl Render for ScratchpadPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_open(window, cx);
+        self.tips.begin();
         let t = theme(cx).clone();
         let d = self.data(cx);
 
@@ -372,8 +373,9 @@ impl ScratchpadPanel {
         let link: AnyElement = if self.hide_action(cx).is_some() {
             div()
                 .id("scratchpad-hide")
+                .relative()
                 .child(kit::link("link", HIDE).on_click(cx.listener(|this, _, _, cx| this.hide_last_window(cx))))
-                .when_some(self.hints.hide.clone(), |d, keys| d.kit_tip("Hide a window", Some(&keys)))
+                .when_some(self.hints.hide.clone(), |d, keys| self.tips.on(d, "scratchpad-hide", "Hide a window", Some(&keys)))
                 .into_any_element()
         } else {
             // Nothing to hide: the words stay, the action is gone.
@@ -397,8 +399,8 @@ impl ScratchpadPanel {
             cx.stop_propagation();
             this.close_window(id, cx);
         }));
-        row(("scratchpad-win", id), ROW_H, selected, t)
-            .kit_tip("Click or drag out to bring it back", None)
+        self.tips
+            .on(row(("scratchpad-win", id), ROW_H, selected, t), ("scratchpad-win", id), "Click or drag out to bring it back", None)
             .on_click(cx.listener(move |this, _, _, cx| this.activate(ItemKey::Window(id), cx)))
             .on_drag(WindowDrag(id), {
                 let title = w.title.clone();
@@ -460,7 +462,10 @@ impl ScratchpadPanel {
             this.remove_from_shelf(&rm_path, cx);
         }));
         file_drag(row(("scratchpad-shelf", fnv_id(&f.path)), ROW_H, selected, t), f.path.clone(), f.is_dir, f.name.clone())
-            .kit_tip(middle_cut(&f.path.display().to_string(), TIP_CHARS), None)
+            .map(|d| {
+                let path = middle_cut(&f.path.display().to_string(), TIP_CHARS);
+                self.tips.on(d, ("scratchpad-shelf", fnv_id(&f.path)), path, None)
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.activate(key.clone(), cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.open_shelf_location(&open_path, cx)))
             .child(hovered("face", move |p| {
@@ -550,7 +555,7 @@ impl ScratchpadPanel {
             .overflow_hidden()
             .bg(t.surface)
             .cursor_pointer()
-            .kit_tip(tip, None)
+            .map(|d| self.tips.on(d, ("scratchpad-shot", fnv_id(&f.path)), tip, None))
             .on_click(cx.listener(move |this, _, _, cx| this.activate(key.clone(), cx)))
             .on_mouse_down(
                 MouseButton::Right,
@@ -602,8 +607,9 @@ impl ScratchpadPanel {
         links.push(
             div()
                 .id("scratchpad-clip-all")
+                .relative()
                 .child(kit::link("link", "Show all").on_click(cx.listener(|this, _, _, cx| this.open_clipboard_manager(cx))))
-                .when_some(self.hints.clipboard.clone(), |d, keys| d.kit_tip("Clipboard", Some(&keys)))
+                .when_some(self.hints.clipboard.clone(), |d, keys| self.tips.on(d, "scratchpad-clip-all", "Clipboard", Some(&keys)))
                 .into_any_element(),
         );
         out.push_full(section("Clipboard", links, t, cx), false);

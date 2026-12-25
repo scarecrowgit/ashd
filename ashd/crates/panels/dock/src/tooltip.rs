@@ -28,6 +28,16 @@ struct Tip {
     seq: u64,
 }
 
+impl Tip {
+    /// The same tip (place, key, fade) with another text; `None` when it says that already.
+    fn corrected(mut self, text: String) -> Option<Self> {
+        (self.text.as_ref() != text).then(|| {
+            self.text = text.into();
+            self
+        })
+    }
+}
+
 #[derive(Default)]
 struct Tips {
     by_display: HashMap<DisplayId, Tip>,
@@ -50,6 +60,18 @@ pub fn show(
     let seq = tips.seq;
     tips.by_display.insert(display, Tip { text: text.into(), key: key.map(Into::into), anchor, seq });
     shell.refresh_overlays(cx);
+}
+
+pub fn is_shown(display: DisplayId, cx: &App) -> bool {
+    cx.try_global::<Tips>().is_some_and(|t| t.by_display.contains_key(&display))
+}
+
+/// Change what the tooltip of `display` says, in its place and without a new fade.
+pub fn retext(display: DisplayId, text: String, cx: &mut App) {
+    let now = cx.try_global::<Tips>().and_then(|t| t.by_display.get(&display)).cloned();
+    if let Some(tip) = now.and_then(|t| t.corrected(text)) {
+        cx.default_global::<Tips>().by_display.insert(display, tip);
+    }
 }
 
 /// Hide the tooltip of `display` (if any).
@@ -136,5 +158,13 @@ mod tests {
         assert_eq!(text("kitty", Some("~/dots — zsh")), "kitty · ~/dots — zsh");
         let long = "x".repeat(200);
         assert_eq!(text("a", Some(&long)).chars().count(), "a · ".chars().count() + geom::TIP_TITLE_MAX);
+    }
+
+    /// Retest T1: the title of a window that was closed stayed up while the pointer rested.
+    #[test]
+    fn a_tooltip_that_is_up_can_be_corrected() {
+        let tip = Tip { text: "kitty · build".into(), key: Some("Super+Return".into()), anchor: ModalAnchor::default(), seq: 7 };
+        assert_eq!(tip.clone().corrected("kitty · build".into()), None, "nothing to redraw");
+        assert_eq!(tip.clone().corrected("kitty".into()), Some(Tip { text: "kitty".into(), ..tip }), "the same tip, no new fade");
     }
 }

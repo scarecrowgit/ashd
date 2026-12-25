@@ -15,6 +15,7 @@
 //! Owner: shell frame.
 
 mod btface;
+pub mod colmap;
 mod end;
 mod fixture;
 pub mod flip;

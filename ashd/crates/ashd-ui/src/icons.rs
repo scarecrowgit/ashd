@@ -1,9 +1,7 @@
 //! Stroke icons (24 grid, 1.6 stroke, round caps) from `ashd/assets/icons/*.svg`
 //! (fm's set + the glyphs of docs/design/pages/sys-07-icons.html, and the app glyphs of the
-//! dock: `App*`, mapped to app ids by `ashd_shell_core::apps::dock_glyph`. Kitty, mail and the
-//! media player are det-15-app-icons.html's; Zen, Obsidian, Discord, Spotify, Claude, AyuGram
-//! (Telegram) and the task monitor are marks from the user's `rice-icons` pack, which
-//! supersede the det-15 functional glyphs for those apps).
+//! dock: `App*`, mapped to app ids by `ashd_shell_core::apps::dock_glyph`, drawn as the Lumen
+//! boards draw them).
 //! Tinted with the element's text colour: `icon(Icon::Wifi, 16.).text_color(t.fg)`.
 //!
 //! Drawn by [`IconElement`]: the glyph is grid-fitted to the device pixel size it is painted
@@ -93,14 +91,21 @@ icons! {
     ArrowRight => "arrow_right", External => "external", Spinner => "spinner", Star => "star", CheckBold => "check_bold",
     // quick settings (theme row)
     Contrast => "contrast",
-    // app glyphs: det-15 functional ones (kitty, mail, player) and the `rice-icons` logo marks
-    // (zen, obsidian, discord, spotify, claude, ayugram/telegram, task monitor); the dock draws them
+    // Lumen: the overview's prism (rail), the scratchpad (bar), media modes
+    Prism => "prism", Scratchpad => "scratchpad", Shuffle => "shuffle", Repeat => "repeat",
+    // app glyphs as the Lumen boards draw them (Bar.dc.html): line glyphs for the apps the mock
+    // has, in the dock, the launcher and the notifications; every other app keeps its own icon
     AppKitty => "app_kitty", AppZen => "app_zen", AppObsidian => "app_obsidian", AppMail => "app_mail",
     AppDiscord => "app_discord", AppSpotify => "app_spotify", AppClaude => "app_claude",
     AppAyugram => "app_ayugram", AppPlayer => "app_player", AppTaskMonitor => "app_task_monitor",
 }
 
 impl Icon {
+    /// The plain circle of a copied colour and of the theme row (same as [`Icon::Swatch`]).
+    pub const CIRCLE: Icon = Icon::Swatch;
+    /// The strip and the canvas in the bar's mode switch.
+    pub const MODE_STRIP: Icon = Icon::Columns;
+    pub const MODE_CANVAS: Icon = Icon::Canvas;
     /// `x` — the close glyph (same as [`Icon::Close`]).
     pub const X: Icon = Icon::Close;
     /// Speaker with two waves (full volume; same as [`Icon::Volume`]).
@@ -247,7 +252,8 @@ impl Element for IconElement {
     ) {
         let (glyph, rotation) = (self.icon, self.rotation);
         self.interactivity.paint(global_id, inspector_id, bounds, hitbox.as_ref(), window, cx, |style, window, cx| {
-            let Some(color) = style.text.color else { return };
+            // its own colour, else the text colour around it
+            let color = style.text.color.unwrap_or_else(|| window.text_style().color);
             // the square device-pixel box the glyph is fitted to, centred in the layout box
             let sf = window.scale_factor();
             let (l, r) = (device_round(f32::from(bounds.left()) * sf), device_round(f32::from(bounds.right()) * sf));

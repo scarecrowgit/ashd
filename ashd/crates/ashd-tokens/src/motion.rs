@@ -71,6 +71,34 @@ pub mod timing {
     pub const REDUCED_FADE: u64 = 80;
 }
 
+/// Lumen's movement (kit/mock/RULES.md "Movement"). Moving things take [`EASE_MOVE`], light
+/// takes [`EASE_LIGHT`].
+pub mod lumen {
+    /// Press feedback.
+    pub const INSTANT: u64 = 120;
+    /// Hover, a tick or a mark appearing.
+    pub const HOVER: u64 = 180;
+    /// A popup comes up by [`POPUP_RISE`] px and fades in.
+    pub const POPUP_IN: u64 = 180;
+    /// It leaves by fading (not drawn in the design; exits are a third faster).
+    pub const POPUP_OUT: u64 = 120;
+    pub const POPUP_RISE: f32 = 8.0;
+    /// Toggle knob, a border taking focus, the launcher's thread.
+    pub const BASE: u64 = 280;
+    /// The rainbow and the beam go to another window; the overview; a selection that flies.
+    pub const MOVE: u64 = 420;
+    /// The rainbow ring draws on, left to right.
+    pub const RING: u64 = 520;
+    /// Its glow comes up.
+    pub const GLOW: u64 = 700;
+    /// Holding a destructive row fills its line.
+    pub const HOLD: u64 = 600;
+    /// A toast stays this long.
+    pub const TOAST_STAY: u64 = 5000;
+    /// Wrong password: -7 px at 25 %, +5 px at 60 %.
+    pub const SHAKE: u64 = 260;
+}
+
 pub const fn ms(v: u64) -> Duration {
     Duration::from_millis(v)
 }
@@ -83,6 +111,10 @@ pub struct Bezier(pub f32, pub f32, pub f32, pub f32);
 
 /// Hover, focus, flyouts.
 pub const EASE_STANDARD: Bezier = Bezier(0.2, 0.8, 0.2, 1.0);
+/// Lumen, everything that moves: `cubic-bezier(.22, 1, .36, 1)`.
+pub const EASE_MOVE: Bezier = Bezier(0.22, 1.0, 0.36, 1.0);
+/// Lumen, light coming on: `cubic-bezier(.16, 1, .3, 1)` (the same curve as [`EASE_OUT_EXPO`]).
+pub const EASE_LIGHT: Bezier = Bezier(0.16, 1.0, 0.3, 1.0);
 /// Window open, launcher (out-expo).
 pub const EASE_OUT_EXPO: Bezier = Bezier(0.16, 1.0, 0.3, 1.0);
 /// Close, dismiss (out-quad).
@@ -198,7 +230,7 @@ mod tests {
 
     #[test]
     fn bezier_endpoints() {
-        for b in [EASE_STANDARD, EASE_OUT_EXPO, EASE_OUT_QUAD, EASE_OUT_CUBIC, Bezier::LINEAR] {
+        for b in [EASE_MOVE, EASE_LIGHT, EASE_STANDARD, EASE_OUT_EXPO, EASE_OUT_QUAD, EASE_OUT_CUBIC, Bezier::LINEAR] {
             assert!(b.eval(0.0).abs() < 1e-3);
             assert!((b.eval(1.0) - 1.0).abs() < 1e-3);
             assert!(b.eval(0.5) >= 0.5 - 1e-3, "ease-out curves are ahead at t=.5");

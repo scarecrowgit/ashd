@@ -2,8 +2,8 @@
 //! the per-theme shape of the bottom row and the fullscreen signal.
 //!
 //! Bottom row per `DockVariant` (desk-05..08, desk-10; the built-in themes use `Bar`):
-//! - `Bar` (Ash, Lumen): one full-width bar `bar_h` high, status block 560 with a right border,
-//!   dock centred on `DOCK_CENTER_X`, workspace label + mode switch + session right.
+//! - `Bar` (Ash, Lumen): one full-width bar `bar_h` high ([`bar_row`]): status block at the left
+//!   edge, as wide as its content, dock in the middle of the output, end group at the right edge.
 //! - `Split` (desk-06): a 560 status pill, then — between the status pill and the right
 //!   edge of the main area — three pills spread with `space-between`: launcher + workspace
 //!   label, dock apps, mode switch + session.
@@ -13,7 +13,12 @@
 //! Floating layouts inset everything by the theme gap; the main area (windows) is the
 //! rectangle between rail, scratchpad and bottom row, also `gap` apart from each.
 
-use gpui::{Div, Pixels, Styled as _, div, px};
+use std::collections::HashMap;
+
+use gpui::{
+    AnyElement, App, AvailableSpace, Bounds, DisplayId, Div, Element, ElementId, Global, GlobalElementId, InspectorElementId,
+    IntoElement, LayoutId, Pixels, Style, StyleRefinement, Styled, Window, div, point, px, size,
+};
 use ashd_niri::NiriState;
 use ashd_tokens::{DockVariant, LayoutVariant, metrics};
 use ashd_ui::Theme;
@@ -57,6 +62,131 @@ pub fn nested_radius(t: &Theme) -> Pixels {
     (t.radius_control - px(1.)).max(px(0.))
 }
 
+// ── the bar's row ─────────────────────────────────────────────────────────────
+
+/// What the last frame of a bar measured, output-local px along x. The status block reads it to
+/// decide which of its items fit: room for it is [`BarFit::room`].
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct BarFit {
+    /// The bar.
+    pub width: f32,
+    /// Natural widths of the status block, the dock and the end group.
+    pub status: f32,
+    pub dock: f32,
+    pub end: f32,
+    /// Left edge of the dock.
+    pub dock_left: f32,
+}
+
+impl BarFit {
+    /// How wide the status block may be while the dock stands in the middle of the output.
+    pub fn room(&self) -> f32 {
+        ((self.width - self.dock) / 2. - metrics::bar::DOCK_ROOM).max(0.)
+    }
+}
+
+/// Left edge of a dock `dock` wide in a bar `width` wide: in the middle of the output; where that
+/// would reach into the status block, right after the block; and never into the end group as long
+/// as there is another way.
+pub fn dock_left(width: f32, status: f32, dock: f32, end: f32) -> f32 {
+    let room = metrics::bar::DOCK_ROOM;
+    let after_status = if status > 0. { status + room } else { 0. };
+    let before_end = width - end - if end > 0. { room } else { 0. } - dock;
+    ((width - dock) / 2.).min(before_end).max(after_status).round()
+}
+
+#[derive(Default)]
+struct BarFits(HashMap<DisplayId, BarFit>);
+
+impl Global for BarFits {}
+
+/// The last measurement of `display`'s bar (`None` before its first frame).
+pub fn bar_fit(display: DisplayId, cx: &App) -> Option<BarFit> {
+    cx.try_global::<BarFits>()?.0.get(&display).copied()
+}
+
+/// The bar's three groups in one row. Each is laid out at its natural width and the full height.
+pub(crate) fn bar_row(display: DisplayId, status: Div, dock: Div, end: Div) -> BarRow {
+    BarRow { display, parts: [status, dock, end].map(|d| d.into_any_element()), style: StyleRefinement::default() }
+}
+
+pub(crate) struct BarRow {
+    display: DisplayId,
+    parts: [AnyElement; 3],
+    style: StyleRefinement,
+}
+
+impl Styled for BarRow {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
+impl Element for BarRow {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        use gpui::Refineable as _;
+        let mut style = Style::default();
+        style.refine(&self.style);
+        (window.request_layout(style, [], cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        b: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let space = size(AvailableSpace::MaxContent, AvailableSpace::Definite(b.size.height));
+        let [status, dock, end] = self.parts.each_mut().map(|p| f32::from(p.layout_as_root(space, window, cx).width));
+        let width = f32::from(b.size.width);
+        let left = dock_left(width, status, dock, end);
+        for (part, x) in self.parts.iter_mut().zip([0., left, width - end]) {
+            part.prepaint_at(b.origin + point(px(x), px(0.)), window, cx);
+        }
+        let fit = BarFit { width, status, dock, end, dock_left: left };
+        let fits = &mut cx.default_global::<BarFits>().0;
+        if fits.insert(self.display, fit) != Some(fit) {
+            // The status block may choose another form now.
+            window.request_animation_frame();
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for part in &mut self.parts {
+            part.paint(window, cx);
+        }
+    }
+}
+
 /// Right padding of the bottom row inside the bar surface: in floating layouts the row
 /// ends at the main area's right edge, i.e. left of the scratchpad while it is shown
 /// (desk-06: dock row `580 + 980 = 1560` = scratchpad left − gap).
@@ -92,6 +222,20 @@ mod tests {
     use ashd_niri::niri_ipc::{Event, LogicalOutput, Output, Transform, Window, WindowLayout, Workspace};
 
     use super::*;
+
+    #[test]
+    fn the_dock_stands_in_the_middle_of_the_output() {
+        // Bar.png: 11 apps, 42 + 19 + 11 × 42 = 523 wide
+        assert_eq!(dock_left(1920., 605., 523., 360.), 699.);
+        // the Surface: the middle would be under the status block, so it starts after it
+        assert_eq!(dock_left(1664., 605., 523., 360.), 629.);
+        // pushed left by a wide end group, but never over the status block
+        assert_eq!(dock_left(1664., 300., 700., 500.), 440.);
+        assert_eq!(dock_left(1664., 605., 900., 360.), 629.);
+        assert_eq!(dock_left(1920., 0., 523., 0.), 699.);
+        let fit = BarFit { width: 1664., status: 605., dock: 523., end: 360., dock_left: 629. };
+        assert_eq!(fit.room(), 546.5);
+    }
 
     fn output() -> Output {
         Output {

@@ -2,7 +2,7 @@
 //! per-element state, so using them needs no field in a panel and no change in a signature:
 //!
 //! - [`hover_wash`]: an absolutely positioned layer that eases the hover / pressed fill of
-//!   its parent in and out (80 ms), instead of the instant `.hover(..)` style.
+//!   its parent in and out (180 ms), instead of the instant `.hover(..)` style.
 //! - [`flip`]: wraps an element so that when *layout* moves it (a sibling above was added or
 //!   removed, the list reflowed) it glides from the old position to the new one on the view
 //!   spring instead of jumping.
@@ -101,7 +101,7 @@ impl WashState {
     }
 }
 
-const WASH: Timing = Timing::new(motion::timing::HOVER, motion::EASE_STANDARD);
+const WASH: Timing = Timing::new(motion::lumen::HOVER, motion::EASE_MOVE);
 
 impl Element for HoverWash {
     type RequestLayoutState = ();
@@ -315,6 +315,105 @@ where
         if let Some(c) = &mut self.child {
             c.extend(elements);
         }
+    }
+}
+
+// ── hovered (anything that changes under the pointer) ─────────────────────────
+
+/// An element built from how far the pointer is "on" it (0..=1, eased over 180 ms): what
+/// `.hover(..)` cannot do, a text or icon colour that fades, a chevron that moves 2 px.
+/// `id` must be unique among its siblings. The area is the element's own bounds.
+///
+/// ```ignore
+/// hovered("bell", move |p| div().text_color(mix(muted, strong, p)).child("3"))
+/// ```
+pub fn hovered<E: IntoElement + 'static>(id: impl Into<ElementId>, build: impl FnOnce(f32) -> E + 'static) -> Hovered<E> {
+    Hovered { id: id.into(), build: Some(Box::new(build)) }
+}
+
+pub struct Hovered<E> {
+    id: ElementId,
+    build: Option<Box<dyn FnOnce(f32) -> E>>,
+}
+
+impl<E: IntoElement + 'static> Element for Hovered<E> {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = Hitbox;
+
+    fn id(&self) -> Option<ElementId> {
+        Some(self.id.clone())
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, AnyElement) {
+        let now = Instant::now();
+        let (p, animating) = match id {
+            Some(id) => window.with_element_state(id, |state: Option<Tween>, _| {
+                let t = state.unwrap_or_else(|| Tween::new(0.0, now));
+                ((t.value(now), t.is_animating(now)), t)
+            }),
+            None => (0.0, false),
+        };
+        if animating {
+            window.request_animation_frame();
+        }
+        let mut el = (self.build.take().expect("request_layout runs once"))(p).into_any_element();
+        (el.request_layout(window, cx), el)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        el: &mut AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Hitbox {
+        // Before the child: a child that blocks the pointer (`.occlude()`) hides this one.
+        let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
+        el.prepaint(window, cx);
+        hitbox
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        el: &mut AnyElement,
+        hitbox: &mut Hitbox,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        el.paint(window, cx);
+        let Some(id) = id else { return };
+        let (now, on) = (Instant::now(), hitbox.is_hovered(window));
+        let started = window.with_element_state(id, |state: Option<Tween>, _| {
+            let mut t = state.unwrap_or_else(|| Tween::new(0.0, now));
+            let target = if on { 1.0 } else { 0.0 };
+            let started = t.target() != target;
+            t.go(target, WASH, 1.0, now);
+            (started, t)
+        });
+        if started {
+            window.request_animation_frame();
+        }
+        let hb = hitbox.clone();
+        window.on_mouse_event(move |_: &MouseMoveEvent, _, window, _| {
+            if hb.is_hovered(window) != on {
+                window.refresh();
+            }
+        });
     }
 }
 

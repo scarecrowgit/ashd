@@ -491,6 +491,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ashd-panel-empty-desk"
+version = "0.1.0"
+dependencies = [
+ "ashd-ipc",
+ "ashd-niri",
+ "ashd-panel-canvas-hud",
+ "ashd-shell-core",
+ "ashd-tokens",
+ "ashd-ui",
+ "gpui",
+ "tracing",
+]
+
+[[package]]
 name = "ashd-panel-launcher"
 version = "0.1.0"
 dependencies = [
@@ -697,20 +711,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ashd-panel-strip-header"
-version = "0.1.0"
-dependencies = [
- "ashd-ipc",
- "ashd-niri",
- "ashd-panel-canvas-hud",
- "ashd-shell-core",
- "ashd-tokens",
- "ashd-ui",
- "gpui",
- "tracing",
-]
-
-[[package]]
 name = "ashd-panel-theme-switcher"
 version = "0.1.0"
 dependencies = [
@@ -753,6 +753,7 @@ dependencies = [
  "ashd-panel-cheatsheet",
  "ashd-panel-clipboard",
  "ashd-panel-dock",
+ "ashd-panel-empty-desk",
  "ashd-panel-launcher",
  "ashd-panel-media",
  "ashd-panel-minimap",
@@ -765,7 +766,6 @@ dependencies = [
  "ashd-panel-scratchpad",
  "ashd-panel-screenshot",
  "ashd-panel-session",
- "ashd-panel-strip-header",
  "ashd-panel-theme-switcher",
  "ashd-panel-toasts",
  "ashd-shell-core",

@@ -1,6 +1,6 @@
 [package]
-name = "ashd-panel-strip-header"
-description = "Strip header: workspace label, mode word, column map, live viewport marker"
+name = "ashd-panel-empty-desk"
+description = "What an empty workspace shows: \"What goes here?\" and the ways to fill it."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

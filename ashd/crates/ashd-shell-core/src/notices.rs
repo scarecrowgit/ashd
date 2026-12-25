@@ -3,10 +3,12 @@
 //! D-Bus notifications, no bus round trip).
 //!
 //! - network link events (`NetworkState::last_event`, already debounced by the service: a
-//!   flap within 5 s is one "reconnected" event) — det-12 wording, the compact 340 px toast
-//!   (category `network.*`), one toast at a time (tag `network-link`).
+//!   flap within 5 s is one "reconnected" event): the one-line toast (category `network.*`:
+//!   what happened as the summary, one short value as the body, "Connected to Home" / "1 Gb/s",
+//!   board Toasts "network"), one toast at a time (tag `network-link`). Connected but no
+//!   internet is a sentence, for the ordinary card (`network.error`).
 //! - Bluetooth device batteries (board "Bluetooth and device batteries"): one toast at 20 %
-//!   (`device.battery.warning`, warn frame), one at 10 % with "Remind at 5 %"
+//!   (`device.battery.warning`, warn frame), one at 10 % with "Remind at 5%"
 //!   (`device.battery.critical`, err frame, stays until read) and the reminder itself;
 //!   never while charging, never twice for one discharge (`ashd_svc_bluetooth::battery::Warnings`).
 //!   An audio device that disconnects says where the audio went, with "Reconnect". One
@@ -20,32 +22,65 @@ use ashd_svc_bluetooth::{
     BluetoothState, Device,
     battery::{self, Alert, Transition, Warning, Warnings},
 };
-use ashd_svc_network::{IfKind, LinkEvent, LinkEventKind};
+use ashd_svc_network::{IfKind, LinkEvent, LinkEventKind, NetworkState};
 use ashd_svc_notifications::{Action, LocalNotification, Urgency};
 
 use crate::Services;
 
-/// The toast for a link event (det-12).
-pub fn network_notice(ev: &LinkEvent, wifi: bool) -> LocalNotification {
-    let link = if wifi { "Wi-Fi" } else { "Ethernet" };
-    let (summary, icon, category) = match ev.kind {
-        LinkEventKind::Connected => (format!("{link} connected"), "ethernet", "network.connected"),
-        LinkEventKind::Reconnected => (format!("{link} reconnected"), "ethernet", "network.connected"),
-        LinkEventKind::Limited => ("Connected, no internet".to_string(), "ethernet", "network.error"),
-        LinkEventKind::Unplugged if wifi => ("Wi-Fi disconnected".to_string(), "ethernet_off", "network.disconnected"),
-        LinkEventKind::Unplugged => ("Ethernet cable unplugged".to_string(), "ethernet_off", "network.disconnected"),
+/// What a link notice says besides the event itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LinkFacts {
+    pub wifi: bool,
+    /// The connection's name: the Wi-Fi network, or the wired profile (NetworkManager only).
+    pub name: Option<String>,
+    /// One short value: "1 Gb/s", "5 GHz".
+    pub value: Option<String>,
+    /// A cable went and there is a Wi-Fi card that is switched on: it takes over by itself.
+    pub wifi_next: bool,
+}
+
+impl LinkFacts {
+    pub fn of(ev: &LinkEvent, s: &NetworkState) -> Self {
+        let iface = s.interfaces.iter().find(|i| i.name == ev.ifname);
+        let wifi = iface.is_some_and(|i| i.kind == IfKind::Wifi);
+        let ap = s.wifi.as_ref().and_then(|w| w.active()).filter(|_| wifi);
+        let profile = s.primary.as_ref().filter(|p| p.ifname == ev.ifname).and_then(|p| p.profile.clone());
+        Self {
+            wifi,
+            name: ap.map(|a| a.ssid.clone()).or(profile).filter(|n| !n.is_empty()),
+            value: match ap {
+                Some(a) => Some(a.band().to_string()),
+                None => iface.and_then(|i| i.speed_text()),
+            },
+            wifi_next: !wifi && s.wifi.as_ref().is_some_and(|w| w.enabled),
+        }
+    }
+}
+
+/// The toast for a link event (board Toasts, "network").
+pub fn network_notice(ev: &LinkEvent, facts: &LinkFacts) -> LocalNotification {
+    let (link, up, down) = if facts.wifi { ("Wi-Fi", "wifi", "wifi_off") } else { ("Ethernet", "ethernet", "ethernet_off") };
+    let named = |verb: &str| match &facts.name {
+        Some(n) => format!("{verb} to {n}"),
+        None => format!("{link} {}", verb.to_lowercase()),
     };
-    let (icon, urgency) = match (wifi, ev.kind) {
-        (true, LinkEventKind::Unplugged) => ("wifi_off", Urgency::Normal),
-        (true, _) => ("wifi", Urgency::Normal),
-        _ => (icon, Urgency::Normal),
+    let value = facts.value.clone().unwrap_or_default();
+    let (summary, body, icon, category) = match ev.kind {
+        LinkEventKind::Connected => (named("Connected"), value, up, "network.connected"),
+        LinkEventKind::Reconnected => (named("Reconnected"), value, up, "network.connected"),
+        LinkEventKind::Limited => ("Connected, no internet".to_string(), ev.detail.clone(), up, "network.error"),
+        LinkEventKind::Unplugged if facts.wifi => ("Wi-Fi disconnected".to_string(), String::new(), down, "network.disconnected"),
+        LinkEventKind::Unplugged => {
+            let next = if facts.wifi_next { "Trying Wi-Fi" } else { "" };
+            ("The cable is out".to_string(), next.to_string(), down, "network.disconnected")
+        }
     };
     LocalNotification {
-        app_name: "network".into(),
+        app_name: NETWORK_APP.into(),
         summary,
-        body: ev.detail.clone(),
+        body,
         icon: Some(format!("{}{icon}", ashd_svc_notifications::ASHD_ICON_PREFIX)),
-        urgency,
+        urgency: Urgency::Normal,
         // "No internet" stays until it is read; the rest go after the default time.
         timeout: (ev.kind == LinkEventKind::Limited).then_some(Duration::ZERO),
         actions: Vec::new(),
@@ -54,8 +89,10 @@ pub fn network_notice(ev: &LinkEvent, wifi: bool) -> LocalNotification {
     }
 }
 
+/// `app_name` of the link notices.
+pub const NETWORK_APP: &str = "Network";
 /// `app_name` of the Bluetooth notices (the toast header).
-pub const BLUETOOTH_APP: &str = "bluetooth";
+pub const BLUETOOTH_APP: &str = "Bluetooth";
 /// Toast buttons of the Bluetooth notices.
 pub const REMIND_KEY: &str = "remind-5";
 pub const RECONNECT_KEY: &str = "reconnect";
@@ -80,14 +117,14 @@ pub fn battery_notice(alert: &Alert, d: &Device, left: Option<&str>) -> LocalNot
         Warning::Critical => (
             format!("{about}Plug it in to keep using it wirelessly."),
             "device.battery.critical",
-            vec![action(REMIND_KEY, "Remind at 5 %"), action(DISMISS_KEY, "Dismiss")],
+            vec![action(REMIND_KEY, "Remind at 5%"), action(DISMISS_KEY, "Dismiss")],
             Some(Duration::ZERO),
         ),
         Warning::Reminder => ("Plug it in now.".to_string(), "device.battery.critical", vec![action(DISMISS_KEY, "Dismiss")], Some(Duration::ZERO)),
     };
     LocalNotification {
         app_name: BLUETOOTH_APP.into(),
-        summary: format!("{} — {} %", d.label(), alert.level),
+        summary: format!("{}, {}%", d.label(), alert.level),
         body,
         icon: glyph_icon(d),
         urgency: Urgency::Normal,
@@ -196,9 +233,8 @@ pub(crate) fn wire(services: &Services, cx: &mut App) {
         let s = state.read(cx);
         let Some(ev) = s.last_event.as_ref().filter(|e| e.seq > handled) else { return };
         handled = ev.seq;
-        let wifi = s.interfaces.iter().any(|i| i.name == ev.ifname && i.kind == IfKind::Wifi);
         tracing::info!("network event {:?} on {}: toast", ev.kind, ev.ifname);
-        notifications.post(network_notice(ev, wifi));
+        notifications.post(network_notice(ev, &LinkFacts::of(ev, s)));
     })
     .detach();
 }
@@ -215,9 +251,9 @@ mod tests {
         let mouse = s.devices.iter().find(|d| d.label() == "MX Master 3S").unwrap();
         let alert = Alert { warning: Warning::Critical, address: mouse.address.clone(), path: mouse.path.clone(), level: 9 };
         let n = battery_notice(&alert, mouse, Some("1 day"));
-        assert_eq!((n.app_name.as_str(), n.summary.as_str()), ("bluetooth", "MX Master 3S — 9 %"));
+        assert_eq!((n.app_name.as_str(), n.summary.as_str()), ("Bluetooth", "MX Master 3S, 9%"));
         assert_eq!(n.body, "About 1 day left. Plug it in to keep using it wirelessly.");
-        assert_eq!(n.actions.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Remind at 5 %", "Dismiss"]);
+        assert_eq!(n.actions.iter().map(|a| a.label.as_str()).collect::<Vec<_>>(), ["Remind at 5%", "Dismiss"]);
         assert_eq!((n.icon.as_deref(), n.category.as_deref(), n.timeout), (Some("ashd:mouse"), Some("device.battery.critical"), Some(Duration::ZERO)));
         let low = battery_notice(&Alert { warning: Warning::Low, level: 18, ..alert.clone() }, mouse, None);
         assert_eq!((low.body.as_str(), low.category.as_deref()), ("Charge it soon.", Some("device.battery.warning")));
@@ -243,19 +279,27 @@ mod tests {
     }
 
     #[test]
-    fn det12_wording() {
-        let n = network_notice(&ev(LinkEventKind::Connected, "1 Gb/s · 192.168.1.24"), false);
-        assert_eq!((n.app_name.as_str(), n.summary.as_str(), n.body.as_str()), ("network", "Ethernet connected", "1 Gb/s · 192.168.1.24"));
-        assert_eq!(n.icon.as_deref(), Some("ashd:ethernet"));
-        assert_eq!(n.timeout, None);
-        assert_eq!(network_notice(&ev(LinkEventKind::Reconnected, ""), false).summary, "Ethernet reconnected");
-        let limited = network_notice(&ev(LinkEventKind::Limited, "No DHCP answer on enp5s0"), false);
+    fn link_wording() {
+        let cable = LinkFacts { name: Some("Home".into()), value: Some("1 Gb/s".into()), ..Default::default() };
+        let n = network_notice(&ev(LinkEventKind::Connected, "1 Gb/s · 192.168.1.24"), &cable);
+        assert_eq!((n.app_name.as_str(), n.summary.as_str(), n.body.as_str()), ("Network", "Connected to Home", "1 Gb/s"));
+        assert_eq!((n.icon.as_deref(), n.timeout), (Some("ashd:ethernet"), None));
+        assert_eq!(network_notice(&ev(LinkEventKind::Reconnected, ""), &cable).summary, "Reconnected to Home");
+        // without NetworkManager a wired link has no name
+        let bare = network_notice(&ev(LinkEventKind::Connected, ""), &LinkFacts::default());
+        assert_eq!((bare.summary.as_str(), bare.body.as_str()), ("Ethernet connected", ""));
+        let limited = network_notice(&ev(LinkEventKind::Limited, "No address on enp5s0"), &cable);
         assert_eq!((limited.summary.as_str(), limited.category.as_deref()), ("Connected, no internet", Some("network.error")));
-        assert_eq!(limited.timeout, Some(Duration::ZERO), "stays until read");
-        let gone = network_notice(&ev(LinkEventKind::Unplugged, "enp5s0 · was up 4d 02h"), false);
-        assert_eq!((gone.summary.as_str(), gone.icon.as_deref()), ("Ethernet cable unplugged", Some("ashd:ethernet_off")));
-        assert_eq!(network_notice(&ev(LinkEventKind::Unplugged, ""), true).summary, "Wi-Fi disconnected");
+        assert_eq!((limited.body.as_str(), limited.timeout), ("No address on enp5s0", Some(Duration::ZERO)), "a sentence that stays");
+        let gone = network_notice(&ev(LinkEventKind::Unplugged, ""), &LinkFacts { wifi_next: true, ..cable.clone() });
+        assert_eq!((gone.summary.as_str(), gone.body.as_str()), ("The cable is out", "Trying Wi-Fi"));
+        assert_eq!(gone.icon.as_deref(), Some("ashd:ethernet_off"));
+        assert_eq!(network_notice(&ev(LinkEventKind::Unplugged, ""), &cable).body, "", "nothing is tried without a Wi-Fi card");
+        let wifi = LinkFacts { wifi: true, name: Some("home".into()), value: Some("5 GHz".into()), wifi_next: false };
+        let n = network_notice(&ev(LinkEventKind::Connected, ""), &wifi);
+        assert_eq!((n.summary.as_str(), n.body.as_str(), n.icon.as_deref()), ("Connected to home", "5 GHz", Some("ashd:wifi")));
+        assert_eq!(network_notice(&ev(LinkEventKind::Unplugged, ""), &wifi).summary, "Wi-Fi disconnected");
         // every link notice replaces the previous one
-        assert!([LinkEventKind::Connected, LinkEventKind::Unplugged].iter().all(|k| network_notice(&ev(*k, ""), false).tag.as_deref() == Some("network-link")));
+        assert!([LinkEventKind::Connected, LinkEventKind::Unplugged].iter().all(|k| network_notice(&ev(*k, ""), &cable).tag.as_deref() == Some("network-link")));
     }
 }

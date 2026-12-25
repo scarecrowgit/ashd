@@ -17,7 +17,7 @@
 //! Click: cycle the app's windows in MRU order ([`cycle`]; launch it when it has none).
 //! Middle click: new window. Wheel: cycle. Right click: the menu ([`menu`]) that pins /
 //! unpins the app and closes its windows. Hover 300 ms: the window preview ([`preview`]) for two or more windows,
-//! else the tooltip ([`tooltip`]). Centred on `DOCK_CENTER_X` of the output.
+//! else the tooltip ([`tooltip`]). Centred on the output by the bar's surface.
 //!
 //! The pins are `ashd_shell_core::dock_pins::pins`: the Nix list of `shell.json` until the user
 //! edits it (menu, `ashd dock`), then `<state>/dock.json`.
@@ -556,7 +556,6 @@ impl Render for DockPanel {
 
         let app_size = frame::dock_app_size(&t);
         // The apps' width as laid out now (slots grow in and shrink away with the presence).
-        let apps_w = shown.iter().map(|e| (app_size + geom::APP_GAP) * e.presence.movement(now)).sum::<f32>() - geom::APP_GAP;
         let buttons = shown.into_iter().map(|entry| {
             let (fade, grow, alive) = (entry.presence.value(now), entry.presence.movement(now), entry.is_present());
             let item = entry.value;
@@ -695,25 +694,17 @@ impl Render for DockPanel {
         let sep = || div().flex_none().w(px(1.)).h(px(geom::SEP_H)).bg(t.line);
         match t.dock {
             DockVariant::Bar => {
-                // The centre slot starts after the status block: centre the row on
-                // DOCK_CENTER_X of the output, but never closer than BAR_MIN_LEFT to the
-                // status block: a long row (many apps) grows to the right instead.
-                let row_w = metrics::DOCK_BUTTON + if has_apps { 2. * geom::GAP + 1. + apps_w.max(0.) } else { 0. };
-                let left = bar_row_left(row_w);
-                div().size_full().relative().overflow_hidden().child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(px(left))
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(geom::GAP))
-                        .child(launcher)
-                        .when(has_apps, |d| d.child(sep()))
-                        .child(apps),
-                )
+                // As wide as its content: the bar's surface puts it in the middle of the output
+                // (`ashd_shell_core::frame::bar_row`).
+                div()
+                    .h_full()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(geom::GAP))
+                    .child(launcher)
+                    .when(has_apps, |d| d.child(sep()))
+                    .child(apps)
             }
             // desk-06 l.1664: launcher pill (launcher + "02 code scroll") and
             // the apps pill, spread like CSS `space-between` together with the mode pill
@@ -768,12 +759,6 @@ impl Render for DockPanel {
     }
 }
 
-/// Left edge of the Bar dock's row inside the centre slot (which starts at the status
-/// block's right edge): centred on `DOCK_CENTER_X`, clamped to `geom::BAR_MIN_LEFT`.
-fn bar_row_left(row_w: f32) -> f32 {
-    (metrics::DOCK_CENTER_X - metrics::STATUS_W - row_w / 2.).max(geom::BAR_MIN_LEFT)
-}
-
 #[cfg(test)]
 mod tests {
     use ashd_niri::niri_ipc::{Event, Window, WindowLayout};
@@ -806,17 +791,6 @@ mod tests {
 
     fn app(id: &str) -> DesktopApp {
         DesktopApp { id: id.into(), name: id.into(), exec: vec![id.into()], ..Default::default() }
-    }
-
-    #[test]
-    fn bar_row_is_centred_until_it_would_reach_the_status_block() {
-        let centre = metrics::DOCK_CENTER_X - metrics::STATUS_W;
-        // a short row: centred on DOCK_CENTER_X, as before
-        assert_eq!(bar_row_left(200.), centre - 100.);
-        // 14 apps (launcher, separator, 14 × 38 − 4): it would start left of the slot
-        let long = metrics::DOCK_BUTTON + 2. * geom::GAP + 1. + 14. * (geom::APP + geom::APP_GAP) - geom::APP_GAP;
-        assert!(centre - long / 2. < geom::BAR_MIN_LEFT);
-        assert_eq!(bar_row_left(long), geom::BAR_MIN_LEFT);
     }
 
     #[test]

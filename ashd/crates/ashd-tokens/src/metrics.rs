@@ -96,6 +96,137 @@ pub mod type_scale {
     pub const NUMERIC: (f32, f32) = (16.0, 18.0);
 }
 
+// ── Lumen (kit/mock/RULES.md): the measures shared by the panels. New names; the ones above
+// are what the panels used before and go when the last of them has moved. ────────────────────
+
+/// Corner radii, px. Windows, rail, bar and scratchpad are square.
+pub mod radius {
+    /// Popups, dialogs, toasts, the OSD.
+    pub const POPUP: f32 = 14.0;
+    /// Buttons, fields, inner cards.
+    pub const CONTROL: f32 = 10.0;
+    /// Rows, small buttons, tips.
+    pub const ROW: f32 = 8.0;
+    /// Keycaps, footer buttons, thumbnails.
+    pub const KEY: f32 = 5.0;
+}
+
+/// Type scale, `(size, line height)`; `ashd_ui::kit::{display, title, …}` apply it.
+pub mod text {
+    pub const DISPLAY: (f32, f32) = (40.0, 44.0);
+    pub const TITLE: (f32, f32) = (26.0, 31.0);
+    pub const HEADING: (f32, f32) = (18.0, 23.5);
+    /// Toast title, launcher row, the bar's clock.
+    pub const LEAD: (f32, f32) = (15.0, 21.0);
+    pub const BODY: (f32, f32) = (14.0, 20.0);
+    pub const SMALL: (f32, f32) = (13.0, 18.0);
+    /// Mono text: commands, paths, code.
+    pub const MONO: (f32, f32) = (13.0, 20.0);
+    /// Mono figures: times, sizes, percentages.
+    pub const NUM: (f32, f32) = (12.0, 16.0);
+    /// Mono capitals over a group; also keycaps (with an 18 px line).
+    pub const LABEL: (f32, f32) = (11.0, 15.5);
+}
+
+/// Where popups stand and how wide they are.
+pub mod popup {
+    /// Left edge (just right of the rail and one gap).
+    pub const LEFT: f32 = 76.0;
+    /// Distance from the right edge (session menu).
+    pub const RIGHT: f32 = 12.0;
+    /// Above the bar, above a button, between a popup and the screen edge.
+    pub const GAP: f32 = 12.0;
+    pub const LAUNCHER_W: f32 = 680.0;
+    pub const LAUNCHER_TOP: f32 = 212.0;
+    pub const SETTINGS_W: f32 = 400.0;
+    pub const NOTIFICATIONS_W: f32 = 400.0;
+    pub const CALENDAR_W: f32 = 340.0;
+    pub const MEDIA_W: f32 = 340.0;
+    pub const SESSION_W: f32 = 260.0;
+    pub const CLIPBOARD_W: f32 = 860.0;
+    pub const CLIPBOARD_BODY_H: f32 = 366.0;
+    pub const CHEATSHEET_W: f32 = 1240.0;
+    /// Two theme cards (the board draws five in 1180).
+    pub const THEMES_W: f32 = 640.0;
+    /// Password and battery dialogs.
+    pub const DIALOG_W: f32 = 440.0;
+    pub const DOCK_LIST_W: f32 = 340.0;
+    /// Header of a popup, at least.
+    pub const HEAD_H: f32 = 56.0;
+    /// Side padding of popup content.
+    pub const PAD: f32 = 20.0;
+    /// Between two stacked toasts.
+    pub const TOAST_GAP: f32 = 8.0;
+    pub const TOAST_W: f32 = 380.0;
+    pub const TOAST_LINE_W: f32 = 340.0;
+    pub const TOAST_LINE_H: f32 = 48.0;
+    pub const OSD_W: f32 = 300.0;
+    pub const OSD_H: f32 = 56.0;
+}
+
+/// Rail, bar and dock.
+pub mod bar {
+    pub const PRISM_H: f32 = 72.0;
+    pub const WORKSPACE_H: f32 = 44.0;
+    pub const RAIL_TICK_H: f32 = 20.0;
+    /// The time stands over the rail.
+    pub const TIME_W: f32 = 64.0;
+    /// Between the items of the status block.
+    pub const STATUS_GAP: f32 = 24.0;
+    pub const END_GAP: f32 = 20.0;
+    pub const END_PAD: f32 = 8.0;
+    pub const DOCK_BUTTON_W: f32 = 42.0;
+    /// Height under the bar's top hairline: every button of the bar.
+    pub const BUTTON_H: f32 = 51.0;
+    /// Least room left and right of the dock.
+    pub const DOCK_ROOM: f32 = 24.0;
+}
+
+/// Controls and rows.
+pub mod control {
+    pub const BUTTON_H: f32 = 40.0;
+    pub const BUTTON_SM_H: f32 = 32.0;
+    pub const FIELD_H: f32 = 40.0;
+    pub const FIELD_SM_H: f32 = 34.0;
+    pub const TOGGLE_W: f32 = 36.0;
+    pub const TOGGLE_H: f32 = 20.0;
+    pub const TOGGLE_KNOB: f32 = 16.0;
+    pub const SETTING_H: f32 = 58.0;
+    pub const ITEM_H: f32 = 40.0;
+    pub const CHOICE_H: f32 = 44.0;
+    pub const SLIDER_H: f32 = 44.0;
+    pub const PICK_H: f32 = 30.0;
+    pub const FACT_H: f32 = 28.0;
+    pub const CLOSE: f32 = 28.0;
+    pub const TABS_H: f32 = 48.0;
+}
+
+/// The lit frame, the lit edge and the light line.
+pub mod light {
+    /// Ring: 1.5 px, half a pixel outside the border box, over the 1 px border.
+    pub const RING_W: f32 = 1.5;
+    pub const RING_OUT: f32 = 0.5;
+    /// Its opacity at the top and at the bottom.
+    pub const RING_TOP: f32 = 0.80;
+    pub const RING_BOTTOM: f32 = 0.28;
+    /// Glow: CSS `blur(18px)` (a standard deviation) at 30 %.
+    pub const GLOW_BLUR: f32 = 18.0;
+    pub const GLOW_OPACITY: f32 = 0.30;
+    /// Room the glow needs outside the box before it is gone.
+    pub const GLOW_REACH: f32 = 54.0;
+    /// The white edge fades out over this height.
+    pub const EDGE_FALL: f32 = 90.0;
+    pub const TICK_W: f32 = 2.0;
+    pub const TICK_H: f32 = 18.0;
+    pub const LINE_H: f32 = 2.0;
+    /// Node of a value line (OSD); of a slider.
+    pub const NODE: f32 = 10.0;
+    pub const SLIDER_NODE: f32 = 12.0;
+    /// Shares of a whole: height, gap.
+    pub const SHARES_H: f32 = 6.0;
+    pub const SHARES_GAP: f32 = 3.0;
+}
+
 /// Icon sizes (TOKENS.md §8): 13–14 dense rows/buttons, 16 status/menus, 18 dock, 22 empty states.
 pub mod icon_size {
     pub const DENSE: f32 = 14.0;

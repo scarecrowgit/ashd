@@ -37,6 +37,21 @@ pub struct Theme {
     pub syn_string: Hsla,
     pub syn_number: Hsla,
     pub syn_comment: Hsla,
+    // ── Lumen's roles (ashd_tokens::Roles) ──
+    /// Headings, the chosen thing, typed text.
+    pub strong: Hsla,
+    /// Meta text, labels, placeholders.
+    pub subtle: Hsla,
+    /// Borders of controls and popups, the unlit part of a light line.
+    pub line_2: Hsla,
+    /// Selected or focused border, link underline, resting dots.
+    pub line_3: Hsla,
+    /// Code, the glyph of a running app.
+    pub code: Hsla,
+    pub control_off: Hsla,
+    pub control_knob: Hsla,
+    /// Secondary text on the "needs you now" card.
+    pub now_muted: Hsla,
     // ── fonts / radii ──
     pub font_sans: SharedString,
     pub font_mono: SharedString,
@@ -104,6 +119,14 @@ impl Theme {
             syn_string: color(c.syn_string),
             syn_number: color(c.syn_number),
             syn_comment: color(c.syn_comment),
+            strong: color(t.roles.strong),
+            subtle: color(t.roles.subtle),
+            line_2: color(t.roles.line_2),
+            line_3: color(t.roles.line_3),
+            code: color(t.roles.code),
+            control_off: color(t.roles.control_off),
+            control_knob: color(t.roles.control_knob),
+            now_muted: color(t.roles.now_muted),
             font_sans: t.fonts.sans.clone().into(),
             font_mono: t.fonts.mono.clone().into(),
             radius_panel: px(t.radius.panel),
@@ -184,6 +207,37 @@ impl Theme {
         color(ashd_tokens::shared().scrim.power)
     }
 
+    /// Behind the launcher and the shell's dialogs (62 %).
+    pub fn scrim_screen(&self) -> Hsla {
+        color(ashd_tokens::shared().scrim.screen)
+    }
+
+    /// Inside a window, behind its dialog (66 %).
+    pub fn scrim_window(&self) -> Hsla {
+        color(ashd_tokens::shared().scrim.window)
+    }
+
+    /// Around a screenshot selection (72 %).
+    pub fn scrim_capture(&self) -> Hsla {
+        color(ashd_tokens::shared().scrim.capture)
+    }
+
+    /// The light: ticks, light lines, nodes, the primary button, the "needs you now" card.
+    /// White in Lumen, the accent in Ash. Text next to it is `strong`, never this.
+    pub fn light(&self) -> Hsla {
+        self.accent
+    }
+
+    /// The spectrum at `t` in 0..=1, or the accent in a theme without one (Ash). Allowed on the
+    /// lit frame, the dock's focus pip, loads and shares, never on text, buttons or states.
+    pub fn spectrum_at(&self, t: f32) -> Hsla {
+        let Some(p) = self.prism else { return self.accent };
+        let t = t.clamp(0.0, 1.0);
+        let stops = ashd_tokens::SPECTRUM_STOPS;
+        let i = stops.windows(2).position(|w| t <= w[1]).unwrap_or(3);
+        crate::fx::mix(p[i], p[i + 1], (t - stops[i]) / (stops[i + 1] - stops[i]))
+    }
+
     /// Primary-button hover fill as drawn on the components page: the accent lifted
     /// ~7 % in lightness (less for already light accents), then `filter: brightness(1.06)`.
     pub fn accent_hover(&self) -> Hsla {
@@ -243,6 +297,14 @@ impl Theme {
             syn_string: mix(self.syn_string, to.syn_string),
             syn_number: mix(self.syn_number, to.syn_number),
             syn_comment: mix(self.syn_comment, to.syn_comment),
+            strong: mix(self.strong, to.strong),
+            subtle: mix(self.subtle, to.subtle),
+            line_2: mix(self.line_2, to.line_2),
+            line_3: mix(self.line_3, to.line_3),
+            code: mix(self.code, to.code),
+            control_off: mix(self.control_off, to.control_off),
+            control_knob: mix(self.control_knob, to.control_knob),
+            now_muted: mix(self.now_muted, to.now_muted),
             ..base
         }
     }
@@ -331,6 +393,7 @@ mod tests {
         let (a, b) = (Theme::get(ThemeName::Ash), Theme { radius_panel: px(8.), rail_w: px(60.), ..Theme::get(ThemeName::Lumen) });
         assert_eq!(a.lerp(&b, 0.0).bg, a.bg);
         assert_eq!(a.lerp(&b, 1.0).accent, b.accent);
+        assert_eq!((a.lerp(&b, 0.0).strong, a.lerp(&b, 1.0).line_3), (a.strong, b.line_3), "the roles cross-fade too");
         let before = a.lerp(&b, 0.49);
         let after = a.lerp(&b, 0.51);
         // fonts / radii / shape swap at the midpoint, colours are continuous

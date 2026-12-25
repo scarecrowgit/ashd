@@ -11,17 +11,22 @@
 //! })
 //! ```
 
+pub mod ages;
 pub mod anchors;
 pub mod apps;
 pub mod config;
+pub mod corner;
 pub mod dock_pins;
 pub mod frame;
 mod framelog;
 mod ipc;
 pub mod notices;
 mod overlay;
+pub mod notes;
 mod panel;
+pub mod place;
 mod power;
+pub mod recording;
 mod shell;
 mod signals;
 pub mod sounds;
@@ -37,6 +42,7 @@ pub use ipc::dispatch;
 pub use overlay::{LINGER_MAX, ModalDismiss, hit_area, pointer_exit_reset};
 pub use panel::{ModalAnchor, ModalInput, ModalStyle, Panel, PanelMotion, PanelContext, PanelId, PanelInstance, PanelRegistry, Placement, Slot};
 use ashd_tokens::ThemeName;
+pub use place::{Place, Spot};
 pub use shell::{ModalState, Service, Services, Shell, ShellHandle};
 pub use surfaces::{DisplayInfo, ShapeKey, SurfaceKind, SurfaceRoot, layer_options, output_uuid};
 

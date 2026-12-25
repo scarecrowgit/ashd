@@ -18,7 +18,7 @@ use gpui::{
     App, Bounds, Context, Div, Entity, Global, IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels,
     Styled as _, Window, WindowId, actions, canvas, div, prelude::*,
 };
-use ashd_tokens::motion::{EASE_OUT_EXPO, EASE_OUT_QUAD, timing};
+use ashd_tokens::motion::{EASE_MOVE, EASE_OUT_QUAD, lumen};
 use ashd_ui::{
     presence::{Presence, Timing},
     theme,
@@ -250,7 +250,7 @@ pub(crate) struct HitState {
 }
 
 impl HitState {
-    fn apply(&mut self, region: Option<Vec<Bounds<Pixels>>>, window: &Window) {
+    pub(crate) fn apply(&mut self, region: Option<Vec<Bounds<Pixels>>>, window: &Window) {
         if self.applied != region {
             window.set_input_region(region.as_deref());
             self.applied = region;
@@ -336,12 +336,14 @@ pub fn pointer_exit_reset() -> impl IntoElement {
 }
 
 pub(crate) fn render_passive(root: &mut SurfaceRoot, _window: &mut Window, cx: &mut Context<SurfaceRoot>) -> impl IntoElement {
+    let on = if root.kind == SurfaceKind::Desk { Placement::Desk } else { Placement::Passive };
     let views = root
         .shell
         .upgrade()
-        .and_then(|s| s.read(cx).displays.get(&root.display).map(|d| d.passive_views()))
+        .and_then(|s| s.read(cx).displays.get(&root.display).map(|d| d.passive_views(on)))
         .unwrap_or_default();
     let hit = root.hit.clone();
+    let display = root.display;
     div()
         .size_full()
         .relative()
@@ -352,6 +354,9 @@ pub(crate) fn render_passive(root: &mut SurfaceRoot, _window: &mut Window, cx: &
                 move |_, window, cx| {
                     let rects = take_hits(window, cx);
                     hit.borrow_mut().apply(Some(rects), window);
+                    if on == Placement::Passive {
+                        crate::corner::settle(display, window, cx);
+                    }
                 },
                 |_, _, _, _| {},
             )
@@ -360,25 +365,30 @@ pub(crate) fn render_passive(root: &mut SurfaceRoot, _window: &mut Window, cx: &
         )
 }
 
-/// Create / destroy passive overlays according to `Panel::is_live`.
+/// Create / destroy passive overlays (and the desk surfaces) according to `Panel::is_live`.
 pub(crate) fn refresh_passive(shell: &Entity<Shell>, cx: &mut App) {
+    refresh_on_demand(shell, Placement::Passive, SurfaceKind::OverlayPassive, cx);
+    refresh_on_demand(shell, Placement::Desk, SurfaceKind::Desk, cx);
+}
+
+fn refresh_on_demand(shell: &Entity<Shell>, placement: Placement, kind: SurfaceKind, cx: &mut App) {
     let wanted: Vec<(gpui::DisplayId, bool, bool)> = {
         let s = shell.read(cx);
         s.displays
             .iter()
             .map(|(id, d)| {
-                let live = d.panels.iter().any(|p| p.placement == Placement::Passive && p.is_live(cx));
-                (*id, live, d.windows.contains_key(&SurfaceKind::OverlayPassive))
+                let live = d.panels.iter().any(|p| p.placement == placement && p.is_live(cx));
+                (*id, live, d.windows.contains_key(&kind))
             })
             .collect()
     };
     for (id, live, open) in wanted {
         if live && !open {
-            if let Err(e) = surfaces::open_surface(shell, id, SurfaceKind::OverlayPassive, cx) {
-                tracing::error!("cannot open passive overlay: {e:#}");
+            if let Err(e) = surfaces::open_surface(shell, id, kind, cx) {
+                tracing::error!("cannot open {}: {e:#}", kind.name());
             }
         } else if !live && open {
-            surfaces::close_surface(shell, id, SurfaceKind::OverlayPassive, cx);
+            surfaces::close_surface(shell, id, kind, cx);
         }
     }
 }
@@ -433,7 +443,7 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
         window.request_animation_frame();
     }
     let closing = root.closing;
-    let (view, style, slide) = root
+    let (panel, style, slide) = root
         .shell
         .upgrade()
         .and_then(|s| {
@@ -444,8 +454,8 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
                 Placement::Modal(style) => style,
                 _ => ModalStyle::default(),
             };
-            let slide = p.motion == PanelMotion::Auto && !style.scrim;
-            Some((Some(p.view.clone()), style, slide))
+            let slide = p.motion == PanelMotion::Auto;
+            Some((Some(p.clone()), style, slide))
         })
         .unwrap_or((None, ModalStyle::default(), false));
     let shell = root.shell.clone();
@@ -461,14 +471,21 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
         });
     };
     let dismiss2 = dismiss.clone();
-    let dy = if slide { timing::POPUP_SLIDE } else { 0.0 };
+    // Up on the way in; on the way out it only fades, where it stands.
+    let dy = if slide && !closing { lumen::POPUP_RISE } else { 0.0 };
+    let view = panel.as_ref().map(|p| p.view.clone());
     div()
         .size_full()
         .relative()
         .track_focus(&focus)
         // A leaving panel takes no keys: no `AshdModal` context, no actions. (Focus is on
         // this root, so none of the panel's own bindings are in the dispatch path either.)
-        .when(!closing, |d| d.key_context("AshdModal").on_action(move |_: &ModalDismiss, _, cx| dismiss(cx)))
+        .when(!closing, |d| d.key_context("AshdModal").on_action(move |_: &ModalDismiss, window, cx| {
+                // The panel may have a page or a menu to close first.
+                if !panel.as_ref().is_some_and(|p| p.on_escape(window, cx)) {
+                    dismiss(cx);
+                }
+            }))
         .capture_key_up(|ev, _, cx| modal_key_up(ev, cx))
         .child(
             div()
@@ -476,7 +493,7 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
                 .top_0()
                 .left_0()
                 .size_full()
-                .when(style.scrim, |d| d.bg(t.scrim_power()).opacity(fade))
+                .when(style.scrim, |d| d.bg(t.scrim_screen()).opacity(fade))
                 // With `Hits` a click outside goes to what is below: nothing to dismiss on.
                 .when(style.input == ModalInput::Full, |d| {
                     d.on_mouse_down(MouseButton::Left, move |_, _, cx| dismiss2(cx))
@@ -490,27 +507,22 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
         .into_any_element()
 }
 
-/// Timings of a modal surface (dialogs and the launcher class vs popups out of the bar).
-fn timings(scrim: bool) -> (Timing, Timing) {
-    if scrim {
-        (Timing::new(timing::MODAL_IN, EASE_OUT_EXPO), Timing::new(timing::MODAL_OUT, EASE_OUT_QUAD))
-    } else {
-        (Timing::new(timing::POPUP_IN, EASE_OUT_EXPO), Timing::new(timing::POPUP_OUT, EASE_OUT_QUAD))
-    }
+/// Timings of a modal surface: the same for popups and dialogs (kit/mock/RULES.md "Movement").
+fn timings() -> (Timing, Timing) {
+    (Timing::new(lumen::POPUP_IN, EASE_MOVE), Timing::new(lumen::POPUP_OUT, EASE_OUT_QUAD))
 }
 
 /// What a fresh modal surface starts with, before it knows its panel: entering, popup timings.
 pub(crate) fn initial_presence() -> Presence {
-    let (enter, exit) = timings(false);
+    let (enter, exit) = timings();
     Presence::entering(enter, exit, Instant::now())
 }
 
 /// Set up a freshly created modal surface for `instance`: which panel it shows, how it
 /// moves. The first frame was already drawn (entering, at 0).
 fn configure_modal(root: &mut SurfaceRoot, instance: &PanelInstance) {
-    let scrim = matches!(instance.placement, Placement::Modal(style) if style.scrim);
     root.modal_panel = Some(instance.id);
-    let (enter, exit) = timings(scrim);
+    let (enter, exit) = timings();
     root.presence = if instance.motion == PanelMotion::Instant {
         Presence::present(enter, exit, Instant::now())
     } else {

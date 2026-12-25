@@ -30,8 +30,9 @@ use gpui::{
 };
 use ashd_tokens::{DockVariant, LayoutVariant, metrics};
 use ashd_ui::{
-    Theme,
+    Edge, Theme,
     anim::{SPRING_SCRATCHPAD, SpringValue},
+    lined,
     presence::{Presence, Timing},
     theme,
 };
@@ -53,6 +54,8 @@ pub enum SurfaceKind {
     /// Floating themes only: invisible 1 px surface whose exclusive zone keeps windows
     /// out from under the full-height scratchpad (which itself uses zone -1).
     ScratchpadZone,
+    /// Full output under the windows (layer Bottom), for `Placement::Desk` panels.
+    Desk,
 }
 
 impl SurfaceKind {
@@ -67,6 +70,7 @@ impl SurfaceKind {
             Self::OverlayPassive => "overlay-passive",
             Self::OverlayModal => "overlay-modal",
             Self::ScratchpadZone => "scratchpad-zone",
+            Self::Desk => "desk",
         }
     }
 
@@ -79,13 +83,15 @@ impl SurfaceKind {
             Self::OverlayPassive => "ashd-overlay-passive",
             Self::OverlayModal => "ashd-overlay-modal",
             Self::ScratchpadZone => "ashd-scratchpad-zone",
+            Self::Desk => "ashd-desk",
         }
     }
 
     /// Every kind, in the order surfaces are closed (overlays first, bar last).
-    pub(crate) const CLOSE_ORDER: [SurfaceKind; 6] = [
+    pub(crate) const CLOSE_ORDER: [SurfaceKind; 7] = [
         Self::OverlayModal,
         Self::OverlayPassive,
+        Self::Desk,
         Self::ScratchpadZone,
         Self::Scratchpad,
         Self::Rail,
@@ -194,6 +200,11 @@ impl ShapeKey {
     }
 }
 
+/// Extra width of the attached scratchpad surface, left of the panel: the reach of the glow
+/// around its lit frame (`metrics::light::GLOW_REACH`), rounded up to a multiple of 8 so that it
+/// is whole device pixels at scale 1.25 and 1.5 too.
+pub const SCRATCH_GLOW: f32 = 56.0;
+
 /// The layer-shell options for a frame/overlay surface on `display` with `theme`.
 /// Public so tests and the verification agent can assert geometry.
 pub fn layer_options(kind: SurfaceKind, display: &DisplayInfo, theme: &Theme) -> WindowOptions {
@@ -233,7 +244,9 @@ pub fn layer_options(kind: SurfaceKind, display: &DisplayInfo, theme: &Theme) ->
         SurfaceKind::Scratchpad => (
             Layer::Overlay,
             Anchor::TOP | Anchor::BOTTOM | Anchor::RIGHT,
-            size(scratch_w, zero),
+            // Wider than the panel by the reach of its glow; the windows only make room for
+            // the panel, and the extra strip takes no input.
+            size(scratch_w + px(SCRATCH_GLOW), zero),
             Some(scratch_w),
             (zero, zero, zero, zero),
             KeyboardInteractivity::OnDemand,
@@ -248,6 +261,9 @@ pub fn layer_options(kind: SurfaceKind, display: &DisplayInfo, theme: &Theme) ->
         ),
         SurfaceKind::OverlayPassive => {
             (Layer::Overlay, full, size(zero, zero), Some(px(-1.)), (zero, zero, zero, zero), KeyboardInteractivity::None)
+        }
+        SurfaceKind::Desk => {
+            (Layer::Bottom, full, size(zero, zero), Some(px(-1.)), (zero, zero, zero, zero), KeyboardInteractivity::None)
         }
         SurfaceKind::OverlayModal => (
             Layer::Overlay,
@@ -299,6 +315,8 @@ impl DisplaySurfaces {
             .iter()
             .filter(|(k, _)| **k != SurfaceKind::ScratchpadZone)
             .filter_map(|(k, h)| h.read(cx).ok().map(|root| (*k, root.size)))
+            // The panel, not the strip its glow needs.
+            .map(|(k, s)| if k == SurfaceKind::Scratchpad { (k, size(s.width.min(px(metrics::SCRATCH_W)), s.height)) } else { (k, s) })
             .collect();
         out.sort_by_key(|(k, _)| k.name());
         out
@@ -308,8 +326,9 @@ impl DisplaySurfaces {
         self.panels.iter().filter(|p| p.placement == Placement::Frame(slot)).map(|p| p.view.clone()).collect()
     }
 
-    pub fn passive_views(&self) -> Vec<AnyView> {
-        self.panels.iter().filter(|p| p.placement == Placement::Passive).map(|p| p.view.clone()).collect()
+    /// Views of the passive (`Placement::Passive`) or desk (`Placement::Desk`) panels.
+    pub fn passive_views(&self, on: Placement) -> Vec<AnyView> {
+        self.panels.iter().filter(|p| p.placement == on).map(|p| p.view.clone()).collect()
     }
 }
 
@@ -360,6 +379,17 @@ impl SurfaceRoot {
         self.shell.upgrade().is_some_and(|s| s.read(cx).scratch_visible)
     }
 
+    /// The strip beside the scratchpad panel that only holds its glow (`glow` wide) lets the
+    /// pointer through; a leaving panel lets all of it through (`begin_leave` said so).
+    fn scratch_input(&self, glow: Pixels, window: &Window) {
+        if self.leaving || self.size.height <= px(0.) {
+            return;
+        }
+        let region = (glow > px(0.))
+            .then(|| vec![Bounds::new(point(glow, px(0.)), size(self.size.width - glow, self.size.height))]);
+        self.hit.borrow_mut().apply(region, window);
+    }
+
     /// The bottom row for the theme's `DockVariant` (see [`crate::frame`]).
     fn render_bar(&self, t: &Theme, cx: &App) -> gpui::AnyElement {
         let floating = t.layout == LayoutVariant::Floating;
@@ -368,29 +398,27 @@ impl SurfaceRoot {
         let end = || self.slot(Slot::BarEnd).into_iter().map(|v| div().flex_none().h_full().child(v));
         let base = div().size_full().text_color(t.fg).font_family(t.font_sans.clone());
         match t.dock {
-            // Ash: one bar, status block with a right border, dock centred on DOCK_CENTER_X.
-            DockVariant::Bar => base
-                .bg(t.surface)
-                .border_color(t.frame)
-                .when(floating, |d| d.border_1().rounded(t.radius_panel))
-                .when(!floating, |d| d.border_t_1())
-                .flex()
-                .flex_row()
-                // The status block hugs its content (at most STATUS_W); the fixed-width
-                // wrapper keeps the dock where the design puts it.
-                .child(div().flex_none().h_full().w(px(metrics::STATUS_W)).flex().flex_row().child(
-                    div()
-                        .h_full()
-                        .max_w(px(metrics::STATUS_W))
-                        .border_r_1()
-                        .border_color(t.line)
-                        .flex()
-                        .flex_row()
-                        .children(start()),
-                ))
-                .child(div().flex_1().min_w_0().h_full().relative().flex().flex_row().children(self.slot(Slot::BarCenter)))
-                .child(div().flex_none().h_full().flex().flex_row().children(self.slot(Slot::BarEnd)))
-                .into_any_element(),
+            // One bar: status block at the left edge, dock in the middle of the output, end group at
+            // the right edge. The hairline is a child, not the border: a border is painted over
+            // the children, and a button's "my popup is open" line stands on it (`light::open_line`).
+            DockVariant::Bar => {
+                let slot = |views: Vec<AnyView>| {
+                    div().h_full().flex().flex_row().children(views.into_iter().map(|v| div().flex_none().h_full().child(v)))
+                };
+                base.bg(t.bg)
+                    .relative()
+                    .when(floating, |d| d.border_1().border_color(t.frame).rounded(t.radius_panel))
+                    .child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(t.line))
+                    .child(
+                        frame::bar_row(self.display, slot(start()), slot(self.slot(Slot::BarCenter)), slot(self.slot(Slot::BarEnd)))
+                            .absolute()
+                            .top(px(1.))
+                            .left_0()
+                            .right_0()
+                            .bottom_0(),
+                    )
+                    .into_any_element()
+            }
             // Split / Pill: transparent surface; status pill, gap, then the row that ends
             // at the main area's right edge.
             DockVariant::Split | DockVariant::Pill => {
@@ -446,10 +474,10 @@ impl Render for SurfaceRoot {
         let floating = t.layout == LayoutVariant::Floating;
         let frame = |d: gpui::Div| {
             d.size_full()
-                .bg(t.surface)
+                .bg(t.bg)
                 .text_color(t.fg)
                 .font_family(t.font_sans.clone())
-                .border_color(t.frame)
+                .border_color(t.line)
                 .when(floating, |d| d.border_1().rounded(t.radius_panel))
         };
         let now = std::time::Instant::now();
@@ -458,7 +486,11 @@ impl Render for SurfaceRoot {
         }
         let fade = self.appear.value(now);
         let el = match self.kind {
-            SurfaceKind::Rail => frame(div()).when(!floating, |d| d.border_r_1()).flex().flex_col().children(self.slot(Slot::Rail)).into_any_element(),
+            SurfaceKind::Rail => {
+                // The hairline is a child: the current workspace's tick stands on it.
+                let rail = if floating { frame(div()) } else { lined(frame(div()), Edge::Right, cx) };
+                rail.flex().flex_col().children(self.slot(Slot::Rail)).into_any_element()
+            }
             SurfaceKind::Scratchpad => {
                 // Slides in from (and back out to) the right screen edge: the surface is
                 // exactly the panel's size, so what is beyond its edge is clipped.
@@ -466,18 +498,36 @@ impl Render for SurfaceRoot {
                 if moving {
                     window.request_animation_frame();
                 }
-                let travel = f32::from(window.viewport_size().width);
-                frame(div())
+                let width = window.viewport_size().width;
+                let panel_w = width.min(px(metrics::SCRATCH_W));
+                self.scratch_input(width - panel_w, window);
+                // The light is on while the panel has the keyboard: then no window has it, and
+                // niri's own ring is off (one rainbow at a time).
+                let lit = window.is_window_active() && !self.leaving;
+                div()
+                    .size_full()
                     .relative()
-                    .left(px(travel * (1.0 - at)))
-                    .when(!floating, |d| d.border_l_1())
-                    .flex()
-                    .flex_col()
-                    .children(self.slot(Slot::Scratchpad))
+                    .child(
+                        frame(div())
+                            .w(panel_w)
+                            .absolute()
+                            .top_0()
+                            .left(width - panel_w + px(f32::from(width) * (1.0 - at)))
+                            // The lit frame lies over this line, so it is a child too.
+                            .when(!floating, |d| {
+                                d.border_color(gpui::transparent_black())
+                                    .pl(px(1.))
+                                    .child(div().absolute().left_0().top_0().bottom_0().w(px(1.)).bg(t.line_2))
+                            })
+                            .flex()
+                            .flex_col()
+                            .children(self.slot(Slot::Scratchpad))
+                            .when(lit, |d| d.child(ashd_ui::lit_frame(0.).key("scratchpad-light").flush())),
+                    )
                     .into_any_element()
             }
             SurfaceKind::Bar => self.render_bar(&t, cx),
-            SurfaceKind::OverlayPassive => overlay::render_passive(self, window, cx).into_any_element(),
+            SurfaceKind::OverlayPassive | SurfaceKind::Desk => overlay::render_passive(self, window, cx).into_any_element(),
             SurfaceKind::OverlayModal => overlay::render_modal(self, window, cx).into_any_element(),
             SurfaceKind::ScratchpadZone => {
                 // Nothing to draw, nothing to click: an empty input region, set once.
@@ -783,7 +833,7 @@ fn begin_leave(shell: &Entity<Shell>, display: DisplayId, kind: SurfaceKind, cx:
         if attached {
             window.set_exclusive_zone(px(0.));
         }
-        window.set_input_region(Some(&[]));
+        root.hit.borrow_mut().apply(Some(Vec::new()), window);
         cx.notify();
         root.slide.settle_within(SLIDE_DONE, std::time::Instant::now())
     });
@@ -828,7 +878,7 @@ fn revive_leaving(shell: &Entity<Shell>, display: DisplayId, kind: SurfaceKind, 
             if let Some(zone) = zone {
                 window.set_exclusive_zone(zone);
             }
-            window.set_input_region(None);
+            // The next render gives it its input region back (`scratch_input`).
             cx.notify();
         })
         .is_ok();

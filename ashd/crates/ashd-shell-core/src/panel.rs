@@ -7,6 +7,7 @@
 //! |---|---|---|
 //! | `Frame(slot)` | one per display | that display's rail / bar / scratchpad surface |
 //! | `Passive` | one per display | that display's passive overlay (created while any passive panel `is_live`) |
+//! | `Desk` | one per display | a Bottom-layer surface under the windows (created while any of its panels `is_live`) |
 //! | `Modal(_)` | one, app-wide | the modal overlay of the focused display, only while it is the open modal |
 //!
 //! Requests from the CLI are offered to modal panels and to the instances on the focused
@@ -49,7 +50,7 @@ pub enum Slot {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct ModalStyle {
     /// Dim everything behind (60 % `scrim_power`): launcher, session, polkit, dialogs.
-    /// Popups growing out of the bar (quick settings, calendar, …) use `false`.
+    /// Popups standing over the bar (quick settings, calendar, …) use `false`. (62 %.)
     pub scrim: bool,
     /// Which part of the output takes pointer and touch input while the modal is open.
     pub input: ModalInput,
@@ -78,12 +79,12 @@ pub enum ModalInput {
 /// wrong, by setting [`Panel::MOTION`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum PanelMotion {
-    /// Dialogs (with a scrim) and the launcher class fade in 140 ms (out-expo) and out
-    /// 100 ms (out-quad) together with their scrim; popups without a scrim (they grow
-    /// out of the bar) do the same in 120 / 100 ms and travel 4 px.
+    /// Every popup and dialog, with or without a scrim: 180 ms on `EASE_MOVE`, up by 8 px with a
+    /// fade; it leaves by fading, 120 ms. The scrim only fades.
     #[default]
     Auto,
-    /// Fade only, never travel.
+    /// Fade only, never travel: a panel that is not a popup (the search field over the
+    /// overview, the canvas map).
     Fade,
     /// Appears and disappears at once: panels that are a *picture of the screen* (the
     /// screenshot overlay must be gone before the capture).
@@ -94,6 +95,11 @@ pub enum PanelMotion {
 pub enum Placement {
     Frame(Slot),
     Passive,
+    /// One per display on a surface of its own *under the windows and every other surface of the
+    /// shell* (layer Bottom, no keyboard): the question on an empty workspace. Otherwise like
+    /// [`Self::Passive`]: it exists while a panel of it `is_live`, takes the pointer only in its
+    /// `hit_area`s and is as large as the output.
+    Desk,
     Modal(ModalStyle),
 }
 
@@ -151,6 +157,14 @@ pub trait Panel: Render + Sized + 'static {
     /// `TextInput` here.
     fn on_open(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
 
+    /// Modal panels: Escape was pressed and nothing in the panel took it. Return `true` when it
+    /// was used up here (one page back, a menu closed): the modal stays open. Default: the
+    /// host closes the panel. A focused `TextInput` still gets the key first and reports
+    /// `TextInputEvent::Cancel`.
+    fn on_escape(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> bool {
+        false
+    }
+
     /// Modal panels: dismissed (outside click, Escape, `ashd … --close`, another modal
     /// opened, `Request::Dismiss`). Reset transient state here.
     ///
@@ -182,6 +196,7 @@ pub(crate) trait PanelVTable {
     fn on_request(&self, entity: &dyn Any, req: &Request, cx: &mut App) -> Option<Response>;
     fn is_live(&self, entity: &dyn Any, cx: &App) -> bool;
     fn on_open(&self, entity: &dyn Any, window: &mut Window, cx: &mut App);
+    fn on_escape(&self, entity: &dyn Any, window: &mut Window, cx: &mut App) -> bool;
     fn on_close(&self, entity: &dyn Any, cx: &mut App);
 }
 
@@ -200,6 +215,9 @@ impl<P: Panel> PanelVTable for VTable<P> {
             e.update(cx, |p, cx| p.on_open(window, cx));
         }
     }
+    fn on_escape(&self, entity: &dyn Any, window: &mut Window, cx: &mut App) -> bool {
+        entity.downcast_ref::<Entity<P>>().is_some_and(|e| e.update(cx, |p, cx| p.on_escape(window, cx)))
+    }
     fn on_close(&self, entity: &dyn Any, cx: &mut App) {
         if let Some(e) = entity.downcast_ref::<Entity<P>>() {
             e.update(cx, |p, cx| p.on_close(cx));
@@ -216,6 +234,9 @@ impl PanelInstance {
     }
     pub fn on_open(&self, window: &mut Window, cx: &mut App) {
         self.vtable.on_open(self.entity.as_ref(), window, cx)
+    }
+    pub fn on_escape(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.vtable.on_escape(self.entity.as_ref(), window, cx)
     }
     pub fn on_close(&self, cx: &mut App) {
         self.vtable.on_close(self.entity.as_ref(), cx)

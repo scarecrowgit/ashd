@@ -149,6 +149,10 @@ fn report(req: &Request, resp: &Response, json: bool) -> u8 {
             }
             EXIT_OK
         }
+        Response::NotificationCount { count, dnd } => {
+            println!("{count}{}", if *dnd { " (do not disturb)" } else { "" });
+            EXIT_OK
+        }
         Response::Theme(t) => {
             println!("{t}");
             EXIT_OK

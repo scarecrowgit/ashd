@@ -289,6 +289,9 @@ pub enum Request {
     Scratch(ScratchOp),
     Canvas(CanvasOp),
     Theme(ThemeRequest),
+    /// → [`Response::NotificationCount`]: how many notifications wait in the centre (the lock
+    /// screen's "3 notifications"). Never their text.
+    NotificationCount,
     /// Lock the session now (the shell spawns `ashd-lock`).
     Lock,
     /// Media popup (`ashd media [--open|--close]`).
@@ -373,6 +376,7 @@ impl Request {
             Self::Scratch(_) => "scratch",
             Self::Canvas(_) => "canvas",
             Self::Theme(_) => "theme",
+            Self::NotificationCount => "notification-count",
             Self::Lock => "lock",
             Self::Media { .. } => "media",
             Self::MediaControl(_) => "media-control",
@@ -393,6 +397,8 @@ pub enum Response {
     Pong { version: String, protocol: u32, pid: u32 },
     Theme(ThemeName),
     Status(ShellStatus),
+    /// Notifications in the centre, and whether "do not disturb" is on.
+    NotificationCount { count: u32, dnd: bool },
     Error(String),
 }
 
@@ -481,6 +487,7 @@ mod tests {
                 Request::Screenshot(ScreenshotRequest { mode: None, record: true, op: PanelOp::Open }),
                 r#"{"screenshot":{"record":true,"op":"open"}}"#,
             ),
+            (Request::NotificationCount, r#""notification-count""#),
             (Request::Record(RecordOp::Stop), r#"{"record":"stop"}"#),
             (Request::Record(RecordOp::Toggle), r#"{"record":"toggle"}"#),
             (
@@ -507,6 +514,10 @@ mod tests {
             Request::Screenshot(ScreenshotRequest { mode: Some(CaptureMode::Output), ..Default::default() })
         );
         assert_eq!(serde_json::to_string(&Response::Ok).unwrap(), r#""ok""#);
+        assert_eq!(
+            serde_json::to_string(&Response::NotificationCount { count: 3, dnd: false }).unwrap(),
+            r#"{"notification-count":{"count":3,"dnd":false}}"#
+        );
         assert_eq!(serde_json::to_string(&Response::error("x")).unwrap(), r#"{"error":"x"}"#);
     }
 

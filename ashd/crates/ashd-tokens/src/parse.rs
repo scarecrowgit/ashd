@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::{
-    Bezier, CodeColors, Colors, Durations, Easings, FontSizes, FontWeights, Fonts, Radii, Rgba, Scrims, Shadow,
+    Bezier, CodeColors, Colors, Durations, Easings, FontSizes, FontWeights, Fonts, Radii, Rgba, Roles, Scrims, Shadow,
     Shadows, Shape, Shared, Spring, Springs, ThemeName, TokenError, TokenSet, Tokens,
 };
 
@@ -46,6 +46,7 @@ struct RawSpring {
 #[derive(Deserialize)]
 struct RawTheme {
     color: BTreeMap<String, String>,
+    role: BTreeMap<String, String>,
     code: RawCode,
     font: RawFont,
     radius: BTreeMap<String, String>,
@@ -189,7 +190,7 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
         font_weight: FontWeights { regular: fw("regular")?, medium: fw("medium")?, semibold: fw("semibold")? },
         border_width: px(get(&s.border, "shared.border", "width")?)?,
         shadow: Shadows { overlay: sh("overlay")?, quicklook: sh("quicklook")?, flyout: sh("flyout")? },
-        scrim: Scrims { modal: sc("modal")?, power: sc("power")? },
+        scrim: Scrims { modal: sc("modal")?, power: sc("power")?, screen: sc("screen")?, window: sc("window")?, capture: sc("capture")? },
         duration: Durations {
             instant: du("instant")?,
             fast: du("fast")?,
@@ -227,6 +228,11 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
                 Colors::NAMES.len(),
                 t.color.len()
             )));
+        }
+        let role_path = format!("{path}.role");
+        let ro = |k: &str| get(&t.role, &role_path, k).and_then(|v| Rgba::parse(v));
+        if t.role.len() != Roles::NAMES.len() {
+            return Err(TokenError::Value(format!("{role_path}: expected {} colours, found {}", Roles::NAMES.len(), t.role.len())));
         }
         let rpath = format!("{path}.radius");
         let r = |k: &str| get(&t.radius, &rpath, k).and_then(|v| px(v));
@@ -278,6 +284,16 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
                 syn_string: c("syn-string")?,
                 syn_number: c("syn-number")?,
                 syn_comment: c("syn-comment")?,
+            },
+            roles: Roles {
+                strong: ro("strong")?,
+                subtle: ro("subtle")?,
+                line_2: ro("line-2")?,
+                line_3: ro("line-3")?,
+                code: ro("code")?,
+                control_off: ro("control-off")?,
+                control_knob: ro("control-knob")?,
+                now_muted: ro("now-muted")?,
             },
             code,
             fonts: Fonts { sans: t.font.sans.clone(), mono: t.font.mono.clone() },

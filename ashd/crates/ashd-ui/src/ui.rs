@@ -23,7 +23,7 @@ use crate::{
 /// 120 ms standard: a switch flipping.
 const FLIP: Timing = Timing::new(motion::DUR_FAST, motion::EASE_STANDARD);
 /// 80 ms: a slider thumb catching up with a value that jumped (a click on the track).
-const CATCH_UP: Timing = Timing::new(motion::timing::HOVER, motion::EASE_STANDARD);
+const CATCH_UP: Timing = Timing::new(motion::DUR_INSTANT, motion::EASE_STANDARD);
 
 fn clear() -> Hsla {
     hsla(0., 0., 0., 0.)

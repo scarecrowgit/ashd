@@ -10,16 +10,17 @@ use std::{
 
 use crate::surfaces::SurfaceKind;
 
-const KINDS: [SurfaceKind; 6] = [
+const KINDS: [SurfaceKind; 7] = [
     SurfaceKind::Bar,
     SurfaceKind::Rail,
     SurfaceKind::Scratchpad,
     SurfaceKind::ScratchpadZone,
     SurfaceKind::OverlayPassive,
     SurfaceKind::OverlayModal,
+    SurfaceKind::Desk,
 ];
 
-static COUNTS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static COUNTS: [AtomicU64; KINDS.len()] = [const { AtomicU64::new(0) }; KINDS.len()];
 
 fn slot(kind: SurfaceKind) -> usize {
     KINDS.iter().position(|k| *k == kind).unwrap_or(0)
@@ -39,7 +40,7 @@ pub(crate) fn start_from_env() {
     std::thread::Builder::new()
         .name("ashd-framelog".into())
         .spawn(|| {
-            let mut last = [0u64; 6];
+            let mut last = [0u64; KINDS.len()];
             loop {
                 std::thread::sleep(Duration::from_secs(1));
                 let mut line = String::from("frames/s");

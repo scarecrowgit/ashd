@@ -54,6 +54,11 @@ pub fn dispatch(shell: &WeakEntity<Shell>, request: &Request, cx: &mut App) -> R
             ashd_ui::set_theme(next, true, cx);
             Response::Theme(next)
         }
+        Request::NotificationCount => {
+            let Some(s) = handle.entity() else { return Response::error("shell is shutting down") };
+            let n = s.read(cx).services.notifications.state.read(cx);
+            Response::NotificationCount { count: n.notifications.len() as u32, dnd: n.dnd }
+        }
         Request::Lock => {
             handle.spawn(["ashd-lock"], cx);
             Response::Ok

@@ -144,6 +144,38 @@ impl Colors {
     }
 }
 
+/// Colour roles of the Lumen design (`kit/mock/RULES.md` "Colours") that the 17 semantic
+/// tokens do not have. They live in their own object of tokens.json (`themes.<t>.role`), so the
+/// 17 stay what the theme-file renderers iterate over. The design's other names map to the 17:
+/// surface-0/1/2 = `bg` / `surface` / `surface_2`, line-1 = `line`, ink = `fg`, ink-muted =
+/// `fg_muted`, action = `accent`, on-action = `on_accent`. Ash's values are mixes of its own
+/// palette, the ones ashd-am and ashd-fm use.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Roles {
+    /// ink-strong: headings, the chosen thing, typed text.
+    pub strong: Rgba,
+    /// ink-subtle: meta text, labels, placeholders.
+    pub subtle: Rgba,
+    /// line-2: borders of controls and popups, the unlit part of a light line.
+    pub line_2: Rgba,
+    /// line-3: selected or focused border, link underline, resting dots.
+    pub line_3: Rgba,
+    /// ink-code: code, the glyph of a running app.
+    pub code: Rgba,
+    /// Toggle track, off.
+    pub control_off: Rgba,
+    /// Toggle knob, off.
+    pub control_knob: Rgba,
+    /// Secondary text on the "needs you now" card (which is `accent` with `on_accent` text).
+    pub now_muted: Rgba,
+}
+
+impl Roles {
+    /// Names as in tokens.json, in declaration order.
+    pub const NAMES: [&'static str; 8] =
+        ["strong", "subtle", "line-2", "line-3", "code", "control-off", "control-knob", "now-muted"];
+}
+
 /// The terminal and editor colours that are not among the 17 semantic tokens
 /// (docs/design/TOKENS.md §10, board det-14): the second text step, the blue / magenta /
 /// cyan hues, the string and type colours, the selection and search tints and the 16 ANSI
@@ -256,6 +288,7 @@ pub struct Shape {
 pub struct Tokens {
     pub name: ThemeName,
     pub colors: Colors,
+    pub roles: Roles,
     pub code: CodeColors,
     pub fonts: Fonts,
     pub radius: Radii,
@@ -263,6 +296,26 @@ pub struct Tokens {
     /// Spectrum colours (violet, blue, teal, amber, red) of themes that have them (Lumen,
     /// desk-10): workspace dots on the rail, the gradient of the niri focus ring.
     pub prism: Option<[Rgba; 5]>,
+}
+
+/// Where the five spectrum colours stand on the gradient
+/// (`linear-gradient(100deg, violet, blue 26%, teal 50%, amber 75%, coral)`).
+pub const SPECTRUM_STOPS: [f32; 5] = [0.0, 0.26, 0.50, 0.75, 1.0];
+/// Its CSS angle, degrees.
+pub const SPECTRUM_ANGLE: f32 = 100.0;
+
+impl Tokens {
+    /// The spectrum at `t` in 0..=1 (mixed in sRGB like the browser does), or the accent in a
+    /// theme without one.
+    pub fn spectrum_at(&self, t: f32) -> Rgba {
+        let Some(p) = self.prism else { return self.colors.accent };
+        let t = t.clamp(0.0, 1.0);
+        let i = SPECTRUM_STOPS.windows(2).position(|w| t <= w[1]).unwrap_or(3);
+        let f = (t - SPECTRUM_STOPS[i]) / (SPECTRUM_STOPS[i + 1] - SPECTRUM_STOPS[i]);
+        let ch = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * f).round() as u8;
+        let (a, b) = (p[i], p[i + 1]);
+        Rgba { r: ch(a.r, b.r), g: ch(a.g, b.g), b: ch(a.b, b.b), a: ch(a.a, b.a) }
+    }
 }
 
 // ── shared tokens ─────────────────────────────────────────────────────────────
@@ -312,6 +365,12 @@ pub struct Scrims {
     pub modal: Rgba,
     /// Power / session dialogs: 60 % dim.
     pub power: Rgba,
+    /// Behind the launcher and every dialog of the shell (`.s-scrim`, 62 %).
+    pub screen: Rgba,
+    /// Inside a window, behind its dialog (`.a-over`, 66 %).
+    pub window: Rgba,
+    /// Around a screenshot selection (`.s-cap .hole`, 72 %).
+    pub capture: Rgba,
 }
 
 /// Durations in milliseconds (TOKENS.md §9). See also [`motion`] for the const
@@ -408,6 +467,27 @@ mod tests {
         for (ix, name) in ThemeName::ALL.into_iter().enumerate() {
             assert_eq!(set.themes[ix].name, name);
         }
+    }
+
+    #[test]
+    fn roles_are_readable_and_ordered() {
+        let lum = |c: Rgba| 0.2126 * c.r as f32 + 0.7152 * c.g as f32 + 0.0722 * c.b as f32;
+        for name in ThemeName::ALL {
+            let raw: serde_json::Value = serde_json::from_str(TOKENS_JSON).unwrap();
+            assert_eq!(raw["themes"][name.label()]["role"].as_object().unwrap().len(), Roles::NAMES.len(), "{name}");
+            let t = tokens(name);
+            let (c, r) = (&t.colors, &t.roles);
+            // text gets quieter, lines get stronger, step by step
+            assert!(lum(r.strong) >= lum(c.fg) && lum(c.fg) > lum(c.fg_muted) && lum(c.fg_muted) > lum(r.subtle), "{name}");
+            assert!(lum(c.line) < lum(r.line_2) && lum(r.line_2) < lum(r.line_3) && lum(r.line_3) < lum(r.subtle), "{name}");
+        }
+        let l = tokens(ThemeName::Lumen);
+        assert_eq!((l.roles.strong, l.roles.line_2), (l.colors.accent, l.colors.frame));
+        assert_eq!(l.spectrum_at(0.0), l.prism.unwrap()[0]);
+        assert_eq!(l.spectrum_at(1.0), l.prism.unwrap()[4]);
+        assert_eq!(l.spectrum_at(0.5), l.prism.unwrap()[2]);
+        let a = tokens(ThemeName::Ash);
+        assert_eq!(a.spectrum_at(0.3), a.colors.accent, "a theme without a spectrum lights up in its accent");
     }
 
     #[test]

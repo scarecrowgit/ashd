@@ -62,6 +62,12 @@ pub fn count(total: usize, found: Option<usize>) -> String {
     }
 }
 
+/// The counter of a map without a canvas: how many windows are open, and that it shows none of them.
+pub fn count_off_canvas(open: usize) -> String {
+    let windows = count(open, None);
+    if open == 0 { windows } else { format!("{windows}, none on a canvas") }
+}
+
 /// The aim to put back after `matches` changed under a search: niri starts again at the first one
 /// when a window of the search comes or goes.
 pub fn kept_aim(aim: Option<u64>, matches: &[u64]) -> Option<u64> {
@@ -154,6 +160,9 @@ mod tests {
         assert_eq!(count(1, None), "1 window");
         assert_eq!(count(0, None), "0 windows");
         assert_eq!(count(13, Some(3)), "3 of 13");
+        assert_eq!(count_off_canvas(12), "12 windows, none on a canvas");
+        assert_eq!(count_off_canvas(1), "1 window, none on a canvas");
+        assert_eq!(count_off_canvas(0), "0 windows");
     }
 
     #[test]

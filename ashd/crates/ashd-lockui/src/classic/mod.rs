@@ -31,7 +31,8 @@ pub(crate) use layout::SHAKE_PX;
 /// and a face, 48 viewBox, stroke 1.6.
 const FACE_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="round"><path d="M4 14V6h8M36 6h8v8M44 34v8h-8M12 42H4v-8"/><path d="M18 19v3M30 19v3M24 21v7h-2M18 33c3.5 3 8.5 3 12 0"/></svg>"##;
 
-/// The old drawings, kept here: the shell's own set may be redrawn.
+/// The old drawings, kept here because the shell's own set may be redrawn. The folder is called
+/// `assets` for the Nix source filter (packages/ashd), which drops SVGs elsewhere.
 pub(crate) struct Icons {
     field: Icon,
     battery: Icon,
@@ -47,7 +48,7 @@ impl Icons {
         static ICONS: OnceLock<Icons> = OnceLock::new();
         macro_rules! icon {
             ($n:literal) => {
-                Icon::embedded($n, include_str!(concat!("icons/", $n, ".svg")))
+                Icon::embedded($n, include_str!(concat!("assets/", $n, ".svg")))
             };
         }
         ICONS.get_or_init(|| Self {

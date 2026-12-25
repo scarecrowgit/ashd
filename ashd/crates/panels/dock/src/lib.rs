@@ -246,6 +246,16 @@ pub fn dock_items(pins: &[String], apps: &[DesktopApp], niri: &NiriState) -> Vec
     items
 }
 
+/// The way back for an app whose windows are all in the scratchpad: the most recently used one
+/// returns to the desk it was hidden from and gets the focus. (Focusing it is not enough: a hidden
+/// workspace never becomes active.)
+pub fn bring_back(item: &DockItem) -> Option<Action> {
+    if !item.windows.is_empty() {
+        return None;
+    }
+    item.hidden.first().map(|&id| Action::UnhideWindow { id: Some(id) })
+}
+
 /// The app's name as the dock shows it (tooltip, preview header).
 pub fn item_name(item: &DockItem) -> String {
     item.app.as_ref().map(|a| a.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| item.app_id.clone())
@@ -444,8 +454,8 @@ impl DockPanel {
         if cycle::cycle(&self.ctx.shell, &self.ctx.niri, &item.key, &item.windows, 1, cx) {
             return;
         }
-        match item.hidden.first() {
-            Some(&id) => self.ctx.shell.niri_action(Action::FocusWindow { id }, cx),
+        match bring_back(item) {
+            Some(action) => self.ctx.shell.niri_action(action, cx),
             None => self.launch(item, cx),
         }
     }
@@ -791,6 +801,14 @@ mod tests {
         n.apply(Event::WindowsChanged { windows: vec![hidden] });
         let items = dock_items(&[], &[app("kitty")], &n);
         assert!(items[0].running() && items[0].windows.is_empty());
+        // and a click takes it out of the scratchpad; one that has other windows cycles those
+        assert!(matches!(bring_back(&items[0]), Some(Action::UnhideWindow { id: Some(4) })));
+        let mut shown = items[0].clone();
+        shown.windows.push(2);
+        assert!(bring_back(&shown).is_none());
+        shown.windows.clear();
+        shown.hidden.clear();
+        assert!(bring_back(&shown).is_none(), "nothing to bring back: it is launched");
     }
 
     /// What the menu stores is `DockItem::key`; feeding it back through `dock_items` must pin

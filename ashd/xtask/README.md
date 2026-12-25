@@ -7,13 +7,22 @@ All tooling is Rust (project rule: no bash/python helper scripts). Run inside th
 (`cargo xtask` is the alias from `ashd/.cargo/config.toml`; `xtask` builds with `-p xtask`
 only, it does not wait for the rest of the workspace.)
 
+## The two designs
+
+The shell has two designs, chosen by the theme (`shape.design` in `tokens.json`): `lumen`, and
+`classic`, the old look, for `ash`. Every command that looks at the shell has `--theme ash|lumen|all`
+(default `all`: one after the other, each in a session of its own; `shot-check` switches live), prints
+`######## theme …` before each and fails if one fails. The drivers are one copy; positions, sizes
+and the steps that one design has alone are in `src/probes/{classic,lumen}.rs`. The dock's numbers are
+with its commands. A panel that moves in one design needs its number changed in one of these two files.
+
 ## Nested session
 
 Headless sway (wlroots headless backend) → niri (winit) with `assets/nested-niri.kdl`, in
 a private `XDG_RUNTIME_DIR` (`/tmp/ashd-nested.XXXXXX`, mode 0700): the root holds the
 compositor configs, logs, pid files, sockets and an `env` file to `source`. The harness adds the
-`overview` section of the shell's theme fragment (backdrop, workspace labels) to the config when the
-niri takes it; stock niri runs without it.
+`overview` section of the shell's theme fragment (backdrop, Lumen's rows) to the config when the
+niri takes it, and writes the theme's name to `ashd-state/theme`; stock niri runs without it.
 
 | command | what |
 |---|---|
@@ -65,12 +74,13 @@ asserts, per theme (`all` switches live with `ashd theme set <t> --no-reload`, a
 rewriting the nested niri background):
 
 - `ashd status`: theme, `niri_connected`, no modal, surfaces rail / bar / scratchpad with
-  the sizes from the theme's `Shape` (both themes: rail 64x1028, bar 1920x52, scratchpad 340x1028;
+  the sizes from the theme's `Shape` (both themes: rail 64x1080 under the bar, bar 1920x52, scratchpad 340x1028;
   a floating theme would be inset by `gap`);
-- pixels (exact token colours): main area = `bg`, rail / bar / status / scratchpad fill =
-  `surface`, 1px borders = `line` (or `frame`), accent pixels in the rail, plus *measured*
-  widths from the image (rail width, bar height, status width — content width, at most 560 — with its right border,
-  scratchpad 340), with the scratchpad shown (`ashd scratch open`) and hidden (`ashd scratch close`);
+- pixels (exact token colours) by design. Ash: rail / bar / status / scratchpad fill = `surface`, 1px
+  borders = `line` (or `frame`), accent pixels in the rail, plus *measured* widths from the image
+  (rail, bar height, status — content width, at most 560 — with its right border, scratchpad 340).
+  Lumen: everything `bg` up to its hairlines, the clock's cell under the rail's, the tick of the
+  current workspace, the scratchpad's edge and glow. Both with the scratchpad shown (`ashd scratch open`) and hidden (`ashd scratch close`);
 - the dock (`xtask/src/dock.rs`): the session's dock is a fixture written before the shell
   starts (`$root/home/.config/ashd/shell.json` pinning ashd-fm, the nine det-15 apps — kitty,
   zen-twilight, obsidian, thunderbird, discord, com.ayugram.desktop (file `com.ayugram.desktop.desktop`: an id that ends in `.desktop`), spotify, mpv, claude-desktop —
@@ -106,7 +116,7 @@ without a client window they are skipped. Each answer is classified `ok`, `not-i
 `FAIL`; after each step the shell must be alive with no new panic line in its or niri's log (and
 `smoke` refuses to start unless `ASHD_FAKE_POWER=1` and `ASHD_NO_RELOAD=1` are in the shell's
 own environment), and shell-core-guaranteed state is verified (modal open/closed,
-scratchpad surface, theme; the `overview` steps compare it with `niri msg overview-state`). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
+scratchpad surface, theme; the `overview` steps compare it with `niri msg overview-state`). Screenshot per step: `target-notes/smoke-<theme>-<step>.png`. Prints a
 table; exit 1 on any FAIL, dead shell or panic.
 
 ## keyboard
@@ -202,12 +212,12 @@ Second batch (shell crates; each judges a *region* of the screenshot, same in-be
 | `bar` | now-playing fades in / out (`mock_player`), the unread dot pops in and shrinks away (`notify-send`, `CloseNotification`; fixture `calm` has no forced dot) |
 | `launcher-ui` | the selection plate glides to the hovered row and back, the mode glyph swaps (click on it), an inline `>` command's output enters (`wlrctl keyboard type`), closing the card while `sleep` runs still animates and leaves the shell alive and the process cleaned up |
 | `osd` | fade in, fade out, the volume to brightness cross-fade, two requests 300 ms apart settle to nothing |
-| `mode` | with a window: strip to canvas (the bar's mode buttons swap, the minimap shows around the switch and is hidden when idle), a settled canvas draws no frames, back to the strip |
-| `theme` | `theme set lumen` / `ash`: the bar crossfades and comes back as it was |
+| `mode` | with a window: strip to canvas (the bar's mode buttons swap, in Ash the strip header leaves and the minimap card also folds into its chip and back, the minimap shows around the switch and is hidden when idle), a settled canvas draws no frames, back to the strip |
+| `theme` | to the other theme (and design) and back: the bar crossfades and comes back as it was |
 
 The live status block of the bar (clock, cpu, mem, network) is excluded from the first
-batch's comparisons. Frames are `target-notes/motion-<scenario>-<phase>-<n>.png`, the shell log
-`target-notes/motion-shell.log`. Set `GRIM=…/bin/grim` and `WLRCTL=…/bin/wlrctl` (otherwise
+batch's comparisons. Frames are `target-notes/motion-<theme>-<scenario>-<phase>-<n>.png`, the shell log
+`target-notes/motion-<theme>-shell.log`. Set `GRIM=…/bin/grim` and `WLRCTL=…/bin/wlrctl` (otherwise
 each screenshot runs `nix-build '<nixpkgs>' -A grim` first and takes seconds). `--reduce-motion` starts the shell with `ASHD_REDUCE_MOTION=1`: bursts must then
 show no more than 3 in-between frames (the 80 ms fade); the second batch is skipped there.
 
@@ -230,7 +240,7 @@ window. A window goes fullscreen (`niri msg action fullscreen-window`):
   taken one after the other and printed with the checks;
 - leaving fullscreen: the workspace is gone and rail and bar look as before.
 
-Screenshots: `target-notes/fullscreen-NN-<step>.png`. `ci` runs it after `smoke`.
+Screenshots: `target-notes/fullscreen-<theme>-NN-<step>.png`. `ci` runs it after `smoke`.
 
 ## ci
 
@@ -250,7 +260,7 @@ run). The full gate:
 - `cargo xtask nested run -- true` is the quickest "is the nested stack healthy" check.
 - Extra tools are looked up as `$SWAY`, `$NIRI`, `$DBUS_DAEMON`, `$GRIM`, then `PATH`, then
   `nix-build '<nixpkgs>' -A <pkg>`.
-- Failure artefacts: `target-notes/{check,smoke}-shell.log` (the shell's stderr).
+- Failure artefacts: `target-notes/check-shell.log`, `target-notes/<command>-<theme>-shell.log` (the shell's stderr).
 - Never run `cargo` in a shell that sourced `$root/env`: it sets `HOME` to the session's
   throwaway home, so cargo starts a fresh registry there and rebuilds every dependency in the
   shared target dir. Source the env only for the binaries you start in the session.

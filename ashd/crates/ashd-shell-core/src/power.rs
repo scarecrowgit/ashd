@@ -7,7 +7,8 @@
 //!   `PrepareForSleep(true)` (lock before sleep) become `Request::Lock` too. This host has
 //!   sleep disabled, but a suspend triggered from elsewhere must not leave the session open.
 //! * **mpris -> idle**: while any MPRIS player is `Playing` the idle stages are held back
-//!   (`ashd_svc_idle::Handle::set_inhibited`).
+//!   (`ashd_svc_idle::Handle::set_inhibited`), and while the user wants the machine to stay awake
+//!   (`LogindState::awake`): at once, without waiting for logind's list of inhibitors.
 //!
 //! A lock is not requested while the session already reports `LockedHint`, nor twice within
 //! [`LOCK_COOLDOWN`] (`ashd-lock` needs a moment to take the lock and set the hint). With
@@ -68,17 +69,21 @@ pub(crate) fn wire(services: &Services, shell: WeakEntity<Shell>, cx: &mut App) 
     })
     .detach();
 
-    // mpris -> idle inhibit
-    let handle = services.idle.handle.clone();
-    let mut playing = false;
-    cx.observe(&services.mpris.state, move |state, cx| {
-        let now = state.read(cx).players.iter().any(|p| p.is_playing());
-        if now != playing {
-            playing = now;
-            handle.set_inhibited(now);
+    // mpris, "stay awake" -> idle inhibit
+    let last = Rc::new(Cell::new(false));
+    let hold = {
+        let services = services.clone();
+        move |cx: &mut App| {
+            let playing = services.mpris.state.read(cx).players.iter().any(|p| p.is_playing());
+            let now = playing || services.logind.state.read(cx).awake.mode.on();
+            if last.replace(now) != now {
+                services.idle.handle.set_inhibited(now);
+            }
         }
-    })
-    .detach();
+    };
+    let hold2 = hold.clone();
+    cx.observe(&services.mpris.state, move |_, cx| hold(cx)).detach();
+    cx.observe(&services.logind.state, move |_, cx| hold2(cx)).detach();
 }
 
 fn request_lock(reason: &str, services: &Services, shell: &WeakEntity<Shell>, gate: &Cell<Option<Instant>>, cx: &mut App) {

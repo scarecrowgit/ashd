@@ -73,6 +73,15 @@ impl PanelArgs {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum CaffeineArg {
+    On,
+    Off,
+    Toggle,
+    /// Print `off`, `on` or `on, also with the lid closed`.
+    Status,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum Cmd {
     /// Toggle the launcher.
@@ -177,6 +186,20 @@ pub enum Cmd {
         /// Save the current view as N instead of flying to it.
         #[arg(long)]
         save: bool,
+    },
+    /// Keep the machine awake: no lock, no dark screen, no sleep by itself; `--lid`: not when the
+    /// lid is closed either. Held by the shell, gone after a reboot.
+    #[command(after_help = "Examples:\n  \
+        ashd caffeine on          until it is switched off\n  \
+        ashd caffeine on --lid    also with the lid closed\n  \
+        ashd caffeine off --lid   the lid works again, the rest stays on\n  \
+        ashd caffeine toggle      for a key")]
+    Caffeine {
+        #[arg(value_enum)]
+        op: CaffeineArg,
+        /// With `on` and `toggle`: also with the lid closed. With `off`: only the lid's part.
+        #[arg(long)]
+        lid: bool,
     },
     /// Lock the session.
     Lock,
@@ -499,6 +522,8 @@ pub fn to_request(cmd: &Cmd) -> anyhow::Result<Option<Request>> {
         Cmd::Ping => Request::Ping,
         Cmd::Dismiss => Request::Dismiss,
         Cmd::QuitShell => Request::Quit,
+        // (asks more than once: `caffeine::run`)
+        Cmd::Caffeine { .. } => return Ok(None),
         Cmd::App { .. } | Cmd::Theme { .. } | Cmd::PowerProfile { .. } | Cmd::Dock { .. } | Cmd::Fm { .. } | Cmd::Sys { .. } | Cmd::ClaudeRc | Cmd::Completions { .. } => {
             return Ok(None);
         }
@@ -528,6 +553,17 @@ mod tests {
             assert!(to_request(&cli.cmd).unwrap().is_none(), "never sent to the shell");
         }
         assert!(parse(&["power-profile", "set"]).is_err());
+    }
+
+    #[test]
+    fn caffeine_commands() {
+        let cmd = |args: &[&str]| match parse(args).unwrap().cmd {
+            Cmd::Caffeine { op, lid } => (op, lid),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(cmd(&["caffeine", "on", "--lid"]), (CaffeineArg::On, true));
+        assert_eq!(cmd(&["caffeine", "toggle"]), (CaffeineArg::Toggle, false));
+        assert!(parse(&["caffeine"]).is_err(), "it does nothing by accident");
     }
 
     #[test]

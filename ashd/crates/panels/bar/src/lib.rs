@@ -3,7 +3,7 @@
 //!
 //! - [`BarPanel`] (`Slot::BarStart`), the status block: clock and date, the cpu and mem meters,
 //!   the settings button (network, volume, battery, Bluetooth devices kept in the bar), the
-//!   keyboard layout, now playing (only while there is a player), the bell with the number of
+//!   cup of "stay awake" while that is on, the keyboard layout, now playing (only while there is a player), the bell with the number of
 //!   new notifications. It hugs its content; on a narrow screen it gives things up in a fixed
 //!   order so that the dock can stay in the middle ([`geom::fit`]).
 //! - [`BarEndPanel`] (`Slot::BarEnd`): a running recording, the column map with "2/3" (the zoom
@@ -22,6 +22,7 @@ mod fixture;
 pub mod geom;
 mod nowplaying;
 mod status;
+mod tip;
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -34,6 +35,7 @@ use ashd_shell_core::{ModalAnchor, PanelContext, PanelId};
 use ashd_tokens::metrics::text;
 use ashd_ui::{Theme, anim::motion, follow, hovered, mix, presence::Timing, theme};
 pub use status::{BarPanel, layout_code};
+pub use tip::BarTipPanel;
 
 /// Panel ids of the popups the bar opens (no crate dependency between panels).
 pub mod ids {

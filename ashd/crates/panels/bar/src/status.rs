@@ -1,5 +1,5 @@
 //! The status block (kit/mock Bar.png, left): clock and date | cpu, mem | the settings button
-//! (network, volume, battery, devices) | keyboard layout | now playing | bell.
+//! (network, volume, battery, devices) | "stay awake" while it is on | keyboard layout | now playing | bell.
 //!
 //! There is no colour for a state: words say what is wrong ("no internet", "38 min"), white says
 //! what matters now.
@@ -10,7 +10,7 @@ use gpui::{
     AnyElement, ClickEvent, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
 };
-use ashd_ipc::{PanelOp, Request};
+use ashd_ipc::{CaffeineOp, PanelOp, Request};
 use ashd_niri::niri_ipc::{Action, LayoutSwitchTarget};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, frame};
 use ashd_svc_network::{
@@ -21,7 +21,7 @@ use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus, LinkKind, NetState, PowerSamp
 use ashd_tokens::metrics::text;
 use ashd_ui::{Icon, Theme, icon, icons::level_glyph, kit, light_line, open_line, theme};
 
-use crate::{BoundsStore, btface, control, eased, fixture, geom, ids, is_open, lights, line_up, num, num_width, text_width};
+use crate::{BoundsStore, btface, control, eased, fixture, geom, ids, is_open, lights, line_up, num, num_width, text_width, tip};
 
 /// Two-letter text for a niri/xkb layout name: `English (US)` → `EN`.
 pub fn layout_code(name: &str) -> String {
@@ -213,6 +213,13 @@ fn other_link(svc: &ashd_svc_network::NetworkState) -> Option<Net> {
     Some(Net { icon: NetIcon::Plain(Icon::Ethernet), text: cable.speed_short().unwrap_or_default(), name: false, pulse: false, shield })
 }
 
+/// Beside the cup when the lid does not put the machine to sleep either.
+const AWAKE_LID: &str = "lid";
+
+fn awake_tip(lid: bool) -> &'static str {
+    if lid { "Stays awake, also with the lid closed" } else { "Stays awake" }
+}
+
 #[derive(Default)]
 pub struct BarState {
     /// Highest notification `seq` seen while the notification centre was open.
@@ -238,6 +245,8 @@ pub(crate) struct Look {
     volume: Option<(u32, bool)>,
     battery: Option<Battery>,
     devices: Vec<btface::Item>,
+    /// "Stay awake": also with the lid closed?
+    awake: Option<bool>,
     layout: Option<String>,
     /// There is another layout to go to.
     layouts: bool,
@@ -314,6 +323,10 @@ fn look(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Look {
         volume,
         battery: Look::battery(&sys, power::unix_ms()),
         devices: btface::items(ctx.services.bluetooth.state.read(cx)),
+        awake: {
+            let mode = ctx.services.logind.state.read(cx).awake.mode;
+            mode.on().then(|| mode.lid())
+        },
         layout: niri.current_layout().map(layout_code).filter(|c| !c.is_empty()),
         layouts: niri.keyboard_layouts.as_ref().is_some_and(|k| k.names.len() > 1),
         media: crate::nowplaying::now_playing_label(ctx.services.mpris.state.read(cx)),
@@ -327,6 +340,10 @@ impl BarPanel {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let now = look(&self.ctx, self.state.seen_seq, cx);
         if now != self.look {
+            // the mark under the pointer goes or means something else
+            if now.awake != self.look.awake {
+                tip::hide(&self.ctx.shell, cx);
+            }
             self.look = now;
             cx.notify();
         }
@@ -371,6 +388,7 @@ impl Panel for BarPanel {
         cx.observe(&ctx.services.audio.state, |this, _, cx| this.refresh(cx)).detach();
         cx.observe(&ctx.services.network.state, |this, _, cx| this.refresh(cx)).detach();
         cx.observe(&ctx.services.bluetooth.state, |this, _, cx| this.refresh(cx)).detach();
+        cx.observe(&ctx.services.logind.state, |this, _, cx| this.refresh(cx)).detach();
         cx.observe(&ctx.services.notifications.state, |this, _, cx| {
             this.mark_seen(cx);
             this.refresh(cx);
@@ -441,7 +459,7 @@ impl Render for BarPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let now = chrono::Local::now();
-        let Look { cpu, mem, cpu_line, mem_line, mem_chars, net, volume: sink, battery, devices, layout, layouts, unread, dnd, .. } = self.look.clone();
+        let Look { cpu, mem, cpu_line, mem_line, mem_chars, net, volume: sink, battery, devices, awake, layout, layouts, unread, dnd, .. } = self.look.clone();
 
         // ── the texts, and which of them fit ──
         let (time, date) = (now.format("%H:%M").to_string(), now.format("%a %-d %b").to_string());
@@ -464,6 +482,7 @@ impl Render for BarPanel {
             battery: battery.as_ref().map(|b| (nw(&b.percent), b.sub.as_deref().map_or(0.0, nw))),
             battery_low: battery.as_ref().is_some_and(|b| b.low),
             devices: devices.iter().map(|d| d.level.map_or(0.0, |l| nw(&format!("{l}%")))).collect(),
+            awake: awake.map(|lid| if lid { nw(AWAKE_LID) } else { 0.0 }),
             layout: layout.as_deref().map_or(0.0, nw),
             title: title.as_deref().map(small),
             unread: nw(&bell_text),
@@ -597,6 +616,29 @@ impl Render for BarPanel {
                 this.ctx.shell.request(Request::QuickSettings { op: PanelOp::Toggle }, anchor, cx);
             }));
 
+        // ── stay awake: a cup; with a lid on it, and the word, when the lid does not count either ──
+        let awake = awake.map(|lid| {
+            let tt = t.clone();
+            control("bar-awake")
+                .child(lights(false, t.fg_muted, &t, move |c| {
+                    stat(icon(if lid { Icon::AwakeLid } else { Icon::Awake }, geom::ICON).text_color(c))
+                        .when(lid, |d| d.child(num(AWAKE_LID, tt.fg, &tt)))
+                }))
+                .child(self.bounds.track("awake"))
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    let at = this.bounds.anchor("awake", &this.ctx, cx).filter(|_| *over);
+                    match at.zip(this.ctx.display.as_ref().map(|d| d.id)) {
+                        Some((at, display)) => tip::show(display, awake_tip(lid), at, &this.ctx.shell, cx),
+                        None => tip::hide(&this.ctx.shell, cx),
+                    }
+                }))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    tip::hide(&this.ctx.shell, cx);
+                    let anchor = this.bounds.anchor("netvol", &this.ctx, cx);
+                    this.ctx.shell.request(Request::Caffeine(CaffeineOp::Show), anchor, cx);
+                }))
+        });
+
         // ── keyboard layout (click: the next one) ──
         let layout = layout.map(|code| {
             let tt = t.clone();
@@ -642,6 +684,7 @@ impl Render for BarPanel {
             .child(clock)
             .child(meters)
             .child(settings)
+            .children(awake)
             .children(layout)
             .children(media)
             .child(bell)

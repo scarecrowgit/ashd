@@ -4,10 +4,11 @@ use std::time::Instant;
 
 use gpui::{AnyElement, App, ClickEvent, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, StatefulInteractiveElement as _, Styled as _, Window, div, px};
 use ashd_svc_audio::Target;
+use ashd_svc_logind::Awake;
 use ashd_tokens::metrics::popup;
 use ashd_ui::{Icon, hovered, icon, kit, mix, theme};
 
-use crate::{QuickSettingsPanel, Page, battery, bluetooth, display, effective, network, percent, rows::{self, row, value_row}, themes, wifi};
+use crate::{QuickSettingsPanel, Page, awake, battery, bluetooth, display, effective, network, percent, rows::{self, row, value_row}, themes, wifi};
 
 /// What a value line shows: a muted one lies at 0 and says "off", whatever its level.
 fn shown_value(level: f32, muted: bool) -> (f32, String) {
@@ -53,6 +54,12 @@ impl QuickSettingsPanel {
                 let on = s.bluetooth.state.read(cx).powered();
                 Some(kit::toggle("bluetooth-on", on).on_change(cx.listener(|this, on: &bool, _, _| this.ctx.services.bluetooth.handle.set_powered(*on))))
             }
+            Page::Awake => {
+                let on = s.logind.state.read(cx).awake.mode.on();
+                Some(kit::toggle("awake-on", on).on_change(cx.listener(|this, on: &bool, _, _| {
+                    this.ctx.services.logind.handle.set_awake(if *on { Awake::Idle } else { Awake::Off });
+                })))
+            }
             Page::Night => {
                 let n = s.nightlight.state.read(cx);
                 Some(
@@ -88,6 +95,8 @@ impl QuickSettingsPanel {
         if display::night_light_visible(night) {
             out.push((Page::Night, Icon::Moon, "Night light", display::row_text(night)));
         }
+        let stay = &s.logind.state.read(cx).awake;
+        out.push((Page::Awake, awake::icon(stay.mode), "Stay awake", awake::row_text(stay)));
         out
     }
 

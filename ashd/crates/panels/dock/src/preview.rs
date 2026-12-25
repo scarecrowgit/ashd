@@ -132,6 +132,11 @@ pub fn cards_width(n: usize) -> f32 {
     n * geom::CARD_W + (n - 1.0) * geom::CARD_GAP + 2.0 * geom::CARD_GAP + 2.0
 }
 
+/// The empty search field.
+pub fn placeholder(windows: usize) -> String {
+    format!("Find among {windows} window{}", if windows == 1 { "" } else { "s" })
+}
+
 /// The footer's right end: what it closes, and the question before more than ten go.
 pub fn close_label(ticked: usize, listed: usize, ask: bool) -> Option<String> {
     match (ticked, listed) {
@@ -188,6 +193,8 @@ pub struct DockWindowsPanel {
     under: Option<u64>,
     // list
     input: Entity<TextInput>,
+    /// The number its placeholder names.
+    placeholder_n: usize,
     query: String,
     cursor: usize,
     ticked: HashSet<u64>,
@@ -605,10 +612,20 @@ impl DockWindowsPanel {
             let order: Vec<u64> = self.order.iter().map(|o| o.0).collect();
             self.pick = model::neighbour(&order, gone, |id| alive.contains(&id));
         }
-        if self.mode == Mode::Cards {
-            self.want_thumbs(cx);
+        match self.mode {
+            Mode::Cards => self.want_thumbs(cx),
+            Mode::List => self.update_placeholder(cx),
         }
         cx.notify();
+    }
+
+    /// The search field names the number of windows there are now.
+    fn update_placeholder(&mut self, cx: &mut Context<Self>) {
+        let n = self.entries(cx).len();
+        if n != self.placeholder_n {
+            self.placeholder_n = n;
+            self.input.update(cx, |i, cx| i.set_placeholder(placeholder(n), cx));
+        }
     }
 }
 
@@ -645,6 +662,7 @@ impl Panel for DockWindowsPanel {
             pick: None,
             under: None,
             input,
+            placeholder_n: 0,
             query: String::new(),
             cursor: 0,
             ticked: HashSet::new(),
@@ -684,10 +702,8 @@ impl Panel for DockWindowsPanel {
         self.under = None;
         self.row_menu = None;
         self.query.clear();
-        self.input.update(cx, |i, cx| {
-            i.clear(cx);
-            i.set_placeholder(format!("Find among {n} windows"), cx);
-        });
+        self.input.update(cx, |i, cx| i.clear(cx));
+        self.update_placeholder(cx);
         self.cursor = first;
         self.ticked.clear();
         self.confirm = false;
@@ -1160,6 +1176,13 @@ mod tests {
         assert_eq!(close_label(3, 42, false).as_deref(), Some("Close 3"));
         assert_eq!(close_label(12, 42, true).as_deref(), Some("Close 12 windows?"));
         assert_eq!(close_label(0, 0, false), None);
+    }
+
+    #[test]
+    fn the_search_field_names_the_number_of_windows() {
+        assert_eq!(placeholder(42), "Find among 42 windows");
+        // closed down to one while it is open (the popup stays a list)
+        assert_eq!(placeholder(1), "Find among 1 window");
     }
 
     #[test]

@@ -10,7 +10,7 @@
 use gpui::{App, Bounds, Pixels, Size, Styled, point, px, size};
 use ashd_tokens::metrics::popup;
 
-use crate::{ModalAnchor, ShellHandle};
+use crate::{ModalAnchor, ShellHandle, edges::{self, Sight}};
 
 /// Where a popup stands along x.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -53,6 +53,21 @@ impl Place {
         Self { left: px(left), bottom: px(bottom), width: px(width), max_height: px((h - bottom - gap).max(0.)) }
     }
 
+    /// This place with that much of the bar and the rail in sight (over a fullscreen window they
+    /// are hidden): the 12 px are then to the edges of the screen. What stands over a control of
+    /// the bar stays with it.
+    pub fn seen(mut self, spot: Spot, sight: Sight, bar_h: Pixels) -> Self {
+        let down = bar_h * (1. - sight.bar);
+        match spot {
+            Spot::Over(_) => return self,
+            Spot::Left => self.left -= px((popup::LEFT - popup::GAP) * (1. - sight.rail)),
+            Spot::Right | Spot::Middle => {}
+        }
+        self.bottom -= down;
+        self.max_height += down;
+        self
+    }
+
     /// The same place, `up` px higher (a card under it, see [`crate::corner`]).
     pub fn raised(mut self, up: Pixels) -> Self {
         self.bottom += up;
@@ -78,8 +93,16 @@ impl ShellHandle {
         Place::new(spot, width, output, ashd_ui::theme(cx).bar_h)
     }
 
-    /// [`Place`] for something in the passive overlay of `display` (toasts, the OSD, a tooltip).
+    /// [`Place`] for something in the passive overlay of `display` (the capture's card, the OSD, a
+    /// tooltip), where it stands now: over a fullscreen window in the corner, next to the bar and
+    /// the rail when they come in ([`edges`]). The overlay is drawn again while that moves.
     pub fn passive_place(&self, display: gpui::DisplayId, spot: Spot, width: f32, cx: &App) -> Place {
+        self.rest_place(display, spot, width, cx).seen(spot, edges::sight(display, cx), ashd_ui::theme(cx).bar_h)
+    }
+
+    /// [`Self::passive_place`] next to the bar and the rail whether they are in sight or not: for
+    /// [`edges::glide`].
+    pub fn rest_place(&self, display: gpui::DisplayId, spot: Spot, width: f32, cx: &App) -> Place {
         let output = self.display(display, cx).map(|d| d.size()).unwrap_or(size(px(1920.), px(1080.)));
         Place::new(spot, width, output, ashd_ui::theme(cx).bar_h)
     }
@@ -102,6 +125,26 @@ mod tests {
         // Osd: centred, bottom bar + 12
         assert_eq!(Place::new(Spot::Middle, 300., FULL, px(52.)).left, px(810.));
         assert_eq!(p.bounds(FULL, px(548.)).top(), px(468.));
+    }
+
+    /// The corner in the four states: both panels, neither, only the bar, only the rail.
+    #[test]
+    fn the_corner_over_a_fullscreen_window() {
+        let bar = px(52.);
+        let at = |spot, width, b, r| {
+            let p = Place::new(spot, width, FULL, bar).seen(spot, Sight { bar: b, rail: r }, bar);
+            (f32::from(p.left), f32::from(p.bottom), f32::from(p.max_height))
+        };
+        assert_eq!(at(Spot::Left, 380., 1., 1.), (76., 64., 1004.));
+        assert_eq!(at(Spot::Left, 380., 0., 0.), (12., 12., 1056.), "12 px from both edges of the screen");
+        assert_eq!(at(Spot::Left, 380., 1., 0.), (12., 64., 1004.));
+        assert_eq!(at(Spot::Left, 380., 0., 1.), (76., 12., 1056.));
+        // the OSD only knows the bar
+        assert_eq!(at(Spot::Middle, 300., 1., 1.), (810., 64., 1004.));
+        assert_eq!(at(Spot::Middle, 300., 0., 0.), (810., 12., 1056.));
+        // a tooltip of the revealed bar stays with its button
+        let button = Spot::Over(Bounds::new(point(px(939.), px(1029.)), size(px(42.), px(51.))));
+        assert_eq!(at(button, 240., 0., 0.), at(button, 240., 1., 1.));
     }
 
     #[test]

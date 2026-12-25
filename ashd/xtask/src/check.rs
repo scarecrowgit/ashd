@@ -1,11 +1,10 @@
 //! `cargo xtask shot-check`: start `ashd-shell` in a nested session, screenshot the output
 //! and assert frame geometry and token colours with pixel probes.
 //!
-//! Geometry comes from the theme's `Shape` and the boards (kit/mock Main.png, Rail.png,
-//! Bar.png): rail, bar and scratchpad are attached, square and as dark as the page (`bg`), so
-//! what tells them apart is their hairline; the clock's cell continues the rail's; the tick of the
-//! current workspace stands on it. (A floating layout, which no theme has, insets every
-//! surface by `gap`: only its rectangles are known here.)
+//! Geometry comes from the theme's `Shape` and is the same in both designs (rail, bar and
+//! scratchpad attached and square); what is drawn in it is the design's: `probes/lumen.rs`,
+//! `probes/classic.rs`. (A floating layout, which no theme has, insets every surface by `gap`: only
+//! its rectangles are known here.)
 //!
 //! The session's dock is the fixture of `dock.rs` (nine app glyphs, the task monitor, fm, one
 //! app without a glyph): with every app idle the glyph buttons must be monochrome and the unmatched one
@@ -18,12 +17,13 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use image::{Rgba, RgbaImage};
 use ashd_ipc::ShellStatus;
-use ashd_tokens::{LayoutVariant, ThemeName, Tokens, metrics};
+use ashd_tokens::{Design, LayoutVariant, ThemeName, Tokens, metrics};
 
 use crate::{
     dock::{self, Expect},
     harness::{self, Harness},
     nested::{StartOpts, parse_size},
+    probes,
     shot::Via,
     util::{self, wait_until},
 };
@@ -32,7 +32,7 @@ use crate::{
 pub struct CheckArgs {
     /// Theme to check: ash, lumen, or `all` (cycles them live through
     /// `ashd theme set --no-reload`).
-    #[arg(long, default_value = "ash")]
+    #[arg(long, default_value = "all")]
     pub theme: String,
     #[arg(long, default_value = "1920x1080")]
     pub size: String,
@@ -52,7 +52,7 @@ pub struct CheckArgs {
 
 impl CheckArgs {
     pub fn defaults() -> Self {
-        Self { theme: "ash".into(), size: "1920x1080".into(), no_build: false, via: Via::Grim, keep: false, niri_config: None }
+        Self { theme: "all".into(), size: "1920x1080".into(), no_build: false, via: Via::Grim, keep: false, niri_config: None }
     }
 }
 
@@ -144,13 +144,13 @@ impl Report {
         self.marks.extend(other.marks);
     }
 
-    fn eq<T: PartialEq + std::fmt::Display>(&mut self, name: impl Into<String>, expected: T, actual: T) {
+    pub(crate) fn eq<T: PartialEq + std::fmt::Display>(&mut self, name: impl Into<String>, expected: T, actual: T) {
         let ok = expected == actual;
         self.push(name, ok, expected.to_string(), actual.to_string());
     }
 
     /// The pixel at (x, y) must be one of `allowed` (label, colour).
-    fn pixel(&mut self, name: impl Into<String>, img: &RgbaImage, x: i32, y: i32, allowed: &[(&str, [u8; 3])]) {
+    pub(crate) fn pixel(&mut self, name: impl Into<String>, img: &RgbaImage, x: i32, y: i32, allowed: &[(&str, [u8; 3])]) {
         let name = name.into();
         let expected = allowed.iter().map(|(l, c)| format!("{l} {}", hex(*c))).collect::<Vec<_>>().join(" | ");
         match px(img, x, y) {
@@ -224,7 +224,7 @@ fn status_matches(st: &ShellStatus, lay: &Layout, theme: ThemeName, scratch: boo
 // ── image checks ──────────────────────────────────────────────────────────────
 
 /// Count consecutive pixels from (x, y) stepping (dx, dy) that are NOT `stop`.
-fn run_len(img: &RgbaImage, mut x: i32, mut y: i32, dx: i32, dy: i32, stop: [u8; 3]) -> i32 {
+pub(crate) fn run_len(img: &RgbaImage, mut x: i32, mut y: i32, dx: i32, dy: i32, stop: [u8; 3]) -> i32 {
     let mut n = 0;
     while let Some(c) = px(img, x, y) {
         if c == stop {
@@ -237,80 +237,12 @@ fn run_len(img: &RgbaImage, mut x: i32, mut y: i32, dx: i32, dy: i32, stop: [u8;
     n
 }
 
+/// The frame of `t`'s design on a picture of the settled desktop, first workspace current.
 pub fn check_image(img: &RgbaImage, lay: &Layout, t: &Tokens, scratch: bool) -> Report {
-    let mut r = Report::default();
-    let c = &t.colors;
-    let (bg, line, light) = (rgb(c.bg), rgb(c.line), rgb(c.accent));
-
-    r.eq("image size", format!("{}x{}", lay.w, lay.h), format!("{}x{}", img.width(), img.height()));
-
-    let (rail, bar, sc) = (lay.rail, lay.bar, lay.scratch);
-    let ys = rail.y + rail.h * 85 / 100; // empty lower part of the rail / scratchpad
-    let bx = bar.x + bar.w * 70 / 100; // right of the dock, left of the bar's end group
-
-    r.pixel("main area = bg", img, lay.w / 2, lay.h / 2, &[("bg", bg)]);
-    r.pixel("main area right of rail = bg", img, rail.x + rail.w, ys, &[("bg", bg)]);
-
-    // rail and bar: `bg` up to a hairline
-    r.pixel("rail fill = bg", img, rail.x + 2, ys, &[("bg", bg)]);
-    r.pixel("rail fill beside the hairline = bg", img, rail.x + rail.w - 2, ys, &[("bg", bg)]);
-    r.eq(format!("rail width up to its hairline on row {ys}"), rail.w, run_len(img, rail.x, ys, 1, 0, line) + 1);
-    r.pixel("bar fill = bg", img, bx, bar.y + 3, &[("bg", bg)]);
-    r.pixel("above the bar = bg", img, bx, bar.y - 1, &[("bg", bg)]);
-    r.eq(format!("bar height up to its hairline on column {bx}"), bar.h, run_len(img, bx, bar.y + bar.h - 1, 0, -1, line) + 1);
-
-    // the clock's cell: its hairline goes on where the rail's ends
-    let edge = rail.x + rail.w - 1;
-    let gap = (bar.y..bar.y + bar.h).find(|&y| px(img, edge, y) != Some(line));
-    r.marks.push(Mark { x: edge, y: gap.unwrap_or(bar.y + bar.h / 2), ok: gap.is_none() });
-    r.push(
-        format!("the clock's hairline continues the rail's at x {edge}"),
-        gap.is_none(),
-        format!("line {} from {} to {}", hex(line), bar.y, bar.y + bar.h - 1),
-        gap.map_or("line".into(), |y| format!("{} at y {y}", px(img, edge, y).map_or("nothing".into(), hex))),
-    );
-
-    // scratchpad
-    if scratch {
-        r.pixel("scratchpad fill = bg", img, sc.x + sc.w / 2, ys, &[("bg", bg)]);
-        // Its left edge carries the hairline, or the lit frame while it has the keyboard (as here): in
-        // Lumen a colour of the spectrum, half a pixel outside and with a glow around it.
-        let mid = sc.x + sc.w / 2;
-        let mut edge = mid;
-        while px(img, edge, ys) == Some(bg) {
-            edge -= 1;
-        }
-        r.marks.push(Mark { x: edge, y: ys, ok: edge == sc.x });
-        r.push(format!("scratchpad left edge on row {ys}"), edge == sc.x, format!("bg up to x {}", sc.x), format!("something else at x {edge}"));
-        r.pixel("clear of the scratchpad's glow = bg", img, sc.x - metrics::light::GLOW_REACH as i32 - 6, ys, &[("bg", bg)]);
-    } else {
-        r.pixel("hidden scratchpad area = bg", img, sc.x + sc.w / 2, ys, &[("bg", bg)]);
-        r.pixel("no scratchpad border while hidden", img, sc.x, ys, &[("bg", bg)]);
-        r.pixel("right screen edge = bg", img, lay.w - lay.gap - 1, ys, &[("bg", bg)]);
+    match t.shape.design {
+        Design::Classic => probes::classic::check_frame(img, lay, t, scratch),
+        Design::Lumen => probes::lumen::check_frame(img, lay, t, scratch),
     }
-
-    // the tick of the current workspace (the first one here), and no other on the rail's hairline
-    let tick = tick_box(lay);
-    let lit = |x: i32, y: i32| px(img, x, y) == Some(light);
-    let inside = (tick.y..tick.y + tick.h).flat_map(|y| (tick.x..tick.x + tick.w).map(move |x| (x, y))).filter(|&(x, y)| lit(x, y)).count() as i32;
-    let on_edge = (rail.y..rail.y + rail.h).filter(|&y| lit(edge, y)).count() as i32;
-    let ok = inside == tick.w * tick.h && on_edge == tick.h;
-    r.marks.push(Mark { x: tick.x, y: tick.y + tick.h / 2, ok });
-    r.push(
-        "tick of the current workspace on the rail's hairline",
-        ok,
-        format!("{} filling {}x{} at ({},{})", hex(light), tick.w, tick.h, tick.x, tick.y),
-        format!("{inside} px in the box, {on_edge} on the hairline"),
-    );
-    r
-}
-
-/// Where the tick stands while the first workspace is the current one: 2×20 over the hairline,
-/// in the middle of the cell under the prism (Rail.png: y 84 for workspace 1).
-fn tick_box(lay: &Layout) -> Rect {
-    use metrics::{bar, light};
-    let (w, h) = (light::TICK_W as i32, bar::RAIL_TICK_H as i32);
-    Rect { x: lay.rail.x + lay.rail.w - w, y: lay.rail.y + (bar::PRISM_H + (bar::WORKSPACE_H - bar::RAIL_TICK_H) / 2.0) as i32, w, h }
 }
 
 /// Draw the probe points on a copy: a 9x9 hollow square (green pass, red fail) with a dot.
@@ -336,6 +268,28 @@ pub fn annotate(img: &RgbaImage, marks: &[Mark]) -> RgbaImage {
 }
 
 // ── the run ───────────────────────────────────────────────────────────────────
+
+/// Run `f` for every theme of a `--theme` argument, one after the other; true when all passed. What
+/// each run prints and the pictures it leaves carry the theme's name.
+pub fn each_theme(arg: &str, mut f: impl FnMut(ThemeName) -> Result<bool>) -> Result<bool> {
+    let mut failed = Vec::new();
+    let themes = parse_themes(arg)?;
+    for theme in &themes {
+        println!("######## theme {theme} ({:?})", theme.design());
+        match f(*theme) {
+            Ok(true) => {}
+            Ok(false) => failed.push(theme.to_string()),
+            Err(e) => {
+                println!("  FAIL the run ended early: {e:#}");
+                failed.push(theme.to_string());
+            }
+        }
+    }
+    if themes.len() > 1 {
+        println!("\n######## {}", if failed.is_empty() { "every theme passed".into() } else { format!("failed in: {}", failed.join(", ")) });
+    }
+    Ok(failed.is_empty())
+}
 
 pub fn parse_themes(s: &str) -> Result<Vec<ThemeName>> {
     if s == "all" {
@@ -588,16 +542,34 @@ mod tests {
     fn synth(theme: ThemeName, scratch: bool) -> (RgbaImage, Layout) {
         let t = ashd_tokens::tokens(theme);
         let lay = layout_for(t, 1920, 1080);
-        let (bg, line) = (rgb(t.colors.bg), rgb(t.colors.line));
+        let (bg, surface, line, accent) = (rgb(t.colors.bg), rgb(t.colors.surface), rgb(t.colors.line), rgb(t.colors.accent));
         let mut img = RgbaImage::from_pixel(1920, 1080, Rgba([bg[0], bg[1], bg[2], 255]));
-        // the hairlines: right of the rail and on through the bar (the clock's cell), top of the bar
-        fill(&mut img, Rect { x: 63, y: 0, w: 1, h: 1080 }, line);
-        fill(&mut img, Rect { x: 0, y: 1028, w: 1920, h: 1 }, line);
-        if scratch {
-            fill(&mut img, Rect { w: 1, ..lay.scratch }, rgb(t.roles.line_2));
+        match t.shape.design {
+            Design::Classic => {
+                for r in [lay.rail, lay.bar].into_iter().chain(scratch.then_some(lay.scratch)) {
+                    fill(&mut img, r, surface);
+                }
+                // right of the rail, above the bar, right of a status block at its widest
+                fill(&mut img, Rect { x: 63, y: 0, w: 1, h: 1028 }, line);
+                fill(&mut img, Rect { x: 0, y: 1028, w: 1920, h: 1 }, line);
+                fill(&mut img, Rect { x: 559, y: 1028, w: 1, h: 52 }, line);
+                if scratch {
+                    fill(&mut img, Rect { w: 1, ..lay.scratch }, line);
+                }
+                // the first workspace's bar
+                fill(&mut img, Rect { x: 0, y: 72, w: 3, h: 40 }, accent);
+            }
+            Design::Lumen => {
+                // the hairlines: right of the rail and on through the bar (the clock's cell), top of the bar
+                fill(&mut img, Rect { x: 63, y: 0, w: 1, h: 1080 }, line);
+                fill(&mut img, Rect { x: 0, y: 1028, w: 1920, h: 1 }, line);
+                if scratch {
+                    fill(&mut img, Rect { w: 1, ..lay.scratch }, rgb(t.roles.line_2));
+                }
+                // Rail.png, the first workspace current
+                fill(&mut img, Rect { x: 62, y: 84, w: 2, h: 20 }, accent);
+            }
         }
-        // Rail.png, the first workspace current
-        fill(&mut img, Rect { x: 62, y: 84, w: 2, h: 20 }, rgb(t.colors.accent));
         (img, lay)
     }
 
@@ -643,38 +615,61 @@ mod tests {
     }
 
     #[test]
-    fn probes_catch_wrong_colours_and_sizes() {
+    fn classic_probes_catch_wrong_colours_and_sizes() {
         let (mut img, lay) = synth(ThemeName::Ash, true);
-        // rail 4 px too narrow: its hairline at x 59, and the clock's does not meet it
-        fill(&mut img, Rect { x: 63, y: 0, w: 1, h: 1028 }, [0x11, 0x11, 0x10]);
-        fill(&mut img, Rect { x: 59, y: 0, w: 1, h: 1028 }, rgb(ashd_tokens::tokens(ThemeName::Ash).colors.line));
+        // rail painted 4 px too narrow
+        fill(&mut img, Rect { x: 60, y: 0, w: 4, h: 1028 }, [0x11, 0x11, 0x10]);
         let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Ash), true);
         let failed: Vec<&str> = rep.checks.iter().filter(|c| !c.ok).map(|c| c.name.as_str()).collect();
         assert!(failed.iter().any(|n| n.starts_with("rail width")), "{failed:?}");
-        assert!(failed.iter().any(|n| n.starts_with("tick")), "{failed:?}");
+        assert!(failed.iter().any(|n| n.starts_with("rail right border")), "{failed:?}");
 
-        // the clock's cell a pixel off
+        // wrong accent
         let (mut img, lay) = synth(ThemeName::Ash, true);
-        fill(&mut img, Rect { x: 63, y: 1029, w: 1, h: 51 }, [0x11, 0x11, 0x10]);
+        fill(&mut img, Rect { x: 0, y: 72, w: 3, h: 40 }, [0xFF, 0x5B, 0x3A]);
         let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Ash), true);
-        assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("the clock's hairline")));
-
-        // wrong accent; the tick at the second workspace; two ticks
-        let accent = rgb(ashd_tokens::tokens(ThemeName::Ash).colors.accent);
-        for (y, color, also) in [(84, [0xFF, 0x5B, 0x3A], false), (128, accent, false), (128, accent, true)] {
-            let (mut img, lay) = synth(ThemeName::Ash, true);
-            if !also {
-                fill(&mut img, Rect { x: 62, y: 84, w: 2, h: 20 }, [0x11, 0x11, 0x10]);
-            }
-            fill(&mut img, Rect { x: 62, y, w: 2, h: 20 }, color);
-            let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Ash), true);
-            assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("tick")), "{y} {also}");
-        }
+        assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("accent")));
 
         // a one-bit colour error is a failure (exact tokens)
         let (mut img, lay) = synth(ThemeName::Ash, true);
         img.put_pixel(960, 540, Rgba([0x11, 0x11, 0x11, 255]));
         let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Ash), true);
+        assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("main area")));
+    }
+
+    #[test]
+    fn lumen_probes_catch_wrong_colours_and_sizes() {
+        let (mut img, lay) = synth(ThemeName::Lumen, true);
+        // rail 4 px too narrow: its hairline at x 59, and the clock's does not meet it
+        fill(&mut img, Rect { x: 63, y: 0, w: 1, h: 1028 }, [0x0A, 0x0A, 0x0A]);
+        fill(&mut img, Rect { x: 59, y: 0, w: 1, h: 1028 }, rgb(ashd_tokens::tokens(ThemeName::Lumen).colors.line));
+        let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Lumen), true);
+        let failed: Vec<&str> = rep.checks.iter().filter(|c| !c.ok).map(|c| c.name.as_str()).collect();
+        assert!(failed.iter().any(|n| n.starts_with("rail width")), "{failed:?}");
+        assert!(failed.iter().any(|n| n.starts_with("tick")), "{failed:?}");
+
+        // the clock's cell a pixel off
+        let (mut img, lay) = synth(ThemeName::Lumen, true);
+        fill(&mut img, Rect { x: 63, y: 1029, w: 1, h: 51 }, [0x0A, 0x0A, 0x0A]);
+        let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Lumen), true);
+        assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("the clock's hairline")));
+
+        // wrong accent; the tick at the second workspace; two ticks
+        let accent = rgb(ashd_tokens::tokens(ThemeName::Lumen).colors.accent);
+        for (y, color, also) in [(84, [0xFF, 0x5B, 0x3A], false), (128, accent, false), (128, accent, true)] {
+            let (mut img, lay) = synth(ThemeName::Lumen, true);
+            if !also {
+                fill(&mut img, Rect { x: 62, y: 84, w: 2, h: 20 }, [0x0A, 0x0A, 0x0A]);
+            }
+            fill(&mut img, Rect { x: 62, y, w: 2, h: 20 }, color);
+            let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Lumen), true);
+            assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("tick")), "{y} {also}");
+        }
+
+        // a one-bit colour error is a failure (exact tokens)
+        let (mut img, lay) = synth(ThemeName::Lumen, true);
+        img.put_pixel(960, 540, Rgba([0x0A, 0x0A, 0x0B, 255]));
+        let rep = check_image(&img, &lay, ashd_tokens::tokens(ThemeName::Lumen), true);
         assert!(rep.checks.iter().any(|c| !c.ok && c.name.starts_with("main area")));
     }
 
@@ -707,6 +702,18 @@ mod tests {
         st.surfaces.pop();
         st.surfaces[1].width = 64.;
         assert_eq!(check_status(&st, &lay, ThemeName::Ash, false).failures(), 0);
+    }
+
+    #[test]
+    fn every_theme_is_run_and_one_failure_is_enough() {
+        let mut seen = Vec::new();
+        assert!(each_theme("all", |t| { seen.push(t); Ok(true) }).unwrap());
+        assert_eq!(seen, ThemeName::ALL);
+        assert!(!each_theme("all", |t| Ok(t == ThemeName::Lumen)).unwrap());
+        // an error in the first does not hide the second
+        let mut n = 0;
+        assert!(!each_theme("ash,lumen", |_| { n += 1; bail!("no") }).unwrap());
+        assert_eq!(n, 2);
     }
 
     #[test]

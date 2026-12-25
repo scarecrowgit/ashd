@@ -30,15 +30,17 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use ashd_tokens::ThemeName;
 use clap::Args;
 use image::RgbaImage;
 
 use crate::{
-    check::{Layout, layout_for, px, rgb},
+    check::{Layout, each_theme, layout_for, px, rgb},
     harness::{self, Harness},
     keys::Keyboard,
     nested::{StartOpts, parse_size},
     pointer::{BTN_LEFT, Pointer},
+    probes::{self, ScratchItem},
     shot::Via,
     util,
 };
@@ -62,6 +64,9 @@ const CYAN: [u8; 3] = [0, 255, 255];
 
 #[derive(Args)]
 pub struct ScratchDndArgs {
+    /// Theme to run in: ash, lumen, or `all` (one after the other, a session each).
+    #[arg(long, default_value = "all")]
+    pub theme: String,
     #[arg(long, default_value = "1920x1080")]
     pub size: String,
     #[arg(long, value_enum, default_value = "grim")]
@@ -80,6 +85,7 @@ pub fn dispatch(args: ScratchDndArgs) -> Result<ExitCode> {
 
 struct Run {
     hs: Harness,
+    theme: ThemeName,
     kb: Keyboard,
     ptr: Pointer,
     out: PathBuf,
@@ -89,16 +95,20 @@ struct Run {
 }
 
 pub fn run(args: &ScratchDndArgs) -> Result<bool> {
-    let (w, h) = parse_size(&args.size)?;
     if !args.no_build {
         harness::build_bins()?;
     }
+    each_theme(&args.theme, |theme| run_in(args, theme))
+}
+
+fn run_in(args: &ScratchDndArgs, theme: ThemeName) -> Result<bool> {
+    let (w, h) = parse_size(&args.size)?;
     let out = args.evidence.clone().unwrap_or_else(util::notes_dir);
     fs::create_dir_all(&out)?;
     let cfg = out.join("scratch-dnd-niri.kdl");
     fs::write(&cfg, format!("{NIRI_BASE}\n{NIRI_EXTRA}"))?;
 
-    let opts = StartOpts { size: (w, h), niri_config: Some(cfg), ..Default::default() };
+    let opts = StartOpts { size: (w, h), niri_config: Some(cfg), theme, ..Default::default() };
     let mut hs = Harness::new(&opts, args.via)?;
     install(&hs.session.root)?;
     hs.start_shell(&[])?;
@@ -106,12 +116,12 @@ pub fn run(args: &ScratchDndArgs) -> Result<bool> {
     println!("scratch-dnd: ashd-shell is up in {}", hs.session.root.display());
     let kb = Keyboard::connect(&hs.session)?;
     let ptr = Pointer::connect(&hs.session, w, h)?;
-    let lay = layout_for(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash), w as i32, h as i32);
-    let mut r = Run { hs, kb, ptr, out, lay, rows: Vec::new(), children: Vec::new() };
+    let lay = layout_for(ashd_tokens::tokens(theme), w as i32, h as i32);
+    let mut r = Run { hs, theme, kb, ptr, out, lay, rows: Vec::new(), children: Vec::new() };
     if let Err(e) = scenarios(&mut r) {
         r.check("scenarios ran to the end", false, format!("{e:#}"));
     }
-    r.hs.save_log("scratch-dnd-shell.log");
+    r.hs.save_log(&format!("scratch-dnd-{theme}-shell.log"));
     let panics = r.hs.panics();
     r.check("the shell logged no panic", panics.is_empty(), panics.join("; "));
     for c in &mut r.children {
@@ -269,7 +279,7 @@ impl Run {
     // ── screen ──
 
     fn shot(&self, name: &str) -> Result<RgbaImage> {
-        self.hs.screenshot_settled(&self.out.join(format!("scratch-dnd-{name}.png")))
+        self.hs.screenshot_settled(&self.out.join(format!("scratch-dnd-{}-{name}.png", self.theme)))
     }
 
     /// The centre of the pixels of colour `c` inside the panel.
@@ -288,19 +298,41 @@ impl Run {
         (n > 20).then(|| ((sx / n) as i32, (sy / n) as i32))
     }
 
-    /// The centre of the first hidden window's row, by the board's measures (Scratchpad: header
-    /// 56, the section's hairline and 14 px, its name 28, rows of 44), if there is a title in it:
-    /// "Nothing is hidden." stands there otherwise, and is not in the title's colour.
-    fn find_row(&self, img: &RgbaImage) -> Option<(i32, i32)> {
-        const TOP: i32 = 56 + 1 + 14 + 28;
-        const ROW_H: i32 = 44;
-        let strong = rgb(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash).roles.strong);
+    /// Where to take hold of the first hidden window in the panel, if one is shown. Rows: the middle
+    /// of the first, if there is a title in it ("Nothing is hidden." stands there otherwise, and is
+    /// not in the title's colour). Cards: the first run of `surface-2` (≥ 60 px) in the panel's left
+    /// column.
+    fn find_item(&self, img: &RgbaImage) -> Option<(i32, i32)> {
+        let t = ashd_tokens::tokens(self.theme);
         let s = self.lay.scratch;
-        let title = (s.y + TOP..s.y + TOP + ROW_H / 2)
-            .flat_map(|y| (s.x + 50..s.x + s.w - 20).map(move |x| (x, y)))
-            .filter(|&(x, y)| px(img, x, y).is_some_and(|p| p.iter().zip(strong).all(|(a, b)| a.abs_diff(b) <= 24)))
-            .count();
-        (title >= 8).then_some((s.x + s.w / 2, s.y + TOP + ROW_H / 2))
+        match probes::of(self.theme).scratch.item {
+            ScratchItem::Rows { top, height } => {
+                let strong = rgb(t.roles.strong);
+                let title = (s.y + top..s.y + top + height / 2)
+                    .flat_map(|y| (s.x + 50..s.x + s.w - 20).map(move |x| (x, y)))
+                    .filter(|&(x, y)| px(img, x, y).is_some_and(|p| p.iter().zip(strong).all(|(a, b)| a.abs_diff(b) <= 24)))
+                    .count();
+                (title >= 8).then_some((s.x + s.w / 2, s.y + top + height / 2))
+            }
+            ScratchItem::Cards { top } => {
+                let fill = rgb(t.colors.surface_2);
+                let mut run = None::<(i32, i32)>;
+                // text and the stand-in bars interrupt the fill: gaps up to 14 px stay in one run
+                for y in s.y + top..s.y + s.h / 2 {
+                    if px(img, s.x + 40, y) == Some(fill) {
+                        run = Some(run.map_or((y, y), |(a, b)| if y - b <= 14 { (a, y) } else { (y, y) }));
+                    } else if let Some((a, b)) = run
+                        && y - b > 14
+                    {
+                        if b - a >= 60 {
+                            return Some((s.x + 16 + 70, (a + b) / 2));
+                        }
+                        run = None;
+                    }
+                }
+                None
+            }
+        }
     }
 
     fn panel_centre(&self) -> (i32, i32) {
@@ -359,7 +391,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     }
     r.check("dragging out did not change the shelf", r.shelf() == want, format!("{:?}", r.shelf()));
 
-    println!("== 3. a hidden window's row out of the panel: unhide ==");
+    println!("== 3. a hidden window's row or card out of the panel: unhide ==");
     r.kitty("dnd-hid")?;
     let id = r.window("dnd-hid").and_then(|w| w["id"].as_u64()).context("no dnd-hid id")?;
     r.ashd(&["scratch", "hide", "--id", &id.to_string()])?;
@@ -367,15 +399,15 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.ashd(&["scratch", "open"])?;
     util::sleep_ms(600);
     let img = r.shot("03-row")?;
-    let row = r.find_row(&img).context("no hidden window's row in the panel")?;
+    let row = r.find_item(&img).context("no hidden window in the panel")?;
     // released inside the panel: nothing
     r.drag(row, (row.0, row.1 + 120))?;
     util::sleep_ms(400);
-    r.check("a row released inside the panel stays hidden", r.hidden("dnd-hid") == Some(true), "");
+    r.check("a hidden window released inside the panel stays hidden", r.hidden("dnd-hid") == Some(true), "");
     let img = r.shot("04-row-again")?;
-    let row = r.find_row(&img).context("no hidden window's row in the panel")?;
+    let row = r.find_item(&img).context("no hidden window in the panel")?;
     r.drag(row, (700, 500))?;
-    r.check("a row dragged out and released over the desktop comes back", r.wait_hidden("dnd-hid", false), format!("{:?}", r.hidden("dnd-hid")));
+    r.check("a hidden window dragged out and released over the desktop comes back", r.wait_hidden("dnd-hid", false), format!("{:?}", r.hidden("dnd-hid")));
     r.shot("05-unhidden")?;
 
     println!("== 4. a window Mod+dragged onto the panel is hidden ==");
@@ -399,7 +431,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.ptr.glide(c, (c.0 + 12, c.1 + 6), 4, 30)?;
     r.ptr.glide((c.0 + 12, c.1 + 6), to, 30, 25)?;
     util::sleep_ms(400);
-    let over = r.hs.screenshot_settled(&r.out.join("scratch-dnd-07-over-panel.png"))?;
+    let over = r.hs.screenshot_settled(&r.out.join(format!("scratch-dnd-{}-07-over-panel.png", r.theme)))?;
     r.ptr.button(BTN_LEFT, false)?;
     util::sleep_ms(500);
     r.kb.run("-alt")?;

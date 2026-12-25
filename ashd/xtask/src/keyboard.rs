@@ -19,18 +19,24 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use ashd_tokens::ThemeName;
 use clap::Args;
 
 use crate::{
+    check::each_theme,
     harness::{self, Harness},
     keys::Keyboard,
     nested::{StartOpts, parse_size},
+    probes,
     shot::Via,
     util,
 };
 
 #[derive(Args)]
 pub struct KeyboardArgs {
+    /// Theme to run in: ash, lumen, or `all` (one after the other, a session each).
+    #[arg(long, default_value = "all")]
+    pub theme: String,
     #[arg(long, default_value = "1920x1080")]
     pub size: String,
     /// A niri config to use instead of the built-in one.
@@ -149,7 +155,6 @@ impl Run {
 }
 
 pub fn run(args: &KeyboardArgs) -> Result<bool> {
-    let (w, h) = parse_size(&args.size)?;
     if !args.no_build {
         harness::build_bins()?;
         harness::build_examples()?;
@@ -163,36 +168,42 @@ pub fn run(args: &KeyboardArgs) -> Result<bool> {
     let path = format!("{}:{}", bin.path().display(), std::env::var("PATH").unwrap_or_default());
     // SAFETY: xtask has started no thread yet. The session (niri, the shell) inherits it.
     unsafe { std::env::set_var("PATH", path) };
+    each_theme(&args.theme, |theme| run_in(args, theme))
+}
 
-    let hs = Harness::new(&StartOpts { size: (w, h), niri_config: args.niri_config.clone(), with_bus: true, ..Default::default() }, Via::Grim)?;
+fn run_in(args: &KeyboardArgs, theme: ThemeName) -> Result<bool> {
+    let opts = StartOpts { size: parse_size(&args.size)?, niri_config: args.niri_config.clone(), with_bus: true, theme, ..Default::default() };
+    let hs = Harness::new(&opts, Via::Grim)?;
     let kb = Keyboard::connect(&hs.session)?;
     let mut r = Run { hs, kb, rows: Vec::new() };
-    if let Err(e) = panels(&mut r) {
+    if let Err(e) = panels(&mut r, &probes::of(theme).keyboard) {
         r.check("ran to the end", false, format!("{e:#}"));
     }
     let panics = r.hs.panics();
     r.check("the shell logged no panic", panics.is_empty(), panics.join("; "));
     let failed = r.rows.iter().filter(|ok| !**ok).count();
     if failed > 0 {
-        r.hs.save_log("keyboard-shell.log");
+        r.hs.save_log(&format!("keyboard-{theme}-shell.log"));
     }
     println!("\nkeyboard: {} checks, {failed} failed", r.rows.len());
     Ok(failed == 0)
 }
 
-fn panels(r: &mut Run) -> Result<()> {
+fn panels(r: &mut Run, p: &probes::Keyboard) -> Result<()> {
     const QS: [&str; 2] = ["quick-settings", "--open"];
     println!("== quick settings ==");
-    for (view, controls) in [("main", 12), ("ethernet", 4), ("wifi", 5), ("bluetooth", 7), ("battery", 3), ("night", 5), ("sound", 3)] {
+    for &(view, controls) in p.settings {
         let net = if view == "wifi" { "wifi" } else { "nm" };
         r.shell(&[("ASHD_NET_MOCK", net), ("ASHD_BT_MOCK", "devices"), ("ASHD_QS_VIEW", view)])?;
         r.each(&format!("quick settings, {view}"), &QS, controls)?;
     }
 
-    println!("== picks in the rows ==");
-    r.shell(&[("ASHD_NET_MOCK", "nm"), ("ASHD_AWAKE_MOCK", "lid")])?;
-    r.pick("the Stay awake pick", &["caffeine", "status"])?;
-    r.pick("the theme pick", &["theme", "get"])?;
+    if p.picks {
+        println!("== picks in the rows ==");
+        r.shell(&[("ASHD_NET_MOCK", "nm"), ("ASHD_AWAKE_MOCK", "lid")])?;
+        r.pick("the Stay awake pick", &["caffeine", "status"])?;
+        r.pick("the theme pick", &["theme", "get"])?;
+    }
 
     println!("== the others ==");
     r.shell(&[("ASHD_NET_MOCK", "nm")])?;

@@ -16,12 +16,13 @@
 //!    plain one, one that re-activates itself (xdg-activation) when it gets the keyboard (what
 //!    Claude Desktop does: the switch bounced back) and one that does so when it loses it.
 //!
-//! The session gets the shell's theme fragment (`ashd-state/generated/niri.kdl`, Ash), like the
-//! desktop. When that has the switcher's band (`ashd_tokens::render::NIRI_FOCUS_LIGHT`, a niri
-//! fork that knows it), the held cases also look for the band in the picture, and
+//! The session gets the shell's theme fragment (`ashd-state/generated/niri.kdl`), like the
+//! desktop. Lumen's has the switcher's band (`ashd_tokens::render::NIRI_FOCUS_LIGHT`, a niri
+//! fork that knows it): the held cases then also look for the band in the picture, and
 //! 7. `Delete` closes the chosen window.
+//! Ash has niri's own switcher: the held cases see that it is up and is not the band.
 //!
-//! Screenshots of the open switcher land in `target-notes/mru-<n>-<name>.png`.
+//! Screenshots of the open switcher land in `target-notes/mru-<theme>-<n>-<name>.png`.
 
 use std::{
     fs,
@@ -31,10 +32,11 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use ashd_tokens::{ThemeName, render, tokens};
+use ashd_tokens::{Design, ThemeName, render, tokens};
 use clap::Args;
 
 use crate::{
+    check::each_theme,
     keys::Keyboard,
     nested::{Session, StartOpts, parse_size},
     shot::{self, Via},
@@ -43,6 +45,9 @@ use crate::{
 
 #[derive(Args)]
 pub struct MruArgs {
+    /// Theme to run in: ash, lumen, or `all` (one after the other, a session each).
+    #[arg(long, default_value = "all")]
+    pub theme: String,
     #[arg(long, default_value = "1920x1080")]
     pub size: String,
     #[arg(long, value_enum, default_value = "grim")]
@@ -58,6 +63,7 @@ pub fn dispatch(args: MruArgs) -> Result<ExitCode> {
 
 struct Run {
     session: Session,
+    theme: ThemeName,
     via: Via,
     notes: PathBuf,
     n: usize,
@@ -160,32 +166,41 @@ impl Run {
         self.kb.run(&format!("+super {key} -super"))
     }
 
+    /// Whether this theme's switcher is the fork's band.
+    fn has_band(&self) -> bool {
+        render::NIRI_FOCUS_LIGHT && self.theme.design() == Design::Lumen
+    }
+
     /// Super held, `key` tapped, the open switcher shot, then Super released.
     fn hold(&mut self, key: &str, shot: &str) -> Result<()> {
+        let before = self.notes.join(format!("mru-{}-before.png", self.theme));
+        shot::capture(&self.session, &before, self.via)?;
         self.kb.run(&format!("+super {key} @700"))?;
         self.n += 1;
-        let p = self.notes.join(format!("mru-{:02}-{shot}.png", self.n));
+        let p = self.notes.join(format!("mru-{}-{:02}-{shot}.png", self.theme, self.n));
         shot::capture(&self.session, &p, self.via)?;
         self.kb.run("-super")?;
-        if render::NIRI_FOCUS_LIGHT {
-            self.check_band(shot, &shot::load(&p)?);
-        }
+        self.check_switcher(shot, &shot::load(&before)?, &shot::load(&p)?);
         Ok(())
     }
 
-    /// Board `Switcher`: a band [`BAND_H`] high in the middle of the screen, its edges in it. Read
-    /// in the first pixel column, left of the previews.
-    fn check_band(&mut self, name: &str, img: &image::RgbaImage) {
-        let c = &tokens(ThemeName::Ash).colors;
+    /// Lumen (board `Switcher`): a band [`BAND_H`] high in the middle of the screen, its edges in it,
+    /// read in the first pixel column, left of the previews. Ash: something else is up.
+    fn check_switcher(&mut self, name: &str, before: &image::RgbaImage, img: &image::RgbaImage) {
+        let c = &tokens(self.theme).colors;
         let top = (img.height() - BAND_H) / 2;
         let at = |y: u32| img.get_pixel(0, y).0;
         let rgb = |c: ashd_tokens::Rgba| [c.r, c.g, c.b, 255];
         let (edges, fill) = ([at(top), at(top + BAND_H - 1)], [at(top + 1), at(top + BAND_H / 2), at(top + BAND_H - 2)]);
-        self.check(
-            &format!("{name}: the switcher is a band of {BAND_H} px across the screen"),
-            edges == [rgb(c.frame); 2] && fill == [rgb(c.bg); 3],
-            format!("edges {edges:?}, inside {fill:?}"),
-        );
+        let band = edges == [rgb(c.frame); 2] && fill == [rgb(c.bg); 3];
+        if self.has_band() {
+            let what = format!("{name}: the switcher is a band of {BAND_H} px across the screen");
+            self.check(&what, band, format!("edges {edges:?}, inside {fill:?}"));
+        } else {
+            let changed = before.pixels().zip(img.pixels()).filter(|(a, b)| a != b).count();
+            let what = format!("{name}: niri's own switcher is up");
+            self.check(&what, !band && changed > 10_000, format!("{changed} px differ from the desktop, edges {edges:?}"));
+        }
     }
 
     /// Write the theme fragment that the config includes, and see that niri takes it: after an
@@ -193,7 +208,7 @@ impl Run {
     fn apply_fragment(&mut self) -> Result<()> {
         let dir = self.session.root.join("ashd-state/generated");
         fs::create_dir_all(&dir)?;
-        fs::write(dir.join("niri.kdl"), render::niri_kdl(tokens(ThemeName::Ash)))?;
+        fs::write(dir.join("niri.kdl"), render::niri_kdl(tokens(self.theme)))?;
         let mut cmd = self.session.command(util::resolve_tool("NIRI", "niri", "niri")?);
         cmd.args(["validate", "-c"]).arg(self.session.root.join("niri.kdl"));
         let c = util::run_captured(cmd, Duration::from_secs(10))?;
@@ -205,15 +220,19 @@ impl Run {
 }
 
 pub fn run(args: &MruArgs) -> Result<bool> {
+    each_theme(&args.theme, |theme| run_in(args, theme))
+}
+
+fn run_in(args: &MruArgs, theme: ThemeName) -> Result<bool> {
     let (w, h) = parse_size(&args.size)?;
     let config = args.niri_config.clone().unwrap_or_else(|| util::workspace_root().join("xtask/assets/nested-niri-mru.kdl"));
-    let opts = StartOpts { size: (w, h), die_with_parent: true, niri_config: Some(config), ..Default::default() };
+    let opts = StartOpts { size: (w, h), die_with_parent: true, niri_config: Some(config), theme, ..Default::default() };
     let session = Session::start(&opts)?;
     println!("mru: nested niri in {}", session.root.display());
     let kb = Keyboard::connect(&session)?;
     let notes = util::notes_dir();
     fs::create_dir_all(&notes)?;
-    let mut r = Run { session, via: args.via, notes, n: 0, kb, children: Vec::new(), rows: Vec::new() };
+    let mut r = Run { session, theme, via: args.via, notes, n: 0, kb, children: Vec::new(), rows: Vec::new() };
     let res = r.apply_fragment().and_then(|()| scenarios(&mut r));
     for c in &mut r.children {
         let _ = c.kill();
@@ -225,7 +244,7 @@ pub fn run(args: &MruArgs) -> Result<bool> {
     let failed = r.rows.iter().filter(|x| !x.1).count();
     println!("\nmru: {} checks, {failed} failed", r.rows.len());
     let log = r.session.root.join("niri.log");
-    let _ = fs::copy(&log, r.notes.join("mru-niri.log"));
+    let _ = fs::copy(&log, r.notes.join(format!("mru-{theme}-niri.log")));
     Ok(failed == 0)
 }
 
@@ -318,7 +337,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.hold("tab", "open-over-canvas")?;
     r.expect("held switcher from the canvas back to the fullscreen window", fs)?;
 
-    if render::NIRI_FOCUS_LIGHT {
+    if r.has_band() {
         println!("== Delete in the open switcher ==");
         let gone = r.kitty("mru-gone")?;
         r.focus_window(gone)?;

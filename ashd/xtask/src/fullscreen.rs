@@ -20,18 +20,24 @@
 use std::{fs, path::PathBuf, process::ExitCode, time::{Duration, Instant}};
 
 use anyhow::{Context, Result, bail};
+use ashd_tokens::ThemeName;
 use clap::Args;
 use image::RgbaImage;
 
 use crate::{
+    check::each_theme,
     harness::{self, Harness},
     nested::{StartOpts, parse_size},
+    probes::{self, Rect},
     shot::{self, Via},
     util,
 };
 
 #[derive(Args)]
 pub struct FullscreenArgs {
+    /// Theme to run in: ash, lumen, or `all` (one after the other, a session each).
+    #[arg(long, default_value = "all")]
+    pub theme: String,
     #[arg(long, default_value = "1920x1080")]
     pub size: String,
     /// Do not `cargo build -p ashd-shell -p ashd-cli` first.
@@ -46,7 +52,7 @@ pub struct FullscreenArgs {
 
 impl FullscreenArgs {
     pub fn defaults() -> Self {
-        Self { size: "1920x1080".into(), no_build: false, via: Via::Grim, niri_config: None }
+        Self { theme: "all".into(), size: "1920x1080".into(), no_build: false, via: Via::Grim, niri_config: None }
     }
 }
 
@@ -54,29 +60,16 @@ pub fn dispatch(args: FullscreenArgs) -> Result<ExitCode> {
     Ok(if run(&args)? { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }
 
-type Rect = (u32, u32, u32, u32);
-
 /// `dwell-ms` and `left-dwell-ms` of `assets/nested-niri-fullscreen.kdl`.
 const BAR_DWELL_MS: u128 = 150;
 const RAIL_DWELL_MS: u128 = 600;
 
-/// The bar end's mode buttons (strip | canvas, or the one that leaves fullscreen), with nothing
-/// hidden in the scratchpad: 70 px that end 106 from the right edge.
-const MODES: Rect = (1740, 1038, 78, 34);
 /// The scratchpad column (attached Ash: 340 wide, full height above the bar).
 const SCRATCH: Rect = (1580, 0, 340, 1034);
 /// The rail column.
 const RAIL: Rect = (0, 0, 64, 1034);
-/// The cell of the first desk (under the prism, Rail.png) and the fullscreen entry right under it.
-const DESK_CELL: Rect = (0, 72, 64, 44);
-const FS_ENTRY: Rect = (0, 116, 64, 34);
-/// Where the tick stands on the rail's hairline at the entry / at the desk.
-const FS_MARKER: Rect = (60, 116, 4, 34);
-const DESK_MARKER: Rect = (60, 72, 4, 44);
 /// The status block of the bar without the time (the pointer rests at the middle of the bar).
 const STATUS: Rect = (80, 1036, 540, 44);
-/// 12 px from the lower edge: the bar is out of sight there.
-const OSD: Rect = (810, 1012, 300, 56);
 const TOAST: Rect = (0, 860, 420, 170);
 
 fn crop(f: &RgbaImage, r: Rect) -> RgbaImage {
@@ -88,9 +81,10 @@ fn changed(a: &RgbaImage, b: &RgbaImage, r: Rect) -> usize {
     crop(a, r).as_raw().chunks_exact(4).zip(crop(b, r).as_raw().chunks_exact(4)).filter(|(p, q)| p.iter().zip(q.iter()).any(|(x, y)| x.abs_diff(*y) > 2)).count()
 }
 
-/// Pixels of `r` close to the accent colour (#E0A458).
-fn accent(f: &RgbaImage, r: Rect) -> usize {
-    crop(f, r).as_raw().chunks_exact(4).filter(|p| p[0].abs_diff(0xE0) < 12 && p[1].abs_diff(0xA4) < 12 && p[2].abs_diff(0x58) < 12).count()
+/// Pixels of `r` close to `theme`'s accent colour.
+fn accent(f: &RgbaImage, r: Rect, theme: ThemeName) -> usize {
+    let a = crate::check::rgb(ashd_tokens::tokens(theme).colors.accent);
+    crop(f, r).as_raw().chunks_exact(4).filter(|p| p.iter().zip(a).all(|(x, y)| x.abs_diff(y) < 12)).count()
 }
 
 /// Is `r` one flat colour (nothing of the shell drawn over the window)?
@@ -111,6 +105,7 @@ struct Reveal {
 struct Run<'a> {
     h: &'a mut Harness,
     notes: PathBuf,
+    theme: ThemeName,
     n: usize,
     /// Where the pointer is (relative moves from here: going through a corner would rest it at an edge).
     pos: (i32, i32),
@@ -124,10 +119,10 @@ impl Run<'_> {
         self.rows.push((name.to_string(), ok, detail));
     }
 
-    /// A settled screenshot saved as `fullscreen-<n>-<name>.png`.
+    /// A settled screenshot saved as `fullscreen-<theme>-<n>-<name>.png`.
     fn shot(&mut self, name: &str) -> Result<RgbaImage> {
         self.n += 1;
-        let p = self.notes.join(format!("fullscreen-{:02}-{name}.png", self.n));
+        let p = self.notes.join(format!("fullscreen-{}-{:02}-{name}.png", self.theme, self.n));
         shot::capture_settled(&self.h.session, &p, self.h.via, Duration::from_secs(6))
     }
 
@@ -209,12 +204,17 @@ impl Run<'_> {
 }
 
 pub fn run(args: &FullscreenArgs) -> Result<bool> {
-    let (w, h) = parse_size(&args.size)?;
     if !args.no_build {
         harness::build_bins()?;
     }
+    each_theme(&args.theme, |theme| run_in(args, theme))
+}
+
+fn run_in(args: &FullscreenArgs, theme: ThemeName) -> Result<bool> {
+    let (w, h) = parse_size(&args.size)?;
+    let p = &probes::of(theme).fullscreen;
     let config = args.niri_config.clone().unwrap_or_else(|| util::workspace_root().join("xtask/assets/nested-niri-fullscreen.kdl"));
-    let opts = StartOpts { size: (w, h), with_bus: true, die_with_parent: true, niri_config: Some(config), ..Default::default() };
+    let opts = StartOpts { size: (w, h), with_bus: true, die_with_parent: true, niri_config: Some(config), theme };
     let mut hs = Harness::new(&opts, args.via)?;
     let notes = util::notes_dir();
     fs::create_dir_all(&notes)?;
@@ -222,7 +222,7 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
     hs.wait_ping(Duration::from_secs(90)).context("waiting for ashd ping")?;
     println!("fullscreen: ashd-shell up in {}", hs.session.root.display());
     util::sleep_ms(1500);
-    let mut run = Run { h: &mut hs, notes, n: 0, pos: (0, 0), rows: Vec::new() };
+    let mut run = Run { h: &mut hs, notes, theme, n: 0, pos: (0, 0), rows: Vec::new() };
     let kitty = util::find_in_path("kitty").context("kitty is not on PATH")?;
 
     println!("== a window, then fullscreen ==");
@@ -253,12 +253,15 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
     run.check("the shell is alive", alive, "");
     run.check("the rail is covered by the window", changed(&windowed, &covered, RAIL) > 500 && flat(&covered, (0, 300, 64, 400)), format!("{} px of the rail column changed", changed(&windowed, &covered, RAIL)));
     run.check("the bar is covered by the window", changed(&windowed, &covered, STATUS) > 300, format!("{} px of the status block changed", changed(&windowed, &covered, STATUS)));
+    if let Some(strip_end) = p.strip_end {
+        run.check("the strip header (overlay layer) is not drawn over the window", flat(&covered, strip_end), "");
+    }
 
     println!("== overlays over the fullscreen window ==");
     let _ = run.h.ashd(&["osd", "volume", "+5"])?;
     util::sleep_ms(500);
     let with_osd = run.shot("osd")?;
-    run.check("the OSD shows over the fullscreen window", changed(&covered, &with_osd, OSD) > 200, format!("{} px", changed(&covered, &with_osd, OSD)));
+    run.check("the OSD shows over the fullscreen window", changed(&covered, &with_osd, p.osd) > 200, format!("{} px", changed(&covered, &with_osd, p.osd)));
     util::sleep_ms(2500);
     println!("== edge reveal ==");
     // On the way to an app's left sidebar: at the edge for longer than the bar's dwell, then off it.
@@ -276,16 +279,16 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
     );
     util::sleep_ms(1500);
     let rail_in = run.shot("rail-revealed")?;
-    let desk_btn = changed(&normal, &rail_in, DESK_CELL);
+    let desk_btn = changed(&normal, &rail_in, p.desk);
     run.check("the rail slides in over the window", changed(&covered, &rail_in, RAIL) > 1500, format!("{} px of the rail column differ from the covered picture", changed(&covered, &rail_in, RAIL)));
     run.check(
-        "the revealed rail has real content: the desk and the tick at the app entry",
-        accent(&rail_in, FS_MARKER) >= 10 && accent(&rail_in, DESK_MARKER) == 0 && changed(&windowed, &rail_in, FS_ENTRY) > 60,
+        "the revealed rail has real content: the desk and the mark at the app entry",
+        accent(&rail_in, p.entry_marker, theme) >= 10 && accent(&rail_in, p.desk_marker, theme) == 0 && changed(&windowed, &rail_in, p.entry) > 60,
         format!(
-            "{} accent px at the entry's tick, {} at the desk's; entry differs from the windowed rail by {} px; desk cell by {desk_btn}",
-            accent(&rail_in, FS_MARKER),
-            accent(&rail_in, DESK_MARKER),
-            changed(&windowed, &rail_in, FS_ENTRY)
+            "{} accent px at the entry's mark, {} at the desk's; entry differs from the windowed rail by {} px; desk cell by {desk_btn}",
+            accent(&rail_in, p.entry_marker, theme),
+            accent(&rail_in, p.desk_marker, theme),
+            changed(&windowed, &rail_in, p.entry)
         ),
     );
     let bar = run.reveal(960, 1079, &covered, STATUS)?;
@@ -303,9 +306,9 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
         format!("{} px differ from the windowed bar", changed(&windowed, &bar_in, STATUS)),
     );
     run.check(
-        "the revealed bar shows one fullscreen button instead of strip | canvas",
-        changed(&windowed, &bar_in, MODES) > 150,
-        format!("{} px of the mode control differ from the windowed bar", changed(&windowed, &bar_in, MODES)),
+        "the revealed bar shows the fullscreen mode instead of strip | canvas",
+        changed(&windowed, &bar_in, p.modes) > 150,
+        format!("{} px of the mode control differ from the windowed bar", changed(&windowed, &bar_in, p.modes)),
     );
     // (the compositor keeps a revealed panel while the pointer is on any revealed panel: the
     // rail stays here, which is its rule, not the shell's)
@@ -369,7 +372,7 @@ pub fn run(args: &FullscreenArgs) -> Result<bool> {
 
     let panics = run.h.panics();
     run.check("no panic in the shell log", panics.is_empty(), panics.first().cloned().unwrap_or_default());
-    run.h.save_log("fullscreen-shell.log");
+    run.h.save_log(&format!("fullscreen-{theme}-shell.log"));
     let failed = run.rows.iter().filter(|r| !r.1).count();
     println!("\nfullscreen: {} checks, {failed} failed", run.rows.len());
     Ok(failed == 0)

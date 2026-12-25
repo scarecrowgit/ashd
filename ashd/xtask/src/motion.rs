@@ -13,7 +13,8 @@
 //!    picture must equal the plain *after* state, then close again and equal the *before*;
 //! 5. idle: three seconds with nothing happening must log zero frames for every surface.
 //!
-//! Screenshots land in `target-notes/motion-<scenario>-<phase>-<n>.png`.
+//! Positions and the few steps that one design has alone come from `probes/`. Screenshots land in
+//! `target-notes/motion-<theme>-<scenario>-<phase>-<n>.png`.
 
 use std::{
     fs,
@@ -25,18 +26,24 @@ use std::{
 mod more;
 
 use anyhow::{Context, Result, bail};
+use ashd_tokens::ThemeName;
 use clap::Args;
 use image::RgbaImage;
 
 use crate::{
+    check::each_theme,
     harness::{self, Harness},
     nested::{StartOpts, parse_size},
+    probes,
     shot::{self, Via},
     util,
 };
 
 #[derive(Args)]
 pub struct MotionArgs {
+    /// Theme to run in: ash, lumen, or `all` (one after the other, a session each).
+    #[arg(long, default_value = "all")]
+    pub theme: String,
     #[arg(long, default_value = "1920x1080")]
     pub size: String,
     /// Do not `cargo build -p ashd-shell -p ashd-cli` first.
@@ -89,7 +96,7 @@ const SCENARIOS: &[Scenario] = &[
     Scenario { name: "cheatsheet", open: &["cheatsheet", "--open"], close: &["cheatsheet", "--close"], anchored: false },
     Scenario { name: "theme-pick", open: &["theme", "pick", "--open"], close: &["theme", "pick", "--close"], anchored: false },
     Scenario { name: "scratchpad", open: &["scratch", "open"], close: &["scratch", "close"], anchored: false },
-    // Strip <-> canvas: the bar's mode buttons and the empty desk swap (`toggle` is its own inverse)
+    // Strip <-> canvas: the bar's mode control swaps, and the empty desk (Lumen) or the canvas chip (Ash) (`toggle` is its own inverse)
     Scenario { name: "canvas", open: &["canvas", "toggle"], close: &["canvas", "toggle"], anchored: false },
 ];
 
@@ -181,6 +188,7 @@ const SAME: f64 = 0.0006;
 const BETWEEN: f64 = 0.0004;
 
 struct Run<'a> {
+    theme: ThemeName,
     h: &'a mut Harness,
     notes: PathBuf,
     frames: usize,
@@ -188,7 +196,7 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn path(&self, scenario: &str, phase: &str, n: usize) -> PathBuf {
-        self.notes.join(format!("motion-{scenario}-{phase}-{n:02}.png"))
+        self.notes.join(format!("motion-{}-{scenario}-{phase}-{n:02}.png", self.theme))
     }
 
     /// Wait until the shell itself has stopped drawing (two consecutive one-second samples of
@@ -268,9 +276,9 @@ fn between_crop(frames: &[RgbaImage], a: &RgbaImage, b: &RgbaImage) -> usize {
 }
 
 /// Like [`between`] for low-contrast changes (a hover fill is a handful of levels): a frame
-/// counts when 40 or more pixels differ from each end state at all (a thin 18 px glyph has about 100).
-fn between_fine(frames: &[RgbaImage], a: &RgbaImage, b: &RgbaImage) -> usize {
-    frames.iter().filter(|f| diff_px_tol(f, a, 0).0 >= 40 && diff_px_tol(f, b, 0).0 >= 40).count()
+/// counts when `px` or more pixels differ from each end state at all.
+fn between_fine(frames: &[RgbaImage], a: &RgbaImage, b: &RgbaImage, px: usize) -> usize {
+    frames.iter().filter(|f| diff_px_tol(f, a, 0).0 >= px && diff_px_tol(f, b, 0).0 >= px).count()
 }
 
 /// How many frames of the burst lie strictly between the two end states.
@@ -292,12 +300,13 @@ fn pointer_to(run: &Run<'_>, x: i32, y: i32) -> Result<()> {
     Ok(())
 }
 
-/// A switch flips: the do-not-disturb toggle at the bottom of the notification centre.
+/// A switch flips: the do-not-disturb toggle of the notification centre.
 fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== toggle ==");
+    let p = &probes::of(run.theme).motion;
     let wlrctl = util::resolve_tool("WLRCTL", "wlrctl", "wlrctl")?;
     let click = |run: &Run<'_>| -> Result<()> {
-        pointer_to(run, 437, 986)?;
+        pointer_to(run, p.dnd.0, p.dnd.1)?;
         // (a click right after the move can land where the pointer was: outside the card)
         util::sleep_ms(250);
         let mut cmd = run.h.session.command(&wlrctl);
@@ -313,14 +322,14 @@ fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> 
     };
     pointer_to(run, 1000, 300)?;
     let _ = run.h.ashd(&["notifications", "--open"])?;
-    let crop = |f: &RgbaImage| image::imageops::crop_imm(f, 415, 970, 44, 32).to_image();
+    let crop = |f: &RgbaImage| more::crop(f, p.dnd_box);
     let before = crop(&run.settled(&run.path("toggle", "off", 0), settle)?);
     click(run)?;
     let mut frames = Vec::new();
     for n in 0..run.frames {
-        let p = run.path("toggle", "to-on", n);
-        shot::capture(&run.h.session, &p, run.h.via)?;
-        frames.push(crop(&shot::load(&p)?));
+        let png = run.path("toggle", "to-on", n);
+        shot::capture(&run.h.session, &png, run.h.via)?;
+        frames.push(crop(&shot::load(&png)?));
     }
     pointer_to(run, 1000, 300)?; // the cursor image is part of the screenshot
     let on = crop(&run.settled(&run.path("toggle", "on", 0), settle)?);
@@ -333,9 +342,9 @@ fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> 
     click(run)?;
     let mut frames = Vec::new();
     for n in 0..run.frames {
-        let p = run.path("toggle", "to-off", n);
-        shot::capture(&run.h.session, &p, run.h.via)?;
-        frames.push(crop(&shot::load(&p)?));
+        let png = run.path("toggle", "to-off", n);
+        shot::capture(&run.h.session, &png, run.h.via)?;
+        frames.push(crop(&shot::load(&png)?));
     }
     pointer_to(run, 1000, 300)?;
     let off = crop(&run.settled(&run.path("toggle", "off-again", 0), settle)?);
@@ -404,8 +413,8 @@ fn dock(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     }
     let with = run.settled(&run.path("dock", "with", 0), settle)?;
     // The window itself changes the picture everywhere; judge the dock row only.
-    // (the dock is centred and 42 px per app wide: this holds 13)
-    let row = |f: &RgbaImage| image::imageops::crop_imm(f, 640, 1036, 640, 44).to_image();
+    let dock_row = probes::of(run.theme).motion.dock_row;
+    let row = |f: &RgbaImage| more::crop(f, dock_row);
     let (rb, rw): (RgbaImage, RgbaImage) = (row(&before), row(&with));
     let rf: Vec<RgbaImage> = frames.iter().map(row).collect();
     let grown = count_diff(&rb, &rw, 2);
@@ -457,12 +466,11 @@ fn second_desk(run: &Run<'_>) -> Result<Option<Vec<std::process::Child>>> {
     Ok(Some(children))
 }
 
-/// y of the top of the rail's tick (Rail.png: 2×20 on the hairline, accent in Ash), if any.
-fn marker_y(img: &RgbaImage) -> Option<u32> {
-    (56..900u32).find(|y| {
-        let p = img.get_pixel(62, *y).0;
-        p[0].abs_diff(0xE0) < 8 && p[1].abs_diff(0xA4) < 8 && p[2].abs_diff(0x58) < 8
-    })
+/// y of the top of the rail's mark of the current workspace (in the accent colour), if any.
+fn marker_y(img: &RgbaImage, theme: ThemeName) -> Option<u32> {
+    let accent = crate::check::rgb(ashd_tokens::tokens(theme).colors.accent);
+    let x = probes::of(theme).motion.marker_x;
+    (56..900u32).find(|y| img.get_pixel(x, *y).0.iter().zip(accent).all(|(p, a)| p.abs_diff(a) < 8))
 }
 
 /// The rail's active marker slides from workspace 1 to workspace 2 and back (spring 1.0 / 1000).
@@ -485,10 +493,10 @@ fn rail_marker(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result
     for n in 0..run.frames {
         let p = run.path("rail-marker", "down", n);
         shot::capture(&run.h.session, &p, run.h.via)?;
-        ys.push(marker_y(&shot::load(&p)?));
+        ys.push(marker_y(&shot::load(&p)?, run.theme));
     }
     let second = run.settled(&run.path("rail-marker", "second", 0), settle)?;
-    let (a, b) = (marker_y(&first), marker_y(&second));
+    let (a, b) = (marker_y(&first, run.theme), marker_y(&second, run.theme));
     let mid = match (a, b) {
         (Some(a), Some(b)) => ys.iter().flatten().filter(|y| **y > a.min(b) + 3 && **y + 3 < a.max(b)).count(),
         _ => 0,
@@ -500,20 +508,14 @@ fn rail_marker(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result
     );
     focus(run, "1")?;
     let back = run.settled(&run.path("rail-marker", "back", 0), settle)?;
-    table.add("rail marker returns exactly", marker_y(&back) == a, format!("top y {:?}", marker_y(&back)));
+    table.add("rail marker returns exactly", marker_y(&back, run.theme) == a, format!("top y {:?}", marker_y(&back, run.theme)));
     Ok(())
 }
 
 /// Hover: the fill of a control eases in when the pointer arrives and out when it leaves.
 fn hovers(run: &mut Run<'_>, table: &mut Table, settle: Duration, only: &[String]) -> Result<()> {
-    // (name, setup command, control centre, a point outside everything)
-    let targets: [(&str, &[&str], (i32, i32)); 4] = [
-        ("bar canvas button", &[], (1796, 1054)),
-        ("bar power button", &[], (1892, 1054)),
-        ("rail workspace 2", &[], (31, 138)),
-        ("quick settings Bluetooth row", &["quick-settings", "--open"], (160, 695)),
-    ];
-    for (name, setup, (x, y)) in targets {
+    let p = &probes::of(run.theme).motion;
+    for &(name, setup, (x, y)) in p.hovers {
         if !only.is_empty() && !only.iter().any(|o| o == "hover") {
             continue;
         }
@@ -527,12 +529,12 @@ fn hovers(run: &mut Run<'_>, table: &mut Table, settle: Duration, only: &[String
         pointer_to(run, x, y)?;
         let mut frames = Vec::new();
         for n in 0..run.frames {
-            let p = run.path(&format!("hover-{key}"), "in", n);
-            shot::capture(&run.h.session, &p, run.h.via)?;
-            frames.push(shot::load(&p)?);
+            let png = run.path(&format!("hover-{key}"), "in", n);
+            shot::capture(&run.h.session, &png, run.h.via)?;
+            frames.push(shot::load(&png)?);
         }
         let on = run.settled(&run.path(&format!("hover-{key}"), "on", 0), settle)?;
-        let ease = between_fine(&frames, &before, &on);
+        let ease = between_fine(&frames, &before, &on, p.hover_px);
         table.add(
             format!("hover {name}: the fill eases in"),
             diff(&before, &on) > 0.00002 && ease >= 1,
@@ -541,12 +543,12 @@ fn hovers(run: &mut Run<'_>, table: &mut Table, settle: Duration, only: &[String
         pointer_to(run, 1000, 300)?;
         let mut frames = Vec::new();
         for n in 0..run.frames {
-            let p = run.path(&format!("hover-{key}"), "out", n);
-            shot::capture(&run.h.session, &p, run.h.via)?;
-            frames.push(shot::load(&p)?);
+            let png = run.path(&format!("hover-{key}"), "out", n);
+            shot::capture(&run.h.session, &png, run.h.via)?;
+            frames.push(shot::load(&png)?);
         }
         let off = run.settled(&run.path(&format!("hover-{key}"), "off", 0), settle)?;
-        let ease = between_fine(&frames, &on, &off);
+        let ease = between_fine(&frames, &on, &off, p.hover_px);
         table.add(
             format!("hover {name}: the fill eases out and rest returns"),
             ease >= 1 && diff(&before, &off) <= SAME,
@@ -627,12 +629,16 @@ fn toasts(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> 
 }
 
 fn run(args: &MotionArgs) -> Result<bool> {
-    let (w, h) = parse_size(&args.size)?;
     if !args.no_build {
         harness::build_bins()?;
         harness::build_examples()?;
     }
-    let opts = StartOpts { size: (w, h), with_bus: true, die_with_parent: true, niri_config: args.niri_config.clone(), ..Default::default() };
+    each_theme(&args.theme, |theme| run_in(args, theme))
+}
+
+fn run_in(args: &MotionArgs, theme: ThemeName) -> Result<bool> {
+    let (w, h) = parse_size(&args.size)?;
+    let opts = StartOpts { size: (w, h), with_bus: true, die_with_parent: true, niri_config: args.niri_config.clone(), theme };
     let mut hs = Harness::new(&opts, args.via)?;
     let notes = util::notes_dir();
     fs::create_dir_all(&notes)?;
@@ -665,7 +671,7 @@ fn run(args: &MotionArgs) -> Result<bool> {
     util::sleep_ms(1500);
 
     let mut table = Table::default();
-    let mut run = Run { h: &mut hs, notes: notes.clone(), frames: args.frames };
+    let mut run = Run { h: &mut hs, theme, notes: notes.clone(), frames: args.frames };
     let reduced = args.reduce_motion || args.reduce_motion_config;
     let settle = Duration::from_millis((2500.0 + 160.0 * f64::from(args.scale)) as u64);
     for sc in SCENARIOS.iter().filter(|s| args.only.is_empty() || args.only.iter().any(|o| o == s.name)) {
@@ -870,7 +876,7 @@ fn run(args: &MotionArgs) -> Result<bool> {
     );
     let panics = run.h.panics();
     table.add("no panic in the shell log", panics.is_empty(), panics.first().cloned().unwrap_or_default());
-    run.h.save_log("motion-shell.log");
+    run.h.save_log(&format!("motion-{theme}-shell.log"));
 
     println!("\nmotion: {} checks, {} failed", table.rows.len(), table.failures());
     Ok(table.failures() == 0)

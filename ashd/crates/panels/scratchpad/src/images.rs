@@ -1,14 +1,15 @@
-//! Screenshots on disk: find the newest images of `~/Pictures/Screenshots` and keep small
+//! Screenshots on disk: find the newest images of the screenshots folder and keep small
 //! thumbnails of them in a cache under the ashd runtime directory. Blocking (disk, image
 //! decoding): the panel runs [`scan`] on a background task, on every opening.
 
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
     time::UNIX_EPOCH,
 };
 
-/// The thumbnail box: twice the 96×60 grid cell.
+/// The thumbnail box: twice the 94×58 cell.
 pub const THUMB_BOX: (u32, u32) = (192, 120);
 /// Files above this are listed but not decoded (a thumbnail would take too long).
 const MAX_DECODE_BYTES: u64 = 64 * 1024 * 1024;
@@ -26,9 +27,30 @@ pub struct ImageFile {
     pub dims: Option<(u32, u32)>,
 }
 
-/// `~/Pictures/Screenshots`.
+/// Where the capture panel saves (`screenshot.dir` of the system's `shell.json`, then the
+/// user's; by default `Screenshots` in the pictures folder). Blocking.
 pub fn screenshots_dir() -> PathBuf {
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from("/")).join("Pictures").join("Screenshots")
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    let user = dirs::config_dir().unwrap_or_else(|| home.join(".config")).join("ashd/shell.json");
+    let configs: Vec<String> = [ashd_tokens::state::etc_dir().join("shell.json"), user]
+        .iter()
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .collect();
+    configured_dir(&configs, &home).unwrap_or_else(|| dirs::picture_dir().unwrap_or_else(|| home.join("Pictures")).join("Screenshots"))
+}
+
+/// `screenshot.dir` of the last config that sets it, `~` expanded.
+fn configured_dir(configs: &[String], home: &Path) -> Option<PathBuf> {
+    let dir = configs.iter().rev().find_map(|text| {
+        let v: serde_json::Value = serde_json::from_str(text).ok()?;
+        let dir = v.get("screenshot")?.get("dir")?.as_str()?;
+        (!dir.trim().is_empty()).then(|| dir.to_string())
+    })?;
+    Some(match dir.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None if dir == "~" => home.to_path_buf(),
+        None => PathBuf::from(dir),
+    })
 }
 
 /// `<runtime dir>/ashd/scratch-thumbs` (next to the shell socket; tmpfs, gone at logout).
@@ -87,7 +109,9 @@ pub fn make_thumb(src: &Path, dst: &Path) -> Option<(u32, u32)> {
     let img = image::ImageReader::open(src).ok()?.with_guessed_format().ok()?.decode().ok()?;
     let dims = (img.width(), img.height());
     let thumb = img.resize(THUMB_BOX.0, THUMB_BOX.1, image::imageops::FilterType::Lanczos3);
-    let tmp = dst.with_extension("tmp");
+    // A name of its own: the shelf and the screenshots may thumbnail the same file at once.
+    static N: AtomicU32 = AtomicU32::new(0);
+    let tmp = dst.with_extension(format!("{}.tmp", N.fetch_add(1, Ordering::Relaxed)));
     thumb.save_with_format(&tmp, image::ImageFormat::Png).ok()?;
     fs::rename(&tmp, dst).ok()?;
     Some(dims)
@@ -125,6 +149,17 @@ mod tests {
     }
 
     #[test]
+    fn the_folder_is_the_one_the_capture_panel_saves_to() {
+        let home = Path::new("/home/u");
+        let of = |c: &[&str]| configured_dir(&c.iter().map(|s| s.to_string()).collect::<Vec<_>>(), home);
+        assert_eq!(of(&[]), None);
+        assert_eq!(of(&["{ nope", r#"{"dock":[]}"#, r#"{"screenshot":{"dir":" "}}"#]), None);
+        let (sys, user) = (r#"{"screenshot":{"dir":"/srv/shots"}}"#, r#"{"screenshot":{"dir":"~/Shots"}}"#);
+        assert_eq!(of(&[sys, r#"{"screenshot":{}}"#]), Some("/srv/shots".into()));
+        assert_eq!(of(&[sys, user]), Some("/home/u/Shots".into()), "the user's file wins");
+    }
+
+    #[test]
     fn lists_only_images_newest_first_and_capped() {
         let dir = tempfile::tempdir().unwrap();
         for (name, secs) in [("a.png", 100), ("b.jpg", 300), ("c.txt", 400), ("d.PNG", 200), ("e.webp", 50)] {
@@ -143,6 +178,20 @@ mod tests {
         assert_eq!(names(10), ["b.jpg", "d.PNG", "a.png", "e.webp"]);
         assert_eq!(names(2), ["b.jpg", "d.PNG"]);
         assert!(list_newest(&dir.path().join("missing"), 5).is_empty());
+    }
+
+    #[test]
+    fn one_file_thumbnailed_twice_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.png");
+        write_png(&src, 640, 400);
+        let dst = dir.path().join("thumb.png");
+        let all: Vec<_> = std::thread::scope(|s| {
+            let jobs: Vec<_> = (0..8).map(|_| s.spawn(|| make_thumb(&src, &dst))).collect();
+            jobs.into_iter().map(|j| j.join().unwrap()).collect()
+        });
+        assert!(all.iter().all(|d| *d == Some((640, 400))), "{all:?}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2, "nothing left behind");
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! The right-hand scratchpad: hidden windows, the shelf, recent images, clipboard (desk-05
-//! "stack", desk-06 / desk-08 "tabs").
+//! The right-hand scratchpad: hidden windows, the shelf, the newest screenshots, the clipboard and
+//! a command line (boards Scratchpad, DeskScratch).
 //!
 //! # Semantics
 //!
@@ -15,32 +15,35 @@
 //!   or when the config has no hidden workspace, they fail with a clear error and change
 //!   nothing.
 //!
-//! The panel lists every window of a hidden workspace as a card (click = unhide + focus,
-//! the cross = close it, dragged out of the panel and released = unhide), the shelf (files
-//! dropped on the panel from any application, see `shelf.rs`), the newest images (clipboard history and `~/Pictures/Screenshots`,
-//! scanned off the main thread whenever the panel opens; click = copy, right click = open
-//! the folder) and the clipboard history (click = copy). The search field filters all three
-//! instantly.
+//! The panel lists every window of a hidden workspace (click = unhide + focus, the cross = close
+//! it, dragged out of the panel and released = unhide), the shelf (files dropped on the panel
+//! from any application, see `shelf.rs`), the three newest screenshots (scanned off the main
+//! thread whenever the panel opens and after each new one; click = copy, right click = open the
+//! folder) and the four newest clipboard entries (click = copy). What is typed into the row at
+//! the bottom runs in a terminal.
 //!
 //! # Drag and drop
 //!
 //! * **in**: files dragged from another application (`text/uri-list`) and dropped anywhere
 //!   on the panel go on the shelf.
-//! * **out**: a shelf file or an image (screenshot, copied image) dragged past the panel's
+//! * **out**: a shelf file, a screenshot or a copied image dragged past the panel's
 //!   edge becomes a real Wayland drag of that file: drop it into a chat, a browser, a file
-//!   manager. A hidden window's card dragged out and released outside the panel brings the
+//!   manager. A hidden window's row dragged out and released outside the panel brings the
 //!   window back.
 //! * a window dragged *onto* the panel (Mod+drag, title strip) is hidden by the compositor
 //!   (ashd niri fork, `layer-rule { match namespace="^ashd-scratchpad$"; hide-dropped-windows true; }`).
 //!
-//! While the panel has the keyboard, typing goes to the search field, Up / Down
-//! walk the items, Enter activates, Escape clears the search and then hands the keyboard
-//! back to the window that had it. The Tabs variant adds a card for the selected clipboard
-//! entry (Paste / Pin / Run / Delete; Run only for command lines and only on a second
-//! click, because it executes clipboard text).
+//! The panel stays open when something else is clicked: files are dragged into and out of it.
+//!
+//! # Keyboard
+//!
+//! Opening gives the keyboard to the panel itself (not to the command row). Up / Down walk the
+//! items, Left / Right the row of screenshots, Enter activates; Tab walks the links and the
+//! command row; a character starts a command. Escape takes back one thing at a time: the armed
+//! "Clear", the typed command, the command row's focus, and then the panel.
 //!
 //! State lives in the services (niri, apps, clipboard); the panel keeps the selection, the
-//! search, the tab, the image scan, the shelf and a few timers. Layout: `view.rs`; pure
+//! command being typed, the image scan, the shelf and a few timers. Layout: `view.rs`; pure
 //! logic: `model.rs`; screenshots and thumbnails: `images.rs`; the shelf file: `shelf.rs`;
 //! key hints: `binds.rs`.
 
@@ -56,7 +59,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{AppContext as _, Context, Entity, Focusable as _, ScrollHandle, Window, point, px};
+use gpui::{
+    AppContext as _, Context, Entity, FocusHandle, Focusable as _, KeyDownEvent, ScrollHandle, SharedString, Window, point, px,
+};
 use ashd_ipc::{PanelOp, Request, Response, ScratchOp};
 use ashd_niri::niri_ipc::Action;
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, config};
@@ -65,11 +70,11 @@ use ashd_ui::{TextInput, TextInputEvent};
 use binds::Hints;
 use images::ImageFile;
 use shelf::{ShelfFile, Stored};
-use model::{ImageKey, ItemKey, Tab, hidden_window_ids, image_mime, looks_like_command, plan_scratch_window};
+use model::{ItemKey, hidden_window_ids, image_mime, plan_scratch_window, window_in_focus};
 
 /// How long "copied" stays on a row.
 const FLASH: Duration = Duration::from_millis(1200);
-/// How long an armed destructive button (Run, Clear) waits for its second click.
+/// How long an armed "Clear" waits for its second click.
 const ARM: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,27 +83,41 @@ pub(crate) enum FlashKind {
     Opened,
 }
 
+/// Where the next render puts the keyboard focus (only it has the `Window`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refocus {
+    Panel,
+    /// The tab stop after the focused one.
+    Next,
+}
+
 pub struct ScratchpadPanel {
     pub(crate) ctx: PanelContext,
+    /// The panel's own keyboard focus: what it has when it opens.
+    pub(crate) focus: FocusHandle,
+    /// The command row.
     pub(crate) input: Entity<TextInput>,
-    /// Tabs variant: the selected tab.
-    pub(crate) tab: Tab,
-    /// The item the user chose (click, arrows); see [`model::selection`] for the default.
+    /// Characters are put into the command row by hand until the next frame: the field takes
+    /// them itself only after it was painted with the focus.
+    routing: bool,
+    /// What is wrong with the command (no terminal), next to it.
+    pub(crate) note: Option<SharedString>,
+    /// The item the user chose (click, arrows).
     pub(crate) selected: Option<ItemKey>,
     pub(crate) scroll: ScrollHandle,
     /// The next render scrolls the selection into view.
     pub(crate) scroll_pending: bool,
     /// The render has seen the panel open (reset when the surface goes away).
     shown: bool,
-    /// Restarts the fade-in on every opening.
-    pub(crate) open_seq: u64,
-    focus_pending: bool,
+    refocus: Option<Refocus>,
     /// Since when each hidden window has been hidden (as far as this panel saw).
     pub(crate) hidden_since: HashMap<u64, Instant>,
     niri_seen: bool,
-    /// The last window that had the keyboard and is not hidden (Escape gives it back).
+    /// The last window that had the keyboard and is not hidden.
     last_window: Option<u64>,
     last_screenshot: Option<String>,
+    /// The newest copied image: the capture panel copies what it has just saved.
+    last_image: Option<u64>,
     /// The newest screenshots, from the last scan.
     pub(crate) files: Vec<ImageFile>,
     scan_seq: u64,
@@ -106,17 +125,15 @@ pub struct ScratchpadPanel {
     shelf: Vec<Stored>,
     pub(crate) shelf_files: Vec<ShelfFile>,
     shelf_seq: u64,
-    /// A hidden window's card being dragged, and whether the pointer is outside the panel.
+    /// A hidden window's row being dragged, and whether the pointer is outside the panel.
     pub(crate) window_drag: Option<(u64, bool)>,
     pub(crate) hints: Hints,
-    /// Terminal prefix for "Run" when `shell.json` names none.
+    /// Terminal prefix for commands when `shell.json` names none.
     terminal: Vec<String>,
     wl_copy: bool,
     pub(crate) flash: Option<(ItemKey, FlashKind)>,
     flash_seq: u64,
-    /// The clipboard entry whose "Run" waits for a second click.
-    pub(crate) run_armed: Option<u64>,
-    /// "Clear history" waits for a second click.
+    /// "Clear" waits for a second click.
     pub(crate) clear_armed: bool,
     arm_seq: u64,
 }
@@ -126,11 +143,11 @@ impl Panel for ScratchpadPanel {
     const PLACEMENT: Placement = Placement::Frame(Slot::Scratchpad);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("search clipboard, windows, images", cx));
+        let input = cx.new(|cx| TextInput::new("Run in a terminal", cx));
         cx.subscribe(&input, |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_input_event(ev, cx)).detach();
         cx.observe(&ctx.services.niri.state, |this, _, cx| this.on_niri(cx)).detach();
         cx.observe(&ctx.services.apps.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.services.clipboard.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.clipboard.state, |this, _, cx| this.on_clipboard(cx)).detach();
         if let Some(shell) = ctx.shell.entity() {
             // The surface (and with it the render) comes and goes with `scratch_visible`.
             cx.observe(&shell, |this, shell, cx| {
@@ -142,18 +159,20 @@ impl Panel for ScratchpadPanel {
         }
         Self {
             ctx,
+            focus: cx.focus_handle(),
             input,
-            tab: Tab::default(),
+            routing: false,
+            note: None,
             selected: None,
             scroll: ScrollHandle::new(),
             scroll_pending: false,
             shown: false,
-            open_seq: 0,
-            focus_pending: false,
+            refocus: None,
             hidden_since: HashMap::new(),
             niri_seen: false,
             last_window: None,
             last_screenshot: None,
+            last_image: None,
             files: Vec::new(),
             scan_seq: 0,
             shelf: Vec::new(),
@@ -165,7 +184,6 @@ impl Panel for ScratchpadPanel {
             wl_copy: true,
             flash: None,
             flash_seq: 0,
-            run_armed: None,
             clear_armed: false,
             arm_seq: 0,
         }
@@ -201,28 +219,28 @@ impl Panel for ScratchpadPanel {
 impl ScratchpadPanel {
     // ── opening ───────────────────────────────────────────────────────────────
 
-    /// Called from `render` (it has the `Window`): the first frame after the surface
-    /// appeared restarts the fade-in, resets the search and refreshes the data.
+    /// Called from `render` (it has the `Window`): the first frame after the surface appeared
+    /// clears the selection and the command, takes the keyboard and refreshes the data.
     pub(crate) fn ensure_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The surface stays up while the panel slides out: that is not an opening (it
-        // would clear the search and restart the staggered fade under the leaving panel).
+        // The surface stays up while the panel slides out: that is not an opening (it would
+        // clear the command under the leaving panel).
         let visible = self.ctx.shell.entity().is_none_or(|s| s.read(cx).scratch_visible);
         if !self.shown && visible {
             self.shown = true;
-            self.open_seq += 1;
             self.selected = None;
-            self.run_armed = None;
             self.clear_armed = false;
+            self.note = None;
             self.scroll.set_offset(point(px(0.), px(0.)));
             if !self.input.read(cx).text().is_empty() {
-                self.input.update(cx, |i, cx| i.set_text("", cx));
+                self.input.update(cx, |i, cx| i.clear(cx));
             }
-            self.focus_pending = true;
+            self.refocus = Some(Refocus::Panel);
             self.refresh(cx);
         }
-        if self.focus_pending {
-            self.focus_pending = false;
-            self.input.focus_handle(cx).focus(window, cx);
+        match self.refocus.take() {
+            Some(Refocus::Panel) => self.focus.focus(window, cx),
+            Some(Refocus::Next) => window.focus_next(cx),
+            None => {}
         }
     }
 
@@ -232,7 +250,7 @@ impl ScratchpadPanel {
         self.scan_seq += 1;
         let seq = self.scan_seq;
         let task = cx.background_spawn(async move {
-            let files = images::scan(&images::screenshots_dir(), model::MAX_IMAGES, &images::cache_dir());
+            let files = images::scan(&images::screenshots_dir(), model::MAX_SHOTS, &images::cache_dir());
             let hints = binds::load(&binds::keybinds_path());
             let terminal = ashd_svc_apps::terminal_command();
             let wl_copy = which::which("wl-copy").is_ok();
@@ -312,70 +330,105 @@ impl ScratchpadPanel {
         cx.notify();
     }
 
+    /// A new image in the clipboard may be the screenshot that was just saved (niri's own event
+    /// comes when the still is taken, before there is a file).
+    fn on_clipboard(&mut self, cx: &mut Context<Self>) {
+        let entries = &self.ctx.services.clipboard.state.read(cx).entries;
+        let image = entries.iter().filter(|e| e.kind == ashd_svc_clipboard::Kind::Image).map(|e| e.id).max();
+        if image != self.last_image {
+            self.last_image = image;
+            if self.shown && image.is_some() {
+                self.refresh(cx);
+            }
+        }
+        cx.notify();
+    }
+
     // ── input ─────────────────────────────────────────────────────────────────
 
+    /// The command row's own keys (it swallows them while it has the focus).
     fn on_input_event(&mut self, ev: &TextInputEvent, cx: &mut Context<Self>) {
         match ev {
             TextInputEvent::Changed => {
-                self.selected = None;
-                self.run_armed = None;
-                self.scroll.set_offset(point(px(0.), px(0.)));
+                self.note = None;
                 cx.notify();
             }
-            TextInputEvent::Up => self.move_selection(-1, cx),
-            TextInputEvent::Down => self.move_selection(1, cx),
-            TextInputEvent::Submit => self.activate_selected(cx),
+            TextInputEvent::Submit => self.run_command(cx),
+            TextInputEvent::Up => self.arrow("up", cx),
+            TextInputEvent::Down => self.arrow("down", cx),
             TextInputEvent::Tab => {
-                if self.is_tabs(cx) {
-                    self.set_tab(self.tab.next(), cx);
-                }
+                self.refocus = Some(Refocus::Next);
+                cx.notify();
             }
-            TextInputEvent::Cancel => self.escape(cx),
+            TextInputEvent::Cancel => self.escape(true, cx),
             TextInputEvent::Blur => {}
         }
     }
 
-    /// Escape: disarm a pending Run / Clear, else clear the search, else give the keyboard
-    /// back to the window that had it.
-    fn escape(&mut self, cx: &mut Context<Self>) {
-        if self.run_armed.take().is_some() || std::mem::take(&mut self.clear_armed) {
-            cx.notify();
-        } else if !self.input.read(cx).text().is_empty() {
-            self.input.update(cx, |i, cx| i.set_text("", cx));
-        } else if let Some(id) = self.last_window {
-            self.ctx.niri_handle.send_action(Action::FocusWindow { id });
+    /// Every key the panel gets that no field or link took.
+    pub(crate) fn on_key_down(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &ev.keystroke;
+        if k.modifiers.control || k.modifiers.alt || k.modifiers.platform || k.modifiers.function {
+            return;
         }
+        let typing = self.input.read(cx).is_focused(window);
+        let own = self.focus.is_focused(window);
+        match k.key.as_str() {
+            "tab" if k.modifiers.shift => window.focus_prev(cx),
+            "tab" => window.focus_next(cx),
+            "escape" => self.escape(typing, cx),
+            key @ ("up" | "down" | "left" | "right") if !typing => self.arrow(key, cx),
+            "enter" if own => self.activate_selected(cx),
+            _ if own || (typing && self.routing) => {
+                let Some(text) = k.key_char.as_deref().filter(|c| starts_command(c, typing)) else { return };
+                self.type_command(text, window, cx);
+            }
+            _ => return,
+        }
+        cx.stop_propagation();
     }
 
-    pub(crate) fn is_tabs(&self, cx: &gpui::App) -> bool {
-        ashd_ui::theme(cx).scratchpad == ashd_tokens::ScratchpadVariant::Tabs
+    /// Put `text` into the command row and move the focus there.
+    fn type_command(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |i, cx| {
+            let text = format!("{}{text}", i.text());
+            i.set_text(text, cx);
+        });
+        self.note = None;
+        self.input.focus_handle(cx).focus(window, cx);
+        self.routing = true;
+        // These run right before the frame that gives the field its input handler.
+        cx.on_next_frame(window, |this, _, _| this.routing = false);
+        cx.notify();
     }
 
-    pub(crate) fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
-        if self.tab != tab {
-            self.tab = tab;
-            self.selected = None;
-            self.run_armed = None;
-            self.scroll.set_offset(point(px(0.), px(0.)));
-            cx.notify();
+    /// Take back one thing: the armed "Clear", the command, the command row's focus, the panel.
+    fn escape(&mut self, typing: bool, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.clear_armed) {
+        } else if typing && !self.input.read(cx).text().is_empty() {
+            self.input.update(cx, |i, cx| i.clear(cx));
+            self.note = None;
+        } else if typing {
+            self.refocus = Some(Refocus::Panel);
+        } else {
+            self.ctx.shell.set_scratch_visible(false, cx);
         }
+        cx.notify();
     }
 
     // ── selection ─────────────────────────────────────────────────────────────
 
     pub(crate) fn select(&mut self, key: ItemKey, cx: &mut Context<Self>) {
-        if self.selected.as_ref() != Some(&key) {
-            self.run_armed = None;
-        }
         self.selected = Some(key);
         cx.notify();
     }
 
-    fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+    fn arrow(&mut self, key: &str, cx: &mut Context<Self>) {
         let d = self.data(cx);
-        if let Some(next) = model::step(d.items.len(), d.selected, delta) {
+        if let Some(next) = model::arrow(&d.items, d.selected, key) {
             self.select(d.items[next].clone(), cx);
             self.scroll_pending = true;
+            self.refocus = Some(Refocus::Panel);
         }
     }
 
@@ -388,7 +441,7 @@ impl ScratchpadPanel {
 
     // ── actions ───────────────────────────────────────────────────────────────
 
-    /// The item's primary action: unhide a window, copy a shelf file, an image or a
+    /// The item's primary action: unhide a window, copy a shelf file, a screenshot or a
     /// clipboard entry.
     pub(crate) fn activate(&mut self, key: ItemKey, cx: &mut Context<Self>) {
         match &key {
@@ -401,13 +454,13 @@ impl ScratchpadPanel {
                 };
                 self.flash(key.clone(), kind, cx);
             }
-            ItemKey::Image(ImageKey::Clip(id)) | ItemKey::Clip(id) => {
-                self.ctx.services.clipboard.handle.activate(*id);
-                self.flash(key.clone(), FlashKind::Copied, cx);
-            }
-            ItemKey::Image(ImageKey::File(path)) => {
+            ItemKey::Shot(path) => {
                 let kind = self.copy_file(path.clone(), cx);
                 self.flash(key.clone(), kind, cx);
+            }
+            ItemKey::Clip(id) => {
+                self.ctx.services.clipboard.handle.activate(*id);
+                self.flash(key.clone(), FlashKind::Copied, cx);
             }
         }
         self.select(key, cx);
@@ -422,12 +475,16 @@ impl ScratchpadPanel {
         self.ctx.niri_handle.send_action(Action::CloseWindow { id: Some(id) });
     }
 
-    /// The "+" in the Windows header: hide the window that had the keyboard.
-    pub(crate) fn hide_last_window(&mut self, cx: &mut Context<Self>) {
+    /// What "Hide the window in focus" would do now; `None`: there is nothing to hide, or no
+    /// place to hide it in.
+    pub(crate) fn hide_action(&self, cx: &gpui::App) -> Option<Action> {
         let niri = self.ctx.services.niri.state.read(cx);
-        match plan_scratch_window(ScratchOp::Hide, niri, self.last_window) {
-            Ok(action) => self.ctx.niri_handle.send_action(action),
-            Err(why) => tracing::warn!("scratchpad: {why}"),
+        plan_scratch_window(ScratchOp::Hide, niri, window_in_focus(niri, self.last_window)).ok()
+    }
+
+    pub(crate) fn hide_last_window(&mut self, cx: &mut Context<Self>) {
+        if let Some(action) = self.hide_action(cx) {
+            self.ctx.niri_handle.send_action(action);
         }
     }
 
@@ -468,7 +525,7 @@ impl ScratchpadPanel {
 
     // ── shelf and drag and drop ───────────────────────────────────────────────
 
-    /// Files dropped on the panel: on top of the shelf (Tabs switches to its tab).
+    /// Files dropped on the panel: on top of the shelf.
     pub(crate) fn drop_files(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         let mut list = self.shelf.clone();
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
@@ -476,9 +533,6 @@ impl ScratchpadPanel {
             return;
         }
         tracing::info!("scratchpad: {} file(s) dropped on the shelf", paths.len());
-        if self.is_tabs(cx) {
-            self.set_tab(Tab::Shelf, cx);
-        }
         if let Some(first) = list.first() {
             self.selected = Some(ItemKey::Shelf(first.path.clone()));
             self.scroll_pending = true;
@@ -510,7 +564,7 @@ impl ScratchpadPanel {
         }
     }
 
-    /// A window card is being dragged; `outside`: the pointer is past the panel's edge.
+    /// A window row is being dragged; `outside`: the pointer is past the panel's edge.
     pub(crate) fn window_drag_moved(&mut self, id: u64, outside: bool, cx: &mut Context<Self>) {
         if self.window_drag != Some((id, outside)) {
             self.window_drag = Some((id, outside));
@@ -518,7 +572,7 @@ impl ScratchpadPanel {
         }
     }
 
-    /// The button came up: a window card released outside the panel comes back.
+    /// The button came up: a window row released outside the panel comes back.
     pub(crate) fn window_drag_released(&mut self, outside: bool, cx: &mut Context<Self>) {
         if let Some((id, was_outside)) = self.window_drag.take() {
             if outside && was_outside {
@@ -532,25 +586,21 @@ impl ScratchpadPanel {
         self.ctx.shell.spawn(["xdg-open".to_string(), path.display().to_string()], cx);
     }
 
-    /// Secondary action on an image: a screenshot's folder, a clipboard image itself.
-    pub(crate) fn open_image_location(&mut self, key: &ImageKey, cx: &mut Context<Self>) {
-        match key {
-            ImageKey::File(path) => {
-                if let Some(dir) = path.parent() {
-                    self.open_path(dir, cx);
-                }
-            }
-            ImageKey::Clip(id) => {
-                let path = self.ctx.services.clipboard.state.read(cx).entry(*id).and_then(|e| e.image.as_ref().map(|i| i.path.clone()));
-                if let Some(path) = path {
-                    self.open_path(&path, cx);
-                }
-            }
+    /// Secondary action on a copied image: open it.
+    pub(crate) fn open_clip_image(&self, id: u64, cx: &gpui::App) {
+        let path = self.ctx.services.clipboard.state.read(cx).entry(id).and_then(|e| e.image.as_ref().map(|i| i.path.clone()));
+        if let Some(path) = path {
+            self.open_path(&path, cx);
         }
     }
 
     pub(crate) fn open_screenshots_folder(&mut self, cx: &mut Context<Self>) {
-        self.open_path(&images::screenshots_dir(), cx);
+        let dir = cx.background_spawn(async { images::screenshots_dir() });
+        cx.spawn(async move |this, cx| {
+            let dir = dir.await;
+            this.update(cx, |this, cx| this.open_path(&dir, cx)).ok();
+        })
+        .detach();
     }
 
     pub(crate) fn open_clipboard_manager(&mut self, cx: &mut Context<Self>) {
@@ -582,28 +632,32 @@ impl ScratchpadPanel {
         cx.notify();
     }
 
-    /// Run a command line from the clipboard in the terminal — after a second click.
-    pub(crate) fn run_clip(&mut self, id: u64, cx: &mut Context<Self>) {
-        let state = self.ctx.services.clipboard.state.read(cx);
-        let Some(entry) = state.entry(id).filter(|e| looks_like_command(e)) else { return };
-        if self.run_armed != Some(id) {
-            self.run_armed = Some(id);
-            self.disarm_later(cx);
-            cx.notify();
+    /// Run the typed command in a terminal that stays open until Enter; the panel stays too.
+    fn run_command(&mut self, cx: &mut Context<Self>) {
+        let command = self.input.read(cx).text().trim().to_string();
+        if command.is_empty() {
             return;
         }
-        let command = entry.preview.trim().to_string();
-        self.run_armed = None;
-        let mut argv = self.terminal_argv(cx);
-        argv.extend([
-            "sh".to_string(),
-            "-c".into(),
-            "eval \"$1\"; printf '\\n[done] press enter to close '; read -r _".into(),
-            "sh".into(),
-            command,
-        ]);
-        self.ctx.shell.spawn(argv, cx);
-        cx.notify();
+        let argv = command_argv(self.terminal_argv(cx), &command);
+        let program = argv[0].clone();
+        let found = cx.background_spawn(async move { which::which(program).is_ok() });
+        cx.spawn(async move |this, cx| {
+            let found = found.await;
+            this.update(cx, |this, cx| {
+                if found {
+                    this.ctx.shell.spawn(argv, cx);
+                    // Not what was typed since.
+                    if this.input.read(cx).text().trim() == command {
+                        this.input.update(cx, |i, cx| i.clear(cx));
+                    }
+                } else {
+                    this.note = Some("No terminal found".into());
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// `shell.json`'s `apps.terminal`, else the first terminal found at start.
@@ -641,8 +695,7 @@ impl ScratchpadPanel {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(ARM).await;
             this.update(cx, |this, cx| {
-                if this.arm_seq == seq && (this.run_armed.is_some() || this.clear_armed) {
-                    this.run_armed = None;
+                if this.arm_seq == seq && this.clear_armed {
                     this.clear_armed = false;
                     cx.notify();
                 }
@@ -650,5 +703,39 @@ impl ScratchpadPanel {
             .ok();
         })
         .detach();
+    }
+}
+
+/// Whether a key that typed `text` goes into the command row: anything printable, but a command
+/// does not start with a space.
+fn starts_command(text: &str, typing: bool) -> bool {
+    !text.is_empty() && !text.chars().any(char::is_control) && (typing || text != " ")
+}
+
+/// `terminal` running `command` in a shell, then waiting for Enter.
+fn command_argv(terminal: Vec<String>, command: &str) -> Vec<String> {
+    let mut argv = terminal;
+    argv.extend(
+        ["sh", "-c", "eval \"$1\"; printf '\\n[done] press enter to close '; read -r _", "sh", command].map(String::from),
+    );
+    argv
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_goes_to_the_shell_as_one_argument() {
+        let argv = command_argv(vec!["kitty".into()], "echo \"a b\" | wc; ls");
+        assert_eq!(argv[..3], ["kitty", "sh", "-c"]);
+        assert_eq!(argv.last().map(String::as_str), Some("echo \"a b\" | wc; ls"), "not spliced into the script");
+    }
+
+    #[test]
+    fn what_starts_a_command() {
+        assert!(starts_command("l", false) && starts_command("ж", false) && starts_command("~", false));
+        assert!(!starts_command(" ", false) && starts_command(" ", true));
+        assert!(!starts_command("\u{8}", true) && !starts_command("", true));
     }
 }

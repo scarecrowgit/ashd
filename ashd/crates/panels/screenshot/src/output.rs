@@ -70,6 +70,16 @@ pub fn resolve_dirs(configs: &[String], home: &Path, pictures: Option<PathBuf>, 
     }
 }
 
+/// What the user calls the folder `dir`: our own `Screenshots` / `Recordings` go by the pictures
+/// or videos folder they are in ("Pictures"), a configured one by its name.
+pub fn folder_name(dir: &Path, ours: &str) -> String {
+    let dir = match dir.parent() {
+        Some(parent) if dir.ends_with(ours) && parent.file_name().is_some() => parent,
+        _ => dir,
+    };
+    dir.file_name().map_or_else(|| dir.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
 /// [`resolve_dirs`] for this user, reading the config files.
 pub fn dirs() -> Dirs {
     let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
@@ -79,8 +89,13 @@ pub fn dirs() -> Dirs {
         .unwrap_or_else(|| home.join(".config"))
         .join("ashd/shell.json");
     let configs: Vec<String> =
-        [PathBuf::from("/etc/ashd/shell.json"), user].iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect();
+        [ashd_tokens::state::etc_dir().join("shell.json"), user].iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect();
     resolve_dirs(&configs, &home, dirs::picture_dir(), dirs::video_dir())
+}
+
+/// Is our file manager there ("Show in Files" runs `ashd fm --select`)? Stats PATH.
+pub fn has_files_app() -> bool {
+    which::which(std::env::var_os("ASHD_FM_BIN").filter(|b| !b.is_empty()).unwrap_or_else(|| "ashd-fm".into())).is_ok()
 }
 
 // ── the still ─────────────────────────────────────────────────────────────────
@@ -184,12 +199,11 @@ fn encode_png(img: &image::RgbaImage) -> Result<Vec<u8>, String> {
 pub struct Saved {
     pub path: PathBuf,
     pub size: (u32, u32),
-    pub bytes: u64,
     pub thumb: Option<std::sync::Arc<RenderImage>>,
 }
 
-/// Longest side of the toast thumbnail, in px.
-const THUMB: (u32, u32) = (120, 72);
+/// The card's preview box, twice: sharp up to scale 2.
+const THUMB: (u32, u32) = (2 * 346, 2 * 186);
 
 /// Crop `sel` (logical, output-local) out of the still and save it as
 /// `<dir>/Screenshot from <time>.png` (the directory is created).
@@ -204,7 +218,7 @@ pub fn save_shot(still: &Still, logical: crate::capture::Dim, sel: Rect, dir: &P
     std::fs::write(&path, &png).map_err(|e| format!("writing {}: {e}", path.display()))?;
     let (tw, th) = fit(cropped.width(), cropped.height(), THUMB.0, THUMB.1);
     let thumb = Some(bgra_image(image::imageops::thumbnail(&cropped, tw, th)));
-    Ok(Saved { path, size: (cropped.width(), cropped.height()), bytes: png.len() as u64, thumb })
+    Ok(Saved { path, size: (cropped.width(), cropped.height()), thumb })
 }
 
 /// `w`×`h` scaled down to fit `max_w`×`max_h`, aspect kept, at least 1×1, never enlarged.
@@ -247,6 +261,16 @@ mod tests {
         assert_eq!(d.recordings, PathBuf::from("/home/u/rec"));
         let d = resolve_dirs(&[r#"{"screenshot":{"dir":"  "}}"#.into()], home, None, None);
         assert_eq!(d.screenshots, PathBuf::from("/home/u/Pictures/Screenshots"), "blank is unset");
+    }
+
+    /// Board CapSaved: "in Pictures".
+    #[test]
+    fn folders_by_the_name_the_user_knows() {
+        let of = |p: &str| folder_name(Path::new(p), "Screenshots");
+        assert_eq!(of("/home/u/Pictures/Screenshots"), "Pictures");
+        assert_eq!(of("/data/shots"), "shots");
+        assert_eq!(of("/Screenshots"), "Screenshots");
+        assert_eq!(folder_name(Path::new("/home/u/Videos/Recordings"), "Recordings"), "Videos");
     }
 
     #[test]

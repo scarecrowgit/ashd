@@ -1,5 +1,5 @@
-//! The project's real key binds for the two hints in the panel (never the mockup's): the
-//! keys that toggle the scratchpad and the ones that open the clipboard manager, read from
+//! The project's real key binds for the hints in the panel (never the mockup's): the keys that
+//! toggle the scratchpad, open the clipboard popup and hide a window, read from
 //! `/etc/ashd/keybinds.json` (override: `$ASHD_KEYBINDS`). No file, no hint.
 
 use std::path::{Path, PathBuf};
@@ -13,15 +13,14 @@ struct Bind {
     action: String,
 }
 
-/// The hint labels, lower-case as the file shows them (`super+s`); the label style
-/// upper-cases them.
+/// The keys as the file writes them (`Super+S`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hints {
     /// `ashd scratch toggle`.
     pub panel: Option<String>,
     /// `ashd clipboard`.
     pub clipboard: Option<String>,
-    /// `ashd scratch hide` (named in the empty Windows section).
+    /// `ashd scratch hide`.
     pub hide: Option<String>,
 }
 
@@ -40,7 +39,7 @@ pub fn parse(json: &str) -> Hints {
             let words = shlex::split(&b.action)?;
             let ashd = words.iter().position(|w| w == "ashd" || w.ends_with("/ashd"))?;
             (words[ashd + 1..].iter().map(String::as_str).take(want.len()).eq(want.iter().copied()))
-                .then(|| b.keys.to_lowercase())
+                .then(|| b.keys.clone())
         })
     };
     Hints {
@@ -68,7 +67,7 @@ mod tests {
         ]"#;
         assert_eq!(
             parse(json),
-            Hints { panel: Some("super+s".into()), clipboard: Some("super+v".into()), hide: Some("super+h".into()) }
+            Hints { panel: Some("Super+S".into()), clipboard: Some("Super+V".into()), hide: Some("Super+H".into()) }
         );
     }
 
@@ -77,7 +76,7 @@ mod tests {
         assert_eq!(parse("[]"), Hints::default());
         assert_eq!(parse("not json"), Hints::default());
         let json = r#"[{"keys":"Super+H","title":"x","group":"W","action":"spawn \"ashd\" \"scratch\" \"hide\""}]"#;
-        assert_eq!(parse(json), Hints { hide: Some("super+h".into()), ..Hints::default() }, "hide is not the panel toggle");
+        assert_eq!(parse(json), Hints { hide: Some("Super+H".into()), ..Hints::default() }, "hide is not the panel toggle");
         assert_eq!(load(Path::new("/nonexistent/keybinds.json")), Hints::default());
     }
 }

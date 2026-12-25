@@ -1,4 +1,4 @@
-//! Screenshots on disk: find the newest images of `~/Pictures/Screenshots` and keep small
+//! Screenshots on disk: find the newest images of the screenshots folder and keep small
 //! thumbnails of them in a cache under the ashd runtime directory. Blocking (disk, image
 //! decoding): the panel runs [`scan`] on a background task, on every opening.
 
@@ -8,7 +8,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-/// The thumbnail box: twice the 96×60 grid cell.
+/// The thumbnail box: twice the 94×58 cell.
 pub const THUMB_BOX: (u32, u32) = (192, 120);
 /// Files above this are listed but not decoded (a thumbnail would take too long).
 const MAX_DECODE_BYTES: u64 = 64 * 1024 * 1024;
@@ -26,9 +26,30 @@ pub struct ImageFile {
     pub dims: Option<(u32, u32)>,
 }
 
-/// `~/Pictures/Screenshots`.
+/// Where the capture panel saves (`screenshot.dir` of the system's `shell.json`, then the
+/// user's; by default `Screenshots` in the pictures folder). Blocking.
 pub fn screenshots_dir() -> PathBuf {
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from("/")).join("Pictures").join("Screenshots")
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+    let user = dirs::config_dir().unwrap_or_else(|| home.join(".config")).join("ashd/shell.json");
+    let configs: Vec<String> = [ashd_tokens::state::etc_dir().join("shell.json"), user]
+        .iter()
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .collect();
+    configured_dir(&configs, &home).unwrap_or_else(|| dirs::picture_dir().unwrap_or_else(|| home.join("Pictures")).join("Screenshots"))
+}
+
+/// `screenshot.dir` of the last config that sets it, `~` expanded.
+fn configured_dir(configs: &[String], home: &Path) -> Option<PathBuf> {
+    let dir = configs.iter().rev().find_map(|text| {
+        let v: serde_json::Value = serde_json::from_str(text).ok()?;
+        let dir = v.get("screenshot")?.get("dir")?.as_str()?;
+        (!dir.trim().is_empty()).then(|| dir.to_string())
+    })?;
+    Some(match dir.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None if dir == "~" => home.to_path_buf(),
+        None => PathBuf::from(dir),
+    })
 }
 
 /// `<runtime dir>/ashd/scratch-thumbs` (next to the shell socket; tmpfs, gone at logout).
@@ -122,6 +143,17 @@ mod tests {
 
     fn write_png(path: &Path, w: u32, h: u32) {
         image::RgbaImage::from_pixel(w, h, image::Rgba([200, 120, 40, 255])).save(path).unwrap();
+    }
+
+    #[test]
+    fn the_folder_is_the_one_the_capture_panel_saves_to() {
+        let home = Path::new("/home/u");
+        let of = |c: &[&str]| configured_dir(&c.iter().map(|s| s.to_string()).collect::<Vec<_>>(), home);
+        assert_eq!(of(&[]), None);
+        assert_eq!(of(&["{ nope", r#"{"dock":[]}"#, r#"{"screenshot":{"dir":" "}}"#]), None);
+        let (sys, user) = (r#"{"screenshot":{"dir":"/srv/shots"}}"#, r#"{"screenshot":{"dir":"~/Shots"}}"#);
+        assert_eq!(of(&[sys, r#"{"screenshot":{}}"#]), Some("/srv/shots".into()));
+        assert_eq!(of(&[sys, user]), Some("/home/u/Shots".into()), "the user's file wins");
     }
 
     #[test]

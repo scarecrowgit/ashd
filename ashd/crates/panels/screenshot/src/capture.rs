@@ -108,7 +108,8 @@ impl Rect {
 
 // ── handles and drags ─────────────────────────────────────────────────────────
 
-/// The eight resize handles: corners (drawn as 8×8 squares) and edges (invisible bands).
+/// The eight resize handles: 8 px dots on the corners and in the middle of the edges (the whole
+/// edge can be grabbed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Handle {
     N,
@@ -122,7 +123,6 @@ pub enum Handle {
 }
 
 impl Handle {
-    #[cfg(test)]
     pub const ALL: [Handle; 8] =
         [Handle::N, Handle::NE, Handle::E, Handle::SE, Handle::S, Handle::SW, Handle::W, Handle::NW];
     pub const CORNERS: [Handle; 4] = [Handle::NW, Handle::NE, Handle::SE, Handle::SW];
@@ -415,6 +415,13 @@ pub fn window_at(windows: &[WinRect], p: Pt) -> Option<&WinRect> {
     windows.iter().find(|w| w.rect.contains(p))
 }
 
+impl WinRect {
+    /// What the window is called: its title, else the app id.
+    pub fn name(&self) -> &str {
+        if self.title.trim().is_empty() { &self.app_id } else { self.title.trim() }
+    }
+}
+
 // ── outputs, recording targets ────────────────────────────────────────────────
 
 /// An output as the compositor lays it out (logical px, global coordinates).
@@ -463,6 +470,16 @@ pub fn rec_target(out: &OutputGeom, sel: Rect) -> RecTarget {
     let even = |v: f32| ((v as u32) & !1).max(2);
     let rect = GlobalRect { x: out.x + sel.x as i32, y: out.y + sel.y as i32, w: even(sel.w), h: even(sel.h) };
     RecTarget::Region { output: out.name.clone(), rect }
+}
+
+/// The filmed rectangle of `target` in output-local px; `None`: the whole output.
+pub fn filmed(out: &OutputGeom, target: &RecTarget) -> Option<Rect> {
+    match target {
+        RecTarget::Output(_) => None,
+        RecTarget::Region { rect: r, .. } => {
+            Some(Rect::new((r.x - out.x) as f32, (r.y - out.y) as f32, r.w as f32, r.h as f32))
+        }
+    }
 }
 
 /// The screen recorders we know how to drive, in order of preference.
@@ -589,9 +606,23 @@ impl Delay {
         }
     }
 
-    /// `delay 3s`.
-    pub fn label(self) -> String {
-        format!("delay {}s", self.secs())
+    /// The pick's entries, in the order of [`Self::index`].
+    pub const LABELS: [&'static str; 3] = ["No wait", "3 s", "5 s"];
+
+    pub fn index(self) -> usize {
+        match self {
+            Delay::Off => 0,
+            Delay::Three => 1,
+            Delay::Five => 2,
+        }
+    }
+
+    pub fn from_index(i: usize) -> Self {
+        match i {
+            0 => Delay::Off,
+            1 => Delay::Three,
+            _ => Delay::Five,
+        }
     }
 }
 
@@ -619,9 +650,59 @@ pub fn mode_from_index(i: usize) -> CaptureMode {
     }
 }
 
-/// `760 × 480 · 520, 200`.
-pub fn size_label(r: Rect) -> String {
-    format!("{} × {} · {}, {}", r.w.round() as i64, r.h.round() as i64, r.x.round() as i64, r.y.round() as i64)
+/// What is captured.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Subject {
+    Region,
+    /// By its title.
+    Window(String),
+    /// By the output's name.
+    Screen(String),
+}
+
+impl Subject {
+    /// The name on the recording's pill and in the bar.
+    pub fn recording_name(&self) -> &str {
+        match self {
+            Subject::Region => "Region",
+            Subject::Window(title) => title,
+            Subject::Screen(_) => "Screen",
+        }
+    }
+
+    /// The name in the tag and on the card; a region has none.
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Subject::Region => None,
+            Subject::Window(name) | Subject::Screen(name) => Some(name),
+        }
+    }
+}
+
+/// `914 × 1004`: the pixels of the picture.
+pub fn size_label(w: u32, h: u32) -> String {
+    format!("{w} × {h}")
+}
+
+/// `text` in at most `max` characters, the end cut off.
+pub fn cut_end(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(max.saturating_sub(1)).collect();
+    format!("{}…", head.trim_end())
+}
+
+/// Characters of 14 px text in one line of the card.
+const DETAIL_CHARS: usize = 46;
+
+/// The card's line about a screenshot: `ray.rs, 914 × 1004, in Pictures`. A long name gives way.
+pub fn shot_detail(subject: &Subject, size: (u32, u32), folder: &str) -> String {
+    let rest = format!("{}, in {folder}", size_label(size.0, size.1));
+    match subject.name().filter(|n| !n.is_empty()) {
+        Some(name) => format!("{}, {rest}", cut_end(name, DETAIL_CHARS.saturating_sub(rest.chars().count() + 2).max(8))),
+        None => rest,
+    }
 }
 
 /// `00:14`; past an hour `1:02:03`.
@@ -633,14 +714,87 @@ pub fn clock(secs: u64) -> String {
     }
 }
 
-/// Where the size label goes: 8 px above the selection (the chip is 22 high), or inside
-/// its top edge when there is no room above.
-pub fn label_pos(sel: Rect) -> Pt {
-    const CHIP_H: f32 = 22.0;
-    const GAP: f32 = 8.0;
-    let above = sel.y - CHIP_H - GAP;
-    if above >= 0.0 { Pt::new(sel.x, above) } else { Pt::new(sel.x + GAP, sel.y + GAP) }
+/// Height of the size tag (22 px line and its border).
+pub const TAG_H: f32 = 24.0;
+
+/// Left / top of the size tag of `sel`: 8 px over its top edge, or inside when there is no room
+/// (board CapRegion / CapWindow). `width` (about) keeps it on the screen.
+pub fn tag_pos(sel: Rect, width: f32, bounds: Dim) -> Pt {
+    let (x, y) = if sel.y > 40.0 { (sel.x + 1.0, sel.y - TAG_H - 8.0) } else { (sel.x + 13.0, sel.y + 12.0) };
+    Pt::new(x.min(bounds.w - width - 4.0).max(4.0), y)
 }
+
+/// About how wide `chars` characters of the tag's text (mono 12) are, with its paddings.
+pub fn tag_width(chars: usize) -> f32 {
+    chars as f32 * 7.3 + 18.0
+}
+
+// ── the recording's pill ──────────────────────────────────────────────────────
+
+pub const PILL_H: f32 = 40.0;
+const PILL_GAP: f32 = 12.0;
+
+/// What of the output is taken by the shell, px from each side.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Frame {
+    pub left: f32,
+    /// The scratchpad while it is open.
+    pub right: f32,
+    /// The bar.
+    pub bottom: f32,
+    /// Free stretch of the bar, `(from, to)`.
+    pub bar_free: Option<(f32, f32)>,
+}
+
+/// Which edge of the pill is fixed: its real width is only about known.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hold {
+    Left(f32),
+    Right(f32),
+}
+
+/// Where the pill of a recording stands: the x of one of its edges and its top. The board has it
+/// on the filmed area's bottom right corner; so that it is not in the video it goes next to that
+/// corner instead: right of the area, under it, left of it, over it, at last on the bar. Only a
+/// filmed whole output (`area` is `None`), or one with no room anywhere, has it inside.
+pub fn pill_pos(area: Option<Rect>, width: f32, bounds: Dim, frame: Frame) -> (Hold, f32) {
+    let (left, right, bottom) = (frame.left, bounds.w - frame.right, bounds.h - frame.bottom);
+    let whole = Rect::new(left, 0.0, right - left, bottom);
+    let a = area.unwrap_or(whole);
+    let beside = (a.bottom() - PILL_GAP - PILL_H).min(bottom - PILL_GAP - PILL_H).max(PILL_GAP);
+    // Right-aligned to the area, but on the screen.
+    let along = (a.right() - PILL_GAP).min(right - PILL_GAP).max(left + PILL_GAP + width);
+    if area.is_some() {
+        if a.right() + 2.0 * PILL_GAP + width <= right {
+            return (Hold::Left(a.right() + PILL_GAP), beside);
+        }
+        if a.bottom() + 2.0 * PILL_GAP + PILL_H <= bottom {
+            return (Hold::Right(along), a.bottom() + PILL_GAP);
+        }
+        if a.x - 2.0 * PILL_GAP - width >= left {
+            return (Hold::Right(a.x - PILL_GAP), beside);
+        }
+        if a.y - 2.0 * PILL_GAP - PILL_H >= 0.0 {
+            return (Hold::Right(along), a.y - PILL_GAP - PILL_H);
+        }
+        if let Some((_, to)) = frame.bar_free.filter(|(from, to)| to - from >= width + 2.0 * PILL_GAP)
+            && a.bottom() <= bottom
+            && frame.bottom >= PILL_H
+        {
+            return (Hold::Right(to - PILL_GAP), bottom + (frame.bottom - PILL_H) / 2.0);
+        }
+    }
+    (Hold::Right(along), beside)
+}
+
+/// About how wide the pill is with this name and clock (Geist 13, mono 13).
+pub fn pill_width(name: &str, clock: &str) -> f32 {
+    let name = (name.chars().count() as f32 * 7.4).min(PILL_NAME_MAX);
+    12.0 + 8.0 + 10.0 + clock.len() as f32 * 7.9 + 10.0 + name + 10.0 + 76.0 + 6.0
+}
+
+/// A longer name is cut.
+pub const PILL_NAME_MAX: f32 = 160.0;
 
 #[cfg(test)]
 mod tests {
@@ -866,6 +1020,9 @@ mod tests {
             RecTarget::Region { output: "DP-1".into(), rect: GlobalRect { x: 1930, y: 20, w: 800, h: 600 } },
             "global coordinates, even size"
         );
+        let region = rec_target(&out, Rect::new(10.0, 20.0, 801.0, 601.0));
+        assert_eq!(filmed(&out, &region), Some(Rect::new(10.0, 20.0, 800.0, 600.0)), "local again, as filmed");
+        assert_eq!(filmed(&out, &RecTarget::Output("DP-1".into())), None);
         // beyond the output: clamped first
         assert_eq!(
             rec_target(&out, Rect::new(-10.0, -10.0, 9999.0, 9999.0)),
@@ -911,19 +1068,68 @@ mod tests {
 
     #[test]
     fn labels_and_cycles() {
-        assert_eq!(size_label(Rect::new(520.0, 200.0, 760.0, 480.0)), "760 × 480 · 520, 200");
+        assert_eq!(size_label(760, 428), "760 × 428");
         assert_eq!(clock(14), "00:14");
         assert_eq!(clock(754), "12:34");
         assert_eq!(clock(3723), "1:02:03");
         let d = Delay::default();
-        assert_eq!((d.secs(), d.label().as_str()), (0, "delay 0s"));
+        assert_eq!((d.secs(), Delay::LABELS[d.index()]), (0, "No wait"));
+        for i in 0..Delay::LABELS.len() {
+            assert_eq!(Delay::from_index(i).index(), i);
+        }
         assert_eq!(d.next().secs(), 3);
         assert_eq!(d.next().next().secs(), 5);
         assert_eq!(d.next().next().next(), Delay::Off);
         for m in [CaptureMode::Region, CaptureMode::Window, CaptureMode::Output] {
             assert_eq!(mode_from_index(mode_index(m)), m);
         }
-        assert_eq!(label_pos(Rect::new(520.0, 200.0, 760.0, 480.0)), pt(520.0, 170.0));
-        assert_eq!(label_pos(Rect::new(0.0, 10.0, 50.0, 50.0)), pt(8.0, 18.0), "no room above: inside");
+    }
+
+    /// Boards CapRegion (tag at 621, 148) and CapWindow (inside, 550, 24).
+    #[test]
+    fn the_tag_stands_over_the_selection() {
+        let at = |r| tag_pos(r, 83.0, B);
+        assert_eq!(at(Rect::new(620.0, 180.0, 760.0, 428.0)), pt(621.0, 148.0));
+        assert_eq!(at(Rect::new(537.0, 12.0, 910.0, 1004.0)), pt(550.0, 24.0), "no room above: inside");
+        assert_eq!(at(Rect::full(B)), pt(13.0, 12.0));
+        assert_eq!(at(Rect::new(1900.0, 500.0, 20.0, 20.0)).x, 1833.0, "kept on the screen");
+        assert!((tag_width(9) - 83.7).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_cards_line() {
+        let w = Subject::Window("ray.rs".into());
+        assert_eq!(shot_detail(&w, (914, 1004), "Pictures"), "ray.rs, 914 × 1004, in Pictures");
+        assert_eq!(shot_detail(&Subject::Region, (760, 428), "Pictures"), "760 × 428, in Pictures");
+        assert_eq!(shot_detail(&Subject::Screen("DP-1".into()), (1920, 1080), "Shots"), "DP-1, 1920 × 1080, in Shots");
+        let long = shot_detail(&Subject::Window("a very long window title that never ends".into()), (914, 1004), "Pictures");
+        assert!(long.chars().count() <= DETAIL_CHARS && long.ends_with("…, 914 × 1004, in Pictures"), "{long}");
+        assert_eq!((w.recording_name(), Subject::Region.recording_name()), ("ray.rs", "Region"));
+        assert_eq!(Subject::Screen("DP-1".into()).recording_name(), "Screen");
+    }
+
+    /// Board CapRecord has the pill on the window's bottom right corner; it is moved out of the
+    /// picture as little as possible.
+    #[test]
+    fn the_pill_stays_out_of_the_video() {
+        let frame = Frame { left: 64.0, right: 0.0, bottom: 52.0, bar_free: Some((1200.0, 1560.0)) };
+        let at = |r| pill_pos(Some(r), 200.0, B, frame);
+        let board = Rect::new(537.0, 12.0, 910.0, 1004.0);
+        assert_eq!(at(board), (Hold::Left(1459.0), 964.0), "right of the window, as low as on the board (bottom 76)");
+        assert_eq!(at(Rect::new(900.0, 100.0, 1000.0, 600.0)), (Hold::Right(1888.0), 712.0), "no room there: under it");
+        assert_eq!(at(Rect::new(900.0, 100.0, 1008.0, 916.0)), (Hold::Right(888.0), 964.0), "nor there: left of it");
+        assert_eq!(at(Rect::new(76.0, 80.0, 1832.0, 936.0)), (Hold::Right(1896.0), 28.0), "over it");
+        assert_eq!(at(Rect::new(76.0, 12.0, 1832.0, 1004.0)), (Hold::Right(1548.0), 1034.0), "on the bar, where it is empty");
+        // the whole output: inside, over the bar
+        assert_eq!(pill_pos(None, 200.0, B, frame), (Hold::Right(1908.0), 976.0));
+        // the open scratchpad is not free room
+        let open = Frame { right: 340.0, ..frame };
+        assert_eq!(pill_pos(None, 200.0, B, open).0, Hold::Right(1568.0));
+        assert_eq!(pill_pos(Some(board), 200.0, B, open), (Hold::Right(525.0), 964.0));
+        // nowhere at all
+        let full = Frame { bar_free: None, ..frame };
+        assert_eq!(pill_pos(Some(Rect::new(76.0, 12.0, 1832.0, 1004.0)), 200.0, B, full), (Hold::Right(1896.0), 964.0));
+        assert!(pill_width("ray.rs", "00:14") >= 183.0, "never less than the board's pill");
+        assert_eq!(pill_width(&"x".repeat(300), "00:14"), pill_width(&"x".repeat(30), "00:14"));
     }
 }

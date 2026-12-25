@@ -89,16 +89,8 @@ pub struct ShelfFile {
     pub name: String,
     pub is_dir: bool,
     pub bytes: u64,
-    pub added_ms: u64,
     /// Images: the cached thumbnail.
     pub thumb: Option<PathBuf>,
-    pub dims: Option<(u32, u32)>,
-}
-
-impl ShelfFile {
-    pub fn is_image(&self) -> bool {
-        !self.is_dir && images::is_image(&self.path)
-    }
 }
 
 /// Stat every stored path (and thumbnail the images): the files that still exist, and the
@@ -117,7 +109,7 @@ pub fn resolve(stored: &[Stored], cache: &Path) -> (Vec<ShelfFile>, Vec<Stored>)
             .unwrap_or_else(|| s.path.display().to_string());
         let is_dir = meta.is_dir();
         let bytes = if is_dir { 0 } else { meta.len() };
-        let (thumb, dims) = if !is_dir && images::is_image(&s.path) && bytes <= MAX_DECODE_BYTES {
+        let thumb = if !is_dir && images::is_image(&s.path) && bytes <= MAX_DECODE_BYTES {
             let modified_ms = meta
                 .modified()
                 .ok()
@@ -125,18 +117,11 @@ pub fn resolve(stored: &[Stored], cache: &Path) -> (Vec<ShelfFile>, Vec<Stored>)
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0);
             let dst = images::thumb_path(cache, &s.path, modified_ms, bytes);
-            if dst.is_file() {
-                (Some(dst), image::image_dimensions(&s.path).ok())
-            } else {
-                match images::make_thumb(&s.path, &dst) {
-                    Some(dims) => (Some(dst), Some(dims)),
-                    None => (None, None),
-                }
-            }
+            (dst.is_file() || images::make_thumb(&s.path, &dst).is_some()).then_some(dst)
         } else {
-            (None, None)
+            None
         };
-        files.push(ShelfFile { path: s.path.clone(), name, is_dir, bytes, added_ms: s.added_ms, thumb, dims });
+        files.push(ShelfFile { path: s.path.clone(), name, is_dir, bytes, thumb });
     }
     (files, kept)
 }
@@ -197,10 +182,9 @@ mod tests {
         let (files, kept) = resolve(&load(&file), &dir.path().join("cache"));
         assert_eq!(kept.len(), 3, "the missing file is forgotten");
         assert_eq!(files[0].name, "shot one.png");
-        assert!(files[0].is_image() && files[0].thumb.is_some());
-        assert_eq!(files[0].dims, Some((40, 20)));
-        assert_eq!((files[1].bytes, files[1].is_image()), (5, false));
-        assert!(files[2].is_dir && !files[2].is_image());
+        assert!(files[0].thumb.is_some());
+        assert_eq!((files[1].bytes, files[1].thumb.is_none()), (5, true));
+        assert!(files[2].is_dir && files[2].thumb.is_none());
         fs::write(&file, "{ not json").unwrap();
         assert!(load(&file).is_empty(), "a broken file is an empty shelf");
     }

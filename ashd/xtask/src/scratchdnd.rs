@@ -4,7 +4,7 @@
 //! Needs the ashd niri fork with the `hide-dropped-windows` layer rule: `NIRI=<fork binary>`.
 //!
 //! Fixture: `$root/home/dnd/{pic.png (magenta), note.txt}` to drop in, a cyan
-//! `~/Pictures/Screenshots/shot.png` for the Images section; the niri config is
+//! `~/Pictures/Screenshots/shot.png` for the Screenshots section; the niri config is
 //! `crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl` plus the layer rule for
 //! `ashd-scratchpad` and a floating, top-left rule for `dragon-drop` windows.
 //!
@@ -12,8 +12,8 @@
 //! 1. files dragged from `dragon-drop --all` onto the open panel land on the shelf (state file,
 //!    the magenta thumbnail in the panel);
 //! 2. the shelf's image dragged out of the panel into `dragon-drop --target` arrives there as its
-//!    `file://` URI; the screenshot from the Images section too;
-//! 3. a hidden window's card dragged out of the panel and released over the desktop comes back;
+//!    `file://` URI; the screenshot from the Screenshots section too;
+//! 3. a hidden window's row dragged out of the panel and released over the desktop comes back;
 //!    released inside the panel nothing happens;
 //! 4. a window Mod+dragged onto the panel is hidden (niri fork), one dropped elsewhere is not;
 //!    while it is over the panel (button still held) the panel is tinted with the insert-hint
@@ -287,28 +287,19 @@ impl Run {
         (n > 20).then(|| ((sx / n) as i32, (sy / n) as i32))
     }
 
-    /// The first hidden-window card: the first `surface_2` run (≥ 60 px) in the panel's left
-    /// column, below the search field.
-    fn find_card(&self, img: &RgbaImage) -> Option<(i32, i32)> {
-        let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
-        let s2 = rgb(t.colors.surface_2);
+    /// The centre of the first hidden window's row, by the board's measures (Scratchpad: header
+    /// 56, the section's hairline and 14 px, its name 28, rows of 44), if there is a title in it:
+    /// "Nothing is hidden." stands there otherwise, and is not in the title's colour.
+    fn find_row(&self, img: &RgbaImage) -> Option<(i32, i32)> {
+        const TOP: i32 = 56 + 1 + 14 + 28;
+        const ROW_H: i32 = 44;
+        let strong = rgb(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash).roles.strong);
         let s = self.lay.scratch;
-        let x = s.x + 40;
-        let mut run = None::<(i32, i32)>;
-        // text and the stand-in bars interrupt the fill: gaps up to 14 px stay in one run
-        for y in s.y + 60..s.y + s.h / 2 {
-            if px(img, x, y) == Some(s2) {
-                run = Some(run.map_or((y, y), |(a, b)| if y - b <= 14 { (a, y) } else { (y, y) }));
-            } else if let Some((a, b)) = run
-                && y - b > 14
-            {
-                if b - a >= 60 {
-                    return Some((s.x + 16 + 70, (a + b) / 2));
-                }
-                run = None;
-            }
-        }
-        None
+        let title = (s.y + TOP..s.y + TOP + ROW_H / 2)
+            .flat_map(|y| (s.x + 50..s.x + s.w - 20).map(move |x| (x, y)))
+            .filter(|&(x, y)| px(img, x, y).is_some_and(|p| p.iter().zip(strong).all(|(a, b)| a.abs_diff(b) <= 24)))
+            .count();
+        (title >= 8).then_some((s.x + s.w / 2, s.y + TOP + ROW_H / 2))
     }
 
     fn panel_centre(&self) -> (i32, i32) {
@@ -349,7 +340,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     let thumb = r.find_colour(&img, MAGENTA);
     r.check("the panel shows the dropped image's thumbnail", thumb.is_some(), format!("{thumb:?}"));
     let shot = r.find_colour(&img, CYAN);
-    r.check("the Images section shows the screenshot", shot.is_some(), format!("{shot:?}"));
+    r.check("the Screenshots section shows the screenshot", shot.is_some(), format!("{shot:?}"));
 
     println!("== 2. a shelf file and a screenshot out of the panel into another app ==");
     for (name, from, path) in [("shelf image", thumb, pic.clone()), ("screenshot", shot, home.join("Pictures/Screenshots/shot.png").display().to_string())] {
@@ -367,23 +358,23 @@ fn scenarios(r: &mut Run) -> Result<()> {
     }
     r.check("dragging out did not change the shelf", r.shelf() == want, format!("{:?}", r.shelf()));
 
-    println!("== 3. a hidden window's card out of the panel: unhide ==");
+    println!("== 3. a hidden window's row out of the panel: unhide ==");
     r.kitty("dnd-hid")?;
     let id = r.window("dnd-hid").and_then(|w| w["id"].as_u64()).context("no dnd-hid id")?;
     r.ashd(&["scratch", "hide", "--id", &id.to_string()])?;
     r.check("dnd-hid is hidden", r.wait_hidden("dnd-hid", true), "");
     r.ashd(&["scratch", "open"])?;
     util::sleep_ms(600);
-    let img = r.shot("03-card")?;
-    let card = r.find_card(&img).context("no window card in the panel")?;
+    let img = r.shot("03-row")?;
+    let row = r.find_row(&img).context("no hidden window's row in the panel")?;
     // released inside the panel: nothing
-    r.drag(card, (card.0, card.1 + 120))?;
+    r.drag(row, (row.0, row.1 + 120))?;
     util::sleep_ms(400);
-    r.check("a card released inside the panel stays hidden", r.hidden("dnd-hid") == Some(true), "");
-    let img = r.shot("04-card-again")?;
-    let card = r.find_card(&img).context("no window card in the panel")?;
-    r.drag(card, (700, 500))?;
-    r.check("a card dragged out and released over the desktop comes back", r.wait_hidden("dnd-hid", false), format!("{:?}", r.hidden("dnd-hid")));
+    r.check("a row released inside the panel stays hidden", r.hidden("dnd-hid") == Some(true), "");
+    let img = r.shot("04-row-again")?;
+    let row = r.find_row(&img).context("no hidden window's row in the panel")?;
+    r.drag(row, (700, 500))?;
+    r.check("a row dragged out and released over the desktop comes back", r.wait_hidden("dnd-hid", false), format!("{:?}", r.hidden("dnd-hid")));
     r.shot("05-unhidden")?;
 
     println!("== 4. a window Mod+dragged onto the panel is hidden ==");

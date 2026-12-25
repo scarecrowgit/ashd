@@ -1,16 +1,17 @@
-//! Screenshot / recording overlay (det-08).
+//! Screenshot / recording overlay (boards CapRegion, CapWindow, CapRecord, CapSaved).
 //!
 //! `ashd screenshot [--region|--window|--output] [--record]` takes a still of the focused
 //! output *first* (niri's `ScreenshotScreen` to a file under the runtime dir, pointer
 //! hidden), then opens a modal overlay that shows that still as its backdrop — the overlay
 //! never ends up in the result. In it the user picks what to capture (Region / Window /
-//! Output), Shot or Record, and a delay of 0 / 3 / 5 s.
+//! Screen), Shot or Record, and a wait of 0 / 3 / 5 s.
 //!
 //! A shot crops the still (or, with a delay, a fresh capture) to the selection, saves
 //! `Screenshot from <time>.png`, puts the PNG on the clipboard (`wl-copy` through niri) and
-//! toasts the result. A recording spawns `wf-recorder` (else `gpu-screen-recorder`) for the
-//! selection from a supervisor thread; the REC chip, the countdown and the toasts live in
-//! the passive overlay ([`ScreenshotHudPanel`]).
+//! shows the result in a card. A recording spawns `wf-recorder` (else `gpu-screen-recorder`) for
+//! the selection from a supervisor thread; the running one is shell-core's shared
+//! `recording::state` (the bar reads it too). The recording's frame and pill, the countdown and
+//! the cards live in the passive overlay ([`ScreenshotHudPanel`]).
 //!
 //! In-panel keys: `r` region, `w` window, `o` output, `tab` Shot/Record, `d` delay, arrows
 //! nudge the selection by 1 px (`shift` 10 px, `alt` resizes the right / bottom edge
@@ -32,18 +33,21 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use gpui::{
     AppContext as _, AsyncApp, Context, DisplayId, Entity, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Task, Window,
+    MouseMoveEvent, MouseUpEvent, Task, Window, point, px, size,
 };
 use ashd_ipc::{CaptureMode, PanelOp, RecordOp, Request, Response};
 use ashd_niri::{NiriHandle, niri_ipc::Action};
-use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
+use ashd_shell_core::{
+    ModalStyle, Panel, PanelContext, PanelId, Placement,
+    recording::{self, Recording},
+};
 
 use capture::{
-    Delay, Dim, Dir, Drag, Kind, OutputGeom, Pt, Rect, RecorderKind, WinRect, default_selection, nudge,
-    nudge_step, rec_target, recording_file_name, unique_path, window_at, windows_in_view,
+    Delay, Dim, Dir, Drag, Kind, OutputGeom, Pt, Rect, RecorderKind, Subject, WinRect, cut_end, default_selection, filmed,
+    nudge, nudge_step, rec_target, recording_file_name, shot_detail, unique_path, window_at, windows_in_view,
 };
 pub use hud::ScreenshotHudPanel;
-use hud::{Countdown, Hud, HudEvent, Recording, Toast, ToastBody};
+use hud::{Countdown, Hud, HudEvent, Stay, Toast, ToastBody};
 use output::Still;
 
 /// How long niri gets to write the still.
@@ -51,9 +55,10 @@ const STILL_TIMEOUT: Duration = Duration::from_secs(5);
 /// After hiding the countdown / overlay, wait this long before capturing so the compositor
 /// has unmapped the surface.
 const SETTLE: Duration = Duration::from_millis(180);
-/// Result toasts stay up this long (errors a bit longer so they can be read).
-const TOAST_HOLD: Duration = Duration::from_millis(2000);
-const TOAST_HOLD_ERROR: Duration = Duration::from_millis(5000);
+/// Result cards stay up this long.
+const TOAST_HOLD: Duration = Duration::from_millis(ashd_tokens::motion::lumen::TOAST_STAY);
+/// Characters of an error that fit the three lines it may take.
+const ERROR_CHARS: usize = 140;
 
 /// Mode, Shot / Record and delay survive from one use of the overlay to the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,13 +79,20 @@ pub(crate) struct Session {
     pub windows_unavailable: bool,
     pub selection: Option<Rect>,
     pub drag: Option<Drag>,
-    pub pointer: Option<Pt>,
+    /// Window mode: the window that is bright. The one in focus until the pointer moves over
+    /// another; it stays while the pointer is on none (on its way to the toolbar).
+    pub picked: Option<u64>,
 }
 
 impl Session {
-    /// The window under the pointer.
-    pub fn hover_window(&self) -> Option<&WinRect> {
-        window_at(&self.windows, self.pointer?)
+    pub fn picked_window(&self) -> Option<&WinRect> {
+        self.windows.iter().find(|w| Some(w.id) == self.picked)
+    }
+
+    fn pick_at(&mut self, p: Pt) {
+        if let Some(w) = window_at(&self.windows, p) {
+            self.picked = Some(w.id);
+        }
     }
 }
 
@@ -88,6 +100,7 @@ impl Session {
 struct Job {
     out: OutputGeom,
     rect: Rect,
+    subject: Subject,
     still: Still,
     kind: Kind,
     delay: Delay,
@@ -115,7 +128,6 @@ pub struct ScreenshotPanel {
     /// Countdown, then the fresh capture / the recorder start.
     delayed: Option<Task<()>>,
     recorder: Option<recorder::Recorder>,
-    rec_tick: Option<Task<()>>,
     toast_task: Option<Task<()>>,
     toast_seq: u64,
 }
@@ -133,13 +145,19 @@ impl Panel for ScreenshotPanel {
         cx.subscribe(&hud, |this: &mut Self, _, ev: &HudEvent, cx| match ev {
             HudEvent::StopRecording => this.stop_recording(cx),
             HudEvent::CancelCountdown => this.cancel_pending(cx),
+            HudEvent::ToastHeld => this.time_toast(cx),
+            HudEvent::CloseToast => this.clear_toast(cx),
         })
         .detach();
-        // Which recorder is installed is looked up off the main thread (it stats PATH).
-        let probe = cx.background_spawn(async { recorder::detect().map(|(k, _)| k) });
+        // What is installed is looked up off the main thread (it stats PATH).
+        let probe = cx.background_spawn(async { (recorder::detect().map(|(k, _)| k), output::has_files_app()) });
         cx.spawn(async move |this, cx| {
-            let found = probe.await;
-            this.update(cx, |this, _| this.probe = found.map_or(Probe::Missing, Probe::Found)).ok();
+            let (found, files_app) = probe.await;
+            this.update(cx, |this, cx| {
+                this.probe = found.map_or(Probe::Missing, Probe::Found);
+                this.hud.update(cx, |h, _| h.files_app = files_app);
+            })
+            .ok();
         })
         .detach();
         Self {
@@ -152,7 +170,6 @@ impl Panel for ScreenshotPanel {
             capturing: None,
             delayed: None,
             recorder: None,
-            rec_tick: None,
             toast_task: None,
             toast_seq: 0,
         }
@@ -191,10 +208,6 @@ impl Panel for ScreenshotPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
-        if let Some(s) = self.session.as_mut() {
-            let p = window.mouse_position();
-            s.pointer = Some(Pt::new(f32::from(p.x), f32::from(p.y)));
-        }
         cx.notify();
     }
 
@@ -233,7 +246,7 @@ impl ScreenshotPanel {
                 self.prefs.delay = Delay::Off;
                 if kind == Some(Kind::Record) && self.probe == Probe::Missing {
                     let output = self.focused_output_label(cx);
-                    self.show_toast(output, failed("recording", NO_RECORDER), cx);
+                    self.show_toast(output, failed(REC_FAILED, NO_RECORDER), cx);
                     return Response::error(NO_RECORDER);
                 }
                 self.apply_prefs(mode, kind, cx);
@@ -300,10 +313,11 @@ impl ScreenshotPanel {
     ) {
         self.capturing = None;
         match res {
-            Err(e) => self.show_toast(out.name, failed("screenshot failed", &e), cx),
+            Err(e) => self.show_toast(out.name, failed(SHOT_FAILED, &e), cx),
             Ok(still) => {
                 let bounds = out.bounds();
-                self.session = Some(Session { out, bounds, still, windows, windows_unavailable, selection: None, drag: None, pointer: None });
+                let picked = windows.iter().find(|w| w.focused).or(windows.first()).map(|w| w.id);
+                self.session = Some(Session { out, bounds, still, windows, windows_unavailable, selection: None, drag: None, picked });
                 self.ctx.shell.open_modal_on(Self::ID, display, None, cx);
             }
         }
@@ -324,9 +338,13 @@ impl ScreenshotPanel {
         cx.notify();
     }
 
-    pub(crate) fn cycle_delay(&mut self, cx: &mut Context<Self>) {
-        self.prefs.delay = self.prefs.delay.next();
+    pub(crate) fn set_delay(&mut self, delay: Delay, cx: &mut Context<Self>) {
+        self.prefs.delay = delay;
         cx.notify();
+    }
+
+    fn cycle_delay(&mut self, cx: &mut Context<Self>) {
+        self.set_delay(self.prefs.delay.next(), cx);
     }
 
     pub(crate) fn recorder_missing(&self) -> bool {
@@ -341,7 +359,7 @@ impl ScreenshotPanel {
         }
         let mode = self.prefs.mode;
         let Some(s) = self.session.as_mut() else { return };
-        s.pointer = Some(p);
+        s.pick_at(p);
         match mode {
             CaptureMode::Region => {
                 if ev.click_count >= 2 && s.selection.is_some_and(|r| r.contains(p)) {
@@ -363,7 +381,7 @@ impl ScreenshotPanel {
     pub(crate) fn on_mouse_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         let p = Pt::new(f32::from(ev.position.x), f32::from(ev.position.y));
         let Some(s) = self.session.as_mut() else { return };
-        s.pointer = Some(p);
+        s.pick_at(p);
         if let Some(drag) = s.drag {
             if ev.pressed_button == Some(MouseButton::Left) {
                 s.selection = Some(drag.apply(p, s.bounds));
@@ -429,25 +447,29 @@ impl ScreenshotPanel {
 
     // ── confirm ───────────────────────────────────────────────────────────────
 
-    /// Enter / click / double-click: capture what the overlay shows.
+    /// Enter / the button / click / double-click: capture what the overlay shows.
     pub(crate) fn confirm(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.session.as_ref() else { return };
+        if self.prefs.kind == Kind::Record && self.recorder_missing() {
+            return; // the toolbar says why
+        }
         let rect = match self.prefs.mode {
             CaptureMode::Region => s.selection.filter(Rect::is_usable).unwrap_or(Rect::full(s.bounds)),
             CaptureMode::Output => Rect::full(s.bounds),
             CaptureMode::Window if s.windows_unavailable => Rect::full(s.bounds),
-            CaptureMode::Window => match s.hover_window().or_else(|| s.windows.iter().find(|w| w.focused)) {
+            CaptureMode::Window => match s.picked_window() {
                 Some(w) => w.rect,
                 None => return,
             },
         };
+        let subject = self.subject(s);
         let window_fallback = self.prefs.mode == CaptureMode::Window && s.windows_unavailable;
         let Some(s) = self.session.take() else { return };
-        let job = Job { out: s.out, rect, still: s.still, kind: self.prefs.kind, delay: self.prefs.delay, window_fallback };
+        let job = Job { out: s.out, rect, subject, still: s.still, kind: self.prefs.kind, delay: self.prefs.delay, window_fallback };
         self.ctx.shell.close_modal(cx);
         if window_fallback && job.kind == Kind::Record {
-            let msg = "this niri does not report window positions; record a region or the output";
-            self.show_toast(job.out.name.clone(), failed("recording", msg), cx);
+            let msg = "This niri does not say where the windows are. Record a region or the screen.";
+            self.show_toast(job.out.name.clone(), failed(REC_FAILED, msg), cx);
             return;
         }
         self.run(job, cx);
@@ -496,10 +518,10 @@ impl ScreenshotPanel {
                 Ok(still) if job.window_fallback => {
                     // the window's own picture: its pixels are the whole selection
                     let size = Dim::new(still.size.0 as f32, still.size.1 as f32);
-                    self.save_shot(still, size, Rect::full(size), job.out.name.clone(), cx)
+                    self.save_shot(still, size, Rect::full(size), job.subject, job.out.name, cx)
                 }
-                Ok(still) => self.save_shot(still, job.out.bounds(), job.rect, job.out.name.clone(), cx),
-                Err(e) => self.show_toast(job.out.name.clone(), failed("screenshot failed", &e), cx),
+                Ok(still) => self.save_shot(still, job.out.bounds(), job.rect, job.subject, job.out.name, cx),
+                Err(e) => self.show_toast(job.out.name.clone(), failed(SHOT_FAILED, &e), cx),
             },
             Kind::Record => self.start_recording(&job, cx),
         }
@@ -522,21 +544,23 @@ impl ScreenshotPanel {
 
     // ── shot ──────────────────────────────────────────────────────────────────
 
-    fn save_shot(&mut self, still: Still, logical: Dim, rect: Rect, name: String, cx: &mut Context<Self>) {
+    fn save_shot(&mut self, still: Still, logical: Dim, rect: Rect, subject: Subject, name: String, cx: &mut Context<Self>) {
         let task = cx.background_spawn(async move {
             let dir = output::dirs().screenshots;
-            output::save_shot(&still, logical, rect, &dir, Local::now().naive_local())
+            let saved = output::save_shot(&still, logical, rect, &dir, Local::now().naive_local())?;
+            let title = if which::which("wl-copy").is_ok() { "Saved and copied" } else { "Saved" };
+            Ok::<_, String>((saved, title, output::folder_name(&dir, "Screenshots")))
         });
         cx.spawn(async move |this, cx| {
             let res = task.await;
             this.update(cx, |this, cx| match res {
-                Ok(saved) => {
+                Ok((saved, title, folder)) => {
                     // wl-copy reads the file we just wrote; niri spawns it (its environment).
                     this.ctx.shell.niri_action(ashd_niri::spawn_sh_action(output::copy_command(&saved.path)), cx);
-                    let detail = format!("{} × {} · {}", saved.size.0, saved.size.1, human_size(saved.bytes));
-                    this.show_toast(name, ToastBody::Saved { path: saved.path, thumb: saved.thumb, video: false, detail }, cx);
+                    let detail = shot_detail(&subject, saved.size, &folder);
+                    this.show_toast(name, ToastBody::Saved { path: saved.path, thumb: saved.thumb, video: false, title, detail }, cx);
                 }
-                Err(e) => this.show_toast(name, failed("screenshot failed", &e), cx),
+                Err(e) => this.show_toast(name, failed(SHOT_FAILED, &e), cx),
             })
             .ok();
         })
@@ -548,10 +572,12 @@ impl ScreenshotPanel {
     fn start_recording(&mut self, job: &Job, cx: &mut Context<Self>) {
         let name = job.out.name.clone();
         if self.recorder.is_some() {
-            self.show_toast(name, failed("recording", "already recording"), cx);
+            self.show_toast(name, failed(REC_FAILED, "Another recording is running."), cx);
             return;
         }
         let target = rec_target(&job.out, job.rect);
+        let rect = filmed(&job.out, &target).map(|r| gpui::Bounds::new(point(px(r.x), px(r.y)), size(px(r.w), px(r.h))));
+        let subject = job.subject.recording_name().to_string();
         let task = cx.background_spawn(async move {
             let (kind, program) = recorder::detect().ok_or_else(|| NO_RECORDER.to_string())?;
             let file = unique_path(&output::dirs().recordings, &recording_file_name(Local::now().naive_local()), |p| p.exists());
@@ -562,7 +588,7 @@ impl ScreenshotPanel {
         });
         cx.spawn(async move |this, cx| {
             let res = task.await;
-            this.update(cx, |this, cx| this.recording_started(res, name, cx)).ok();
+            this.update(cx, |this, cx| this.recording_started(res, name, rect, subject, cx)).ok();
         })
         .detach();
     }
@@ -571,6 +597,8 @@ impl ScreenshotPanel {
         &mut self,
         res: Result<(recorder::Recorder, async_channel::Receiver<recorder::Exit>), String>,
         output: String,
+        rect: Option<gpui::Bounds<gpui::Pixels>>,
+        name: String,
         cx: &mut Context<Self>,
     ) {
         let (rec, rx) = match res {
@@ -579,7 +607,7 @@ impl ScreenshotPanel {
                 if e == NO_RECORDER {
                     self.probe = Probe::Missing;
                 }
-                self.show_toast(output, failed("recording", &e), cx);
+                self.show_toast(output, failed(REC_FAILED, &e), cx);
                 return;
             }
         };
@@ -587,26 +615,9 @@ impl ScreenshotPanel {
         tracing::info!("recording started on {output} ({:?})", rec.kind);
         self.recorder = Some(rec);
         let started = Instant::now();
-        self.hud.update(cx, |h, cx| {
-            h.recording = Some(Recording { output: output.clone(), started, stopping: false });
-            cx.notify();
-        });
+        self.hud.update(cx, |h, _| h.stopped_at = None);
+        recording::begin(Recording { output: output.clone(), rect, name: name.into(), started, stopping: false }, cx);
         self.ctx.shell.refresh_overlays(cx);
-        let hud = self.hud.clone();
-        self.rec_tick = Some(cx.spawn(async move |this, cx| {
-            loop {
-                let wait = hud.update(cx, |h, cx| {
-                    cx.notify();
-                    let ms = h.recording.as_ref().map_or(0, |r| r.started.elapsed().as_millis() as u64);
-                    // next blink step (every 600 ms) or next clock tick (every second)
-                    (600 - ms % 600).min(1000 - ms % 1000).max(15)
-                });
-                if this.update(cx, |_, _| ()).is_err() {
-                    return;
-                }
-                cx.background_executor().timer(Duration::from_millis(wait)).await;
-            }
-        }));
         cx.spawn(async move |this, cx| {
             if let Ok(exit) = rx.recv().await {
                 this.update(cx, |this, cx| this.recording_exited(exit, output, started, cx)).ok();
@@ -618,12 +629,9 @@ impl ScreenshotPanel {
     fn stop_recording(&mut self, cx: &mut Context<Self>) {
         let Some(rec) = &self.recorder else { return };
         rec.stop();
-        self.hud.update(cx, |h, cx| {
-            if let Some(r) = h.recording.as_mut() {
-                r.stopping = true;
-            }
-            cx.notify();
-        });
+        let ran = recording::state(cx).read(cx).current.as_ref().map(|r| r.started.elapsed());
+        self.hud.update(cx, |h, _| h.stopped_at = h.stopped_at.or(ran));
+        recording::stopping(cx);
     }
 
     fn recording_exited(&mut self, exit: recorder::Exit, output: String, started: Instant, cx: &mut Context<Self>) {
@@ -637,47 +645,45 @@ impl ScreenshotPanel {
             exit.stderr
         );
         self.recorder = None;
-        self.rec_tick = None;
-        self.hud.update(cx, |h, cx| {
-            h.recording = None;
-            cx.notify();
-        });
+        recording::end(cx);
+        // Until Stop was pressed, not until the file was finished.
+        let ran = self.hud.update(cx, |h, _| h.stopped_at.take()).unwrap_or_else(|| started.elapsed());
         if exit.has_video() && (exit.requested || exit.success) {
-            let detail = format!("{} · {}", capture::clock(started.elapsed().as_secs()), human_size(exit.bytes));
-            self.show_toast(output, ToastBody::Saved { path: exit.file, thumb: None, video: true, detail }, cx);
+            let folder = exit.file.parent().map(|d| output::folder_name(d, "Recordings")).unwrap_or_default();
+            let detail = format!("{}, {}, in {folder}", capture::clock(ran.as_secs()), human_size(exit.bytes));
+            let title = "Recording saved";
+            self.show_toast(output, ToastBody::Saved { path: exit.file, thumb: None, video: true, title, detail }, cx);
         } else {
             let why = recorder::error_line(&exit.stderr, exit.code);
-            self.show_toast(output, failed("recording failed", &why), cx);
+            self.show_toast(output, failed(REC_FAILED, &why), cx);
         }
         self.ctx.shell.refresh_overlays(cx);
     }
 
-    // ── toasts ────────────────────────────────────────────────────────────────
+    // ── cards ────────────────────────────────────────────────────────────────
 
     fn show_toast(&mut self, output: String, body: ToastBody, cx: &mut Context<Self>) {
         self.toast_seq += 1;
         let id = self.toast_seq;
-        let hold = if matches!(body, ToastBody::Failed { .. }) { TOAST_HOLD_ERROR } else { TOAST_HOLD };
+        let stay = Stay::new(TOAST_HOLD, Instant::now());
         self.hud.update(cx, |h, cx| {
-            h.toast = Some(Toast { id, output, body, hovered: false });
+            h.toast = Some(Toast { id, output, body, stay });
             cx.notify();
         });
         self.ctx.shell.refresh_overlays(cx);
-        let hud = self.hud.clone();
-        // Replacing the task cancels the previous toast's timer.
-        self.toast_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(hold).await;
-            // The pointer on the toast keeps it up.
-            while hud.read_with(cx, |h, _| h.toast.as_ref().is_some_and(|t| t.id == id && t.hovered)) {
-                cx.background_executor().timer(Duration::from_millis(400)).await;
-            }
-            this.update(cx, |this, cx| {
-                if this.hud.read(cx).toast.as_ref().is_some_and(|t| t.id == id) {
-                    this.clear_toast(cx);
-                }
+        self.time_toast(cx);
+    }
+
+    /// Close the card when its time is over. Asked again when the pointer comes or leaves:
+    /// replacing the task cancels the old timer.
+    fn time_toast(&mut self, cx: &mut Context<Self>) {
+        self.toast_task = self.hud.read(cx).toast.as_ref().filter(|t| t.stay.runs()).map(|t| {
+            let left = t.stay.left(Instant::now());
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(left).await;
+                this.update(cx, |this, cx| this.clear_toast(cx)).ok();
             })
-            .ok();
-        }));
+        });
     }
 
     fn clear_toast(&mut self, cx: &mut Context<Self>) {
@@ -693,9 +699,15 @@ impl ScreenshotPanel {
 }
 
 const NO_RECORDER: &str = "no screen recorder installed";
+const SHOT_FAILED: &str = "Screenshot failed";
+const REC_FAILED: &str = "Recording failed";
 
 fn failed(title: &str, message: &str) -> ToastBody {
-    ToastBody::Failed { title: title.into(), message: message.into() }
+    let mut message = cut_end(message, ERROR_CHARS);
+    if let Some(first) = message.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    ToastBody::Failed { title: title.into(), message }
 }
 
 fn human_size(bytes: u64) -> String {

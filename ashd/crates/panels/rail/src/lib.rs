@@ -368,7 +368,7 @@ impl Render for RailPanel {
                 .child(content)
                 .on_hover(cx.listener(move |this, inside: &bool, _, cx| {
                     let inside = *inside;
-                    this.hover.update(cx, |h, cx| if inside { h.enter_button(id, at, cx) } else { h.leave_rail(cx) });
+                    this.hover.update(cx, |h, cx| if inside { h.enter_button(id, at, cx) } else { h.leave_button(id, cx) });
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.focus(id, cx);

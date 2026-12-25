@@ -50,9 +50,13 @@ impl RailHover {
         }
     }
 
-    pub fn leave_rail(&mut self, cx: &mut Context<Self>) {
-        self.in_rail = false;
-        self.schedule_check(cx);
+    /// The pointer left the entry of workspace `ws`. The cells touch, so one move leaves one and
+    /// enters the next, and the two are told in either order: only the entry shown can end it.
+    pub fn leave_button(&mut self, ws: u64, cx: &mut Context<Self>) {
+        if self.shown.is_none_or(|(id, _)| id == ws) {
+            self.in_rail = false;
+            self.schedule_check(cx);
+        }
     }
 
     pub fn set_in_card(&mut self, inside: bool, cx: &mut Context<Self>) {

@@ -13,7 +13,7 @@ use zbus::{
     Connection, Proxy,
     fdo::DBusProxy,
     proxy::{CacheProperties, SignalStream},
-    zvariant::{OwnedObjectPath, OwnedValue},
+    zvariant::{OwnedObjectPath, OwnedValue, Value},
 };
 
 use crate::{
@@ -279,11 +279,25 @@ fn exec(
             });
         }
     };
+    // `Properties.Set` on the player interface, for a player that has the property.
+    let set = |target: Option<String>, name: &'static str, value: Value<'static>, has: fn(&crate::Player) -> bool| {
+        if let Some((_, owner, p)) = model.resolve(target.as_deref())
+            && p.can_control
+            && has(p)
+        {
+            let (conn, owner) = (conn.clone(), owner.to_string());
+            spawn_call(ex, name, async move {
+                conn.call_method(Some(owner.as_str()), PATH, Some(PROPS_IFACE), "Set", &(PLAYER_IFACE, name, value)).await.map(|_| ())
+            });
+        }
+    };
     match cmd {
         Command::PlayPause(t) => simple(t, "PlayPause", PLAYER_IFACE),
         Command::Next(t) => simple(t, "Next", PLAYER_IFACE),
         Command::Previous(t) => simple(t, "Previous", PLAYER_IFACE),
         Command::Stop(t) => simple(t, "Stop", PLAYER_IFACE),
+        Command::SetShuffle { player, on } => set(player, "Shuffle", Value::from(on), |p| p.shuffle.is_some()),
+        Command::SetRepeat { player, repeat } => set(player, "LoopStatus", Value::from(repeat.as_str()), |p| p.repeat.is_some()),
         Command::GoTo { player, track_id } => {
             if let Some((_, owner, _)) = model.resolve(player.as_deref())
                 && let Ok(path) = OwnedObjectPath::try_from(track_id)

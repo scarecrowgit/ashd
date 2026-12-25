@@ -56,6 +56,8 @@ pub struct MockState {
     pub identity: String,
     pub desktop_entry: String,
     pub volume: f64,
+    /// `None`: the player has neither `Shuffle` nor `LoopStatus` (reading them is an error).
+    pub modes: Option<(bool, String)>,
     pub log: Vec<String>,
 }
 
@@ -126,6 +128,10 @@ async fn emit_player(conn: &Connection) -> zbus::Result<()> {
     g.can_go_next_changed(em).await?;
     g.can_go_previous_changed(em).await?;
     g.can_seek_changed(em).await?;
+    if lock(&g.0).modes.is_some() {
+        g.shuffle_changed(em).await?;
+        g.loop_status_changed(em).await?;
+    }
     Ok(())
 }
 
@@ -155,6 +161,11 @@ impl Root {
     fn desktop_entry(&self) -> String {
         lock(&self.0).desktop_entry.clone()
     }
+}
+
+/// A property this player does not have: `GetAll` leaves it out.
+fn no_modes() -> fdo::Error {
+    fdo::Error::UnknownProperty("this player has no modes".into())
 }
 
 struct PlayerIface(Shared);
@@ -268,6 +279,28 @@ impl PlayerIface {
         lock(&self.0).volume
     }
     #[zbus(property)]
+    fn shuffle(&self) -> fdo::Result<bool> {
+        lock(&self.0).modes.as_ref().map(|m| m.0).ok_or_else(no_modes)
+    }
+    #[zbus(property)]
+    fn set_shuffle(&mut self, on: bool) -> zbus::Result<()> {
+        let mut s = lock(&self.0);
+        s.log.push(format!("Set(Shuffle,{on})"));
+        s.modes.as_mut().ok_or_else(no_modes)?.0 = on;
+        Ok(())
+    }
+    #[zbus(property)]
+    fn loop_status(&self) -> fdo::Result<String> {
+        lock(&self.0).modes.as_ref().map(|m| m.1.clone()).ok_or_else(no_modes)
+    }
+    #[zbus(property)]
+    fn set_loop_status(&mut self, status: String) -> zbus::Result<()> {
+        let mut s = lock(&self.0);
+        s.log.push(format!("Set(LoopStatus,{status})"));
+        s.modes.as_mut().ok_or_else(no_modes)?.1 = status;
+        Ok(())
+    }
+    #[zbus(property)]
     fn can_go_next(&self) -> bool {
         lock(&self.0).has_next()
     }
@@ -347,6 +380,8 @@ impl MockPlayer {
             identity: identity.into(),
             desktop_entry: short_name.into(),
             volume: 1.0,
+            // like real players: the one with a queue has the modes, the browser has not
+            modes: with_tracklist.then(|| (false, "None".into())),
             log: Vec::new(),
         }));
         let bus_name = format!("org.mpris.MediaPlayer2.{short_name}");
@@ -380,6 +415,12 @@ impl MockPlayer {
 
     pub async fn set_can_seek(&self, can: bool) -> zbus::Result<()> {
         lock(&self.shared).can_seek = can;
+        emit_player(&self.conn).await
+    }
+
+    /// Give the player shuffle and repeat, or take them away.
+    pub async fn set_modes(&self, on: bool) -> zbus::Result<()> {
+        lock(&self.shared).modes = on.then(|| (false, "None".into()));
         emit_player(&self.conn).await
     }
 

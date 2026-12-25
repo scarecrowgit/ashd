@@ -66,6 +66,8 @@ impl Model {
             can_seek: props.can_seek,
             can_control: props.can_control,
             volume: props.volume,
+            shuffle: props.shuffle,
+            repeat: props.repeat,
             has_track_list: queue.is_some(),
             queue: queue.unwrap_or_default(),
         };
@@ -117,6 +119,8 @@ impl Model {
             e.player.can_seek = props.can_seek;
             e.player.can_control = props.can_control;
             e.player.volume = props.volume;
+            e.player.shuffle = props.shuffle;
+            e.player.repeat = props.repeat;
             e.last = sig;
             e.changed_seq = seq;
             if e.player.status == PlaybackStatus::Playing && !was_playing {

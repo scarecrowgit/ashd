@@ -1,5 +1,5 @@
 //! A small RFC 5545 reader: `VEVENT` with `DTSTART` / `DTEND` / `DURATION` / `SUMMARY` /
-//! `EXDATE` and the simple `RRULE`s (`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` with `INTERVAL`,
+//! `LOCATION` / `EXDATE` and the simple `RRULE`s (`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY` with `INTERVAL`,
 //! `COUNT`, `UNTIL` and, for weekly rules, `BYDAY`).
 //!
 //! Times are kept as *local* wall-clock values: a trailing `Z` is converted to the local
@@ -38,6 +38,8 @@ pub struct Rule {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
     pub summary: String,
+    /// Where, on one line; empty when the file does not say.
+    pub location: String,
     pub start: NaiveDateTime,
     /// Exclusive end (all-day events: the day after the last day).
     pub end: NaiveDateTime,
@@ -50,6 +52,7 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Occurrence {
     pub summary: String,
+    pub location: String,
     pub start: NaiveDateTime,
     pub end: NaiveDateTime,
     pub all_day: bool,
@@ -68,22 +71,48 @@ impl Occurrence {
         first <= day && day <= last
     }
 
-    /// `14:30–15:30`, `14:30` (no end), `all day`, or the continuation `until 12:00` /
-    /// `from 09:00` markers for events spanning several days, as seen on `day`.
+    fn starts_on(&self, day: NaiveDate) -> bool {
+        self.start.date() == day
+    }
+
+    fn ends_on(&self, day: NaiveDate) -> bool {
+        self.end <= self.start || (self.end - Duration::nanoseconds(1)).date() == day
+    }
+
+    /// The time column on `day` (board Calendar): the start, `14:30`; empty for an all-day event
+    /// and for one that began earlier.
     pub fn time_label(&self, day: NaiveDate) -> String {
-        if self.all_day {
-            return "all day".into();
-        }
-        let starts_today = self.start.date() == day;
-        let ends_today = (self.end - Duration::nanoseconds(1)).date() == day || self.end <= self.start;
-        let hm = |t: NaiveDateTime| t.format("%H:%M").to_string();
-        match (starts_today, ends_today) {
-            (true, true) if self.end > self.start => format!("{}–{}", hm(self.start), hm(self.end)),
-            (true, true) => hm(self.start),
-            (true, false) => format!("from {}", hm(self.start)),
-            (false, true) => format!("until {}", hm(self.end)),
-            (false, false) => "all day".into(),
-        }
+        if self.all_day || !self.starts_on(day) { String::new() } else { self.start.format("%H:%M").to_string() }
+    }
+
+    /// The second line on `day`: how long it takes ("45 min"), "All day", or the end of an event
+    /// that goes over midnight ("Until 06:00"), then the place: "45 min, Jitsi". `None` when
+    /// there is nothing to say.
+    pub fn note(&self, day: NaiveDate) -> Option<String> {
+        let when = match (self.starts_on(day), self.ends_on(day)) {
+            _ if self.all_day => Some("All day".into()),
+            (true, true) => (self.end > self.start).then(|| length(self.end - self.start)),
+            (true, false) => Some(format!("Until {}", self.end.format("%-d %b, %H:%M"))),
+            (false, true) => Some(format!("Until {}", self.end.format("%H:%M"))),
+            (false, false) => Some("All day".into()),
+        };
+        let place = Some(self.location.clone()).filter(|l| !l.is_empty());
+        let parts: Vec<String> = when.into_iter().chain(place).collect();
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
+
+    /// Over at `now` (an event without an end is over once it began).
+    pub fn is_past(&self, now: NaiveDateTime) -> bool {
+        self.end.max(self.start) <= now
+    }
+}
+
+/// `15 min`, `1 h`, `1 h 30 min`.
+fn length(d: Duration) -> String {
+    match (d.num_minutes() / 60, d.num_minutes() % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
     }
 }
 
@@ -250,6 +279,7 @@ fn parse_rule(value: &str) -> Option<Rule> {
 pub fn parse(text: &str) -> Vec<Event> {
     struct Draft {
         summary: String,
+        location: String,
         start: Option<(NaiveDateTime, bool)>,
         end: Option<(NaiveDateTime, bool)>,
         duration: Option<Duration>,
@@ -266,6 +296,7 @@ pub fn parse(text: &str) -> Vec<Event> {
             ("BEGIN", None) if value.eq_ignore_ascii_case("VEVENT") => {
                 draft = Some(Draft {
                     summary: String::new(),
+                    location: String::new(),
                     start: None,
                     end: None,
                     duration: None,
@@ -291,6 +322,7 @@ pub fn parse(text: &str) -> Vec<Event> {
                 };
                 events.push(Event {
                     summary: if d.summary.trim().is_empty() { "(no title)".into() } else { d.summary },
+                    location: d.location,
                     start,
                     end,
                     all_day,
@@ -300,6 +332,7 @@ pub fn parse(text: &str) -> Vec<Event> {
             }
             (_, Some(d)) if depth == 0 => match name.as_str() {
                 "SUMMARY" => d.summary = unescape(value),
+                "LOCATION" => d.location = unescape(value).split_whitespace().collect::<Vec<_>>().join(" "),
                 "DTSTART" => d.start = parse_when(value, &params),
                 "DTEND" => d.end = parse_when(value, &params),
                 "DURATION" => d.duration = parse_duration(value),
@@ -420,7 +453,7 @@ pub fn expand(events: &[Event], from: NaiveDate, to: NaiveDate) -> Vec<Occurrenc
                 continue;
             }
             let start = date.and_time(ev.start.time());
-            let occ = Occurrence { summary: ev.summary.clone(), start, end: start + len, all_day: ev.all_day };
+            let occ = Occurrence { summary: ev.summary.clone(), location: ev.location.clone(), start, end: start + len, all_day: ev.all_day };
             let last = if occ.end > occ.start { (occ.end - Duration::nanoseconds(1)).date() } else { date };
             if last >= from && date <= to {
                 out.push(occ);
@@ -507,7 +540,8 @@ mod tests {
         assert_eq!(occ.len(), 1);
         assert!(occ[0].on(d(2026, 11, 13)));
         assert!(!occ[0].on(d(2026, 11, 14)));
-        assert_eq!(occ[0].time_label(d(2026, 11, 13)), "14:30–15:30");
+        assert_eq!(occ[0].time_label(d(2026, 11, 13)), "14:30");
+        assert_eq!(occ[0].note(d(2026, 11, 13)).as_deref(), Some("1 h"));
     }
 
     #[test]
@@ -523,7 +557,7 @@ mod tests {
         assert!(!trip.on(d(2026, 11, 13)), "DTEND of a date is exclusive");
         let bday = occ.iter().find(|o| o.summary == "Birthday").unwrap();
         assert!(bday.on(d(2026, 11, 20)) && !bday.on(d(2026, 11, 21)));
-        assert_eq!(bday.time_label(d(2026, 11, 20)), "all day");
+        assert_eq!((bday.time_label(d(2026, 11, 20)).as_str(), bday.note(d(2026, 11, 20)).as_deref()), ("", Some("All day")));
     }
 
     #[test]
@@ -614,8 +648,32 @@ mod tests {
         let occ = expand(&evs, d(2026, 11, 1), d(2026, 11, 30));
         assert_eq!(occ.len(), 1);
         assert!(occ[0].on(d(2026, 11, 1)));
-        assert_eq!(occ[0].time_label(d(2026, 11, 1)), "until 06:00");
-        assert_eq!(occ[0].time_label(d(2026, 10, 31)), "from 22:00");
+        let (first, second) = (d(2026, 10, 31), d(2026, 11, 1));
+        assert_eq!((occ[0].time_label(second).as_str(), occ[0].note(second).as_deref()), ("", Some("Until 06:00")));
+        assert_eq!((occ[0].time_label(first).as_str(), occ[0].note(first).as_deref()), ("22:00", Some("Until 1 Nov, 06:00")));
+    }
+
+    #[test]
+    fn second_lines_of_the_board() {
+        // Calendar.dc.html: "15 min", "45 min, Jitsi", "1 h 30 min"
+        let day = d(2026, 11, 13);
+        let note = |end: &str, place: &str| {
+            let evs = parse(&wrap(&format!("BEGIN:VEVENT\nDTSTART:20261113T160000\n{end}LOCATION:{place}\nSUMMARY:x\nEND:VEVENT\n")));
+            expand(&evs, day, day)[0].note(day)
+        };
+        assert_eq!(note("DURATION:PT15M\n", "").as_deref(), Some("15 min"));
+        assert_eq!(note("DURATION:PT45M\n", "Jitsi").as_deref(), Some("45 min, Jitsi"));
+        assert_eq!(note("DTEND:20261113T173000\n", "").as_deref(), Some("1 h 30 min"));
+        assert_eq!(note("", "Room 2\\, first floor\\nBerlin").as_deref(), Some("Room 2, first floor Berlin"), "one line");
+        assert_eq!(note("", ""), None, "no end, no place: no second line");
+    }
+
+    #[test]
+    fn an_event_is_past_when_it_is_over() {
+        let evs = parse(&wrap("BEGIN:VEVENT\nDTSTART:20261113T100000\nDURATION:PT15M\nSUMMARY:x\nEND:VEVENT\n"));
+        let occ = &expand(&evs, d(2026, 11, 13), d(2026, 11, 13))[0];
+        let at = |h, m| d(2026, 11, 13).and_hms_opt(h, m, 0).unwrap();
+        assert!(!occ.is_past(at(9, 59)) && !occ.is_past(at(10, 14)) && occ.is_past(at(10, 15)));
     }
 
     #[test]

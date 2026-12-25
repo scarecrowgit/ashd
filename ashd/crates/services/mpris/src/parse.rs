@@ -6,7 +6,7 @@ use std::{collections::HashMap, path::PathBuf, time::Duration};
 
 use zvariant::{OwnedValue, Value};
 
-use crate::{PlaybackStatus, Track};
+use crate::{PlaybackStatus, Repeat, Track};
 
 pub(crate) type Props = HashMap<String, OwnedValue>;
 
@@ -106,6 +106,8 @@ pub(crate) struct PlayerProps {
     pub can_seek: bool,
     pub can_control: bool,
     pub volume: Option<f64>,
+    pub shuffle: Option<bool>,
+    pub repeat: Option<Repeat>,
 }
 
 pub(crate) fn parse_player(props: &Props) -> PlayerProps {
@@ -124,6 +126,8 @@ pub(crate) fn parse_player(props: &Props) -> PlayerProps {
         can_seek: flag("CanSeek", false),
         can_control,
         volume: get(props, "Volume").and_then(as_f64).filter(|v| v.is_finite() && *v >= 0.0),
+        shuffle: get(props, "Shuffle").and_then(as_bool),
+        repeat: get(props, "LoopStatus").and_then(as_string).map(|s| Repeat::parse(&s)),
     }
 }
 
@@ -252,6 +256,18 @@ mod tests {
         assert!(p.can_play && !p.can_go_next);
         assert_eq!(p.volume, Some(0.5));
         assert_eq!(p.position, Some(Duration::from_millis(1500)));
+    }
+
+    #[test]
+    fn shuffle_and_repeat_are_absent_or_read() {
+        let p = parse_player(&props(vec![("CanControl", Value::from(true))]));
+        assert_eq!((p.shuffle, p.repeat), (None, None));
+        let p = parse_player(&props(vec![("Shuffle", Value::from(true)), ("LoopStatus", Value::from("Track"))]));
+        assert_eq!((p.shuffle, p.repeat), (Some(true), Some(Repeat::One)));
+        for r in [Repeat::Off, Repeat::All, Repeat::One] {
+            assert_eq!(Repeat::parse(r.as_str()), r);
+            assert_eq!(r.next().next().next(), r);
+        }
     }
 
     #[test]

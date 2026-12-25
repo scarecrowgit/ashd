@@ -68,6 +68,45 @@ impl PlaybackStatus {
     }
 }
 
+/// `LoopStatus`: what starts again at the end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Repeat {
+    #[default]
+    Off,
+    /// The whole list (`"Playlist"`).
+    All,
+    /// The current track (`"Track"`).
+    One,
+}
+
+impl Repeat {
+    /// MPRIS spelling (`"None"`, `"Playlist"`, `"Track"`); anything else is `Off`.
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "Playlist" => Self::All,
+            "Track" => Self::One,
+            _ => Self::Off,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "None",
+            Self::All => "Playlist",
+            Self::One => "Track",
+        }
+    }
+
+    /// What a press of the repeat button goes to: off, all, one, off.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::All,
+            Self::All => Self::One,
+            Self::One => Self::Off,
+        }
+    }
+}
+
 /// A track's metadata (`Metadata`, or one `GetTracksMetadata` entry).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Track {
@@ -119,6 +158,10 @@ pub struct Player {
     pub can_control: bool,
     /// `Volume` (1.0 = 100 %), if the player has one.
     pub volume: Option<f64>,
+    /// `Shuffle`; `None`: the player does not have it.
+    pub shuffle: Option<bool>,
+    /// `LoopStatus`; `None`: the player does not have it.
+    pub repeat: Option<Repeat>,
     /// The player implements `org.mpris.MediaPlayer2.TrackList`.
     pub has_track_list: bool,
     /// At most [`MAX_QUEUE`] tracks, in order; empty without a track list.
@@ -191,6 +234,10 @@ pub enum Command {
     SeekTo { player: Target, position: Duration },
     /// `TrackList.GoTo(track id)`.
     GoTo { player: Target, track_id: String },
+    /// Set `Shuffle`. Ignored for a player without it (or one that takes no commands).
+    SetShuffle { player: Target, on: bool },
+    /// Set `LoopStatus`. Ignored like [`Self::SetShuffle`].
+    SetRepeat { player: Target, repeat: Repeat },
     /// Pin a player (`Some`) so it stays active, or unpin (`None`).
     SetActive(Option<String>),
     /// Poll the position of playing players (default on).
@@ -225,6 +272,12 @@ impl Handle {
     }
     pub fn go_to(&self, track_id: impl Into<String>) {
         self.send(Command::GoTo { player: None, track_id: track_id.into() });
+    }
+    pub fn set_shuffle(&self, on: bool) {
+        self.send(Command::SetShuffle { player: None, on });
+    }
+    pub fn set_repeat(&self, repeat: Repeat) {
+        self.send(Command::SetRepeat { player: None, repeat });
     }
     /// Pin `bus_name` as the active player.
     pub fn set_active(&self, bus_name: impl Into<String>) {

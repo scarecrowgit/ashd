@@ -115,6 +115,8 @@ pub struct LauncherPanel {
     /// `>` history, newest first (loaded on open).
     pub(crate) run_history: Vec<(String, u64)>,
     pub(crate) recent_emoji: Vec<String>,
+    /// The newest emoji the font has, looked up when the emoji mode is first used.
+    pub(crate) newest_emoji: Option<Option<emojis::EmojiVersion>>,
     terminal: Vec<String>,
     plocate: Option<PathBuf>,
     matcher: Matcher,
@@ -179,6 +181,7 @@ impl Panel for LauncherPanel {
             run_seq: 0,
             run_history: Vec::new(),
             recent_emoji: Vec::new(),
+            newest_emoji: None,
             terminal: vec!["xterm".into(), "-e".into()],
             plocate: None,
             matcher: emoji::matcher(),
@@ -303,7 +306,7 @@ impl LauncherPanel {
                 self.file_rows(cx)
             }
             Some(LauncherMode::Run) => self.run_rows(&q),
-            Some(LauncherMode::Emoji) => self.emoji_rows(&q),
+            Some(LauncherMode::Emoji) => self.emoji_rows(&q, cx),
             Some(LauncherMode::Web) => self.web_rows(&q),
         };
         self.selected = self.selected.min(self.rows.len().saturating_sub(1));

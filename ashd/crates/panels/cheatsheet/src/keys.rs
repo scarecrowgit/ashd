@@ -127,8 +127,7 @@ pub fn key_label(key: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cap {
     pub text: String,
-    /// Works without Super and could be mistaken for one that needs it (`Ctrl+Space`). Keys of
-    /// their own (`Vol +`, `Print`) speak for themselves.
+    /// Works without Super, against what the header says: marked in the sheet.
     pub alone: bool,
 }
 
@@ -137,15 +136,11 @@ pub fn cap(keys: &str) -> Cap {
     let parts: Vec<&str> = keys.split('+').map(str::trim).filter(|k| !k.is_empty()).collect();
     let labels: Vec<String> = parts.iter().map(|k| key_label(k)).collect();
     let held = labels.iter().any(|l| l == "Super");
-    let own_key = parts.len() == 1 && {
-        let key = parts[0].to_ascii_lowercase();
-        key.starts_with("xf86") || key == "print"
-    };
     let rest: Vec<&str> = labels.iter().map(String::as_str).filter(|l| *l != "Super").collect();
     Cap {
         // Super by itself
         text: if rest.is_empty() { labels.join("+") } else { rest.join("+") },
-        alone: !held && !own_key && !labels.is_empty(),
+        alone: !held && !labels.is_empty(),
     }
 }
 
@@ -262,6 +257,13 @@ impl Row {
 pub struct Section {
     pub name: String,
     pub rows: Vec<Row>,
+}
+
+impl Section {
+    /// No key of the group needs Super (the media keys): said once, next to its name.
+    pub fn alone(&self) -> bool {
+        self.rows.iter().flat_map(|r| &r.caps).all(|c| c.alone)
+    }
 }
 
 /// `Zoom in (strip: wider column)` → (`Zoom in`, `Wider column`).
@@ -560,7 +562,7 @@ mod tests {
     fn keys_that_do_without_super_are_told_apart() {
         assert!(cap("Ctrl+Space").alone, "in the sheet Ctrl+Space would read as Super+Ctrl+Space");
         assert!(!cap("Super+Ctrl+Space").alone);
-        assert!(!cap("Print").alone && !cap("XF86AudioMute").alone, "a key of its own");
+        assert!(cap("Print").alone && cap("XF86AudioMute").alone, "the header is not true of them either");
     }
 
     #[test]
@@ -765,6 +767,11 @@ mod tests {
         assert_eq!(keys("Toggle strip / canvas"), ["G", "Ctrl+C"]);
         assert_eq!(keys("Screenshot toolbar"), ["Shift+5", "Print"]);
         assert_eq!(keys("Focus column left or right"), ["← →"]);
+        // the header says that Super goes with every key: each bind it is not true of is marked
+        for b in &binds {
+            assert_eq!(cap(&b.keys).alone, !b.niri.contains("Mod"), "{}", b.keys);
+        }
+        assert_eq!(s.iter().filter(|s| s.alone()).map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Media"]);
         // the numbered workspaces collapse
         let ws = s.iter().find(|s| s.name == "Workspaces").unwrap();
         assert!(ws.rows.len() <= 8, "{} workspace rows", ws.rows.len());

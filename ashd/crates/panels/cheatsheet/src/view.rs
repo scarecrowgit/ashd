@@ -155,8 +155,17 @@ fn section_view(section: &Section, words: &[String], t: &Theme, cx: &App) -> Div
         .flex_col()
         .flex_none()
         .pt(px(keys::GROUP_TOP))
-        .child(kit::label(section.name.clone(), cx).mb(px(6.)))
-        .children(section.rows.iter().map(|row| row_view(row, words, tagged, t, cx)))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .h(px(ts::LABEL.1))
+                .mb(px(6.))
+                .child(kit::label(section.name.clone(), cx))
+                .children(section.alone().then(|| no_super(cx))),
+        )
+        .children(section.rows.iter().map(|row| row_view(row, words, tagged, !section.alone(), t, cx)))
 }
 
 /// The mode in front of a line of a mode-dependent row, in a fixed slot so that the texts of
@@ -171,7 +180,13 @@ fn mode_tag(text: &'static str, t: &Theme, cx: &App) -> Div {
         .rounded(px(radius::KEY))
 }
 
-fn row_view(row: &Row, words: &[String], tagged: bool, t: &Theme, cx: &App) -> Div {
+/// The mark of a key that works without Super.
+fn no_super(cx: &App) -> Div {
+    kit::meta("no Super", cx).flex_none().whitespace_nowrap()
+}
+
+/// `marked`: the keys that do without Super say so here, not the group.
+fn row_view(row: &Row, words: &[String], tagged: bool, marked: bool, t: &Theme, cx: &App) -> Div {
     let line = |tag: Option<&'static str>, text: &str| {
         let hit: Vec<_> = keys::hit(text, words).into_iter().collect();
         div()
@@ -191,7 +206,6 @@ fn row_view(row: &Row, words: &[String], tagged: bool, t: &Theme, cx: &App) -> D
             .child(line(Some("canvas"), canvas))
             .child(line(Some("strip"), strip)),
     };
-    let alone = row.caps.iter().any(|c| c.alone);
     div()
         .min_h(px(keys::ROW_H))
         .py(px(keys::ROW_PAD))
@@ -210,8 +224,10 @@ fn row_view(row: &Row, words: &[String], tagged: bool, t: &Theme, cx: &App) -> D
                 .flex_none()
                 .items_center()
                 .gap(px(keys::CAP_GAP))
-                .children(alone.then(|| kit::meta("no Super", cx).mr(px(4.))))
-                .children(row.caps.iter().map(|c| kit::keycap(c.text.clone(), KeyTone::Ink, cx))),
+                .children(row.caps.iter().flat_map(|c| {
+                    let mark = (marked && c.alone).then(|| no_super(cx).mx(px(4.)));
+                    mark.into_iter().chain([kit::keycap(c.text.clone(), KeyTone::Ink, cx)])
+                })),
         )
 }
 

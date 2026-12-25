@@ -148,7 +148,7 @@ impl Render for Surface {
                 .children((1u32..=4).map(|n| {
                     div()
                         .id(("ws", n))
-                        .size(px(metrics::RAIL_BUTTON))
+                        .size(px(metrics::bar::WORKSPACE_H))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -210,7 +210,7 @@ impl Render for Surface {
                 }))
                 .child(
                     ashd_ui::overlay_panel(cx)
-                        .w(px(metrics::LAUNCHER_W))
+                        .w(px(metrics::popup::LAUNCHER_W))
                         .p(px(12.))
                         .flex()
                         .flex_col()

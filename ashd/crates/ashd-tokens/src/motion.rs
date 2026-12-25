@@ -28,9 +28,6 @@ pub mod timing {
     pub const OSD_OUT: u64 = 200;
     /// Dock indicator: 160 standard.
     pub const DOCK_INDICATOR: u64 = 160;
-    /// Launcher: 140 out-expo, scale .98 → 1.
-    pub const LAUNCHER_IN: u64 = 140;
-    pub const LAUNCHER_SCALE_FROM: f32 = 0.98;
     /// Scroll ↔ Canvas: 280 out-cubic.
     pub const MODE_SWITCH: u64 = 280;
     /// Theme switch: 300 ms crossfade of all surfaces.

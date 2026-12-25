@@ -56,6 +56,8 @@ pub struct Device {
     pub kind: DeviceKind,
     /// Description of the active port ("Headphones", "HDMI / DisplayPort 3"), if any.
     pub port: Option<String>,
+    /// `device.bus` as the server says it: `usb`, `pci`, `bluetooth`.
+    pub bus: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

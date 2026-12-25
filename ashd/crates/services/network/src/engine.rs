@@ -8,7 +8,8 @@ use std::{collections::VecDeque, path::PathBuf, time::Instant};
 use crate::{
     flap::Flap,
     model::{
-        Backend, HISTORY_LEN, IfKind, Interface, LinkEvent, LinkEventKind, LinkStatus, NetworkState, Primary, SAMPLE_INTERVAL, Sample,
+        Backend, HISTORY_LEN, IfKind, Interface, LONG_LEN, LONG_STEP, LinkEvent, LinkEventKind, LinkStatus, NetworkState, Primary, SAMPLE_INTERVAL,
+        Sample,
         Step, StepStatus, Throughput,
     },
     sysfs::{self, Addrs, Paths, Snapshot},
@@ -78,7 +79,60 @@ impl Sampler {
             interval: SAMPLE_INTERVAL,
             window_max_bps,
             sampled_at: self.sampled_at,
+            ten_minutes: Vec::new(),
         }
+    }
+}
+
+/// The throughput of the last ten minutes in means over [`LONG_STEP`], kept all the time.
+/// Steps are counted on the wall clock, so that a suspended machine leaves a gap.
+#[derive(Default)]
+struct LongHistory {
+    /// Interface, wall clock and byte counters of the last reading.
+    last: Option<(String, u64, Instant, u64, u64)>,
+    /// `(step number, bytes in, bytes out, seconds they took)`, ascending.
+    steps: VecDeque<(u64, f64, f64, f64)>,
+}
+
+impl LongHistory {
+    /// Readings further apart than this say nothing about the time between them.
+    const MAX_GAP_SECS: u64 = 3 * LONG_STEP.as_secs();
+
+    fn feed(&mut self, now: Instant, unix: u64, ifname: &str, rx: u64, tx: u64) {
+        let step = unix / LONG_STEP.as_secs();
+        match &self.last {
+            Some((name, ..)) if name != ifname => self.steps.clear(),
+            // The clock was set back: start over rather than mix two times.
+            _ if self.steps.back().is_some_and(|s| s.0 > step) => self.steps.clear(),
+            Some((_, at_unix, at, lrx, ltx)) if unix.saturating_sub(*at_unix) <= Self::MAX_GAP_SECS => {
+                let secs = now.saturating_duration_since(*at).as_secs_f64();
+                if self.steps.back().is_none_or(|s| s.0 != step) {
+                    self.steps.push_back((step, 0., 0., 0.));
+                }
+                if let Some(s) = self.steps.back_mut() {
+                    s.1 += rx.saturating_sub(*lrx) as f64;
+                    s.2 += tx.saturating_sub(*ltx) as f64;
+                    s.3 += secs;
+                }
+            }
+            _ => {}
+        }
+        while self.steps.front().is_some_and(|s| s.0 + LONG_LEN as u64 <= step) {
+            self.steps.pop_front();
+        }
+        self.last = Some((ifname.to_string(), unix, now, rx, tx));
+    }
+
+    fn snapshot(&self, unix: u64) -> Vec<Option<Sample>> {
+        let step = unix / LONG_STEP.as_secs();
+        let mut out = vec![None; LONG_LEN];
+        for (at, rx, tx, secs) in &self.steps {
+            let back = step.saturating_sub(*at) as usize;
+            if back < LONG_LEN && *secs > 0. {
+                out[LONG_LEN - 1 - back] = Some(Sample { rx_bps: (rx / secs) as f32, tx_bps: (tx / secs) as f32 });
+            }
+        }
+        out
     }
 }
 
@@ -88,6 +142,7 @@ pub struct Core {
     pub usage: Usage,
     flap: Flap,
     sampler: Sampler,
+    long: LongHistory,
     event_seq: u64,
     last_event: Option<LinkEvent>,
     was_sampling: bool,
@@ -101,6 +156,7 @@ impl Core {
             usage: Usage::load(usage_file),
             flap: Flap::default(),
             sampler: Sampler::default(),
+            long: LongHistory::default(),
             event_seq: 0,
             last_event: None,
             was_sampling: false,
@@ -136,9 +192,17 @@ impl Core {
             self.sampler.reset();
             self.was_sampling = t.sampling;
         }
-        match primary_ix {
-            Some(ix) => self.sampler.feed(t.now, &ifaces[ix].name.clone(), ifaces[ix].rx_bytes, ifaces[ix].tx_bytes, t.sampling),
-            None => self.sampler.reset(),
+        let mut ten_minutes = Vec::new();
+        match primary_ix.map(|ix| &ifaces[ix]) {
+            Some(i) => {
+                self.sampler.feed(t.now, &i.name, i.rx_bytes, i.tx_bytes, t.sampling);
+                self.long.feed(t.now, t.unix, &i.name, i.rx_bytes, i.tx_bytes);
+                ten_minutes = self.long.snapshot(t.unix);
+            }
+            None => {
+                self.sampler.reset();
+                self.long = LongHistory::default();
+            }
         }
 
         // Link events for every physical interface.
@@ -168,7 +232,7 @@ impl Core {
             interfaces: ifaces,
             dns: snap.dns.clone(),
             vpns,
-            throughput: self.sampler.snapshot(),
+            throughput: Throughput { ten_minutes, ..self.sampler.snapshot() },
             sampling: t.sampling,
             last_event: self.last_event.clone(),
             ..Default::default()
@@ -390,6 +454,37 @@ eno1\t00000000\t0164A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n";
         tick(&mut r, t0 + Duration::from_secs(101), false);
         let s = tick(&mut r, t0 + Duration::from_secs(102), true);
         assert!(s.throughput.history.is_empty());
+    }
+
+    #[test]
+    fn ten_minutes_are_kept_without_anybody_sampling() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut h = LongHistory::default();
+        // 1000 B/s in, 100 B/s out, read every 5 s for 20 minutes
+        for s in (0..=1200u64).step_by(5) {
+            h.feed(at(s), 1_000_000 + s, "eno1", s * 1000, s * 100);
+        }
+        let v = h.snapshot(1_001_200);
+        assert_eq!(v.len(), LONG_LEN);
+        for p in &v {
+            let p = p.expect("no gaps");
+            assert!((p.rx_bps - 1000.).abs() < 1. && (p.tx_bps - 100.).abs() < 1., "{p:?}");
+        }
+        assert!(h.steps.len() <= LONG_LEN, "old steps are dropped");
+        // A minute of sleep is a gap, not a slow minute.
+        h.feed(at(1201), 1_001_260, "eno1", 1_200_000, 120_000);
+        h.feed(at(1206), 1_001_265, "eno1", 1_210_000, 120_000);
+        let v = h.snapshot(1_001_265);
+        assert_eq!(v[LONG_LEN - 1].map(|s| s.rx_bps.round()), Some(2000.));
+        assert!(v[LONG_LEN - 2].is_none() && v[LONG_LEN - 5].is_none(), "{v:?}");
+        assert!(v[0].is_some());
+        // Another interface starts over; a young history has its gap on the left.
+        h.feed(at(1210), 1_001_270, "wlan0", 5, 5);
+        h.feed(at(1215), 1_001_275, "wlan0", 5005, 5);
+        let v = h.snapshot(1_001_275);
+        assert_eq!(v.iter().flatten().count(), 1);
+        assert!(v[LONG_LEN - 1].is_some());
     }
 
     #[test]

@@ -21,6 +21,7 @@ pub const SCENARIOS: &[&str] = &[
     "offline",
     "vpn",
     "nm",
+    "nm-vpn",
     "wifi",
     "wifi-password",
     "wifi-few",
@@ -107,7 +108,7 @@ fn base(ifaces: Vec<Interface>, primary: Option<Primary>) -> NetworkState {
         primary,
         interfaces: ifaces,
         dns: vec![ip("1.1.1.1"), ip("9.9.9.9")],
-        throughput: Throughput { interval: SAMPLE_INTERVAL, rx_bps: 84_200_000.0, tx_bps: 3_100_000.0, ..Default::default() },
+        throughput: Throughput { interval: SAMPLE_INTERVAL, rx_bps: 84_200_000.0, tx_bps: 3_100_000.0, ten_minutes: ten_minutes(), ..Default::default() },
         ..Default::default()
     }
 }
@@ -261,7 +262,7 @@ pub fn scenario(name: &str) -> Option<NetworkState> {
             s.vpns = vec![ts_vpn, wg_vpn];
             s
         }
-        "nm" | "apply" => {
+        "nm" | "nm-vpn" | "apply" => {
             let e = wired(true);
             let w = wifi_iface(false);
             let p = primary(&e, LinkStatus::Connected, Some("Home"), vec![], None);
@@ -270,6 +271,15 @@ pub fn scenario(name: &str) -> Option<NetworkState> {
             s.can_configure = true;
             s.profiles = profiles();
             s.wifi = Some(WifiState { enabled: false, ..wifi_state(None) });
+            if name != "nm" {
+                let (wg, mut wg_vpn) = tunnel("wg0", VpnKind::WireGuard, "10.8.0.2", false);
+                wg_vpn.toggleable = true;
+                s.interfaces.push(wg);
+                s.vpns = vec![
+                    wg_vpn,
+                    Vpn { name: "office".into(), kind: VpnKind::Other, connected: false, addrs: vec![], default_route: false, toggleable: true },
+                ];
+            }
             if name == "apply" {
                 s.pending_apply = Some(PendingApply {
                     profile: "Lab".into(),
@@ -337,6 +347,19 @@ fn curve(n: u64) -> Sample {
     let rx = 40_000_000.0 + 38_000_000.0 * (t * 0.31).sin() + 9_000_000.0 * (t * 1.7).sin();
     let tx = 1_800_000.0 + 1_100_000.0 * (t * 0.43 + 1.0).sin();
     Sample { rx_bps: rx.max(0.0), tx_bps: tx.max(0.0) }
+}
+
+/// Ten made-up minutes: quiet, two humps of download, a quiet upload under them.
+fn ten_minutes() -> Vec<Option<Sample>> {
+    const DOWN: [f32; 21] = [2., 3., 2., 4., 9., 14., 22., 24., 18., 21., 26., 24., 19., 8., 4., 5., 12., 22., 27., 25., 24.];
+    (0..LONG_LEN)
+        .map(|i| {
+            let at = i as f32 / (LONG_LEN - 1) as f32 * (DOWN.len() - 1) as f32;
+            let k = (at as usize).min(DOWN.len() - 2);
+            let v = DOWN[k] + (DOWN[k + 1] - DOWN[k]) * (at - k as f32);
+            Some(Sample { rx_bps: v * 3_300_000., tx_bps: (3. + (at * 1.3).sin()) * 1_100_000. })
+        })
+        .collect()
 }
 
 pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<NetworkState>) {
@@ -494,6 +517,22 @@ fn apply_command(s: &mut NetworkState, cmd: Command, sampling: &mut bool, connec
             }
             *connect_at = Some((Instant::now(), ssid));
         }
+        Command::WifiConnectHidden { ssid, password } => {
+            if let Some(w) = s.wifi.as_mut() {
+                w.connecting = Some(ssid.clone());
+                w.failed = None;
+                let security = if password.is_some() { Security::Psk } else { Security::Open };
+                if !w.aps.iter().any(|a| a.ssid == ssid) {
+                    w.aps.push(ap(&ssid, 70, security, 5240, false, false));
+                }
+            }
+            *connect_at = Some((Instant::now(), ssid));
+        }
+        Command::SetVpn { name, on } => {
+            if let Some(v) = s.vpns.iter_mut().find(|v| v.name == name && v.toggleable) {
+                v.connected = on;
+            }
+        }
         Command::WifiDisconnect => {
             if let Some(w) = s.wifi.as_mut() {
                 for a in &mut w.aps {
@@ -547,6 +586,21 @@ mod tests {
         let disabled = scenario("wifi-off").unwrap();
         assert!(!disabled.wifi.as_ref().unwrap().enabled);
         assert_eq!(disabled.tile_subtitle(), "not connected");
+    }
+
+    #[test]
+    fn vpns_and_hidden_networks_can_be_clicked_through() {
+        let mut s = scenario("nm-vpn").unwrap();
+        assert!(s.vpns.iter().all(|v| v.toggleable));
+        let (mut sampling, mut at, mut seq) = (false, None, 0);
+        apply_command(&mut s, Command::SetVpn { name: "wg0".into(), on: false }, &mut sampling, &mut at, &mut seq);
+        apply_command(&mut s, Command::SetVpn { name: "office".into(), on: true }, &mut sampling, &mut at, &mut seq);
+        assert_eq!(s.vpns.iter().map(|v| v.connected).collect::<Vec<_>>(), [false, true]);
+        let mut s = scenario("wifi").unwrap();
+        apply_command(&mut s, Command::WifiConnectHidden { ssid: "attic".into(), password: None }, &mut sampling, &mut at, &mut seq);
+        assert_eq!(s.wifi.as_ref().unwrap().connecting.as_deref(), Some("attic"));
+        finish_connect(&mut s, "attic");
+        assert_eq!(s.wifi.unwrap().active().unwrap().ssid, "attic");
     }
 
     #[test]

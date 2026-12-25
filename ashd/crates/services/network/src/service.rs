@@ -694,6 +694,18 @@ async fn execute(cmd: Command, conn: &Connection, nm_snap: &NmSnapshot, live: &m
             }
             r
         }
+        Command::WifiConnectHidden { ssid, password } => {
+            live.ov.failed = None;
+            live.ov.connecting = Some(ssid.clone());
+            live.connecting_since = Some(now);
+            let r = cmds.wifi_connect_hidden(&ssid, password.as_ref()).await;
+            if r.is_err() {
+                live.ov.connecting = None;
+                live.connecting_since = None;
+            }
+            r
+        }
+        Command::SetVpn { name, on } => cmds.set_vpn(&name, on).await,
         Command::WifiDisconnect => cmds.wifi_disconnect().await,
     };
     if let Err(e) = result {

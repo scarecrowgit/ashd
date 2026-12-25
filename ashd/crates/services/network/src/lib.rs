@@ -16,7 +16,8 @@
 //!
 //! Throughput is sampled every 500 ms only while a consumer called
 //! `Handle::set_sampling(true)` (the open Ethernet section); otherwise a 5 s poll feeds
-//! the status bar. Daily totals and the carrier-up time are kept in
+//! the status bar. The means of the last ten minutes are kept either way
+//! ([`Throughput::ten_minutes`]). Daily totals and the carrier-up time are kept in
 //! `$ASHD_STATE_DIR/network.json`.
 //!
 //! **Environment switches**
@@ -24,6 +25,7 @@
 //! * `ASHD_NET_MOCK=<scenario>` — serve a canned state instead of reading the machine, so
 //!   the UI can be screenshotted in each state: `connected`, `connecting`, `limited`,
 //!   `unplugged`, `offline`, `vpn`, `nm` (NetworkManager-style with profiles and Wi-Fi),
+//!   `nm-vpn` (the same with one VPN on and one off),
 //!   `wifi`, `wifi-password` (connecting with the inline password field), `wifi-few` (3
 //!   networks), `wifi-many` (24 access points: hidden ones, twins, long names),
 //!   `wifi-disconnected`, `wifi-off`, `apply` (the "Keep these network settings?" banner),
@@ -102,6 +104,14 @@ impl Handle {
     /// `password` is moved into the command and zeroed when the service is done with it.
     pub fn wifi_connect(&self, ssid: &str, password: Option<Zeroizing<String>>) {
         self.send(Command::WifiConnect { ssid: ssid.into(), password });
+    }
+    /// Join a hidden network by its name (`password: None` = an open one).
+    pub fn wifi_connect_hidden(&self, ssid: &str, password: Option<Zeroizing<String>>) {
+        self.send(Command::WifiConnectHidden { ssid: ssid.into(), password });
+    }
+    /// Start / stop a VPN connection of NetworkManager ([`Vpn::toggleable`] ones only).
+    pub fn set_vpn(&self, name: &str, on: bool) {
+        self.send(Command::SetVpn { name: name.into(), on });
     }
     pub fn wifi_disconnect(&self) {
         self.send(Command::WifiDisconnect);

@@ -349,7 +349,7 @@ impl Render for PowerCountdown {
             Some(left) => kit::num(format!("{left} s"), cx).text_color(t.strong).into_any_element(),
             None => ashd_ui::spinner("power-spin", 16., t.fg_muted).into_any_element(),
         };
-        let head = div().flex().items_center().gap(px(12.)).child(icon(kind.icon(), 20.).flex_none().text_color(t.fg_muted)).child(name).child(right);
+        let head = div().flex().items_center().gap(px(12.)).child(icon(kind.icon(), 20.).flex_none().text_color(t.strong)).child(name).child(right);
         let block = div().flex().flex_col().flex_none().p(px(12.)).rounded(px(radius::ROW)).bg(t.line).child(head);
         let Some(left) = left else { return block.into_any_element() };
 

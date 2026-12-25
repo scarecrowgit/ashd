@@ -138,6 +138,14 @@ fn profiles() -> Vec<Profile> {
     ]
 }
 
+/// The connection carries the name of the wired profile that is active.
+fn name_primary(s: &mut NetworkState) {
+    let name = s.profiles.iter().find(|p| p.active && p.kind == ProfileKind::Wired).map(|p| p.id.clone());
+    if let (Some(p), Some(name)) = (s.primary.as_mut().filter(|p| p.kind == IfKind::Wired), name) {
+        p.profile = Some(name);
+    }
+}
+
 fn wifi_state(connected: Option<&str>) -> WifiState {
     WifiState {
         device: "wlan0".into(),
@@ -288,6 +296,7 @@ pub fn scenario(name: &str) -> Option<NetworkState> {
                 });
                 s.profiles[0].active = false;
                 s.profiles[1].active = true;
+                name_primary(&mut s);
             }
             s
         }
@@ -544,6 +553,7 @@ fn apply_command(s: &mut NetworkState, cmd: Command, sampling: &mut bool, connec
             *seq += 1;
         }
     }
+    name_primary(s);
 }
 
 #[cfg(test)]

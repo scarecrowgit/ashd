@@ -143,6 +143,15 @@ pub(crate) fn eta_line(d: &Device, bt: &BluetoothState, now: u64) -> String {
     }
 }
 
+/// The service's `connect: Page Timeout` as a sentence.
+pub(crate) fn error_text(e: &str) -> String {
+    let what = match e.split_once(": ") {
+        Some((what, why)) if !what.contains(' ') || what.len() < 20 => format!("Could not {what}: {why}"),
+        _ => format!("That did not work: {e}"),
+    };
+    what.trim_end_matches('.').to_string() + "."
+}
+
 impl QuickSettingsPanel {
     fn pick_device(&mut self, d: &Device, cx: &mut Context<Self>) {
         match row_action(d) {
@@ -169,7 +178,7 @@ impl QuickSettingsPanel {
             out.push(self.pairing_prompt(p, window, cx).into_any_element());
         }
         if let Some(e) = &bt.error {
-            out.push(sec().pt(px(4.)).pb(px(12.)).child(kit::small(format!("That did not work: {e}."), cx).text_color(t.strong)).into_any_element());
+            out.push(sec().pt(px(4.)).pb(px(12.)).child(kit::small(error_text(e), cx).text_color(t.strong)).into_any_element());
         }
         if bt.devices.is_empty() && bt.pairing.is_none() {
             out.push(sec().pt(px(4.)).pb(px(16.)).child(kit::body("No devices yet.", cx).text_color(t.fg_muted)).into_any_element());
@@ -418,6 +427,12 @@ mod tests {
         let mixed = scenario("devices").unwrap();
         let names: Vec<&str> = ordered(&mixed.devices).iter().map(|d| d.label()).collect();
         assert_eq!(names, ["WH-1000XM5", "Keychron K3", "Pixel 8", "MX Anywhere 3"]);
+    }
+
+    #[test]
+    fn errors_are_sentences() {
+        assert_eq!(error_text(scenario("error").unwrap().error.as_deref().unwrap()), "Could not connect: Page Timeout.");
+        assert_eq!(error_text("Not Ready."), "That did not work: Not Ready.");
     }
 
     #[test]

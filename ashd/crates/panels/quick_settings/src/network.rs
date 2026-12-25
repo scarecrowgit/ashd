@@ -576,7 +576,7 @@ impl QuickSettingsPanel {
                 StepStatus::Warn | StepStatus::Fail => (icon(Icon::Close, 14.).text_color(t.strong).into_any_element(), t.strong),
             };
             // The service writes "—" where it has nothing to say.
-            let detail = if s.detail == "—" { String::new() } else { s.detail.clone() };
+            let detail = if s.detail == "—" { String::new() } else { s.detail.replace(" · ", ", ") };
             list = list.child(
                 div()
                     .flex()
@@ -584,7 +584,7 @@ impl QuickSettingsPanel {
                     .gap(px(12.))
                     .h(px(30.))
                     .child(div().w(px(14.)).flex_none().flex().justify_center().child(glyph))
-                    .child(kit::clip(kit::body(s.label.clone(), cx).text_color(ink)).flex_1())
+                    .child(kit::clip(kit::body(s.label.replace(" — ", ", "), cx).text_color(ink)).flex_1())
                     .child(kit::num(detail, cx).text_color(t.subtle)),
             );
         }

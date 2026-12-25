@@ -11,7 +11,7 @@
 //! | [`gtk_css`] | `@import` from gtk.css (adw-gtk3, libadwaita) | tests (declaration shape) |
 //! | [`niri_kdl`] (+ [`niri_cursor_kdl`]) | `include` in niri's config | `niri validate` (ignored test, `NIRI_BIN`) |
 
-use crate::{Colors, LayoutVariant, Rgba, ThemeName, Tokens, WindowMode, app_glyphs::APP_GLYPHS, metrics};
+use crate::{Colors, Design, LayoutVariant, Rgba, ThemeName, Tokens, WindowMode, app_glyphs::APP_GLYPHS, metrics};
 
 /// One generated theme file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -451,15 +451,21 @@ pub fn niri_gaps(t: &Tokens) -> f32 {
     }
 }
 
-/// Top strut of the working area. Attached (both built-in themes): 0, the topmost windows
-/// stand one layout gap (12 px) under the screen edge, as on the board `Main`. Floating: the
-/// theme gap, because the work-area outline sits exactly at the strut and nothing else
-/// reserves the room between it and the screen edge. The fragment always writes the value, so
-/// a switch from a floating theme takes the strut away again.
+/// What the old design's strip header needs at the top: its row (24 px at y 10) and the reach of
+/// the focus ring of the topmost windows (gap 4, width 1), so that the ring and the key chips are
+/// one layout gap apart.
+const CLASSIC_TOP_STRUT: f32 = 10.0 + 24.0 + 4.0 + 1.0;
+
+/// Top strut of the working area. Lumen: 0, the topmost windows stand one layout gap (12 px) under
+/// the screen edge, as on the board `Main`. Classic: [`CLASSIC_TOP_STRUT`]. Floating (no
+/// built-in theme): the theme gap, because the work-area outline sits exactly at the strut and
+/// nothing else reserves the room between it and the screen edge. The fragment always writes the
+/// value, so that a theme switch takes the other one's away.
 pub fn niri_top_strut(t: &Tokens) -> f32 {
-    match t.shape.layout {
-        LayoutVariant::Attached => 0.0,
-        LayoutVariant::Floating => t.shape.gap,
+    match (t.shape.layout, t.shape.design) {
+        (LayoutVariant::Floating, _) => t.shape.gap,
+        (LayoutVariant::Attached, Design::Classic) => CLASSIC_TOP_STRUT,
+        (LayoutVariant::Attached, Design::Lumen) => 0.0,
     }
 }
 
@@ -479,21 +485,27 @@ pub fn niri_work_area(t: &Tokens) -> String {
     }
 }
 
-/// Canvas grid of every theme: (kind, spacing in plane px, dot diameter, colour). Boards
-/// `DeskCanvas` and `Rules` (`.s-stage.is-canvas`): dots of 1 px radius in `#242424`, 24 px
-/// apart. That grey is no token; it lies a sixth of the way from `line` to `frame` in Lumen
-/// (in Ash the two are one colour).
+/// Canvas grid of a design: (kind, spacing in plane px, line width / dot diameter, colour).
+///
+/// - Lumen, boards `DeskCanvas` and `Rules` (`.s-stage.is-canvas`): dots of 1 px radius in
+///   `#242424`, 24 px apart. That grey is no token; it lies a sixth of the way from `line` to
+///   `frame`.
+/// - Classic (TOKENS.md §6): lines 80 px apart in the `surface` colour.
 pub fn niri_canvas_grid(t: &Tokens) -> (&'static str, f32, f32, Rgba) {
-    ("dots", 24.0, 2.0, mix(t.colors.line, t.colors.frame, 1.0 / 6.0))
+    match t.shape.design {
+        Design::Lumen => ("dots", 24.0, 2.0, mix(t.colors.line, t.colors.frame, 1.0 / 6.0)),
+        Design::Classic => ("lines", 80.0, 1.0, t.colors.surface),
+    }
 }
 
-/// Whether [`niri_kdl`] writes the blocks that the niri fork has for this design: `focus-frame` and
+/// Whether [`niri_kdl`] writes the blocks that the niri fork has for the Lumen design: `focus-frame` and
 /// `focus-beam` (ASHD-FORK.md "Light on the focused window"), `recent-windows { band }` ("The
 /// switcher as a band") and `overview { rows }` ("Overview in rows").
 ///
 /// The one switch for them; the `niri` input in `flake.lock` has them all. A niri without them
 /// rejects the whole config over a block it does not know: when the input ever goes back to such a
-/// one, this goes to `false` in the same commit. Both positions are tested below.
+/// one, this goes to `false` in the same commit. Both positions are tested below. The Classic
+/// fragment has none of them in either position.
 pub const NIRI_FOCUS_LIGHT: bool = true;
 
 /// Width of the frame around the focused window (`ashd.css`, `.is-lit::after`: `--edge` 1.5 px,
@@ -797,10 +809,14 @@ pub fn niri_default_mode(t: &Tokens) -> &'static str {
     }
 }
 
-/// niri fragment, `include`d at the END of the NixOS-generated config. It carries every
-/// theme-dependent value of the fork's compositor-side decorations; the static config
-/// (modules/desktop/niri/layout.nix) carries the Ash values as the fallback and the
-/// theme-independent settings (canvas zoom, size of the captions, presets).
+/// niri fragment, `include`d at the END of the NixOS-generated config: everything that a theme
+/// changes about the windows, the canvas, the overview and the switcher. Which of the two looks it
+/// writes is the theme's design: [`niri_lumen`] or [`niri_classic`]. The static config
+/// (modules/desktop/niri) has what both share and the Ash values as the fallback.
+///
+/// The two are never mixed: niri reads the config from scratch at every reload, so what one
+/// fragment does not write comes from the static config and never from the theme before. That is why
+/// each design has to write every value in which the static config has the other one's.
 ///
 /// Merging: niri applies an included file's sections to the same config in order, and
 /// `layout` / `window-rule` / `animations` sections MERGE field by field with what came
@@ -809,21 +825,144 @@ pub fn niri_default_mode(t: &Tokens) -> &'static str {
 /// is sticky unless `on` is given), a colour written here also drops an earlier gradient,
 /// `struts` merges per side (the fragment owns the top one for every theme), and
 /// `window-rule`s accumulate, the later one winning.
-///
-/// Contents: gaps, workspace background, default workspace mode, top strut, work-area outline
-/// and clip (floating themes), window border and the frame of the focused window
-/// and the switcher's band ([`NIRI_FOCUS_LIGHT`]), canvas grid / plane background / region colours and font, insert
-/// hint (the accent: also where a window is dropped in the overview), the overview
-/// ([`niri_overview`]) and the window corner radius.
-/// `title-bar` is off, windows have no title strips; its font and colours are those of the
-/// captions above canvas windows (`canvas { title-labels }`), the focused one's in the ring's
-/// `active-color`.
 pub fn niri_kdl(t: &Tokens) -> String {
     niri_kdl_with(t, NIRI_FOCUS_LIGHT)
 }
 
 /// [`niri_kdl`] with the switch [`NIRI_FOCUS_LIGHT`] in either position.
 fn niri_kdl_with(t: &Tokens, light: bool) -> String {
+    match t.shape.design {
+        Design::Classic => niri_classic(t),
+        Design::Lumen => niri_lumen(t, light),
+    }
+}
+
+/// The old look of the desktop, as it was before the Lumen design (commit `08ac11d`), option for
+/// option: a title strip on every window, a 1 px frame, an accent ring 4 px outside the focused
+/// window (on a canvas the frame takes the accent instead), room for the strip header at the top, a
+/// grid of lines, short springs. The switcher is niri's own, and so is the overview: one column of
+/// live workspaces, over which the shell puts its search field.
+///
+/// Written although the static config has the same value today: nothing here may depend on that.
+/// `title-labels-*` and the movements are the ones where the static config has Lumen's.
+fn niri_classic(t: &Tokens) -> String {
+    let c = &t.colors;
+    let (grid, grid_spacing, grid_width, grid_color) = niri_canvas_grid(t);
+    let mut s = header("//", t);
+    s.push_str(&format!(
+        r#"layout {{
+    gaps {gaps}
+    default-workspace-mode "{mode}"
+    background-color "{bg}"
+    struts {{
+        top {top}
+    }}
+{work_area}    focus-ring {{
+        on
+        width 1
+        gap 4
+        active-color "{accent}"
+        inactive-color "{frame}"
+        urgent-color "{err}"
+        canvas-style "border"
+    }}
+    border {{
+        on
+        width 1
+        active-color "{frame}"
+        inactive-color "{frame}"
+        urgent-color "{err}"
+    }}
+    shadow {{
+        off
+    }}
+    insert-hint {{
+        color "{accent}40"
+    }}
+    title-bar {{
+        height 28
+        padding 12
+        line-width 1
+        font "{mono} 11"
+        background-color "{surface2}"
+        text-color "{fg}"
+        muted-color "{muted}"
+        line-color "{line}"
+    }}
+    canvas {{
+        title-labels-below 0.7
+        title-labels-size 12
+        grid "{grid}"
+        grid-spacing {grid_spacing}
+        grid-color "{grid_color}"
+        grid-line-width {grid_width}
+        background-color "{bg}"
+        region-color "{line}"
+        region-label-color "{muted}"
+        region-font "{mono} 16"
+    }}
+}}
+
+overview {{
+    backdrop-color "{bg}"
+    workspace-label {{
+        off
+    }}
+}}
+
+window-rule {{
+    geometry-corner-radius {radius}
+    clip-to-geometry true
+}}
+
+animations {{
+    horizontal-view-movement {{
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }}
+    window-movement {{
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }}
+    window-resize {{
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }}
+    workspace-switch {{
+        spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001
+    }}
+    overview-open-close {{
+        spring damping-ratio=1.0 stiffness=800 epsilon=0.0001
+    }}
+    canvas-mode-switch {{
+        duration-ms 280
+        curve "ease-out-cubic"
+    }}
+}}
+"#,
+        gaps = niri_gaps(t),
+        mode = niri_default_mode(t),
+        top = niri_top_strut(t),
+        work_area = niri_work_area(t),
+        bg = c.bg.hex(),
+        accent = c.accent.hex(),
+        frame = c.frame.hex(),
+        err = c.err.hex(),
+        surface2 = c.surface_2.hex(),
+        fg = c.fg.hex(),
+        muted = c.fg_muted.hex(),
+        line = c.line.hex(),
+        mono = t.fonts.mono,
+        grid_color = grid_color.hex(),
+        radius = t.radius.window,
+    ));
+    s
+}
+
+/// The Lumen design: window border and the frame of the focused window, canvas grid / plane
+/// background / region colours and font, insert hint (the accent: also where a window is dropped in
+/// the overview), the overview ([`niri_overview`]), the switcher's band, both with
+/// [`NIRI_FOCUS_LIGHT`]. `title-bar` is off, windows have no title strips; its font and colours are
+/// those of the captions above canvas windows (`canvas { title-labels }`), the focused one's in
+/// the ring's `active-color`. The movements and the size of the captions are in the static config.
+fn niri_lumen(t: &Tokens, light: bool) -> String {
     let c = &t.colors;
     let (grid, grid_spacing, grid_width, grid_color) = niri_canvas_grid(t);
     let top = niri_top_strut(t);
@@ -943,6 +1082,14 @@ mod tests {
         t.shape.layout = LayoutVariant::Floating;
         t.shape.gap = 10.0;
         t.shape.default_mode = WindowMode::Canvas;
+        t
+    }
+
+    /// A theme's colours in the Lumen design: the renderers of that design take a theme without a
+    /// prism too, which no built-in one is.
+    fn in_lumen(name: ThemeName) -> Tokens {
+        let mut t = tokens(name).clone();
+        t.shape.design = Design::Lumen;
         t
     }
 
@@ -1306,12 +1453,14 @@ mod tests {
 
     /// Boards `Main` (windows, gap, frame), `DeskCanvas` (grid, captions), `Rules` ("Sizes").
     #[test]
-    fn niri_values_per_theme() {
+    fn niri_lumen_values() {
+        let mut floating = floating();
+        floating.shape.design = Design::Lumen;
         // (tokens, gap, top strut, default mode, window radius, grid colour, sans, mono)
         let rows = [
-            (tokens(ThemeName::Ash), 12, 0, "strip", 0, "#2A2A27", "Inter", "JetBrains Mono"),
+            (&in_lumen(ThemeName::Ash), 12, 0, "strip", 0, "#2A2A27", "Inter", "JetBrains Mono"),
             (tokens(ThemeName::Lumen), 12, 0, "strip", 0, "#242424", "Geist", "Geist Mono"),
-            (&floating(), 10, 10, "canvas", 6, "#2A2A27", "Inter", "JetBrains Mono"),
+            (&floating, 10, 10, "canvas", 6, "#2A2A27", "Inter", "JetBrains Mono"),
         ];
         for (t, gap, strut, mode, radius, grid, sans, mono) in rows {
             let name = format!("{} {:?}", t.name, t.shape.layout);
@@ -1354,14 +1503,14 @@ mod tests {
     #[test]
     fn niri_frame_without_the_fork_light() {
         for name in ThemeName::ALL {
-            let out = niri_kdl_with(tokens(name), false);
+            let out = niri_kdl_with(&in_lumen(name), false);
             for block in ["focus-frame", "focus-beam", "recent-windows", "band", "rows", "icon"] {
                 assert!(!out.contains(block), "{name}: {block} in\n{out}");
             }
             assert!(out.contains("    focus-ring {\n        on\n        width 0.5\n"), "{name}");
         }
         let gradients = |name| -> Vec<String> {
-            let out = niri_kdl_with(tokens(name), false);
+            let out = niri_kdl_with(&in_lumen(name), false);
             out.lines().filter_map(|l| l.trim().strip_prefix("active-gradient ").map(String::from)).collect()
         };
         assert_eq!(gradients(ThemeName::Lumen), [
@@ -1393,7 +1542,7 @@ mod tests {
         assert!(!lumen.contains("gradient") && !lumen.contains("lane"));
         assert_eq!(lumen.matches("focus-beam").count(), 1, "in the overview neither");
 
-        let ash = niri_kdl_with(tokens(ThemeName::Ash), true);
+        let ash = niri_kdl_with(&in_lumen(ThemeName::Ash), true);
         let block = "    focus-frame {\n        width 1.5\n        angle 100\n        stop \"#E0A458\"\n    }\n    focus-beam {\n        off\n    }\n";
         assert!(ash.contains(block), "missing\n{block}in\n{ash}");
         assert!(!ash.contains("glow") && !ash.contains("fade") && !ash.contains("gradient"));
@@ -1415,7 +1564,7 @@ mod tests {
             ),
         ];
         for (name, bg, line, scrim, text, active, sans, mono, frame) in rows {
-            let out = niri_kdl_with(tokens(name), true);
+            let out = niri_kdl_with(&in_lumen(name), true);
             assert_eq!(out.matches("recent-windows").count(), 1, "{name}: niri takes one per file");
             let (_, band) = out.split_once("\nrecent-windows {\n").unwrap();
             for needle in [
@@ -1453,9 +1602,115 @@ mod tests {
         assert!(icons.contains("app-id=\"(?i)^(obsidian|md[.]obsidian[.]obsidian)$\""));
         assert_eq!(svg_path_data("<svg><circle cx=\"1\" cy=\"1\" r=\"1\"/></svg>"), None);
         for name in ThemeName::ALL {
-            let out = niri_kdl_with(tokens(name), true);
+            let out = niri_kdl_with(&in_lumen(name), true);
             assert_eq!(out.matches(&icons).count(), 2, "{name}: band and rows");
         }
+    }
+
+    /// The fragment that commit `08ac11d` (master before Lumen) wrote for Ash.
+    const MASTER_ASH: &str = r##"// ashd theme `ash` — generated by `ashd theme apply`; do not edit.
+layout {
+    gaps 12
+    default-workspace-mode "strip"
+    background-color "#111110"
+    struts {
+        top 39
+    }
+    focus-ring {
+        on
+        width 1
+        gap 4
+        active-color "#E0A458"
+        inactive-color "#2A2A27"
+        urgent-color "#E07A62"
+        canvas-style "border"
+    }
+    border {
+        on
+        width 1
+        active-color "#2A2A27"
+        inactive-color "#2A2A27"
+        urgent-color "#E07A62"
+    }
+    shadow {
+        off
+    }
+    insert-hint {
+        color "#E0A45840"
+    }
+    title-bar {
+        font "JetBrains Mono 11"
+        background-color "#1B1B19"
+        text-color "#DAD7CF"
+        muted-color "#96938B"
+        line-color "#2A2A27"
+    }
+    canvas {
+        grid "lines"
+        grid-spacing 80
+        grid-color "#161615"
+        grid-line-width 1
+        background-color "#111110"
+        region-color "#2A2A27"
+        region-label-color "#96938B"
+        region-font "JetBrains Mono 16"
+    }
+}
+
+overview {
+    backdrop-color "#111110"
+}
+
+window-rule {
+    geometry-corner-radius 0
+    clip-to-geometry true
+}
+"##;
+
+    /// Ash is the old look: master's fragment, and besides it only what master had in its static
+    /// config and today's has otherwise (modules/desktop/niri/{layout,animations}.nix).
+    #[test]
+    fn niri_classic_is_masters_fragment() {
+        let mut out = niri_kdl(tokens(ThemeName::Ash));
+        for light in [false, true] {
+            assert_eq!(niri_kdl_with(tokens(ThemeName::Ash), light), out, "the switch is Lumen's");
+        }
+        let spring = |name: &str, stiffness| {
+            format!("    {name} {{\n        spring damping-ratio=1.0 stiffness={stiffness} epsilon=0.0001\n    }}\n")
+        };
+        let movements = [
+            spring("horizontal-view-movement", 800),
+            spring("window-movement", 800),
+            spring("window-resize", 800),
+            spring("workspace-switch", 1000),
+            spring("overview-open-close", 800),
+        ]
+        .concat();
+        for added in [
+            "        height 28\n        padding 12\n        line-width 1\n".to_string(),
+            "        title-labels-below 0.7\n        title-labels-size 12\n".to_string(),
+            "    workspace-label {\n        off\n    }\n".to_string(),
+            format!(
+                "\nanimations {{\n{movements}    canvas-mode-switch {{\n        duration-ms 280\n        \
+                 curve \"ease-out-cubic\"\n    }}\n}}\n"
+            ),
+        ] {
+            assert_eq!(out.matches(&added).count(), 1, "`{added}` in\n{out}");
+            out = out.replace(&added, "");
+        }
+        assert_eq!(out, MASTER_ASH);
+    }
+
+    /// The strut is the strip header's row and the reach of the ring that this fragment draws.
+    #[test]
+    fn niri_classic_strut_fits_the_strip_header() {
+        assert_eq!(niri_top_strut(tokens(ThemeName::Ash)), 39.0);
+        assert_eq!(niri_top_strut(tokens(ThemeName::Lumen)), 0.0);
+        let t = floating();
+        let out = niri_kdl(&t);
+        assert!(out.contains("gaps 10") && out.contains("        top 10\n") && out.contains("geometry-corner-radius 6"));
+        assert!(out.contains("default-workspace-mode \"canvas\""));
+        assert_eq!(out.matches('{').count(), out.matches('}').count());
     }
 
     /// The released fragment follows the switch (see [`NIRI_FOCUS_LIGHT`] for when to flip it).
@@ -1464,8 +1719,9 @@ mod tests {
         for name in ThemeName::ALL {
             let t = tokens(name);
             assert_eq!(niri_kdl(t), niri_kdl_with(t, NIRI_FOCUS_LIGHT), "{name}");
+            let on = NIRI_FOCUS_LIGHT && t.shape.design == Design::Lumen;
             for block in ["focus-frame {", "focus-beam {", "    band {", "    rows {"] {
-                assert_eq!(niri_kdl(t).contains(block), NIRI_FOCUS_LIGHT, "{name}: {block}");
+                assert_eq!(niri_kdl(t).contains(block), on, "{name}: {block}");
             }
         }
     }
@@ -1506,7 +1762,7 @@ mod tests {
             (ThemeName::Lumen, "Geist Mono", "#EDEDED", "#A1A1A1"),
         ];
         for (name, mono, active, inactive) in rows {
-            let t = tokens(name);
+            let t = &in_lumen(name);
             let c = &t.colors;
             let out = niri_kdl_with(t, false);
             // the block turns the labels on, so no `off` in it
@@ -1536,7 +1792,7 @@ mod tests {
             (ThemeName::Ash, "#111110", "Inter", "JetBrains Mono", "#96938B", "#DAD7CF", "#8A877F", "#2A2A27", "#2A2A27"),
         ];
         for (name, bg, sans, mono, caption, aimed, number, outline, empty) in rows {
-            let t = tokens(name);
+            let t = &in_lumen(name);
             let out = niri_kdl_with(t, true);
             assert_eq!(out.matches("\noverview {").count(), 1, "{name}: niri takes one per file");
             let block = format!(

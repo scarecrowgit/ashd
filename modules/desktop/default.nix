@@ -180,6 +180,17 @@ in
       };
     };
 
+    windowRules.noTitleBar = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      example = [ "^org\\.gnome\\.Nautilus$" "^com\\.mitchellh\\.ghostty$" ];
+      description = ''
+        app-id regexes of windows that get no compositor-drawn title strip, for apps with
+        their own header bar (`window-rule { title-bar false }`). Empty: every window gets
+        the strip (Ash; Lumen has none). `prefer-no-csd` stays on, so most apps drop their own decorations.
+      '';
+    };
+
     windowRules.noCanvasRescale = mkOption {
       type = types.listOf types.str;
       default = [

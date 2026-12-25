@@ -491,8 +491,8 @@ pub fn niri_canvas_grid(t: &Tokens) -> (&'static str, f32, f32, Rgba) {
 /// (branch `lumen-frame`, ASHD-FORK.md "Light on the focused window").
 ///
 /// The one switch for them. It stays `false` until the `niri` input in `flake.lock` contains
-/// that branch: an older niri rejects the whole config over a block it does not know. Flip it in the same
-/// commit as the bump; both positions are tested below.
+/// that branch: an older niri rejects the whole config over a block it does not know. Flip it in
+/// the same commit as the bump; both positions are tested below.
 pub const NIRI_FOCUS_LIGHT: bool = false;
 
 /// Width of the frame around the focused window (`ashd.css`, `.is-lit::after`: `--edge` 1.5 px,

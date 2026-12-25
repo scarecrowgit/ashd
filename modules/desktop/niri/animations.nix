@@ -1,9 +1,9 @@
 # Nothing bounces: fixed curves that slow down, or critically damped springs.
 #
 # What the design names (board Rules, "Movement"): windows and the light on them move in 420 ms
-# on the curve .22, 1, .36, 1, and so does the overview, in and out. One movement often takes several of
-# these animations at once (the view scrolls while a column changes its width), and the fork's
-# beam travels along, so all of them have the same time and curve.
+# on the curve .22, 1, .36, 1, and so does the overview, in and out. One movement often takes
+# several of these animations at once (the view scrolls while a column changes its width), and
+# the fork's beam travels along, so all of them have the same time and curve.
 #
 # A curve starts anew from rest, where a spring would carry on with the speed of a touch
 # gesture; it starts fast enough to hide that.

@@ -326,12 +326,10 @@ impl Render for BatteryPanel {
                 .child(kit::now_strong(kit::display(format!("{percent}%"), cx), cx))
                 .child(kit::now_strong(kit::heading(words.heading, cx), cx).mt(px(14.)))
                 .child(kit::body(words.sentence, cx).mt(px(4.)).text_color(muted))
-                .child(div().h(px(18.)))
+                // Something can be done: the time left, and the buttons.
                 .when(words.counting, |d| {
-                    d.child(light_line(self.state.watch.share(now)).on_white()).child(div().h(px(20.)))
-                })
-                .when(sleep.is_some() || hibernate.is_some(), |d| {
-                    d.child(div().flex().gap(px(8.)).children(sleep).children(hibernate))
+                    d.child(div().mt(px(18.)).mb(px(20.)).child(light_line(self.state.watch.share(now)).on_white()))
+                        .child(div().flex().gap(px(8.)).children(sleep).children(hibernate))
                 }),
         )
     }

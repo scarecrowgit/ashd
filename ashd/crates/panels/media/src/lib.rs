@@ -237,7 +237,8 @@ impl MediaPanel {
                 div()
                     .flex()
                     .justify_between()
-                    .mt(px(-4.))
+                    // Media.dc.html says -4, under an inline input whose line box is 6 px higher.
+                    .mt(px(2.))
                     .child(kit::num(format::clock(elapsed), cx).text_color(subtle))
                     .child(kit::num(format::remaining(elapsed, length), cx).text_color(subtle)),
             )

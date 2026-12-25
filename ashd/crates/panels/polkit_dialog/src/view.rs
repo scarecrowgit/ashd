@@ -18,7 +18,7 @@ const PAD: f32 = 24.0;
 /// Height of the password field and of the user picker.
 const FIELD_H: f32 = 44.0;
 /// Longer details scroll, so that the buttons stay on a small screen.
-const DETAILS_MAX_H: f32 = 336.0;
+const DETAILS_MAX_H: f32 = 460.0;
 
 pub(crate) fn render(
     p: &mut PolkitDialogPanel,

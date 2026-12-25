@@ -78,16 +78,26 @@ enum End {
 }
 
 /// Where the keyboard goes once the window is at hand (text input events come without it).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Debug)]
 enum FocusNext {
     Panel,
-    Forward,
+    /// The control after this stop (Tab in a text field).
+    After(FocusHandle),
+}
+
+/// The tab stops of the text fields. A [`TextInput`] is not one itself: its frame takes the
+/// focus on the way and hands it in.
+struct Stops {
+    from: FocusHandle,
+    to: FocusHandle,
+    reply: FocusHandle,
 }
 
 /// Panel state (fm rule: everything this region needs lives here).
 pub struct NotificationCenterPanelState {
     focus: FocusHandle,
     focus_next: Option<FocusNext>,
+    stops: Stops,
     /// The schedule as last read from or written to its file (`None`: not read yet).
     stored: Option<Schedule>,
     /// The schedule under the do-not-disturb row is unfolded.
@@ -211,7 +221,10 @@ impl NotificationCenterPanel {
                 FocusNext::Panel
             }
             // Leaving the field takes the time (see `render`).
-            TextInputEvent::Tab => FocusNext::Forward,
+            TextInputEvent::Tab => FocusNext::After(match end {
+                End::From => self.state.stops.from.clone(),
+                End::To => self.state.stops.to.clone(),
+            }),
             _ => return,
         });
         cx.notify();
@@ -326,7 +339,7 @@ impl NotificationCenterPanel {
             TextInputEvent::Submit => self.send_reply(cx),
             TextInputEvent::Cancel => self.end_reply(cx),
             TextInputEvent::Tab => {
-                self.state.focus_next = Some(FocusNext::Forward);
+                self.state.focus_next = Some(FocusNext::After(self.state.stops.reply.clone()));
                 cx.notify();
             }
             _ => {}
@@ -388,6 +401,11 @@ impl Panel for NotificationCenterPanel {
         let state = NotificationCenterPanelState {
             focus: cx.focus_handle(),
             focus_next: None,
+            stops: Stops {
+                from: cx.focus_handle().tab_stop(true),
+                to: cx.focus_handle().tab_stop(true),
+                reply: cx.focus_handle().tab_stop(true),
+            },
             stored: None,
             schedule_open: false,
             schedule_view: unfold(),
@@ -550,7 +568,7 @@ impl NotificationCenterPanel {
             el = el.child(kit::body(n.body.clone(), cx).text_color(text_ink).line_clamp(3).text_ellipsis());
         }
         if let Some(p) = n.progress {
-            let line = light_line(f32::from(p) / 100.0);
+            let line = light_line(f32::from(p) / 100.0).key("progress");
             el = el.child(div().mt(px(10.)).mb(px(2.)).child(if now { line.on_white() } else { line }));
         }
         if self.state.reply_for == Some(id) {
@@ -568,6 +586,7 @@ impl NotificationCenterPanel {
                         kit::field(self.state.reply.read(cx).is_focused(window), cx)
                             .flex_1()
                             .min_w_0()
+                            .track_focus(&self.state.stops.reply)
                             .child(div().flex_1().min_w_0().child(self.state.reply.clone())),
                     )
                     .child(small_send(own("send"), now).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -781,13 +800,14 @@ impl NotificationCenterPanel {
                 }))
         });
         let days = div().flex().gap(px(6.)).mb(px(14.)).children(days.collect::<Vec<_>>());
-        let time = |input: &Entity<TextInput>, cx: &gpui::App| {
+        let time = |input: &Entity<TextInput>, stop: &FocusHandle, cx: &gpui::App| {
             // `.s-field.s-num`: the mono face at the field's own 14 px.
             kit::field_small(input.read(cx).is_focused(window), cx)
                 .w(px(geom::TIME_W))
                 .px(px(11.))
                 .text_size(px(14.))
                 .line_height(px(20.))
+                .track_focus(stop)
                 .child(div().flex_1().min_w_0().child(input.clone()))
         };
         let times = div()
@@ -797,9 +817,9 @@ impl NotificationCenterPanel {
             .text_size(px(13.))
             .text_color(t.fg_muted)
             .child("From")
-            .child(time(&self.state.from, cx))
+            .child(time(&self.state.from, &self.state.stops.from, cx))
             .child("to")
-            .child(time(&self.state.to, cx));
+            .child(time(&self.state.to, &self.state.stops.to, cx));
         let plan = div()
             .w_full()
             .opacity(fade)
@@ -834,8 +854,29 @@ impl Render for NotificationCenterPanel {
             let panel = self.state.focus.clone();
             window.defer(cx, move |window, cx| match next {
                 FocusNext::Panel => panel.focus(window, cx),
-                FocusNext::Forward => window.focus_next(cx),
+                FocusNext::After(stop) => {
+                    stop.focus(window, cx);
+                    window.focus_next(cx);
+                }
             });
+        }
+        // A control that had the focus may be gone with its note ("Clear all"): the panel takes
+        // it back, or Escape would reach nobody.
+        let (panel, this) = (self.state.focus.clone(), cx.entity());
+        window.on_next_frame(move |window, cx| {
+            if this.read(cx).is_open(cx) && !panel.contains_focused(window, cx) {
+                panel.focus(window, cx);
+            }
+        });
+        for (stop, input) in [
+            (&self.state.stops.from, &self.state.from),
+            (&self.state.stops.to, &self.state.to),
+            (&self.state.stops.reply, &self.state.reply),
+        ] {
+            if stop.is_focused(window) {
+                let input = input.focus_handle(cx);
+                window.defer(cx, move |window, cx| input.focus(window, cx));
+            }
         }
         let typing = [End::From, End::To].into_iter().find(|e| self.time_field(*e).read(cx).is_focused(window));
         if let Some(left) = self.state.typing.filter(|was| Some(*was) != typing) {

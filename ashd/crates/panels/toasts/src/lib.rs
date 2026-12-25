@@ -358,7 +358,8 @@ impl ToastsPanel {
             let t = theme(cx);
             let ink = if white { t.now_muted } else { t.fg_muted };
             let progress = n.progress.map(|p| {
-                let line = light_line(f32::from(p) / 100.);
+                // The time line of the card is a light line too.
+                let line = light_line(f32::from(p) / 100.).key("progress");
                 div().mt(px(10.)).child(if white { line.on_white() } else { line })
             });
             let body = (!n.body.trim().is_empty())

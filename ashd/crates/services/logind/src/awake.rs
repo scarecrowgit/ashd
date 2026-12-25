@@ -9,6 +9,11 @@
 //! All in `block` mode, a file descriptor each: closing it gives the lock back, so a shell that
 //! dies leaves nothing behind.
 //!
+//! **Through a restart** the locks do not lapse, not even for the moment in which logind would see
+//! a closed lid and act on it: the service manager keeps a copy of each ([`crate::fdstore`]) and
+//! hands it to the next shell, which goes on with it. What the state file does not want is closed,
+//! what it wants and is missing is taken. When the unit really stops the copies go.
+//!
 //! **Refused**: when logind says no (or is not there) the mode stays what it was and
 //! [`AwakeState::refused`] says why. What a mode needs is taken whole or not at all.
 //!
@@ -30,9 +35,7 @@ use std::{
 };
 
 use smol::future::or;
-use zbus::zvariant::OwnedFd;
-
-use crate::service::ManagerProxy;
+use crate::{fdstore::FdStore, service::ManagerProxy};
 
 /// What keeps the machine up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -94,6 +97,9 @@ pub struct AwakeState {
 
 const IDLE_LOCK: &str = "sleep:idle";
 const LID_LOCK: &str = "handle-lid-switch";
+/// Their names in the fd store.
+pub(crate) const IDLE_NAME: &str = "awake-idle";
+pub(crate) const LID_NAME: &str = "awake-lid";
 /// Deadline of one `Inhibit`.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -108,8 +114,7 @@ pub(crate) enum Giver<'a> {
 
 /// A lock, held until dropped.
 enum Lock {
-    /// (Never read: closing it is what counts.)
-    Real(#[allow(dead_code)] OwnedFd),
+    Real(std::os::fd::OwnedFd),
     Fake(&'static str),
 }
 
@@ -187,11 +192,45 @@ pub(crate) struct Keeper {
     mock: Mock,
     /// A wish that came while logind was being looked for; it is answered when that is decided.
     pub(crate) waiting: Option<Awake>,
+    fds: FdStore,
+    /// The locks were asked of logind in an earlier connection to it: ask anew.
+    stale: bool,
 }
 
 impl Keeper {
     pub(crate) fn new(store: Option<Store>, mock: Mock) -> Self {
         Self { store, mock, ..Self::default() }
+    }
+
+    /// Go on with the locks the last shell left in the fd store, before logind is even found. (That
+    /// they are the right ones is settled by [`Self::restore`].)
+    pub(crate) fn adopt(&mut self, fds: FdStore, left: Vec<(String, std::os::fd::OwnedFd)>) {
+        self.fds = fds;
+        let want = self.store.as_ref().map(Store::load).unwrap_or_default();
+        for (name, fd) in left {
+            let (slot, wanted) = match name.as_str() {
+                IDLE_NAME => (&mut self.idle, want.on()),
+                LID_NAME => (&mut self.lid, want.lid()),
+                other => {
+                    tracing::warn!("stay awake: {other:?} in the fd store is not ours");
+                    self.fds.remove(other);
+                    continue;
+                }
+            };
+            if wanted && slot.is_none() {
+                *slot = Some(Lock::Real(fd));
+            } else if !wanted {
+                self.fds.remove(&name);
+            }
+        }
+        self.state.mode = match (&self.idle, &self.lid) {
+            (Some(_), Some(_)) => Awake::Lid,
+            (Some(_), None) => Awake::Idle,
+            _ => Awake::Off,
+        };
+        if self.state.mode.on() {
+            tracing::info!("stay awake: {} goes on from the last shell", self.state.mode.word());
+        }
     }
 
     pub(crate) fn state(&self) -> AwakeState {
@@ -208,7 +247,7 @@ impl Keeper {
 
     /// The user's wish. Granted whole, or everything stays as it is and `refused` says why.
     pub(crate) async fn set(&mut self, want: Awake, giver: &Giver<'_>) {
-        self.state.refused = match self.take(want, giver).await {
+        self.state.refused = match self.take(want, giver, false).await {
             Ok(()) => {
                 self.state.mode = want;
                 if let Some(s) = &self.store {
@@ -225,14 +264,16 @@ impl Keeper {
         self.state.answered += 1;
     }
 
-    /// logind is there (again): take what this boot's shell held, anew. Without the lid's lock the
-    /// other one is still worth having; without either the switch is off, and says so.
+    /// logind is there: take what is missing of what this boot's shell held. When it is there again,
+    /// take all of it anew. Without the lid's lock the other one is still worth having; without
+    /// either the switch is off, and says so.
     pub(crate) async fn restore(&mut self, giver: &Giver<'_>) {
-        let want = if self.state.mode.on() { self.state.mode } else { self.store.as_ref().map(Store::load).unwrap_or_default() };
-        self.release();
+        // (what was adopted may be only a part of it)
+        let want = self.state.mode.max(self.store.as_ref().map(Store::load).unwrap_or_default());
         if want.on() {
-            self.retake(want, giver).await;
+            self.retake(want, giver, self.stale).await;
         }
+        self.stale = true;
     }
 
     /// Answer the wish that waits, if one does.
@@ -242,11 +283,12 @@ impl Keeper {
         }
     }
 
-    async fn retake(&mut self, want: Awake, giver: &Giver<'_>) {
+    /// `anew`: also what is held already. The old lock is let go when the new one is there.
+    async fn retake(&mut self, want: Awake, giver: &Giver<'_>, anew: bool) {
         let mut mode = want;
         let mut refused = None;
         while mode.on() {
-            match self.take(mode, giver).await {
+            match self.take(mode, giver, anew).await {
                 Ok(()) => break,
                 Err(r) => {
                     tracing::warn!("stay awake: {} not taken again: {}", mode.word(), r.why);
@@ -256,36 +298,59 @@ impl Keeper {
             }
         }
         (self.state.mode, self.state.refused) = (mode, refused);
+        if !mode.on() {
+            self.release().await;
+        }
         if let Some(s) = &self.store {
             s.save(mode);
         }
     }
 
-    /// Before a sleep that was asked for: the locks would forbid it.
-    pub(crate) fn release(&mut self) {
-        (self.idle, self.lid) = (None, None);
+    /// Let go of the locks (off, or before a sleep that was asked for: they would forbid it). When
+    /// this returns the copies in the fd store are closed too.
+    pub(crate) async fn release(&mut self) {
+        self.hold(IDLE_NAME, None);
+        self.hold(LID_NAME, None);
+        self.fds.settled().await;
+    }
+
+    /// Put a lock (or nothing) in its place, here and in the fd store.
+    fn hold(&mut self, name: &'static str, lock: Option<Lock>) {
+        use std::os::fd::AsFd as _;
+        match &lock {
+            Some(Lock::Real(fd)) => self.fds.put(name, fd.as_fd()),
+            _ => self.fds.remove(name),
+        }
+        *(if name == IDLE_NAME { &mut self.idle } else { &mut self.lid }) = lock;
     }
 
     /// After it.
     pub(crate) async fn resume(&mut self, giver: &Giver<'_>) {
         if self.state.mode.on() && self.idle.is_none() {
-            self.retake(self.state.mode, giver).await;
+            self.retake(self.state.mode, giver, false).await;
         }
     }
 
-    async fn take(&mut self, want: Awake, giver: &Giver<'_>) -> Result<(), Refused> {
-        if want == Awake::Lid && self.state.lid.is_none() {
+    async fn take(&mut self, want: Awake, giver: &Giver<'_>, anew: bool) -> Result<(), Refused> {
+        if want.lid() && self.state.lid.is_none() {
             return Err(Refused { lid: true, why: "This machine has no lid.".into() });
+        }
+        if !want.on() {
+            self.release().await;
+            return Ok(());
         }
         let refused = |lid| move |why| Refused { lid, why };
         // What is new is kept aside until all of it is there.
-        let idle = if want.on() && self.idle.is_none() { Some(self.lock(IDLE_LOCK, giver).await.map_err(refused(false))?) } else { None };
-        let lid = if want == Awake::Lid && self.lid.is_none() { Some(self.lock(LID_LOCK, giver).await.map_err(refused(true))?) } else { None };
-        if idle.is_some() || !want.on() {
-            self.idle = idle;
+        let idle = if anew || self.idle.is_none() { Some(self.lock(IDLE_LOCK, giver).await.map_err(refused(false))?) } else { None };
+        let lid = if want.lid() && (anew || self.lid.is_none()) { Some(self.lock(LID_LOCK, giver).await.map_err(refused(true))?) } else { None };
+        if idle.is_some() {
+            self.hold(IDLE_NAME, idle);
         }
-        if lid.is_some() || want != Awake::Lid {
-            self.lid = lid;
+        if lid.is_some() {
+            self.hold(LID_NAME, lid);
+        } else if !want.lid() && self.lid.is_some() {
+            self.hold(LID_NAME, None);
+            self.fds.settled().await;
         }
         Ok(())
     }
@@ -304,7 +369,7 @@ impl Keeper {
                     None
                 });
                 match asked.await {
-                    Some(Ok(fd)) => Ok(Lock::Real(fd)),
+                    Some(Ok(fd)) => Ok(Lock::Real(fd.into())),
                     Some(Err(e)) => Err(why(&e)),
                     None => Err("The login service does not answer.".into()),
                 }
@@ -426,7 +491,7 @@ mod tests {
     fn a_sleep_that_was_asked_for_gets_through() {
         let mut k = keeper("lid", None);
         set(&mut k, Awake::Lid);
-        k.release();
+        smol::block_on(k.release());
         assert_eq!((k.state.mode, held(&k)), (Awake::Lid, (false, false)));
         smol::block_on(k.resume(&Giver::Fake));
         assert_eq!((k.state.mode, held(&k)), (Awake::Lid, (true, true)));
@@ -434,6 +499,111 @@ mod tests {
         set(&mut k, Awake::Off);
         smol::block_on(k.resume(&Giver::Fake));
         assert_eq!(held(&k), (false, false));
+    }
+
+    use crate::fdstore::tests::Manager;
+
+    /// The next shell under the service manager `m`, before it has found logind.
+    fn next_shell(m: &Manager, store: &Store) -> Keeper {
+        let mut k = Keeper::new(Some(store.clone()), Mock::parse("lid"));
+        k.adopt(m.client(), m.hand_over());
+        k.set_lid(k.mock_lid());
+        k
+    }
+
+    fn scratch(name: &str) -> Store {
+        Store { file: std::env::temp_dir().join(format!("ashd-awake-{name}-{}", std::process::id())), boot: "boot-1".into() }
+    }
+
+    /// Something put into the store by the last shell; the reader tells when the last copy is closed.
+    fn left(m: &Manager, name: &str) -> std::io::PipeReader {
+        use std::os::fd::AsFd as _;
+        let (r, w) = std::io::pipe().unwrap();
+        m.client().put(name, w.as_fd());
+        assert!(smol::block_on(m.client().settled()));
+        r
+    }
+
+    /// Waits for the last copy to be closed (a test that hangs here: it never was).
+    fn closed(mut r: std::io::PipeReader) -> bool {
+        std::io::Read::read(&mut r, &mut [0u8]).unwrap() == 0
+    }
+
+    #[test]
+    fn the_next_shell_goes_on_with_the_same_locks() {
+        let (m, store) = (Manager::new(), scratch("adopt"));
+        store.save(Awake::Lid);
+        let (a, b) = (left(&m, IDLE_NAME), left(&m, LID_NAME));
+        let mut k = next_shell(&m, &store);
+        assert_eq!((k.state.mode, held(&k)), (Awake::Lid, (true, true)), "at once, without logind");
+        smol::block_on(k.restore(&Giver::Nobody));
+        assert_eq!((k.state.mode, k.state.refused.clone()), (Awake::Lid, None), "logind was not asked");
+        // The shell that goes leaves the copies where they are …
+        drop(k);
+        assert_eq!(m.names(), [IDLE_NAME, LID_NAME]);
+        // … the switch takes them out.
+        let mut k = next_shell(&m, &store);
+        set(&mut k, Awake::Off);
+        assert!(m.names().is_empty() && closed(a) && closed(b), "off is off when the answer is there");
+    }
+
+    #[test]
+    fn what_the_file_does_not_want_is_closed() {
+        let (m, store) = (Manager::new(), scratch("unwanted"));
+        // switched off, or another boot: nothing is wanted
+        let (a, b, c) = (left(&m, IDLE_NAME), left(&m, LID_NAME), left(&m, "something-else"));
+        let k = next_shell(&m, &store);
+        smol::block_on(k.fds.settled());
+        assert_eq!((k.state.mode, held(&k)), (Awake::Off, (false, false)));
+        assert!(m.names().is_empty() && closed(a) && closed(b) && closed(c));
+        // only the lid's part is not
+        store.save(Awake::Idle);
+        let (_a, b) = (left(&m, IDLE_NAME), left(&m, LID_NAME));
+        let k = next_shell(&m, &store);
+        smol::block_on(k.fds.settled());
+        assert_eq!((k.state.mode, held(&k), m.names()), (Awake::Idle, (true, false), vec![IDLE_NAME.to_string()]));
+        assert!(closed(b));
+        store.save(Awake::Off);
+    }
+
+    #[test]
+    fn what_is_missing_is_taken() {
+        let (m, store) = (Manager::new(), scratch("missing"));
+        store.save(Awake::Lid);
+        let _a = left(&m, IDLE_NAME);
+        let mut k = next_shell(&m, &store);
+        assert_eq!(k.state.mode, Awake::Idle, "true to what is held");
+        smol::block_on(k.restore(&Giver::Fake));
+        assert_eq!((k.state.mode, held(&k)), (Awake::Lid, (true, true)));
+        assert!(matches!((&k.idle, &k.lid), (Some(Lock::Real(_)), Some(Lock::Fake(LID_LOCK)))), "the one that was there stays");
+        store.save(Awake::Off);
+    }
+
+    #[test]
+    fn a_sleep_takes_the_copies_out_first() {
+        let (m, store) = (Manager::new(), scratch("sleep"));
+        store.save(Awake::Lid);
+        let (a, b) = (left(&m, IDLE_NAME), left(&m, LID_NAME));
+        let mut k = next_shell(&m, &store);
+        smol::block_on(k.release());
+        assert!(m.names().is_empty() && closed(a) && closed(b), "or logind would refuse to sleep");
+        assert_eq!((k.state.mode, store.load()), (Awake::Lid, Awake::Lid), "it is let go for the sleep only");
+        store.save(Awake::Off);
+    }
+
+    #[test]
+    fn a_logind_that_starts_again_is_asked_anew() {
+        let (m, store) = (Manager::new(), scratch("anew"));
+        store.save(Awake::Idle);
+        let a = left(&m, IDLE_NAME);
+        let mut k = next_shell(&m, &store);
+        smol::block_on(k.restore(&Giver::Fake));
+        assert!(matches!(k.idle, Some(Lock::Real(_))));
+        smol::block_on(k.restore(&Giver::Fake));
+        assert!(matches!(k.idle, Some(Lock::Fake(_))), "the old lock was given by a logind that is gone");
+        smol::block_on(k.fds.settled());
+        assert!(closed(a));
+        store.save(Awake::Off);
     }
 
     #[test]

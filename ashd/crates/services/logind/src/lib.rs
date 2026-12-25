@@ -25,6 +25,7 @@
 //! connection.
 
 pub mod awake;
+pub mod fdstore;
 mod service;
 
 use std::time::Duration;
@@ -148,12 +149,20 @@ pub fn fake_power() -> bool {
     std::env::var_os("ASHD_FAKE_POWER").is_some_and(|v| !v.is_empty() && v != "0")
 }
 
+/// `ASHD_AWAKE_MOCK`, in a test session only.
+fn awake_mock(fake: bool) -> awake::Mock {
+    std::env::var("ASHD_AWAKE_MOCK").ok().filter(|_| fake).map(|v| awake::Mock::parse(&v)).unwrap_or_default()
+}
+
 /// Spawn the `ashd-svc-logind` thread (system bus, reconnects with back-off).
 pub fn start() -> (Handle, Receiver<LogindState>) {
     let (tx, rx) = async_channel::unbounded();
     let (state_tx, state_rx) = async_channel::bounded(1);
     let fake = fake_power();
-    let mock = std::env::var("ASHD_AWAKE_MOCK").ok().filter(|_| fake).map(|v| awake::Mock::parse(&v)).unwrap_or_default();
+    let mut keeper = awake::Keeper::new(awake::Store::system(), awake_mock(fake));
+    if !fake {
+        keeper.adopt(fdstore::FdStore::from_env(), fdstore::inherited());
+    }
     std::thread::Builder::new()
         .name("ashd-svc-logind".into())
         .spawn(move || {
@@ -163,7 +172,7 @@ pub fn start() -> (Handle, Receiver<LogindState>) {
                 service::Config {
                     session_id: std::env::var("XDG_SESSION_ID").ok().filter(|s| !s.is_empty()),
                     fake_power: fake,
-                    keeper: awake::Keeper::new(awake::Store::system(), mock),
+                    keeper,
                     lid: awake::has_lid("/proc/acpi/button/lid".as_ref()),
                 },
                 || async { zbus::Connection::system().await },

@@ -57,6 +57,8 @@ fn main() -> anyhow::Result<()> {
         .init();
     let args = Args::parse();
     refuse_live_debug_run(args.live)?;
+    // Before any thread or child: what the last shell left with the service manager.
+    ashd_shell_core::inherit_fds();
     let options = ShellOptions {
         theme: args.theme,
         socket: args.socket,

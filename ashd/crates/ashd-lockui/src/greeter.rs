@@ -38,11 +38,11 @@
 use std::time::Instant;
 
 use ashd_gfx::{Draw, Text, vello};
-use ashd_tokens::ThemeName;
+use ashd_tokens::{Design, ThemeName};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
-    LockAction, LockPointer, LockUi, Phase, PowerAction, Spot, greeter_draw,
+    LockAction, LockPointer, LockUi, Phase, PowerAction, Spot, classic, greeter_draw,
     greeter_face::{FaceReason, FaceState, FaceUi, Notice, notice},
 };
 
@@ -870,7 +870,10 @@ impl GreeterUi {
 impl Draw for GreeterUi {
     fn draw(&mut self, scene: &mut vello::Scene, text: &mut Text, size: (f64, f64), scale: f64, now: Instant) {
         self.lock.tick(now);
-        greeter_draw::draw(self, scene, text, size, scale, now);
+        match self.lock.theme.design() {
+            Design::Classic => classic::draw_greeter(self, scene, text, size, scale, now),
+            Design::Lumen => greeter_draw::draw(self, scene, text, size, scale, now),
+        }
     }
 
     fn animating(&self) -> bool {
@@ -886,7 +889,7 @@ mod tests {
     use crate::{Button, FADE_OUT, MAX_ATTEMPTS, OPEN_HOLD};
 
     fn ui() -> GreeterUi {
-        GreeterUi::new(ThemeName::Ash, vec!["niri".into()], None)
+        GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], None)
     }
 
     fn typed(ui: &mut GreeterUi, s: &str) {
@@ -904,10 +907,10 @@ mod tests {
         let ui = ui();
         assert_eq!(ui.focus(), Focus::Name);
         assert_eq!(ui.user(), "");
-        let ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("alice".into()));
+        let ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("alice".into()));
         assert_eq!(ui.focus(), Focus::Prompt);
         assert_eq!(ui.user(), "alice");
-        let ui = GreeterUi::new(ThemeName::Ash, vec![], Some("  ".into()));
+        let ui = GreeterUi::new(ThemeName::Lumen, vec![], Some("  ".into()));
         assert_eq!(ui.focus(), Focus::Name, "blank remembered user is ignored");
         assert_eq!(ui.sessions(), ["session"]);
     }
@@ -989,7 +992,7 @@ mod tests {
     #[test]
     fn multi_step_conversation() {
         let t0 = Instant::now();
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("carol".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("carol".into()));
         assert_eq!(ui.input_at(GreeterInput::Submit, t0), GreeterAction::CreateSession("carol".into()), "empty Enter opens the session");
         prompt(&mut ui, PromptKind::Secret, "Password:", t0);
         typed(&mut ui, "pw1");
@@ -1010,7 +1013,7 @@ mod tests {
     #[test]
     fn info_and_error_messages_fill_the_message_lines() {
         let t0 = Instant::now();
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("carol".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("carol".into()));
         ui.input_at(GreeterInput::Submit, t0);
         ui.greetd_event_at(GreetdEvent::Message { error: false, text: "Password expires in 3 days".into() }, t0);
         assert_eq!(ui.lock.info.as_deref(), Some("Password expires in 3 days"));
@@ -1026,7 +1029,7 @@ mod tests {
     #[test]
     fn wrong_password_shakes_counts_and_a_new_conversation_starts_on_enter() {
         let t0 = Instant::now();
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("dave".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("dave".into()));
         typed(&mut ui, "nope");
         assert_eq!(ui.input_at(GreeterInput::Submit, t0), GreeterAction::CreateSession("dave".into()));
         let GreeterAction::Answer(_) = prompt(&mut ui, PromptKind::Secret, "Password:", t0) else { panic!() };
@@ -1050,7 +1053,7 @@ mod tests {
     #[test]
     fn other_errors_do_not_count_as_attempts() {
         let t0 = Instant::now();
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("dave".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("dave".into()));
         ui.input_at(GreeterInput::Submit, t0);
         ui.greetd_event_at(GreetdEvent::Failed { auth: false, text: "Account expired".into() }, t0);
         assert_eq!(ui.lock.failures, 0);
@@ -1080,7 +1083,7 @@ mod tests {
     #[test]
     fn growing_delay_blocks_submitting_a_password() {
         let mut now = Instant::now();
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("erin".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("erin".into()));
         for _ in 0..MAX_ATTEMPTS {
             typed(&mut ui, "x");
             assert_eq!(ui.input_at(GreeterInput::Submit, now), GreeterAction::CreateSession("erin".into()));
@@ -1109,7 +1112,7 @@ mod tests {
     #[test]
     fn escape_cancels_the_conversation_then_clears() {
         let t0 = Instant::now();
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("frank".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("frank".into()));
         ui.input_at(GreeterInput::Submit, t0);
         prompt(&mut ui, PromptKind::Secret, "Password:", t0);
         typed(&mut ui, "abc");
@@ -1128,7 +1131,7 @@ mod tests {
 
     #[test]
     fn escape_gives_back_the_name_from_before_the_edit() {
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("frank".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("frank".into()));
         ui.input(GreeterInput::Tab);
         ui.input(GreeterInput::SelectAll);
         typed(&mut ui, "bob");
@@ -1155,7 +1158,7 @@ mod tests {
     #[test]
     fn editing_the_name_cancels_an_open_conversation() {
         let t0 = Instant::now();
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("gina".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("gina".into()));
         ui.input_at(GreeterInput::Submit, t0);
         prompt(&mut ui, PromptKind::Secret, "Password:", t0);
         ui.input(GreeterInput::Tab);
@@ -1170,7 +1173,7 @@ mod tests {
         let mut one = ui();
         assert_eq!(one.input(GreeterInput::NextSession), GreeterAction::None);
         assert!(!one.multiple_sessions());
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into(), "sway".into(), "tty".into()], None);
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into(), "sway".into(), "tty".into()], None);
         assert_eq!(ui.session_name(), "niri");
         assert_eq!(ui.input(GreeterInput::NextSession), GreeterAction::Redraw);
         assert_eq!(ui.session_name(), "sway");
@@ -1190,7 +1193,7 @@ mod tests {
     #[test]
     fn failed_start_session_returns_to_the_login() {
         let t0 = Instant::now();
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("hal".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("hal".into()));
         ui.greetd_event_at(GreetdEvent::Authenticated, t0);
         assert_eq!(ui.take_start(t0 + OPEN_HOLD + FADE_OUT), Some(0));
         ui.greetd_event_at(GreetdEvent::Failed { auth: false, text: "cannot execute niri-session".into() }, t0 + OPEN_HOLD + FADE_OUT);
@@ -1227,7 +1230,7 @@ mod tests {
     fn pointer_focuses_fields_and_cycles_sessions() {
         let t0 = Instant::now();
         let size = (1920.0, 1080.0);
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into(), "sway".into()], Some("ivy".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into(), "sway".into()], Some("ivy".into()));
         let mut scene = vello::Scene::new();
         let mut text = Text::new();
         ui.draw(&mut scene, &mut text, size, 1.0, t0);
@@ -1248,7 +1251,7 @@ mod tests {
     }
 
     fn ui_with(user: Option<&str>) -> GreeterUi {
-        GreeterUi::new(ThemeName::Ash, vec!["niri".into()], user.map(String::from))
+        GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], user.map(String::from))
     }
 
     #[test]
@@ -1275,7 +1278,7 @@ mod tests {
     #[test]
     fn checking_moves_and_wakeups_follow_the_caret() {
         let t0 = Instant::now();
-        let mut ui = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("jo".into()));
+        let mut ui = GreeterUi::new(ThemeName::Lumen, vec!["niri".into()], Some("jo".into()));
         ui.set_clock(Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 13).unwrap().and_hms_opt(14, 51, 0).unwrap()));
         ui.input_at(GreeterInput::Char('a'), t0);
         assert_eq!(ui.next_wakeup(t0), Some(t0 + crate::CARET_HALF_PERIOD));

@@ -1,65 +1,16 @@
-//! det-07 right column: the media card (what is playing). The binary fills [`Media`] from
-//! MPRIS; this module only draws it. No card while nothing plays or is paused.
+//! The old lock's right column: a card with what is playing. It only shows; there is nothing
+//! to press on it. No card while nothing plays or is paused.
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
-use ashd_gfx::{Painter, vello::peniko};
+use ashd_gfx::Painter;
 use ashd_tokens::tokens;
 
-use crate::{LockUi, draw::Ctx, layout as L};
-
-/// The track on the lock screen.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Media {
-    pub title: String,
-    /// `artist · album` (either may be missing).
-    pub subtitle: String,
-    pub position: Option<Duration>,
-    pub length: Option<Duration>,
-    pub playing: bool,
-    /// When `position` was read: while playing, the bar runs on from there.
-    pub read_at: Option<Instant>,
-    /// The cover (decoded by the binary), else the music glyph.
-    pub art: Option<Art>,
-}
-
-/// Decoded cover pixels: straight-alpha RGBA8, row-major.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Art(peniko::ImageData);
-
-impl Art {
-    pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
-        if width == 0 || height == 0 || rgba.len() != width as usize * height as usize * 4 {
-            return None;
-        }
-        Some(Self(peniko::ImageData {
-            data: peniko::Blob::new(Arc::new(rgba)),
-            format: peniko::ImageFormat::Rgba8,
-            alpha_type: peniko::ImageAlphaType::Alpha,
-            width,
-            height,
-        }))
-    }
-}
-
-impl Media {
-    /// The position now (`now` past `read_at` while playing), at most the length.
-    pub fn position_at(&self, now: Instant) -> Option<Duration> {
-        let pos = self.position?;
-        let run = match (self.playing, self.read_at) {
-            (true, Some(at)) => now.saturating_duration_since(at),
-            _ => Duration::ZERO,
-        };
-        let p = pos + run;
-        Some(self.length.map_or(p, |l| p.min(l)))
-    }
-}
+use super::{Ctx, Icons, layout as L};
+use crate::{LockUi, media::Art};
 
 /// `m:ss` / `h:mm:ss`.
-pub fn clock(d: Duration) -> String {
+fn clock(d: Duration) -> String {
     let s = d.as_secs();
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
@@ -94,7 +45,7 @@ fn fit(cx: &mut Ctx<'_>, s: &str, style: &ashd_gfx::TextStyle, max: f64) -> ashd
     cx.layout(&t, style)
 }
 
-pub(crate) fn card(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dw: f64, dh: f64, radius: f64, now: Instant) {
+pub(super) fn card(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dw: f64, dh: f64, radius: f64, now: Instant) {
     let Some(m) = &ui.media else { return };
     let c = tokens(ui.theme).colors;
     let times_style = cx.sans(SUB, c.fg_muted);
@@ -107,9 +58,10 @@ pub(crate) fn card(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dw: f64, 
 
     // cover
     let (ix, iy) = (x + 1.0 + PAD, y + 1.0 + PAD);
-    match &m.art {
+    let card = m.card.as_ref();
+    match card.and_then(|c| c.art.as_ref()) {
         Some(Art(img)) => p.image(img, ix + 1.0, iy + 1.0, COVER - 2.0, COVER - 2.0),
-        None => p.icon(&ui.icons().music, ix + (COVER - GLYPH) / 2.0, iy + (COVER - GLYPH) / 2.0, GLYPH, c.fg_muted),
+        None => p.icon(&Icons::get().music, ix + (COVER - GLYPH) / 2.0, iy + (COVER - GLYPH) / 2.0, GLYPH, c.fg_muted),
     }
     p.border(ix, iy, COVER, COVER, 1.0, radius, c.line);
 
@@ -118,7 +70,8 @@ pub(crate) fn card(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dw: f64, 
     let text_w = inner_w - COVER - ROW_GAP;
     let title = if m.title.is_empty() { "Unknown track" } else { m.title.as_str() };
     let title = fit(cx, title, &cx.sans(TITLE, c.fg).weight(500.0), text_w);
-    let sub = (!m.subtitle.is_empty()).then(|| fit(cx, &m.subtitle, &cx.sans(SUB, c.fg_muted), text_w));
+    let subtitle = m.subtitle();
+    let sub = (!subtitle.is_empty()).then(|| fit(cx, &subtitle, &cx.sans(SUB, c.fg_muted), text_w));
     let col_h = title.height() + sub.as_ref().map_or(0.0, |s| COL_GAP + s.height());
     let ty = iy + (COVER - col_h) / 2.0;
     p.text(&title, tx, ty);
@@ -130,7 +83,7 @@ pub(crate) fn card(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dw: f64, 
     let by = iy + COVER + BAR_TOP;
     p.fill_rect(ix, by, inner_w, BAR_H, c.line);
     let pos = m.position_at(now);
-    if let (Some(pos), Some(len)) = (pos, m.length.filter(|l| !l.is_zero())) {
+    if let (Some(pos), Some(len)) = (pos, card.and_then(|c| c.length).filter(|l| !l.is_zero())) {
         let f = (pos.as_secs_f64() / len.as_secs_f64()).clamp(0.0, 1.0);
         if f > 0.0 {
             p.fill_rect(ix, by, inner_w * f, BAR_H, c.accent);
@@ -140,7 +93,7 @@ pub(crate) fn card(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dw: f64, 
     if let Some(pos) = pos {
         p.text(&cx.layout(&clock(pos), &times_style), ix, ty);
     }
-    if let Some(len) = m.length {
+    if let Some(len) = card.and_then(|c| c.length) {
         let l = cx.layout(&clock(len), &times_style);
         p.text(&l, ix + inner_w - l.width(), ty);
     }
@@ -151,22 +104,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn position_runs_while_playing_and_stops_at_the_end() {
-        let t0 = Instant::now();
-        let mut m = Media {
-            position: Some(Duration::from_secs(10)),
-            length: Some(Duration::from_secs(12)),
-            playing: true,
-            read_at: Some(t0),
-            ..Media::default()
-        };
-        assert_eq!(m.position_at(t0 + Duration::from_secs(1)), Some(Duration::from_secs(11)));
-        assert_eq!(m.position_at(t0 + Duration::from_secs(9)), Some(Duration::from_secs(12)), "clamped to the length");
-        m.playing = false;
-        assert_eq!(m.position_at(t0 + Duration::from_secs(5)), Some(Duration::from_secs(10)), "paused: stands still");
+    fn times() {
         assert_eq!(clock(Duration::from_secs(134)), "2:14");
         assert_eq!(clock(Duration::from_secs(3725)), "1:02:05");
-        assert!(Art::from_rgba(2, 2, vec![0; 16]).is_some());
-        assert!(Art::from_rgba(2, 2, vec![0; 15]).is_none());
     }
 }

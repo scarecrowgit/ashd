@@ -3,8 +3,8 @@
 //!     cargo run -p ashd-lockui --example render_greeter -- <dir>
 //!
 //! Writes `<Board>.png` for `Login`, `LoginFace`, `LoginUnknown` (14:51, Fri 13 Nov,
-//! 1920×1080, Lumen), `-ash` and `-surface` (1664×1109 at 1.5) variants of each, and
-//! `login-*.png` for the states no board shows.
+//! 1920×1080, Lumen), a `-surface` (1664×1109 at 1.5) variant of each, and
+//! `login-*.png` for the states no board shows. Ash has the classic face: `render_classic`.
 
 use std::{
     path::PathBuf,
@@ -129,19 +129,17 @@ fn main() -> anyhow::Result<()> {
         Ok(())
     };
 
-    for (theme, theme_suffix) in [(ThemeName::Lumen, ""), (ThemeName::Ash, "-ash")] {
-        for (size, scale, size_suffix) in [(FULL, 1.0, ""), (SURFACE, 1.5, "-surface")] {
-            for (name, setup, ms) in BOARDS {
-                let mut ui = login(theme, &["niri"]);
-                setup(&mut ui, t0);
-                shoot(format!("{name}{theme_suffix}{size_suffix}"), &mut ui, size, scale, ms)?;
-            }
-        }
-        for (name, setup, ms) in STATES {
-            let mut ui = login(theme, &["niri"]);
+    for (size, scale, size_suffix) in [(FULL, 1.0, ""), (SURFACE, 1.5, "-surface")] {
+        for (name, setup, ms) in BOARDS {
+            let mut ui = login(ThemeName::Lumen, &["niri"]);
             setup(&mut ui, t0);
-            shoot(format!("{name}{theme_suffix}"), &mut ui, FULL, 1.0, ms)?;
+            shoot(format!("{name}{size_suffix}"), &mut ui, size, scale, ms)?;
         }
+    }
+    for (name, setup, ms) in STATES {
+        let mut ui = login(ThemeName::Lumen, &["niri"]);
+        setup(&mut ui, t0);
+        shoot(format!("{name}"), &mut ui, FULL, 1.0, ms)?;
     }
 
     let mut ui = login(ThemeName::Lumen, &["niri", "sway"]);

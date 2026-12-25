@@ -4,6 +4,8 @@
 //! `rect` (+`rx`), `line`, `polyline`, `polygon`; `fill`/`stroke`/`stroke-width` on the
 //! root and per element. Anything after the first `</svg>` is ignored.
 
+use std::f64::consts::PI;
+
 use anyhow::{Context as _, bail};
 use vello::kurbo::{BezPath, Circle, Ellipse, Point, Rect, RoundedRect, Shape as _};
 
@@ -153,6 +155,11 @@ impl Icon {
     pub fn embedded(name: &str, svg: &str) -> Icon {
         Icon::parse(svg).unwrap_or_else(|e| panic!("icon {name}: {e:#}"))
     }
+}
+
+/// An arc path (for spinners): centre, radius, start angle and sweep in radians.
+pub fn arc_path(center: Point, radius: f64, start: f64, sweep: f64) -> BezPath {
+    vello::kurbo::Arc::new(center, (radius, radius), start, sweep.clamp(-2.0 * PI, 2.0 * PI), 0.0).to_path(0.05)
 }
 
 #[cfg(test)]

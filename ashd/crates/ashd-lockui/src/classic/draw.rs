@@ -1,39 +1,13 @@
-//! det-07 drawing. All coordinates are design px of the 1920×1080 board; the painter's
+//! The old lock screen, board det-07. All coordinates are design px of the 1920×1080 board; the painter's
 //! scale maps them to physical px (`output scale × layout::fit`).
 
 use std::{f64::consts::PI, time::Instant};
 
-use ashd_gfx::{
-    Painter, Text, TextLayout, TextStyle,
-    icon::arc_path,
-    text::{Generic, font_stack},
-    vello,
-};
+use ashd_gfx::{Painter, Text, icon::arc_path, vello};
 use ashd_tokens::{Rgba, tokens};
 
-use crate::{Button, Face, LockUi, Phase, StatusIcon, layout as L};
-
-pub(crate) struct Ctx<'a> {
-    pub(crate) text: &'a mut Text,
-    pub(crate) scale: f64,
-    pub(crate) sans: String,
-    pub(crate) mono: String,
-}
-
-impl Ctx<'_> {
-    pub(crate) fn sans(&self, size: f32, color: Rgba) -> TextStyle {
-        TextStyle::new(self.sans.clone(), size, color)
-    }
-    pub(crate) fn mono(&self, size: f32, color: Rgba) -> TextStyle {
-        TextStyle::new(self.mono.clone(), size, color)
-    }
-    pub(crate) fn label(&self, color: Rgba) -> TextStyle {
-        self.mono(L::LABEL_SIZE, color).tracking_em(L::LABEL_TRACKING_EM)
-    }
-    pub(crate) fn layout(&mut self, s: &str, style: &TextStyle) -> TextLayout {
-        self.text.layout(s, style, self.scale)
-    }
-}
+use super::{Ctx, Icons, layout as L};
+use crate::{Button, Face, LockUi, Phase, Spot};
 
 pub(crate) fn draw(ui: &mut LockUi, scene: &mut vello::Scene, text: &mut Text, size: (f64, f64), scale: f64, now: Instant) {
     let t = tokens(ui.theme);
@@ -43,12 +17,7 @@ pub(crate) fn draw(ui: &mut LockUi, scene: &mut vello::Scene, text: &mut Text, s
     let (dw, dh) = (size.0 / k, size.1 / k);
     let s = scale * k;
     let mut p = Painter::new(scene, s);
-    let mut cx = Ctx {
-        text,
-        scale: s,
-        sans: font_stack(&t.fonts.sans, Generic::Sans),
-        mono: font_stack(&t.fonts.mono, Generic::Mono),
-    };
+    let mut cx = Ctx::new(t, text, s);
 
     // ── background: bg + 120 px grid of 1 px surface lines ────────────────────
     background(&mut p, dw, dh, &c);
@@ -58,15 +27,14 @@ pub(crate) fn draw(ui: &mut LockUi, scene: &mut vello::Scene, text: &mut Text, s
     p.with_alpha(alpha, dw, dh, |p| {
         clock(ui, p, &mut cx, c.fg, c.fg_muted);
         auth(ui, p, &mut cx, dh, radius, now);
-        crate::media::card(ui, p, &mut cx, dw, dh, radius, now);
+        super::media::card(ui, p, &mut cx, dw, dh, radius, now);
         hits = footer(ui, p, &mut cx, dw, dh, radius, now);
     });
-    let hits = hits.into_iter().map(|(b, [x, y, w, h])| (b, [x * k, y * k, w * k, h * k])).collect();
-    ui.set_hits(size, hits);
+    ui.set_hits(size, k, hits);
 }
 
 /// bg + 120 px grid of 1 px `surface` lines (shared with the greeter).
-pub(crate) fn background(p: &mut Painter<'_>, dw: f64, dh: f64, c: &ashd_tokens::Colors) {
+pub(super) fn background(p: &mut Painter<'_>, dw: f64, dh: f64, c: &ashd_tokens::Colors) {
     p.fill_rect(0.0, 0.0, dw, dh, c.bg);
     let grid = c.surface.with_alpha(L::GRID_OPACITY);
     let mut x = 0.0;
@@ -81,7 +49,7 @@ pub(crate) fn background(p: &mut Painter<'_>, dw: f64, dh: f64, c: &ashd_tokens:
     }
 }
 
-pub(crate) fn clock(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, fg: Rgba, muted: Rgba) {
+pub(super) fn clock(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, fg: Rgba, muted: Rgba) {
     let now = ui.wall_clock();
     let time = now.format("%H:%M").to_string();
     let date = now.format("%A, %-d %B").to_string();
@@ -112,10 +80,7 @@ fn auth(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64
             Face::NotRecognized => (c.fg, c.fg_muted),
             _ => (c.fg_muted, c.fg_muted),
         };
-        let gy = top - L::FACE_ABOVE - L::FACE_GLYPH;
-        p.icon(&ui.icons().face, x0, gy, L::FACE_GLYPH, glyph);
-        let l = cx.layout(line, &cx.sans(L::FACE_TEXT_SIZE, text));
-        p.text(&l, x0 + L::FACE_GLYPH + L::FACE_GAP, gy + (L::FACE_GLYPH - l.height()) / 2.0);
+        face_row(p, cx, x0, top, line, glyph, text);
     }
 
     // ── avatar + name ─────────────────────────────────────────────────────────
@@ -140,7 +105,7 @@ fn auth(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64
     p.border(fx, fy, L::AUTH_W, L::FIELD_H, 1.0, radius, border);
     let cy = fy + L::FIELD_H / 2.0;
     let mut ix = fx + 1.0 + L::FIELD_PAD;
-    p.icon(&ui.icons().field, ix, cy - L::FIELD_ICON / 2.0, L::FIELD_ICON, c.fg);
+    p.icon(&Icons::get().field, ix, cy - L::FIELD_ICON / 2.0, L::FIELD_ICON, c.fg);
     ix += L::FIELD_ICON + L::FIELD_GAP;
     let right = fx + L::AUTH_W - 1.0 - L::FIELD_PAD;
     let checking = ui.phase == Phase::Checking;
@@ -162,12 +127,14 @@ fn auth(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64
     // dots (8 px pitch) + caret, clipped before the right-hand item
     let avail = (right - right_w - L::FIELD_GAP) - ix - L::FIELD_GAP - 1.0;
     let max_dots = (avail / L::DOT_PITCH).floor().max(0.0) as usize;
-    let n = ui.shown_len().min(max_dots);
+    // nothing is left of a password that was right
+    let shown = if ui.phase == Phase::Unlocked { 0 } else { ui.shown_len() };
+    let n = shown.min(max_dots);
     let dot_color = if ui.selected_all() { c.accent } else { c.fg };
     for i in 0..n {
         p.circle(ix + L::DOT_PITCH * i as f64 + L::DOT_PITCH / 2.0, cy, L::DOT_R, dot_color);
     }
-    if !checking && ui.caret_visible(now) {
+    if !checking && !ui.waiting(now) && ui.caret_visible(now) {
         let caret_x = ix + L::DOT_PITCH * n as f64 + L::FIELD_GAP;
         p.vline(caret_x, cy - L::CARET_H / 2.0, L::CARET_H, 1.0, c.accent);
     }
@@ -201,10 +168,20 @@ fn auth(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64
         let l = cx.layout(hint, &hint_style);
         p.text(&l, x0, hy);
     }
-
 }
 
-pub(crate) fn footer(
+/// Glyph and one line above the avatar; returns its box.
+pub(super) fn face_row(p: &mut Painter<'_>, cx: &mut Ctx<'_>, x0: f64, top: f64, line: &str, glyph: Rgba, text: Rgba) -> [f64; 4] {
+    let gy = top - L::FACE_ABOVE - L::FACE_GLYPH;
+    p.icon(&Icons::get().face, x0, gy, L::FACE_GLYPH, glyph);
+    let l = cx.layout(line, &cx.sans(L::FACE_TEXT_SIZE, text));
+    p.text(&l, x0 + L::FACE_GLYPH + L::FACE_GAP, gy + (L::FACE_GLYPH - l.height()) / 2.0);
+    [x0, gy, L::FACE_GLYPH + L::FACE_GAP + l.width(), L::FACE_GLYPH]
+}
+
+/// Rule, battery and power buttons.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn footer(
     ui: &LockUi,
     p: &mut Painter<'_>,
     cx: &mut Ctx<'_>,
@@ -212,7 +189,7 @@ pub(crate) fn footer(
     dh: f64,
     radius: f64,
     now: Instant,
-) -> Vec<(Button, [f64; 4])> {
+) -> Vec<(Spot, [f64; 4])> {
     let c = tokens(ui.theme).colors;
     let row_h = L::BUTTON_H;
     let rule_y = dh - L::FOOTER_BOTTOM - row_h - L::FOOTER_PAD_TOP - 1.0;
@@ -222,15 +199,10 @@ pub(crate) fn footer(
 
     // status items (left)
     let mut x = x0;
-    for item in &ui.status {
-        let icon = match item.icon {
-            StatusIcon::Battery => &ui.icons().battery,
-            StatusIcon::Wifi => &ui.icons().wifi,
-            StatusIcon::Volume => &ui.icons().volume,
-        };
-        p.icon(icon, x, cy - L::STATUS_ICON / 2.0, L::STATUS_ICON, c.fg);
+    if let Some(b) = ui.battery {
+        p.icon(&Icons::get().battery, x, cy - L::STATUS_ICON / 2.0, L::STATUS_ICON, c.fg);
         x += L::STATUS_ICON + L::STATUS_ICON_GAP;
-        let l = cx.layout(&item.text.to_uppercase(), &cx.label(c.fg));
+        let l = cx.layout(&format!("{b}%"), &cx.label(c.fg));
         p.text(&l, x, cy - l.height() / 2.0);
         x += l.width() + L::FOOTER_GAP;
     }
@@ -241,7 +213,7 @@ pub(crate) fn footer(
     let mut laid = Vec::with_capacity(buttons.len());
     for b in &buttons {
         let is_armed = armed == Some(*b);
-        let hovered = ui.hovered() == Some(*b);
+        let hovered = ui.hovered() == Some(Spot::Button(*b));
         let fg = if is_armed {
             c.err
         } else if hovered {
@@ -264,14 +236,14 @@ pub(crate) fn footer(
         }
         p.border(bx, by, w, row_h, 1.0, radius, if is_armed { c.err } else { c.line });
         let icon = match b {
-            Button::Suspend => &ui.icons().suspend,
-            Button::Reboot => &ui.icons().reboot,
-            Button::PowerOff => &ui.icons().power_off,
+            Button::Suspend => &Icons::get().suspend,
+            Button::Reboot => &Icons::get().reboot,
+            Button::PowerOff => &Icons::get().power_off,
         };
         let ix = bx + 1.0 + L::BUTTON_PAD;
         p.icon(icon, ix, cy - L::BUTTON_ICON / 2.0, L::BUTTON_ICON, fg);
         p.text(&l, ix + L::BUTTON_ICON + L::BUTTON_ICON_GAP, cy - l.height() / 2.0);
-        hits.push((b, [bx, by, w, row_h]));
+        hits.push((Spot::Button(b), [bx, by, w, row_h]));
         bx += w + L::FOOTER_GAP;
     }
     hits

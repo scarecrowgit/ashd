@@ -144,6 +144,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_theme_is_named_or_left_to_the_system() {
+        // what modules/desktop/session.nix writes for ashd.greeter.theme = null, "ash", "lumen"
+        let theme = |json: &str| Config::parse(&format!(r#"{{"sessions":[{{"name":"niri","cmd":["niri-session"]}}],"default_user":null,"theme":{json},"reduce_motion":false}}"#)).unwrap().theme;
+        assert_eq!(theme("null"), None);
+        assert_eq!(theme(r#""ash""#), Some(ThemeName::Ash));
+        assert_eq!(theme(r#""lumen""#), Some(ThemeName::Lumen));
+        assert_eq!(theme(r#""moss""#), None, "a theme that is gone is no reason not to start");
+    }
+
+    #[test]
     fn parses_the_documented_file() {
         let cfg = Config::parse(
             r#"{ "sessions": [ { "name": "niri", "cmd": ["niri-session"] },

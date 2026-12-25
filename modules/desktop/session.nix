@@ -130,11 +130,12 @@ in
     };
 
     theme = mkOption {
-      type = types.enum [ "ash" "lumen" ];
-      default = "lumen";
+      type = types.nullOr (types.enum [ "ash" "lumen" ]);
+      default = null;
       description = ''
-        Theme of the graphical login screen, separate from `ashd.theme`: its layout is the
-        Lumen board (docs/design/pages/lumen-login.html).
+        Theme of the graphical login screen, layout included. `null` (the default): that of
+        `ashd.theme`. A theme picked in the session does not reach the login screen: it runs
+        before any session and cannot read the user's state.
       '';
     };
 

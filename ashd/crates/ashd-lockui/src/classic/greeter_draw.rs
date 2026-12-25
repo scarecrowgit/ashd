@@ -1,24 +1,22 @@
-//! Greeter drawing: the det-07 board with the auth block of a login (user row with an
+//! The old login screen: the lock's board with the auth block of a login (user row with an
 //! editable name, session caps line, prompt field). Background, clock and footer are the
 //! lock screen's own (`draw.rs`); the auth block keeps the lock screen's geometry so both
 //! screens put the field in the same place.
+//!
+//! It never had a face sign-in. Where the machine has one, the old *lock's* face row stands
+//! above the avatar; a click on it scans again.
 
 use std::{f64::consts::PI, time::Instant};
 
-use ashd_gfx::{
-    Painter, Text,
-    icon::arc_path,
-    text::{Generic, font_stack},
-    vello,
-};
+use ashd_gfx::{Painter, Text, icon::arc_path, vello};
 use ashd_tokens::{Rgba, tokens};
 
-use crate::{
-    GreeterUi, Phase, PromptKind,
-    draw::{Ctx, background, clock, footer},
-    greeter::{Focus, UiHits},
+use super::{
+    Ctx, Icons,
+    draw::{background, clock, face_row, footer},
     layout as L,
 };
+use crate::{GreeterUi, Phase, PromptKind, Spot, greeter::Focus, greeter_face::FaceState};
 
 pub(crate) fn draw(g: &mut GreeterUi, scene: &mut vello::Scene, text: &mut Text, size: (f64, f64), scale: f64, now: Instant) {
     let t = tokens(g.lock.theme);
@@ -28,31 +26,21 @@ pub(crate) fn draw(g: &mut GreeterUi, scene: &mut vello::Scene, text: &mut Text,
     let (dw, dh) = (size.0 / k, size.1 / k);
     let s = scale * k;
     let mut p = Painter::new(scene, s);
-    let mut cx = Ctx {
-        text,
-        scale: s,
-        sans: font_stack(&t.fonts.sans, Generic::Sans),
-        mono: font_stack(&t.fonts.mono, Generic::Mono),
-    };
+    let mut cx = Ctx::new(t, text, s);
 
     background(&mut p, dw, dh, &c);
 
     let alpha = g.lock.content_alpha(now);
-    let mut ui_hits = None;
-    let mut footer_hits = Vec::new();
+    let mut hits = Vec::new();
     p.with_alpha(alpha, dw, dh, |p| {
         clock(&g.lock, p, &mut cx, c.fg, c.fg_muted);
-        ui_hits = Some(auth(g, p, &mut cx, dh, radius, now));
-        footer_hits = footer(&g.lock, p, &mut cx, dw, dh, radius, now);
+        hits = auth(g, p, &mut cx, dh, radius, now);
+        hits.extend(footer(&g.lock, p, &mut cx, dw, dh, radius, now));
     });
-    let scaled = |r: [f64; 4]| [r[0] * k, r[1] * k, r[2] * k, r[3] * k];
-    g.lock.set_hits(size, footer_hits.into_iter().map(|(b, r)| (b, scaled(r))).collect());
-    if let Some(h) = ui_hits {
-        g.set_ui_hits(size, UiHits { name: scaled(h.name), field: scaled(h.field), session: h.session.map(scaled) });
-    }
+    g.lock.set_hits(size, k, hits);
 }
 
-fn auth(g: &GreeterUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64, now: Instant) -> UiHits {
+fn auth(g: &GreeterUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f64, now: Instant) -> Vec<(Spot, [f64; 4])> {
     let ui = &g.lock;
     let c = tokens(ui.theme).colors;
     let hint_style = cx.sans(L::HINT_SIZE, c.fg_muted);
@@ -61,7 +49,9 @@ fn auth(g: &GreeterUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f
     let top = dh - L::AUTH_BOTTOM - block_h;
     let x0 = L::AUTH_X;
     let checking = ui.phase == Phase::Checking;
-    let caret_on = !checking && !g.is_fatal() && ui.caret_visible(now);
+    let caret_on = !checking && !g.is_fatal() && !ui.waiting(now) && ui.caret_visible(now);
+
+    let face = face(g).map(|(line, glyph, ink)| face_row(p, cx, x0, top, &line, glyph, ink));
 
     // ── avatar + editable name + session line ─────────────────────────────────
     let user = g.user().trim();
@@ -114,7 +104,7 @@ fn auth(g: &GreeterUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f
     p.border(fx, fy, L::AUTH_W, L::FIELD_H, 1.0, radius, border);
     let cy = fy + L::FIELD_H / 2.0;
     let mut ix = fx + 1.0 + L::FIELD_PAD;
-    p.icon(&ui.icons().field, ix, cy - L::FIELD_ICON / 2.0, L::FIELD_ICON, c.fg);
+    p.icon(&Icons::get().field, ix, cy - L::FIELD_ICON / 2.0, L::FIELD_ICON, c.fg);
     ix += L::FIELD_ICON + L::FIELD_GAP;
     let right = fx + L::AUTH_W - 1.0 - L::FIELD_PAD;
     let enter = cx.layout("↵", &cx.label(c.fg_muted));
@@ -132,7 +122,8 @@ fn auth(g: &GreeterUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f
         p.text(&enter, right - enter.width(), cy - enter.height() / 2.0);
     }
     let avail = (right - right_w - L::FIELD_GAP) - ix - L::FIELD_GAP - 1.0;
-    let n = g.shown_len();
+    // nothing is left of a password that was right
+    let n = if ui.phase == Phase::Unlocked { 0 } else { g.shown_len() };
     let mut caret_x = ix;
     if n == 0 {
         // placeholder = what greetd asks for ("PASSWORD"), after the caret
@@ -188,5 +179,89 @@ fn auth(g: &GreeterUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, dh: f64, radius: f
         p.clipped(x0, hy, 1.5 * L::AUTH_W, hint_h + 2.0, |p| p.text(&l, x0, hy));
     }
 
-    UiHits { name: name_rect, field: [x0, fy, L::AUTH_W, L::FIELD_H], session: session_rect }
+    let mut hits = vec![(Spot::Name, name_rect), (Spot::Field, [x0, fy, L::AUTH_W, L::FIELD_H])];
+    hits.extend(session_rect.map(|r| (Spot::Session, r)));
+    hits.extend(face.map(|r| (Spot::Say, r)));
+    hits
+}
+
+/// What the face row says, with the colours of glyph and line.
+fn face(g: &GreeterUi) -> Option<(String, Rgba, Rgba)> {
+    let c = tokens(g.lock.theme).colors;
+    let quiet = |s: &str| Some((s.to_string(), c.fg_muted, c.fg_muted));
+    match g.face() {
+        FaceState::Scanning if g.held() => Some(("Password goes in after the scan".into(), c.accent, c.fg)),
+        FaceState::Scanning => Some(("Looking for you…".into(), c.accent, c.fg)),
+        FaceState::Missed => Some(("Not recognized. Type your password.".into(), c.fg, c.fg_muted)),
+        FaceState::Waiting => quiet("Press any key to sign in"),
+        FaceState::Unavailable(r) => quiet(r.text()),
+        // greetd cannot stop a scan that was given up; the other face has a lamp for this
+        FaceState::Off if g.face.camera() => quiet("The camera is still on"),
+        FaceState::Off | FaceState::Recognized => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ashd_gfx::Draw as _;
+    use ashd_tokens::ThemeName;
+
+    use super::*;
+    use crate::{FADE_OUT, GreeterAction, GreeterInput, GreetdEvent, LockPointer};
+
+    const FULL: (f64, f64) = (1920.0, 1080.0);
+
+    fn drawn(g: &mut GreeterUi, now: Instant) {
+        g.draw(&mut vello::Scene::new(), &mut Text::new(), FULL, 1.0, now);
+    }
+
+    fn press(g: &mut GreeterUi, spot: Spot, now: Instant) -> GreeterAction {
+        drawn(g, now);
+        let (x, y) = g.lock.middle(FULL, spot).unwrap_or_else(|| panic!("no {spot:?}"));
+        g.pointer_at(LockPointer::Press { x, y }, FULL, now)
+    }
+
+    #[test]
+    fn a_face_sign_in_stands_in_the_old_locks_row() {
+        let t0 = Instant::now();
+        let mut g = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("ivan".into()));
+        drawn(&mut g, t0);
+        assert_eq!(g.lock.middle(FULL, Spot::Say), None, "no camera: the screen as it was");
+        assert!(matches!(g.enable_face(false, t0), GreeterAction::Scan(_)));
+        assert_eq!(face(&g).unwrap().0, "Looking for you…");
+        g.greetd_event_at(GreetdEvent::Message { error: false, text: "Attempting facial authentication".into() }, t0);
+        g.greetd_event_at(GreetdEvent::Prompt { kind: PromptKind::Secret, text: "Password:".into() }, t0);
+        assert_eq!(face(&g).unwrap().0, "Not recognized. Type your password.");
+        assert_eq!(press(&mut g, Spot::Say, t0), GreeterAction::Scan("ivan".into()));
+        // the name is changed while howdy still looks for the old one
+        g.greetd_event_at(GreetdEvent::Message { error: false, text: "Attempting facial authentication".into() }, t0);
+        g.input_at(GreeterInput::Tab, t0);
+        assert_eq!(g.input_at(GreeterInput::Char('x'), t0), GreeterAction::Cancel);
+        assert_eq!(face(&g).unwrap().0, "The camera is still on");
+    }
+
+    #[test]
+    fn fields_and_sessions_answer_to_the_pointer() {
+        let t0 = Instant::now();
+        let mut g = GreeterUi::new(ThemeName::Ash, vec!["niri".into(), "sway".into()], Some("ivan".into()));
+        press(&mut g, Spot::Name, t0);
+        assert_eq!(g.focus(), Focus::Name);
+        press(&mut g, Spot::Field, t0);
+        assert_eq!(g.focus(), Focus::Prompt);
+        press(&mut g, Spot::Session, t0);
+        assert_eq!(g.session_name(), "sway");
+        drawn(&mut g, t0);
+        assert_eq!(g.lock.middle(FULL, Spot::Submit), None);
+    }
+
+    #[test]
+    fn the_session_starts_after_the_fade_alone() {
+        let t0 = Instant::now();
+        let mut g = GreeterUi::new(ThemeName::Ash, vec!["niri".into()], Some("ivan".into()));
+        g.input_at(GreeterInput::Char('x'), t0);
+        assert_eq!(g.take_start(t0 + FADE_OUT), None);
+        g.greetd_event_at(GreetdEvent::Authenticated, t0);
+        assert_eq!(g.take_start(t0 + FADE_OUT / 2), None);
+        assert_eq!(g.take_start(t0 + FADE_OUT), Some(0));
+    }
 }

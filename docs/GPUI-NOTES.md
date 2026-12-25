@@ -103,7 +103,7 @@ cx.open_window(WindowOptions {
     }),
     ..Default::default()
 }, |_, cx| cx.new(|cx| Root::new(cx)))?;
-// creation order = niri's exclusive-zone order: bar first, then rail/scratchpad.
+// creation order = niri's exclusive-zone order, and later is above: rail, bar, scratchpad (`frame_kinds`).
 
 // click-through overlay (ashd_shell_core::hit_area automates this per frame)
 handle.update(cx, |_, window, _| window.set_input_region(Some(&[rect])))?;   // Some(&[]) = none, None = all

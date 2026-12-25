@@ -43,8 +43,12 @@ impl Render for CheatsheetPanel {
         let (out_w, out_h): (f32, f32) = (out.width.into(), out.height.into());
         let width = popup::CHEATSHEET_W.min((out_w - 2.0 * MARGIN).max(320.0));
 
-        div().size_full().flex().items_center().justify_center().child(
+        // In the middle of the output; a high sheet moves up instead of standing on the bar.
+        let bar = t.bar_h;
+        let space = || div().flex_1().flex_basis(px(0.));
+        div().size_full().flex().flex_col().items_center().child(space()).child(
             kit::popup(cx)
+                .flex_none()
                 .key_context("Cheatsheet")
                 // A click inside keeps the typing target.
                 .on_mouse_down(
@@ -55,7 +59,7 @@ impl Render for CheatsheetPanel {
                     }),
                 )
                 .w(px(width))
-                .max_h(px((out_h - 2.0 * MARGIN).max(240.0)))
+                .max_h(px((out_h - f32::from(bar) - MARGIN).max(240.0)))
                 .child(self.header(&t, cx))
                 .child(
                     div()
@@ -67,6 +71,7 @@ impl Render for CheatsheetPanel {
                         .child(self.body(width, &t, cx)),
                 ),
         )
+        .child(space().min_h(bar))
     }
 }
 

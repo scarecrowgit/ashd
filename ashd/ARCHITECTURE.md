@@ -268,6 +268,7 @@ pub use niri_ipc;                                                   // the vendo
 pub fn start() -> (NiriHandle, Receiver<NiriState>);               // thread `ashd-niri`; reconnects with backoff
 impl NiriHandle { send_action(Action); async action(Action); async request(Request);
                   subscribe_views() -> Receiver<Arc<LiveViews>>;   // per-frame canvas/strip view state, ≤ 1 per VIEWS_MIN_INTERVAL
+                  refresh_outputs();                               // a changed mode or scale has no event in niri: the shell asks when GPUI's display list changes
                   disconnected() }
 pub struct NiriState { connected, workspaces, windows, keyboard_layouts, overview_open, overview_seq, config_failed, casts,
                        touchpad_on, outputs, last_screenshot, canvas_views, strip_views }
@@ -358,8 +359,8 @@ store, toast path and history as D-Bus ones, without a bus (works with none at a
 
 | kind | namespace | layer | anchor | exclusive zone | margin (floating) | keyboard | lifetime |
 |---|---|---|---|---|---|---|---|
-| bar | `ashd-bar` | Top | L\|R\|B, h = `t.bar_h` | `bar_h + gap` | 0 / gap / gap / gap (t r b l) | None | always, created **first** |
-| rail | `ashd-rail` | Top | T\|B\|L, w = `t.rail_w` | `rail_w + gap` | gap top/left, 0 bottom | None | always |
+| bar | `ashd-bar` | Top | L\|R\|B, h = `t.bar_h` | `bar_h + gap` | 0 / gap / gap / gap (t r b l); attached: left `-rail_w`, back over the rail's zone | None | always, created **after the rail** (floating: before it) |
+| rail | `ashd-rail` | Top | T\|B\|L, w = `t.rail_w` | `rail_w + gap` | gap top/left, 0 bottom | None | always; attached: as high as the output, the bar lies over its lower end, so it is whole when it comes up alone over a fullscreen window |
 | scratchpad (attached) | `ashd-scratchpad` | **Overlay** (above a fullscreen window) | T\|B\|R, w = `SCRATCH_W` | `SCRATCH_W` | — | OnDemand | while `scratch_visible` |
 | scratchpad (floating) | `ashd-scratchpad` | **Overlay** | T\|B\|R | **-1** (full height, ignores the bar) | gap t/r/b | OnDemand | while `scratch_visible` |
 | scratchpad-zone (floating) | `ashd-scratchpad-zone` | Top | T\|B\|R, 1 px, empty input region | `SCRATCH_W + 2·gap` | — | None | with the floating scratchpad |
@@ -457,7 +458,8 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   each passive panel draws over the whole output; pointer input only inside
   `hit_area(..)`s (union applied every frame with `set_input_region`), click-through
   elsewhere. The surface exists while any passive panel of the display is live; call
-  `refresh_overlays` when that flips outside an IPC request. Both overlays are on the Overlay
+  `refresh_overlays` when that flips outside an IPC request (the surface goes after the frame being
+  drawn: GPUI still looks for the window at its end). Both overlays are on the Overlay
   layer, stacked in creation order, so a passive surface created before a modal sits under
   it: toasts stand aside while a popup is open (their time stands still, except under the
   notification centre, which lists them) and come back when it closes; they stay over the overview; network/link notices are compact 340 px toasts (`network.*`).
@@ -486,6 +488,10 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   is below, so an outside click does not dismiss it. The keyboard stays Exclusive and the other
   ways to dismiss work as usual. While no area is laid out it takes no input at all.
   `overlay::modal_region` alone decides the region of a modal surface, a leaving one included.
+- **The keyboard stays in the modal** (`keyboard.rs`): after every frame the host checks that what has the
+  focus was drawn. A control that took itself off the screen ("Disconnect", "Forget") would take the
+  keyboard with it, and Escape would be dead; the focus goes back to what the panel focused first, else
+  to the surface. Panels need no guard of their own; `cargo xtask keyboard` checks them all.
 - **Key release across modals** (GPUI-NOTES G7): a modal closed while keys pressed in it are
   still down **lingers** — out of the registry (a new modal gets a fresh surface), empty,
   click-through, focused — until those keys are released or `LINGER_MAX` (1 s), so the

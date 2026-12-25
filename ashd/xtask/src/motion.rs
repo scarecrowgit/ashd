@@ -298,11 +298,16 @@ fn toggle(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result<()> 
     let wlrctl = util::resolve_tool("WLRCTL", "wlrctl", "wlrctl")?;
     let click = |run: &Run<'_>| -> Result<()> {
         pointer_to(run, 437, 986)?;
+        // (a click right after the move can land where the pointer was: outside the card)
+        util::sleep_ms(250);
         let mut cmd = run.h.session.command(&wlrctl);
         cmd.args(["pointer", "click", "left"]);
         let c = util::run_captured(cmd, Duration::from_secs(10))?;
         if c.code != Some(0) {
             bail!("wlrctl pointer click: {:?} {}", c.code, c.stderr.trim());
+        }
+        if run.h.status()?.modal.as_deref() != Some("notification-center") {
+            bail!("the click closed the notification centre");
         }
         Ok(())
     };
@@ -503,11 +508,11 @@ fn rail_marker(run: &mut Run<'_>, table: &mut Table, settle: Duration) -> Result
 fn hovers(run: &mut Run<'_>, table: &mut Table, settle: Duration, only: &[String]) -> Result<()> {
     // (name, setup command, control centre, a point outside everything)
     let targets: [(&str, &[&str], (i32, i32)); 5] = [
-        ("dock launcher button", &[], (680, 1057)),
+        ("dock launcher button", &[], (803, 1053)),
         ("bar canvas button", &[], (1796, 1054)),
         ("bar power button", &[], (1892, 1054)),
         ("rail workspace 2", &[], (31, 138)),
-        ("quick settings Bluetooth row", &["quick-settings", "--open"], (160, 616)),
+        ("quick settings Bluetooth row", &["quick-settings", "--open"], (160, 753)),
     ];
     for (name, setup, (x, y)) in targets {
         if !only.is_empty() && !only.iter().any(|o| o == "hover") {

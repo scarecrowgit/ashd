@@ -368,6 +368,9 @@ pub(crate) fn render_passive(root: &mut SurfaceRoot, _window: &mut Window, cx: &
 
 /// Create / destroy passive overlays (and the desk surfaces) according to `Panel::is_live`.
 pub(crate) fn refresh_passive(shell: &Entity<Shell>, cx: &mut App) {
+    if shell.read(cx).shutting_down {
+        return;
+    }
     refresh_on_demand(shell, Placement::Passive, SurfaceKind::OverlayPassive, cx);
     refresh_on_demand(shell, Placement::Desk, SurfaceKind::Desk, cx);
 }

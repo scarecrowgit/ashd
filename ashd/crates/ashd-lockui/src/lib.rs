@@ -261,6 +261,8 @@ pub struct LockUi {
 
 impl LockUi {
     pub fn new(theme: ThemeName, user: String) -> Self {
+        // a broken icon shows here, before anything is locked, not in the first frame
+        foot::Icons::get();
         Self {
             theme,
             user,

@@ -49,6 +49,9 @@ pub const RISE: f64 = 8.0;
 pub const TEXT: f32 = 14.0;
 pub const TEXT_LINE: f32 = 1.5;
 pub const TEXT_H: f64 = 21.0;
+/// parley sets these lines (and the 18/24 date) 1 px higher in their box than the browser
+/// that drew the boards.
+pub const TEXT_DROP: f64 = 1.0;
 
 /// Top and foot rows: 40 from the sides, 32 from the edge.
 pub const EDGE_X: f64 = 40.0;

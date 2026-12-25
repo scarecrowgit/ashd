@@ -107,7 +107,7 @@ impl Gate {
             self.line(m, p, c, (x, y), screen, now);
             if let Some(say) = &self.say {
                 let l = cx.fit(&say.text, &cx.sans(L::TEXT, c.muted), L::COL_W);
-                let ty = y + L::ROW_H + L::SAY_GAP;
+                let ty = y + L::ROW_H + L::SAY_GAP + L::TEXT_DROP;
                 match m.turn(SHIMMER, now).filter(|_| say.working) {
                     Some(turn) => {
                         let w = l.width();

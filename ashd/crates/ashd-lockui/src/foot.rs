@@ -55,6 +55,7 @@ pub(crate) fn draw(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, c: &Palet
     let icons = Icons::get();
     let top = dh - L::EDGE_Y - L::TEXT_H;
     let cy = top + L::TEXT_H / 2.0;
+    let text_top = top + L::TEXT_DROP;
     let mut hits = Vec::new();
 
     // ── power, right to left ─────────────────────────────────────────────────
@@ -73,7 +74,7 @@ pub(crate) fn draw(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, c: &Palet
             Button::PowerOff => &icons.power_off,
         };
         p.icon(icon, x, cy - L::FOOT_ICON / 2.0, L::FOOT_ICON, ink);
-        p.text(&l, x + L::FOOT_ICON + L::FOOT_ICON_GAP, top);
+        p.text(&l, x + L::FOOT_ICON + L::FOOT_ICON_GAP, text_top);
         hits.push((spot, hit(x, w, cy)));
         right = x - L::FOOT_GAP;
     }
@@ -96,16 +97,16 @@ pub(crate) fn draw(ui: &LockUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, c: &Palet
         x += L::FOOT_ICON + L::TRACK_GAP;
         let room = (right - after - x).clamp(0.0, L::TRACK_MAX);
         let l = cx.fit(&media.line(), &quiet, room);
-        p.text(&l, x, top);
+        p.text(&l, x, text_top);
         x += l.width() + L::FOOT_GAP;
     }
     if let Some(l) = &count {
-        p.text(l, x, top);
+        p.text(l, x, text_top);
         x += l.width() + L::FOOT_GAP;
     }
     if let Some(l) = &battery {
         p.icon(&icons.battery, x, cy - L::BATTERY_ICON / 2.0, L::BATTERY_ICON, c.subtle);
-        p.text(l, x + L::BATTERY_ICON + L::BATTERY_GAP, top);
+        p.text(l, x + L::BATTERY_ICON + L::BATTERY_GAP, text_top);
     }
     hits
 }

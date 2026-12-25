@@ -106,19 +106,19 @@ fn top(g: &GreeterUi, p: &mut Painter<'_>, cx: &mut Ctx<'_>, c: &Palette, dw: f6
     let mut x = L::EDGE_X;
     if !ui.host.is_empty() {
         let l = cx.layout(&ui.host, &quiet);
-        p.text(&l, x, L::EDGE_Y);
+        p.text(&l, x, L::EDGE_Y + L::TEXT_DROP);
         x += l.width() + L::TOP_GAP;
     }
     let session = g.multiple_sessions().then(|| {
         let ink = mix(c.subtle, c.strong, ui.motion.hover(Spot::Session, now));
         let l = cx.layout(g.session_name(), &quiet.clone().color(ink));
-        p.text(&l, x, L::EDGE_Y);
+        p.text(&l, x, L::EDGE_Y + L::TEXT_DROP);
         (Spot::Session, foot::hit(x, l.width(), cy))
     });
 
     let l = cx.layout(&ui.wall_clock().format("%a %-d %b, %H:%M").to_string(), &quiet);
     let mut right = dw - L::EDGE_X - l.width();
-    p.text(&l, right, L::EDGE_Y);
+    p.text(&l, right, L::EDGE_Y + L::TEXT_DROP);
     let lamp = g.face.lamp_alpha(now);
     if lamp > 0.0 {
         right -= L::TOP_GAP;

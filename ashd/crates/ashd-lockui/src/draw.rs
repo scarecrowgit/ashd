@@ -176,7 +176,7 @@ pub(crate) fn draw(ui: &mut LockUi, scene: &mut vello::Scene, text: &mut Text, s
         p.text(&l, x0 + L::CLOCK_DX, L::from_middle(L::CLOCK_Y, dh));
         let style = cx.sans(L::DATE_SIZE, c.muted).line_height(L::DATE_LINE);
         let l = cx.layout(&at.format("%A, %-d %B").to_string(), &style);
-        p.text(&l, x0, L::from_middle(L::DATE_Y, dh));
+        p.text(&l, x0, L::from_middle(L::DATE_Y, dh) + L::TEXT_DROP);
 
         match &gate {
             Some(g) => {
@@ -185,7 +185,7 @@ pub(crate) fn draw(ui: &mut LockUi, scene: &mut vello::Scene, text: &mut Text, s
             }
             None => {
                 let l = cx.layout(AWAIT_INPUT_HINT, &cx.sans(L::TEXT, c.subtle));
-                p.text(&l, x0, L::from_middle(L::HINT_Y, dh));
+                p.text(&l, x0, L::from_middle(L::HINT_Y, dh) + L::TEXT_DROP);
             }
         }
         hits.extend(foot::draw(ui, p, &mut cx, &c, (dw, dh), now));

@@ -1,23 +1,28 @@
-//! What is playing, for the det-07 media card: the MPRIS service on the user's session bus
-//! (read only: the lock screen never controls a player), turned into [`Media`] on a worker
-//! thread, covers decoded there too (`image`), then handed to the event loop.
+//! What is playing, for the foot row: the MPRIS service on the user's session bus, turned
+//! into [`Media`] on a worker thread and handed to the event loop. The lock screen may pause
+//! and resume it ([`Control`]); nothing else of the player can be reached from here.
 
-use std::{path::PathBuf, time::Instant};
+use ashd_lockui::Media;
+use ashd_svc_mpris::{Handle, MprisState, PlaybackStatus, Player};
 
-use ashd_lockui::{Art, Media};
-use ashd_svc_mpris::{MprisState, PlaybackStatus, Player};
+/// Pause / resume, and only that.
+pub struct Control(Handle);
 
-/// Covers larger than this on a side are scaled down before they reach the GPU.
-const MAX_ART: u32 = 256;
+impl Control {
+    pub fn play_pause(&self) {
+        self.0.play_pause();
+    }
+}
 
-/// Start the worker; `send` gets every change (`None`: no card).
-pub fn spawn(send: impl Fn(Option<Media>) + Send + 'static) {
+/// Start the worker; `send` gets every change (`None`: nothing plays).
+pub fn spawn(send: impl Fn(Option<Media>) + Send + 'static) -> Control {
+    let (handle, rx) = ashd_svc_mpris::start();
+    // no progress is drawn here
+    handle.set_position_polling(false);
     let spawned = std::thread::Builder::new().name("ashd-lock-media".into()).spawn(move || {
-        let (_handle, rx) = ashd_svc_mpris::start();
-        let mut art: Option<(PathBuf, Option<Art>)> = None;
         let mut last: Option<Media> = None;
         while let Ok(state) = rx.recv_blocking() {
-            let media = media_of(&state, &mut art);
+            let media = media_of(&state);
             if media != last {
                 last = media.clone();
                 send(media);
@@ -27,45 +32,19 @@ pub fn spawn(send: impl Fn(Option<Media>) + Send + 'static) {
     if let Err(e) = spawned {
         tracing::warn!("media: no worker thread: {e}");
     }
+    Control(handle)
 }
 
-/// The player to show: the active one, if it is playing or paused and knows its track.
+/// The player to show: the active one (the one `PlayPause` goes to), if it is playing or
+/// paused and knows its track.
 fn shown(state: &MprisState) -> Option<&Player> {
     let p = state.active_player()?;
     (p.status != PlaybackStatus::Stopped && !p.track.is_blank()).then_some(p)
 }
 
-fn media_of(state: &MprisState, art: &mut Option<(PathBuf, Option<Art>)>) -> Option<Media> {
+fn media_of(state: &MprisState) -> Option<Media> {
     let p = shown(state)?;
-    let t = &p.track;
-    let subtitle = [t.artist_line(), t.album.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-    let cover = t.art_path.as_ref().and_then(|path| {
-        if art.as_ref().is_none_or(|(p, _)| p != path) {
-            *art = Some((path.clone(), decode(path)));
-        }
-        art.as_ref().and_then(|(_, a)| a.clone())
-    });
-    Some(Media {
-        title: t.title.clone(),
-        subtitle,
-        position: Some(p.position),
-        length: t.length,
-        playing: p.is_playing(),
-        read_at: Some(Instant::now()),
-        art: cover,
-    })
-}
-
-fn decode(path: &std::path::Path) -> Option<Art> {
-    let img = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?;
-    let img = if img.width() > MAX_ART || img.height() > MAX_ART {
-        img.resize(MAX_ART, MAX_ART, image::imageops::FilterType::Lanczos3)
-    } else {
-        img
-    };
-    let rgba = img.into_rgba8();
-    let (w, h) = rgba.dimensions();
-    Art::from_rgba(w, h, rgba.into_raw())
+    Some(Media { title: p.track.title.clone(), artist: p.track.artist_line(), playing: p.is_playing() })
 }
 
 #[cfg(test)]
@@ -84,23 +63,11 @@ mod tests {
     }
 
     #[test]
-    fn a_card_while_playing_or_paused() {
-        let mut art = None;
-        let m = media_of(&state(PlaybackStatus::Playing, "Flex"), &mut art).unwrap();
-        assert_eq!((m.title.as_str(), m.subtitle.as_str(), m.playing), ("Flex", "Playboi Carti · Die Lit", true));
-        assert!(!media_of(&state(PlaybackStatus::Paused, "Flex"), &mut art).unwrap().playing);
-        assert_eq!(media_of(&state(PlaybackStatus::Stopped, "Flex"), &mut art), None, "stopped: no card");
-        assert_eq!(media_of(&MprisState::default(), &mut art), None);
-    }
-
-    #[test]
-    fn covers_are_decoded_and_scaled() {
-        let dir = std::env::temp_dir().join(format!("ashd-lock-art-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("c.png");
-        image::RgbaImage::from_pixel(640, 640, image::Rgba([1, 2, 3, 255])).save(&p).unwrap();
-        assert!(decode(&p).is_some());
-        assert!(decode(&dir.join("missing.png")).is_none());
-        std::fs::remove_dir_all(&dir).unwrap();
+    fn a_line_while_playing_or_paused() {
+        let m = media_of(&state(PlaybackStatus::Playing, "Flex")).unwrap();
+        assert_eq!((m.line().as_str(), m.playing), ("Flex, Playboi Carti", true));
+        assert!(!media_of(&state(PlaybackStatus::Paused, "Flex")).unwrap().playing);
+        assert_eq!(media_of(&state(PlaybackStatus::Stopped, "Flex")), None, "stopped: nothing");
+        assert_eq!(media_of(&MprisState::default()), None);
     }
 }

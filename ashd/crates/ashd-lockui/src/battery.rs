@@ -1,18 +1,17 @@
-//! Footer status items that are cheap to read: the battery, if there is one
-//! (`/sys/class/power_supply/*` with `type` = Battery and `scope` ≠ Device).
+//! The battery level for the foot row: `/sys/class/power_supply/*` with `type` = Battery and
+//! `scope` ≠ Device. Cheap enough to read once a minute; the binaries put it into
+//! [`crate::LockUi::battery`].
 
 use std::path::Path;
 
-use ashd_lockui::{StatusIcon, StatusItem};
-
-pub fn read() -> Vec<StatusItem> {
+/// Percent of the first battery; `None` on a machine without one.
+pub fn read() -> Option<u32> {
     read_from(Path::new("/sys/class/power_supply"))
 }
 
-fn read_from(root: &Path) -> Vec<StatusItem> {
-    let Ok(dir) = std::fs::read_dir(root) else { return Vec::new() };
+fn read_from(root: &Path) -> Option<u32> {
     let mut caps: Vec<(String, u32)> = Vec::new();
-    for entry in dir.flatten() {
+    for entry in std::fs::read_dir(root).ok()?.flatten() {
         let p = entry.path();
         let get = |f: &str| std::fs::read_to_string(p.join(f)).map(|s| s.trim().to_string()).ok();
         if get("type").as_deref() != Some("Battery") || get("scope").as_deref() == Some("Device") {
@@ -23,10 +22,7 @@ fn read_from(root: &Path) -> Vec<StatusItem> {
         }
     }
     caps.sort();
-    match caps.first() {
-        Some((_, c)) => vec![StatusItem { icon: StatusIcon::Battery, text: format!("{c}%") }],
-        None => Vec::new(),
-    }
+    caps.first().map(|(_, c)| *c)
 }
 
 #[cfg(test)]
@@ -46,9 +42,10 @@ mod tests {
             }
             std::fs::write(d.join("capacity"), cap).unwrap();
         }
-        let items = read_from(&dir);
-        assert_eq!(items, vec![StatusItem { icon: StatusIcon::Battery, text: "86%".into() }]);
-        assert!(read_from(&dir.join("missing")).is_empty());
+        assert_eq!(read_from(&dir), Some(86));
+        std::fs::remove_dir_all(dir.join("BAT0")).unwrap();
+        assert_eq!(read_from(&dir), None, "a mouse is not the machine");
+        assert_eq!(read_from(&dir.join("missing")), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

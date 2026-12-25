@@ -237,7 +237,7 @@ impl App {
         }
     }
 
-    /// Show `message` and ignore the keyboard; the main loop exits non-zero after a delay.
+    /// Show `message` on a card and ignore the keyboard; the main loop exits non-zero after a delay.
     pub fn go_fatal(&mut self, message: &str) {
         tracing::error!("{message}");
         self.cmd_tx = None;
@@ -263,7 +263,7 @@ impl App {
                     }
                     Err(why) => {
                         tracing::info!("no face scan for {user}: {why:?}");
-                        self.ui.face_unavailable(why, std::time::Instant::now());
+                        self.ui.face_unavailable(why);
                     }
                 }
                 self.mark_all_dirty();

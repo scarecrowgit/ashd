@@ -1,5 +1,5 @@
 //! `ashd-greeter`: the graphical login screen. A normal Wayland client (one fullscreen
-//! surface per output, drawn with ashd-gfx / ashd-lockui in the lock screen's look) that
+//! surface per output, drawn with ashd-gfx / ashd-lockui with the lock screen's gate) that
 //! speaks to greetd on `$GREETD_SOCK`; greetd runs it inside a tiny compositor
 //! (`modules/desktop/session.nix`).
 //!
@@ -9,8 +9,8 @@
 //!    default `/var/cache/ashd-greeter/state.json`), else `default_user` of
 //!    `/etc/ashd/greeter.json`, else it is empty and focused.
 //! 2. Enter opens a greetd conversation (`create_session`); greetd's questions appear in
-//!    the prompt field (secret → dots, visible → clear text, info / error → message lines).
-//! 3. After the last answer greetd says `success`: the screen fades out, the greeter
+//!    the prompt field (secret → dots, visible → clear text, info / error → the line of words).
+//! 3. After the last answer greetd says `success`: the line opens, the screen fades out, the greeter
 //!    sends `start_session` (`--cmd` or the selected session of the config, default
 //!    `niri-session`) and exits 0. greetd then starts the session once the compositor
 //!    that hosted the greeter has quit.
@@ -19,7 +19,7 @@
 //! # Failure behaviour
 //!
 //! Without greetd (`GREETD_SOCK` unset or unusable, connection lost) the screen shows
-//! the error, still offers Reboot / Shut down, and the process exits 1 after
+//! the error on a white card, still offers Reboot / Shut down, and the process exits 1 after
 //! [`FATAL_DELAY`] — a long pause instead of a restart loop. The same wait precedes the
 //! exit-1 of startup errors (no Wayland, no GPU).
 //!
@@ -197,6 +197,7 @@ fn run(args: Args) -> anyhow::Result<Outcome> {
 
     let mut ui = GreeterUi::new(theme, sessions.iter().map(|s| s.name.clone()).collect(), user);
     ui.lock.host = hostname();
+    ui.lock.battery = ashd_lockui::battery::read();
     ui.set_reduce_motion(cfg.reduce_motion);
     // A demo never touches the real models and requests.
     let face = cfg.face.filter(|_| !demo);
@@ -262,6 +263,7 @@ fn run(args: Args) -> anyhow::Result<Outcome> {
     }
     app.ensure_surfaces();
 
+    let mut last_battery = Instant::now();
     let exit = loop {
         let retry = app.render_dirty();
         let now = Instant::now();
@@ -274,6 +276,11 @@ fn run(args: Args) -> anyhow::Result<Outcome> {
         let now = Instant::now();
         if wake.is_some_and(|w| now >= w) {
             app.ui.tick(now);
+            app.mark_all_dirty();
+        }
+        if now.duration_since(last_battery) >= Duration::from_secs(60) {
+            last_battery = now;
+            app.ui.lock.battery = ashd_lockui::battery::read();
             app.mark_all_dirty();
         }
         app.poll_start(now);

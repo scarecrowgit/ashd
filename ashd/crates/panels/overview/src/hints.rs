@@ -1,6 +1,6 @@
 //! Canvas edge hints ("Edge hints keep you oriented without opening anything"): on a canvas
 //! workspace, every group that is entirely off screen gets a chip on the edge of the main area,
-//! on the line from the screen centre towards it: an accent arrow pointing at it, its name, the
+//! on the line from the screen centre towards it: an arrow pointing at it, its name, the
 //! glyphs of up to four of its apps and `windows · distance`. A click on a chip flies there
 //! (fits the group). Groups are the canvas regions plus automatic clusters
 //! ([`crate::model::groups`]).
@@ -18,7 +18,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use gpui::{
     App, ClickEvent, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, MouseExitEvent,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    ParentElement as _, Render, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use ashd_niri::{
     LiveViews, PlaneRect,
@@ -27,7 +27,7 @@ use ashd_niri::{
 };
 use ashd_panel_canvas_hud::common::{self, IdleHide, ModeFade, SWAP_TRAVEL};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
-use ashd_ui::{Icon, alpha, icon, theme};
+use ashd_ui::{Icon, hover_wash, icon, kit, metrics::radius, theme};
 
 use crate::{
     geom,
@@ -35,11 +35,11 @@ use crate::{
     nav::{self, Flight},
 };
 
-/// Approximate advance of the chip's fonts (Inter 11.5 / mono 10.5), for placing the chip
+/// Approximate advance of the chip's fonts (sans 13 medium, mono 12), for placing the chip
 /// before it is laid out.
-const NAME_PX_PER_CHAR: f32 = 6.6;
-const MONO_PX_PER_CHAR: f32 = 6.4;
-const GLYPH: f32 = 12.0;
+const NAME_PX_PER_CHAR: f32 = 7.5;
+const MONO_PX_PER_CHAR: f32 = 7.3;
+const GLYPH: f32 = 14.0;
 const MAX_GLYPHS: usize = 4;
 
 /// One chip.
@@ -70,14 +70,14 @@ pub struct HintsModel {
 
 /// The chip width for its contents.
 pub fn chip_width(name: &str, glyphs: usize, distance: &str) -> f32 {
-    6.0 + 12.0
+    10.0 + 12.0
         + 8.0
         + name.chars().count() as f32 * NAME_PX_PER_CHAR
         + 8.0
         + glyphs as f32 * (GLYPH + 3.0)
         + 8.0
         + distance.chars().count() as f32 * MONO_PX_PER_CHAR
-        + 10.0
+        + 12.0
 }
 
 /// Chip centres for groups seen from `visible` inside `area` (`x, y, w, h`, output-local):
@@ -333,38 +333,23 @@ impl Render for EdgeHintsPanel {
                 .id(("edge-hint", i))
                 .w(px(h.w))
                 .h(px(geom::HINT_H))
-                .pl(px(6.))
-                .pr(px(10.))
+                .px(px(10.))
                 .flex()
                 .items_center()
                 .gap(px(8.))
                 .overflow_hidden()
-                .bg(alpha(t.surface, 0.92))
+                // like the small button of the design: solid, no shadow
+                .bg(t.surface)
                 .border_1()
-                .border_color(t.line)
-                .rounded(t.radius_control)
-                .shadow(t.shadow_flyout())
+                .border_color(t.line_2)
+                .hover(|s| s.border_color(t.line_3))
+                .rounded(px(radius::ROW))
                 .cursor_pointer()
-                .text_color(t.fg_muted)
-                .child(ashd_ui::hover_wash(t.surface_2, None, t.radius_control))
-                .child(icon(Icon::ArrowRight, 12.).with_rotation(gpui::radians(h.angle)).text_color(t.accent))
-                .child(
-                    div()
-                        .font_family(t.font_sans.clone())
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(t.fg)
-                        .whitespace_nowrap()
-                        .child(SharedString::from(h.name.clone())),
-                )
-                .child(div().flex().gap(px(3.)).children(h.glyphs.iter().map(|g| icon(*g, GLYPH).text_color(t.fg_muted))))
-                .child(
-                    div()
-                        .font_family(t.font_mono.clone())
-                        .text_size(px(10.5))
-                        .whitespace_nowrap()
-                        .child(SharedString::from(h.distance.clone())),
-                )
+                .child(hover_wash(t.surface_2, None, px(radius::ROW - 1.0)))
+                .child(icon(Icon::ArrowRight, 12.).with_rotation(gpui::radians(h.angle)).text_color(t.light()))
+                .child(kit::small(h.name.clone(), cx).font_weight(FontWeight::MEDIUM).text_color(t.strong).whitespace_nowrap())
+                .child(div().flex().gap(px(3.)).children(h.glyphs.iter().map(|g| icon(*g, GLYPH).text_color(t.subtle))))
+                .child(kit::num(h.distance.clone(), cx).text_color(t.subtle))
                 .on_hover(cx.listener(move |this, inside: &bool, _, cx| this.set_hovered(i, *inside, cx)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     nav::fly(&this.ctx.niri_handle, !focused, flight, cx);

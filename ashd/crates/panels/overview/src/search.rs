@@ -1,6 +1,8 @@
 //! Search over the open windows: plain substrings, any case, any script.
 
-use crate::model::Model;
+use std::ops::Range;
+
+use crate::model::{Model, Row};
 
 /// Windows that match `query` (outer spaces ignored) by title, app or workspace name, the
 /// focused workspace's first, then in the order of the desktop. None match an empty query.
@@ -20,6 +22,51 @@ pub fn matches(model: &Model, query: &str) -> Vec<u64> {
             })
         })
         .collect()
+}
+
+/// Windows of the canvas `row` that match `query` by title or app, in its order (board CanvasMap).
+pub fn on_canvas(model: &Model, row: &Row, query: &str) -> Vec<u64> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let hit = |text: &str| text.to_lowercase().contains(&q);
+    row.order.iter().copied().filter(|id| model.wins.get(id).is_some_and(|w| hit(&w.title) || hit(&w.app) || hit(&w.app_id))).collect()
+}
+
+/// Where `query` stands in `text`, any case: the bytes to underline.
+pub fn hit(text: &str, query: &str) -> Option<Range<usize>> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return None;
+    }
+    // lower case may be longer than the text: map its bytes back to the characters they come from
+    let mut lower = String::new();
+    let mut from = Vec::new();
+    for (i, c) in text.char_indices() {
+        for l in c.to_lowercase() {
+            lower.push(l);
+            from.resize(lower.len(), (i, i + c.len_utf8()));
+        }
+    }
+    let at = lower.find(&q)?;
+    Some(from[at].0..from[at + q.len() - 1].1)
+}
+
+/// "13 windows", and "3 of 13" while searching (`found`).
+pub fn count(total: usize, found: Option<usize>) -> String {
+    match found {
+        Some(n) => format!("{n} of {total}"),
+        None if total == 1 => "1 window".into(),
+        None => format!("{total} windows"),
+    }
+}
+
+/// The match `step` further than `chosen`, stopping at both ends.
+pub fn step(matches: &[u64], chosen: Option<u64>, step: i32) -> Option<u64> {
+    let last = matches.len().checked_sub(1)?;
+    let at = chosen.and_then(|id| matches.iter().position(|m| *m == id)).map_or(0, |i| i.saturating_add_signed(step as isize));
+    matches.get(at.min(last)).copied()
 }
 
 /// What niri keeps lit for `query` and its `matches` (`SetOverviewHighlight`): nothing is dimmed
@@ -73,6 +120,44 @@ mod tests {
         // the rows go by output: 30 is on the left one, the focus on workspace 1 of the other
         assert_eq!(m.rows[0].order, [30]);
         assert_eq!(matches(&m, "t"), [10, 11, 12, 13, 30, 22], "titles t10…, vesktop, kitty");
+    }
+
+    #[test]
+    fn the_map_searches_its_canvas_only() {
+        let m = model();
+        let board = m.rows.iter().find(|r| r.canvas.is_some()).unwrap();
+        assert_eq!(on_canvas(&m, board, "KITTY"), [22], "not the kitty of the strip");
+        assert_eq!(on_canvas(&m, board, "c2"), [20, 23, 21, 22]);
+        assert_eq!(on_canvas(&m, board, "board"), Vec::<u64>::new(), "its name says nothing about a window");
+        assert_eq!(on_canvas(&m, board, " "), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn the_underlined_part() {
+        assert_eq!(hit("NixOS manual", "os"), Some(3..5));
+        assert_eq!(hit("Избранное", "БРА"), Some(4..10));
+        assert_eq!(hit("İstanbul zen", "zen"), Some(10..13), "a letter that grows in lower case");
+        assert_eq!(hit("ray.rs", "zen"), None);
+        assert_eq!(hit("ray.rs", " "), None);
+    }
+
+    /// Boards DeskOverview, DeskOverviewFind.
+    #[test]
+    fn the_counter() {
+        assert_eq!(count(13, None), "13 windows");
+        assert_eq!(count(1, None), "1 window");
+        assert_eq!(count(0, None), "0 windows");
+        assert_eq!(count(13, Some(3)), "3 of 13");
+    }
+
+    #[test]
+    fn stepping_through_the_matches() {
+        let m = [7, 8, 9];
+        assert_eq!(step(&m, Some(7), 1), Some(8));
+        assert_eq!(step(&m, Some(9), 1), Some(9), "stops at the end");
+        assert_eq!(step(&m, Some(7), -1), Some(7));
+        assert_eq!(step(&m, None, 1), Some(7));
+        assert_eq!(step(&[], Some(7), 1), None);
     }
 
     #[test]

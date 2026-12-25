@@ -1,36 +1,41 @@
-//! The canvas map (`CanvasMapPanel`, id `canvas-map`): what it shows and does. A modal over the
-//! whole output with the plane of one canvas workspace; the page itself is `map.rs`.
+//! The canvas map (`CanvasMapPanel`, id `canvas-map`): what it shows and does. A modal over the main
+//! area with the plane of one canvas workspace; the page itself is `map.rs`, the keys `map_keys.rs`.
 //!
-//! Opened with `ashd overview --map` or Tab in the search surface. Groups are fly targets (fit),
-//! saved views 1–5 (`ashd_tokens::canvas_views`, Ctrl+N saves), `[` `]` walk the jump history
-//! (dotted trail), windows nearest first, arrows pan (Shift further), `+` `−` zoom, `f` fits all, a
-//! click on the map flies there, Enter / a double click focuses a window. Tab goes to the
-//! overview, Escape closes the map.
+//! Opened with `ashd overview --map` or Tab in the search surface. Typing dims the windows that do
+//! not match and chooses the first that does. A click chooses a window, Enter or a double click
+//! goes there; a click on the empty plane flies there, on the name of a group fits it. Saved views
+//! 1–5 (`ashd_tokens::canvas_views`, Ctrl+N saves), `[` `]` walk the jump history (dashed trail),
+//! arrows pan (Shift further), `+` `−` zoom, `0` fits everything, `p` pins the chosen window to the
+//! screen. Tab goes to the overview, Escape clears the search, then closes the map.
+//!
+//! The rail and the bar stay usable (`ModalInput::Hits`): when another workspace gets the focus the
+//! map shows that one, or closes when it is no canvas.
 //!
 //! It also answers `Request::CanvasView` (`ashd canvas-view N [--save]`), open or closed.
 
 use std::{
-    cell::Cell,
-    rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use gpui::{App, AppContext as _, Bounds, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Window};
+use gpui::{App, AppContext as _, Context, Entity, FocusHandle, KeyDownEvent, Subscription, Window};
 use ashd_ipc::{CanvasViewOp, OverviewPage, PanelOp, Request, Response};
 use ashd_niri::{
     LiveViews, NiriState, PlaneRect,
     canvas::{fit_zoom, target_center, target_plane_rect},
     niri_ipc::{Action, CanvasViewState},
 };
-use ashd_panel_canvas_hud::common;
-use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement, window_shots};
+use ashd_panel_canvas_hud::common::{self, KeyBinds};
+use ashd_shell_core::{ModalInput, ModalStyle, Panel, PanelContext, PanelId, PanelMotion, Placement};
 use ashd_tokens::canvas_views::{self, CanvasViews, SavedView};
 
 use crate::{
     build_model, focus_actions, geom,
-    model::{self, Model},
+    keys::Query,
+    map_keys::{self, Cmd},
+    model::{self, Model, Row},
     nav::{self, Flight},
+    search,
 };
 
 /// One jump of the canvas map: canvas, centre, zoom.
@@ -50,24 +55,29 @@ pub struct CanvasMapPanel {
     pub(crate) model: Model,
     pub(crate) sel: Option<u64>,
     pub(crate) focus: FocusHandle,
+    pub(crate) query: Query,
+    /// The windows of the canvas that match the query.
+    pub(crate) matches: Vec<u64>,
+    /// The focused workspace, and whether it is a canvas without windows.
+    here: Option<u64>,
+    pub(crate) here_is_empty: bool,
+    pub(crate) binds: Entity<KeyBinds>,
+    /// Tells the query when the map gets the keyboard.
+    keyboard: Option<Subscription>,
     pub(crate) saved: CanvasViews,
     pub(crate) history: Vec<Jump>,
     pub(crate) hist_ix: usize,
     pub(crate) toast: Option<String>,
     toast_seq: u64,
     pub(crate) open: bool,
-    /// Screen bounds of the map (for clicks), recorded while painting.
-    pub(crate) map_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// Live pictures of the windows (the app's glyph until one arrives).
-    pub(crate) shots: window_shots::Thumbs,
-    /// Counts openings, so a refresh loop of an earlier one stops.
-    open_seq: u64,
-    /// Device scale of the modal's display (picture resolution).
-    scale: f32,
 }
 
 impl CanvasMapPanel {
-    fn build_model(&self, cx: &App) -> Model {
+    /// Read the windows, and where the focus is.
+    fn read(&mut self, cx: &App) -> Model {
+        let niri = self.ctx.niri.read(cx);
+        self.here = niri.focused_workspace().map(|w| w.id);
+        self.here_is_empty = self.here.is_some_and(|ws| niri.is_canvas(ws) && niri.windows_on(ws).is_empty());
         build_model(&self.ctx, self.views.read(cx), cx)
     }
 
@@ -76,80 +86,48 @@ impl CanvasMapPanel {
         if !self.open {
             return;
         }
-        let m = self.build_model(cx);
-        if m != self.model {
-            self.model = m;
+        let (was, was_empty) = (self.here, self.here_is_empty);
+        let m = self.read(cx);
+        let changed = m != self.model || self.here_is_empty != was_empty;
+        self.model = m;
+        let shown = self.row().map(|r| r.ws);
+        if self.here != was && self.here != shown {
+            // The user went to another workspace, with the rail or a key of niri.
+            let canvas = self.here.and_then(|ws| self.model.row(ws)).is_some_and(|r| r.canvas.is_some());
+            if !canvas && !self.here_is_empty {
+                return self.close(cx);
+            }
+            self.sel = None;
+        }
+        if changed || self.here != was {
             if self.sel.is_none_or(|s| !self.model.wins.contains_key(&s)) {
-                self.sel = self.model.initial();
+                self.sel = self.model.initial_on_map();
             }
-            let wins = &self.model.wins;
-            for old in self.shots.retain(|id| wins.contains_key(&id)) {
-                cx.drop_image(old, None);
-            }
-            self.want_shots(cx);
+            self.search(false);
             cx.notify();
         }
     }
 
-    // ── pictures ──────────────────────────────────────────────────────────────
-
-    /// Queue pictures of the windows on the map, the selected one first.
-    fn want_shots(&mut self, cx: &mut Context<Self>) {
-        if !self.open {
-            return;
+    /// The query (`typed`) or the windows changed. Typing chooses the first match again.
+    fn search(&mut self, typed: bool) {
+        self.matches = self.row().map(|r| search::on_canvas(&self.model, r, self.query.text())).unwrap_or_default();
+        if !self.matches.is_empty() && (typed || self.sel.is_none_or(|id| !self.matches.contains(&id))) {
+            self.sel = self.matches.first().copied();
         }
-        let Some(canvas) = self.model.map_canvas(self.sel).and_then(|r| r.canvas.as_ref()) else { return };
-        let mut ids: Vec<u64> = canvas.windows.iter().map(|(id, _)| *id).collect();
-        ids.sort_by_key(|id| Some(*id) != self.sel);
-        self.shots.want(ids, Instant::now());
-        self.pump_shots(cx);
     }
 
-    /// Take the next queued picture (one at a time: niri renders it on its main thread).
-    fn pump_shots(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.shots.start_next() else { return };
-        let (path, action) = window_shots::request(id);
-        let handle = self.ctx.niri_handle.clone();
-        let s = self.scale.max(1.0);
-        let max = ((geom::SHOT_MAX_W * s).round() as u32, (geom::SHOT_MAX_H * s).round() as u32);
-        cx.spawn(async move |this, cx| {
-            let ok = handle.action(action).await.is_ok();
-            let image = if ok { cx.background_executor().spawn(async move { window_shots::load(&path, max) }).await } else { None };
-            this.update(cx, |this, cx| {
-                if let Some(old) = this.shots.finish(id, image, Instant::now()) {
-                    cx.drop_image(old, None);
-                }
-                cx.notify();
-                if this.open {
-                    this.pump_shots(cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
+    pub(crate) fn searching(&self) -> bool {
+        !self.query.text().trim().is_empty()
     }
 
-    /// Retake the pictures every `window_shots::REFRESH` while this opening lasts.
-    fn shots_loop(&mut self, cx: &mut Context<Self>) {
-        let seq = self.open_seq;
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(window_shots::REFRESH).await;
-                let live = this
-                    .update(cx, |this, cx| {
-                        let live = this.open && this.open_seq == seq;
-                        if live {
-                            this.want_shots(cx);
-                        }
-                        live
-                    })
-                    .unwrap_or(false);
-                if !live {
-                    break;
-                }
-            }
-        })
-        .detach();
+    /// Whether the search leaves window `id` out: its tile is dimmed and no key goes there.
+    pub(crate) fn dimmed(&self, id: u64) -> bool {
+        self.searching() && !self.matches.contains(&id)
+    }
+
+    /// The canvas the map shows; none on a canvas without windows.
+    pub(crate) fn row(&self) -> Option<&Row> {
+        if self.here_is_empty { None } else { self.model.map_canvas(self.sel) }
     }
 
     pub(crate) fn select(&mut self, id: u64, cx: &mut Context<Self>) {
@@ -196,7 +174,7 @@ impl CanvasMapPanel {
 
     /// The canvas the map shows and its settled view.
     pub(crate) fn map_target(&self) -> Option<(u64, bool, Option<CanvasViewState>)> {
-        let row = self.model.map_canvas(self.sel)?;
+        let row = self.row()?;
         Some((row.ws, row.focused, row.canvas.as_ref().and_then(|c| c.view.clone())))
     }
 
@@ -265,7 +243,7 @@ impl CanvasMapPanel {
     }
 
     pub(crate) fn fit_all(&mut self, cx: &mut Context<Self>) {
-        let Some(b) = self.model.map_canvas(self.sel).and_then(|r| r.canvas.as_ref()).and_then(|c| {
+        let Some(b) = self.row().and_then(|r| r.canvas.as_ref()).and_then(|c| {
             c.windows.iter().map(|(_, r)| *r).reduce(|a, b| a.union(&b))
         }) else {
             return;
@@ -303,7 +281,7 @@ impl CanvasMapPanel {
 
     /// The saved-views key of the map's canvas.
     pub(crate) fn map_key_name(&self) -> Option<String> {
-        let row = self.model.map_canvas(self.sel)?;
+        let row = self.row()?;
         let name = self.ctx_niri_name(row.ws);
         Some(canvas_views::canvas_key(name.as_deref(), Some(&row.output), row.number))
     }
@@ -316,7 +294,7 @@ impl CanvasMapPanel {
         let Some(key) = self.map_key_name() else { return };
         match self.saved.get(&key, slot) {
             Some(v) => self.fly_to((v.cx, v.cy), Some(v.zoom), cx),
-            None => self.show_toast(format!("view {slot} is empty · Ctrl+{slot} saves"), cx),
+            None => self.show_toast(format!("View {slot} is empty. Ctrl+{slot} saves one."), cx),
         }
     }
 
@@ -325,7 +303,7 @@ impl CanvasMapPanel {
         let (cx0, cy0) = target_center(&view);
         self.saved.set(&key, slot, SavedView { cx: cx0, cy: cy0, zoom: view.target_zoom });
         self.persist_views(cx);
-        self.show_toast(format!("view {slot} saved"), cx);
+        self.show_toast(format!("View {slot} saved"), cx);
     }
 
     /// The next free slot (else 5), for "save this view".
@@ -362,46 +340,59 @@ impl CanvasMapPanel {
         .detach();
     }
 
+    /// Pin the chosen window to the screen, or let it go.
+    fn pin(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.sel else { return };
+        self.ctx.niri_handle.send_action(Action::ToggleWindowPinned { id: Some(id) });
+        cx.notify();
+    }
+
+    fn go_nearest(&mut self, cx: &mut Context<Self>) {
+        let next = self.row().and_then(|r| r.canvas.as_ref()).and_then(|c| model::nearest(c).get(1).map(|x| x.0));
+        if let Some(id) = next {
+            self.focus_window(id, cx);
+        }
+    }
+
     pub(crate) fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
-        let m = k.modifiers;
-        if m.alt || m.platform || m.function {
+        let now = Instant::now();
+        let cmd = map_keys::command(&k.key, k.key_char.as_deref(), k.modifiers, self.query.is_empty(), self.query.fresh(now));
+        if ev.is_held && !map_keys::repeats(cmd) {
             return;
         }
-        let key = k.key.as_str();
-        let (shift, ctrl) = (m.shift, m.control);
-        let digit = digit_of(key, k.key_char.as_deref());
-        if let Some(n) = digit.filter(|n| (1..=canvas_views::SLOTS as usize).contains(n)) {
-            if ctrl { self.save_view(n as u8, cx) } else { self.go_view(n as u8, cx) }
-            return;
-        }
-        if ctrl {
-            return;
-        }
-        match key {
-            "left" => self.pan(-1.0, 0.0, shift, cx),
-            "right" => self.pan(1.0, 0.0, shift, cx),
-            "up" => self.pan(0.0, -1.0, shift, cx),
-            "down" => self.pan(0.0, 1.0, shift, cx),
-            "=" | "+" | "plus" | "equal" => self.zoom_step(true, cx),
-            "-" | "minus" => self.zoom_step(false, cx),
-            "f" => self.fit_all(cx),
-            "[" | "bracketleft" => self.history_step(-1, cx),
-            "]" | "bracketright" => self.history_step(1, cx),
-            "tab" | "m" => self.open_overview(),
-            "enter" => {
-                if let Some(id) = self.sel {
+        match cmd {
+            Cmd::Type(c) => {
+                self.query.push(c);
+                self.search(true);
+                cx.notify();
+            }
+            Cmd::Backspace => {
+                if self.query.pop(now) {
+                    self.search(true);
+                    cx.notify();
+                }
+            }
+            Cmd::Choose(step) => {
+                if let Some(id) = search::step(&self.matches, self.sel, step) {
+                    self.select(id, cx);
+                }
+            }
+            Cmd::Go => {
+                if let Some(id) = self.sel.filter(|id| self.row().is_some() && !self.dimmed(*id)) {
                     self.focus_window(id, cx);
                 }
             }
-            "n" => {
-                // the nearest window that is not the closest one
-                let next = self.model.map_canvas(self.sel).and_then(|r| r.canvas.as_ref()).and_then(|c| model::nearest(c).get(1).map(|x| x.0));
-                if let Some(id) = next {
-                    self.focus_window(id, cx);
-                }
-            }
-            _ => {}
+            Cmd::Pan { dx, dy, far } => self.pan(dx, dy, far, cx),
+            Cmd::Zoom(zoom_in) => self.zoom_step(zoom_in, cx),
+            Cmd::FitAll => self.fit_all(cx),
+            Cmd::View(slot) => self.go_view(slot, cx),
+            Cmd::Save(slot) => self.save_view(slot, cx),
+            Cmd::History(step) => self.history_step(step, cx),
+            Cmd::Pin => self.pin(cx),
+            Cmd::Nearest => self.go_nearest(cx),
+            Cmd::Overview => self.open_overview(),
+            Cmd::None => {}
         }
     }
 
@@ -428,7 +419,7 @@ impl CanvasMapPanel {
                 self.saved.set(&key, n, SavedView { cx: x, cy: y, zoom: view.target_zoom });
                 self.persist_views(cx);
                 if self.open {
-                    self.show_toast(format!("view {n} saved"), cx);
+                    self.show_toast(format!("View {n} saved"), cx);
                 }
                 Response::Ok
             }
@@ -445,26 +436,28 @@ fn same_spot(a: &Jump, b: &Jump) -> bool {
     (a.center.0 - b.center.0).abs() < 5.0 && (a.center.1 - b.center.1).abs() < 5.0 && (a.zoom - b.zoom).abs() < 0.01
 }
 
-/// The digit of a number key; Shift+digit may arrive as its symbol (US layout).
-fn digit_of(key: &str, key_char: Option<&str>) -> Option<usize> {
-    const SHIFTED: [&str; 10] = [")", "!", "@", "#", "$", "%", "^", "&", "*", "("];
-    let one = |s: &str| s.parse::<usize>().ok().filter(|n| *n <= 9).or_else(|| SHIFTED.iter().position(|x| *x == s));
-    one(key).or_else(|| key_char.and_then(one).filter(|_| key.chars().count() == 1))
-}
-
 impl Panel for CanvasMapPanel {
     const ID: PanelId = PanelId("canvas-map");
-    // the page draws its own 97 % background
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
+    // the page covers the main area, the rail and the bar stay usable
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false, input: ModalInput::Hits });
+    const MOTION: PanelMotion = PanelMotion::Fade;
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let views = common::live_views(&ctx.niri_handle, cx);
         cx.observe(&ctx.niri, |this, _, cx| this.refresh(cx)).detach();
         cx.observe(&views, |this, _, cx| this.refresh(cx)).detach();
         cx.observe(&ctx.services.apps.state, |this, _, cx| this.refresh(cx)).detach();
+        let binds = common::keybinds(cx);
+        cx.observe(&binds, |_, _, cx| cx.notify()).detach();
         let this = Self {
             ctx,
             views,
+            query: Query::default(),
+            matches: Vec::new(),
+            here: None,
+            here_is_empty: false,
+            binds,
+            keyboard: None,
             model: Model::default(),
             sel: None,
             focus: cx.focus_handle(),
@@ -474,12 +467,7 @@ impl Panel for CanvasMapPanel {
             toast: None,
             toast_seq: 0,
             open: false,
-            map_bounds: Rc::new(Cell::new(None)),
-            shots: window_shots::Thumbs::default(),
-            open_seq: 0,
-            scale: 1.0,
         };
-        cx.background_spawn(async { window_shots::prepare() }).detach();
         this.reload_views(cx);
         this
     }
@@ -505,22 +493,34 @@ impl Panel for CanvasMapPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = true;
-        self.model = self.build_model(cx);
-        self.sel = self.model.initial();
+        self.query.clear(Instant::now());
+        self.matches.clear();
+        self.model = self.read(cx);
+        self.sel = self.model.initial_on_map();
         self.toast = None;
         self.reload_views(cx);
         self.note_current_view();
         self.focus.focus(window, cx);
-        self.scale = window.scale_factor();
-        self.open_seq += 1;
-        self.want_shots(cx);
-        self.shots_loop(cx);
+        // the keyboard comes later, with an activation (see `OverviewPanel::on_open`)
+        self.query.keyboard(window.is_window_active().then(Instant::now));
+        self.keyboard = Some(cx.observe_window_activation(window, |this, window, _| {
+            this.query.keyboard(window.is_window_active().then(Instant::now));
+        }));
         cx.notify();
+    }
+
+    fn on_escape(&mut self, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.query.is_empty() {
+            return false;
+        }
+        self.query.clear(Instant::now());
+        self.search(false);
+        cx.notify();
+        true
     }
 
     fn on_close(&mut self, cx: &mut Context<Self>) {
         self.open = false;
-        self.shots.cancel();
         self.toast = None;
         cx.notify();
     }
@@ -529,15 +529,6 @@ impl Panel for CanvasMapPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn digits() {
-        assert_eq!(digit_of("3", Some("3")), Some(3));
-        assert_eq!(digit_of("3", Some("#")), Some(3), "shift+3 keeps the key");
-        assert_eq!(digit_of("#", Some("#")), Some(3), "or arrives as its symbol");
-        assert_eq!(digit_of("a", Some("a")), None);
-        assert_eq!(digit_of("left", None), None);
-    }
 
     #[test]
     fn jumps_compare_by_spot() {

@@ -1,5 +1,5 @@
-//! When a canvas card is shown: the idle-hide state machine of the minimap, the HUD chip and
-//! the edge hints. Plain data and `Instant`s, no GPUI, so it is unit-tested without a display.
+//! When a canvas card is shown: the idle-hide state machine of the minimap and the edge
+//! hints. Plain data and `Instant`s, no GPUI, so it is unit-tested without a display.
 //!
 //! The minimap is visible while the view is changing and for [`HOLD`] afterwards, then fades
 //! out over [`FADE_OUT_MS`]; any new change fades it back in over [`FADE_IN_MS`]. It stays

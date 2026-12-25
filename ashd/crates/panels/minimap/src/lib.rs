@@ -1,23 +1,20 @@
-//! Canvas minimap (desk-05 canvas branch, `right 14px; bottom 14px; width 260px`): a card
-//! at the bottom-right of the main area (above the bar, left of a shown scratchpad) while
-//! the display's active workspace is a canvas.
+//! Canvas minimap (board DeskCanvas): a bare 224×126 map 12 px from the bottom-right corner of
+//! the main area (above the bar, left of a shown scratchpad) while the display's active workspace
+//! is a canvas.
 //!
-//! - Header: "minimap" (click: collapse to a chip; the state is kept in the ashd state
-//!   dir) and "N windows · M regions".
-//! - Map 236×143: the canvas bounds (windows ∪ regions ∪ viewport, padded) scaled to fit,
-//!   keeping the aspect. Windows: `line` rects at .9 (focused: accent; pinned: a small
-//!   marker; windows outside the viewport: outlines only). Regions: dashed rects with tiny
-//!   labels. Viewport: 1px `fg` rect, following the live `CanvasViewChanged` events.
-//! - Map input: click empty map = `canvas-pan-to` centred there; click a window =
-//!   `canvas-fly-to-window`; drag the viewport rect = continuous pan (one `canvas-pan-to`
-//!   per frame); wheel = `canvas-zoom-in/out`.
-//! - Footer: − / % / + / fit (`canvas-zoom-out`, `canvas-set-zoom 1.0`, `canvas-zoom-in`,
-//!   `canvas-fit`), and the plane coordinates of the viewport centre.
+//! - The frame in its middle is what the output shows now, always the same size: the map is drawn
+//!   around the view, and windows far from it are cut off at the map's edge or not on it (the edge
+//!   hints and the canvas map say where they are). It follows the live `CanvasViewChanged` events.
+//! - Windows are outlines, the focused one is filled with a `strong` outline; a pinned one has a
+//!   small mark. Regions are hairlines.
+//! - Input: click empty map = `canvas-pan-to` centred there; click a window =
+//!   `canvas-fly-to-window`; drag the frame = continuous pan (one `canvas-pan-to` per frame);
+//!   wheel = `canvas-zoom-in/out`.
 //!
-//! Every interactive part is inside `hit_area` (the card); the rest of the output stays
-//! click-through. Re-renders only for its own workspace's view/windows.
+//! Only the map is inside `hit_area`; the rest of the output stays click-through. Re-renders only
+//! for its own workspace's view/windows.
 //!
-//! Idle hide ([`visibility`]): the card is shown while the view changes (pan, zoom, a window
+//! Idle hide ([`visibility`]): the map is shown while the view changes (pan, zoom, a window
 //! moved, resized, opened or closed, a switch to the workspace) and for 1.5 s afterwards,
 //! then fades out over 250 ms; a new change fades it back in over 120 ms. It stays while the
 //! pointer is over it or a drag runs. Once (nearly) transparent it leaves the input region,
@@ -25,20 +22,18 @@
 //!
 //! Owner: canvas UI.
 
-/// The idle-hide state machine; it lives in the canvas HUD crate, shared with the HUD chip and
-/// the edge hints.
+/// The idle-hide state machine; it lives in the canvas HUD crate, shared with the edge hints.
 pub use ashd_panel_canvas_hud::visibility;
 
 use std::{
     cell::Cell,
-    path::PathBuf,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, Global, InteractiveElement as _, IntoElement, MouseButton,
+    App, Bounds, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollDelta,
     ScrollEvent, StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, prelude::*, px,
 };
@@ -47,29 +42,22 @@ use ashd_niri::{
     canvas::{offset_centering, visible_plane_rect},
     niri_ipc::{Action, CanvasRegion, CanvasViewState},
 };
-use ashd_panel_canvas_hud::common::{self, Hover, ModeFade, SWAP_TRAVEL};
+use ashd_panel_canvas_hud::common::{self, ModeFade, SWAP_TRAVEL};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
-use ashd_ui::{Icon, alpha, hover_wash, swap, theme};
+use ashd_ui::theme;
 use visibility::{Timings, Visibility};
 
-/// Card offset from the main area's bottom-right corner and width (desk-05).
-pub const CARD_RIGHT: f32 = 14.0;
-pub const CARD_BOTTOM: f32 = 14.0;
-pub const CARD_W: f32 = 260.0;
-const CARD_PAD: f32 = 12.0;
-const CARD_GAP: f32 = 10.0;
-/// Map content box (desk-05 `236×143`, plus a 1px border outside).
-pub const MAP_W: f32 = 236.0;
-pub const MAP_H: f32 = 143.0;
-/// Footer buttons (desk-05 `28×28`, gap 6, percent label 52 wide).
-const BUTTON: f32 = 28.0;
-const FOOT_GAP: f32 = 6.0;
-const PCT_W: f32 = 52.0;
-const PCT_SIZE: f32 = 12.0;
-const COORD_SIZE: f32 = 10.0;
-const REGION_LABEL_SIZE: f32 = 8.0;
-/// Padding around the canvas bounds, as a share of their larger side.
-const PAD_SHARE: f64 = 0.06;
+/// The map, its 1 px border included, and its distance from the main area's bottom-right corner
+/// (board DeskCanvas: 224×126 at `right: 12px; bottom: 64px` over a 52 px bar).
+pub const MAP_W: f32 = 224.0;
+pub const MAP_H: f32 = 126.0;
+pub const MARGIN: f32 = 12.0;
+/// Inside the border.
+const INNER: (f64, f64) = (MAP_W as f64 - 2.0, MAP_H as f64 - 2.0);
+/// The frame of the view: 180 px wide as on the board, or this high on an output that is taller
+/// than 16:9 (the Surface), so that some of the plane shows around it on every side.
+const VIEW_W: f64 = 180.0;
+const VIEW_H: f64 = 100.0;
 /// Wheel: pixels of smooth scrolling per zoom step, and the shortest time between steps.
 const WHEEL_PX_PER_STEP: f32 = 40.0;
 const WHEEL_COOLDOWN: Duration = Duration::from_millis(120);
@@ -84,13 +72,11 @@ pub struct MapXform {
 }
 
 impl MapXform {
-    /// Fit `bounds` (padded) into `w × h`, keeping the aspect, centred.
-    pub fn fit(bounds: PlaneRect, w: f64, h: f64) -> Self {
-        let pad = bounds.w.max(bounds.h) * PAD_SHARE;
-        let b = bounds.padded(pad.max(1.0));
-        let scale = (w / b.w).min(h / b.h);
-        let shift = ((w - b.w * scale) / 2.0, (h - b.h * scale) / 2.0);
-        Self { origin: (b.x, b.y), scale, shift }
+    /// `view` in the middle of the map, as large as the frame is.
+    pub fn around(view: PlaneRect) -> Self {
+        let scale = (VIEW_W / view.w.max(1.0)).min(VIEW_H / view.h.max(1.0));
+        let shift = ((INNER.0 - view.w * scale) / 2.0, (INNER.1 - view.h * scale) / 2.0);
+        Self { origin: (view.x, view.y), scale, shift }
     }
 
     pub fn to_map(&self, p: (f64, f64)) -> (f64, f64) {
@@ -107,15 +93,11 @@ impl MapXform {
     }
 }
 
-/// The transform for a canvas: windows ∪ regions ∪ the visible view.
+/// The transform of a canvas: around the visible view. Before niri has told the view: around the
+/// windows.
 pub fn map_xform(windows: &[CanvasWindow], view: Option<&CanvasViewState>) -> MapXform {
-    let regions: &[CanvasRegion] = view.map(|v| v.regions.as_slice()).unwrap_or_default();
-    let mut b = ashd_niri::canvas::bounds(windows, regions);
-    if let Some(v) = view {
-        let r = visible_plane_rect(v);
-        b = Some(b.map_or(r, |b| b.union(&r)));
-    }
-    MapXform::fit(b.unwrap_or(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0)), MAP_W as f64, MAP_H as f64)
+    let shown = view.map(visible_plane_rect).or_else(|| ashd_niri::canvas::bounds(windows, &[]));
+    MapXform::around(shown.unwrap_or(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0)))
 }
 
 /// What a press at map point `m` does.
@@ -153,60 +135,6 @@ fn draw_order(windows: &[CanvasWindow]) -> Vec<&CanvasWindow> {
     v
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
-// ── collapsed state (shared by every display, persisted) ──────────────────────
-
-struct CollapsedGlobal(Entity<bool>);
-
-impl Global for CollapsedGlobal {}
-
-fn collapsed_path() -> PathBuf {
-    ashd_tokens::state::state_dir().join("minimap-collapsed")
-}
-
-fn collapsed_entity(cx: &mut App) -> Entity<bool> {
-    if let Some(g) = cx.try_global::<CollapsedGlobal>() {
-        return g.0.clone();
-    }
-    let entity = cx.new(|_| false);
-    cx.set_global(CollapsedGlobal(entity.clone()));
-    let task = cx.background_spawn(async move { std::fs::read_to_string(collapsed_path()).ok() });
-    let weak = entity.downgrade();
-    cx.spawn(async move |cx| {
-        if let Some(text) = task.await {
-            let on = text.trim() == "1";
-            let _ = weak.update(cx, |c, cx| {
-                if *c != on {
-                    *c = on;
-                    cx.notify();
-                }
-            });
-        }
-    })
-    .detach();
-    entity
-}
-
-fn set_collapsed(entity: &Entity<bool>, on: bool, cx: &mut App) {
-    entity.update(cx, |c, cx| {
-        *c = on;
-        cx.notify();
-    });
-    cx.background_spawn(async move {
-        let path = collapsed_path();
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Err(e) = ashd_tokens::state::write_atomic(&path, if on { b"1\n" } else { b"0\n" }) {
-            tracing::warn!("minimap: cannot persist the collapsed state: {e}");
-        }
-    })
-    .detach();
-}
-
 // ── panel ─────────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug, PartialEq)]
@@ -229,10 +157,8 @@ struct Drag {
 pub struct MinimapPanel {
     pub ctx: PanelContext,
     views: Entity<Arc<LiveViews>>,
-    collapsed: Entity<bool>,
     model: Option<MiniModel>,
     view: Option<CanvasViewState>,
-    hover: Hover,
     drag: Option<Drag>,
     /// Map content bounds (window coords) at the last paint.
     map_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -249,10 +175,6 @@ pub struct MinimapPanel {
     /// The card comes and goes with the mode (Scroll <-> Canvas, 280 ms out-cubic); the last
     /// model and view are kept while it leaves.
     fade: ModeFade<(MiniModel, Option<CanvasViewState>)>,
-}
-
-fn hover_of(this: &mut MinimapPanel) -> &mut Hover {
-    &mut this.hover
 }
 
 impl MinimapPanel {
@@ -454,10 +376,8 @@ impl Panel for MinimapPanel {
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let views = common::live_views(&ctx.niri_handle, cx);
-        let collapsed = collapsed_entity(cx);
         cx.observe(&ctx.niri, |this, _, cx| this.refresh(cx)).detach();
         cx.observe(&views, |this, _, cx| this.refresh_view(cx)).detach();
-        cx.observe(&collapsed, |_, _, cx| cx.notify()).detach();
         if let Some(shell) = ctx.shell.entity() {
             // Scratchpad shown/hidden moves the card; any other shell change is not ours.
             cx.observe(&shell, |this, shell, cx| {
@@ -472,10 +392,8 @@ impl Panel for MinimapPanel {
         let mut this = Self {
             ctx,
             views,
-            collapsed,
             model: None,
             view: None,
-            hover: Hover::default(),
             drag: None,
             map_bounds: Rc::default(),
             wheel_acc: 0.0,
@@ -555,112 +473,38 @@ impl Render for MinimapPanel {
         }
         let interactive = frame.interactive() && !leaving;
         let view = shown_view;
-        let collapsed = *self.collapsed.read(cx);
-        let zoom_pct = view.as_ref().map(|v| format!("{}%", (v.zoom * 100.0).round() as i64)).unwrap_or_else(|| "—".into());
-        let right = d.area.origin.x + d.area.size.width - px(CARD_RIGHT);
-        let bottom = d.area.origin.y + d.area.size.height - px(CARD_BOTTOM);
-        let place = |el: gpui::Div| {
-            div()
-                .absolute()
-                .left(right - px(CARD_W))
-                .top(px(SWAP_TRAVEL * (1.0 - travel)))
-                .w(px(CARD_W))
-                .h(bottom)
-                .flex()
-                .flex_col()
-                .justify_end()
-                .opacity(frame.opacity * fade)
-                // chip <-> card: the card dips and comes back when it is (un)collapsed
-                .child(swap("minimap-body", collapsed, move |p| div().opacity(p).child(el)))
-        };
-
-        if collapsed {
-            let chip = common::track_hover(
-                common::card(&t, t.radius_control)
-                    .id("minimap-expand")
-                    .flex()
-                    .items_center()
-                    .gap(px(CARD_GAP))
-                    .px(px(10.))
-                    .py(px(6.))
-                    .cursor_pointer()
-                    .child(hover_wash(t.surface_2, None, t.radius_control))
-                    .child(common::label("minimap", t.fg, &t))
-                    .child(common::label(&zoom_pct, t.fg_muted, &t)),
-                "expand",
-                hover_of,
-                cx,
-            )
-            .on_click(cx.listener(|this, _, _, cx| set_collapsed(&this.collapsed, false, cx)));
-            let chip = div()
-                .flex()
-                .justify_end()
-                .child(input_area(chip, interactive).id("minimap-chip-area").on_hover(cx.listener(|this, inside: &bool, _, cx| this.set_card_hovered(*inside, cx))))
-                .child(common::hover_reset(hover_of, cx))
-                .child(card_exit_reset(cx));
-            return root.child(place(chip));
-        }
+        let right = d.area.origin.x + d.area.size.width - px(MARGIN);
+        let bottom = d.area.origin.y + d.area.size.height - px(MARGIN);
 
         let regions: Vec<CanvasRegion> = view.as_ref().map(|v| v.regions.clone()).unwrap_or_default();
         let xf = self.xform().unwrap_or_else(|| map_xform(&m.windows, view.as_ref()));
         let visible = view.as_ref().map(visible_plane_rect);
 
         // ── map content ──
+        // on whole pixels: a hairline between two is two dim ones
         let rect_el = |r: PlaneRect| {
+            let (x, y) = (r.x.round(), r.y.round());
             div()
                 .absolute()
-                .left(px(r.x as f32))
-                .top(px(r.y as f32))
-                .w(px((r.w as f32).max(2.0)))
-                .h(px((r.h as f32).max(2.0)))
+                .left(px(x as f32))
+                .top(px(y as f32))
+                .w(px((r.right().round() - x).max(2.0) as f32))
+                .h(px((r.bottom().round() - y).max(2.0) as f32))
         };
         let region_els = regions.iter().map(|r| {
-            let mr = xf.rect(&PlaneRect::new(r.x, r.y, r.w, r.h));
-            rect_el(mr)
-                .border_1()
-                .border_dashed()
-                .border_color(t.line)
-                .overflow_hidden()
-                .child(
-                    div()
-                        .pl(px(2.))
-                        .font_family(t.font_mono.clone())
-                        .text_size(px(REGION_LABEL_SIZE))
-                        .line_height(px(REGION_LABEL_SIZE + 2.0))
-                        .text_color(t.fg_muted)
-                        .whitespace_nowrap()
-                        .child(t.label_text(&r.name)),
-                )
+            rect_el(xf.rect(&PlaneRect::new(r.x, r.y, r.w, r.h))).border_1().border_color(t.line)
         });
         let window_els = draw_order(&m.windows)
             .into_iter()
             .map(|w| {
-                let mr = xf.rect(&w.rect);
-                let on_screen = visible.as_ref().is_none_or(|v| v.intersects(&w.rect));
-                let el = rect_el(mr);
-                let el = if w.focused {
-                    el.bg(t.accent)
-                } else if on_screen {
-                    el.bg(alpha(t.line, 0.9))
-                } else {
-                    el.border_1().border_color(alpha(t.fg_muted, 0.6))
-                };
+                let el = rect_el(xf.rect(&w.rect)).border_1();
+                let el = if w.focused { el.bg(t.line_2).border_color(t.strong) } else { el.border_color(t.line_3) };
                 el.when(w.pinned, |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .top(px(1.))
-                            .right(px(1.))
-                            .size(px(PIN_MARK))
-                            .bg(if w.focused { t.on_accent } else { t.fg }),
-                    )
+                    el.child(div().absolute().top(px(1.)).right(px(1.)).size(px(PIN_MARK)).bg(t.strong))
                 })
             })
             .collect::<Vec<_>>();
-        let viewport_el = visible.map(|v| {
-            let mr = xf.rect(&v);
-            rect_el(mr).border_1().border_color(t.fg)
-        });
+        let viewport_el = visible.map(|v| rect_el(xf.rect(&v)).border_1().border_color(t.line_3));
         let dragging = self.drag.is_some();
         let bounds_cell = self.map_bounds.clone();
         let this = cx.entity().downgrade();
@@ -694,11 +538,11 @@ impl Render for MinimapPanel {
             .id("minimap-map")
             .relative()
             .flex_none()
-            .w(px(MAP_W + 2.0))
-            .h(px(MAP_H + 2.0))
+            .w(px(MAP_W))
+            .h(px(MAP_H))
             .bg(t.bg)
             .border_1()
-            .border_color(t.line)
+            .border_color(t.line_2)
             .overflow_hidden()
             .cursor_pointer()
             .child(
@@ -706,8 +550,7 @@ impl Render for MinimapPanel {
                     .absolute()
                     .top_0()
                     .left_0()
-                    .w(px(MAP_W))
-                    .h(px(MAP_H))
+                    .size_full()
                     .children(region_els)
                     .children(window_els)
                     .children(viewport_el)
@@ -716,99 +559,18 @@ impl Render for MinimapPanel {
             .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, _, cx| this.on_map_down(ev, cx)))
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.on_wheel(ev, cx)));
 
-        // ── header ──
-        let n_regions = regions.len();
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                common::track_hover(
-                    div()
-                        .id("minimap-collapse")
-                        .cursor_pointer()
-                        .child(common::label("minimap", if self.hover.is("collapse") { t.fg } else { t.fg_muted }, &t)),
-                    "collapse",
-                    hover_of,
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| set_collapsed(&this.collapsed, true, cx))),
-            )
-            .child(common::label(
-                format!("{} · {}", plural(m.windows.len(), "window", "windows"), plural(n_regions, "region", "regions")),
-                t.fg_muted,
-                &t,
-            ));
-
-        // ── footer ──
-        let button = |id: &'static str, ic: Icon, hovered: bool| common::square_button(id, ic, BUTTON, hovered, &t);
-        let zout = common::track_hover(button("minimap-zoom-out", Icon::Minus, self.hover.is("zout")), "zout", hover_of, cx)
-            .on_click(cx.listener(|this, _, _, cx| this.act(vec![Action::CanvasZoomOut { at_cursor: false }], cx)));
-        let zin = common::track_hover(button("minimap-zoom-in", Icon::Plus, self.hover.is("zin")), "zin", hover_of, cx)
-            .on_click(cx.listener(|this, _, _, cx| this.act(vec![Action::CanvasZoomIn { at_cursor: false }], cx)));
-        let fit = common::track_hover(button("minimap-fit", Icon::Fit, self.hover.is("fit")), "fit", hover_of, cx)
-            .on_click(cx.listener(|this, _, _, cx| this.act(vec![Action::CanvasFit {}], cx)));
-        let pct = common::track_hover(
+        root.child(card_exit_reset(cx)).child(
             div()
-                .id("minimap-zoom-reset")
-                .flex_none()
-                .w(px(PCT_W))
-                .h(px(BUTTON))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(ashd_shell_core::frame::nested_radius(&t))
-                .cursor_pointer()
-                .child(hover_wash(t.surface_2, None, ashd_shell_core::frame::nested_radius(&t)))
-                .font_family(t.font_mono.clone())
-                .text_size(px(PCT_SIZE))
-                .text_color(t.fg)
-                .child(zoom_pct),
-            "pct",
-            hover_of,
-            cx,
+                .absolute()
+                .left(right - px(MAP_W))
+                .top(bottom - px(MAP_H) + px(SWAP_TRAVEL * (1.0 - travel)))
+                .opacity(frame.opacity * fade)
+                .child(
+                    input_area(map, interactive)
+                        .id("minimap-area")
+                        .on_hover(cx.listener(|this, inside: &bool, _, cx| this.set_card_hovered(*inside, cx))),
+                ),
         )
-        .on_click(cx.listener(|this, _, _, cx| this.act(vec![Action::CanvasSetZoom { zoom: 1.0 }], cx)));
-        let coords = visible
-            .map(|v| {
-                let (x, y) = v.center();
-                format!("x {} y {}", x.round() as i64, y.round() as i64)
-            })
-            .unwrap_or_default();
-        let footer = div()
-            .flex()
-            .items_center()
-            .gap(px(FOOT_GAP))
-            .child(zout)
-            .child(pct)
-            .child(zin)
-            .child(fit)
-            // The readout takes the rest of the row, right-aligned, clipped when long.
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .justify_end()
-                    .child(common::label_sized(coords, COORD_SIZE, t.fg_muted, &t)),
-            );
-
-        let card = common::card(&t, t.radius_panel)
-            .w(px(CARD_W))
-            .p(px(CARD_PAD))
-            .flex()
-            .flex_col()
-            .gap(px(CARD_GAP))
-            .child(header)
-            .child(map)
-            .child(footer)
-            .child(common::hover_reset(hover_of, cx))
-            .child(card_exit_reset(cx));
-        let card = input_area(card, interactive)
-            .id("minimap-card-area")
-            .on_hover(cx.listener(|this, inside: &bool, _, cx| this.set_card_hovered(*inside, cx)));
-        root.child(place(div().child(card)))
     }
 }
 
@@ -833,26 +595,38 @@ mod tests {
         }
     }
 
+    /// Board DeskCanvas: the map is 224×126, the frame of a 1920×1028 view 180 wide in its middle.
     #[test]
-    fn transform_fits_and_round_trips() {
-        let xf = MapXform::fit(PlaneRect::new(0.0, 0.0, 2800.0, 1700.0), 236.0, 143.0);
-        let r = xf.rect(&PlaneRect::new(0.0, 0.0, 2800.0, 1700.0));
-        assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= 236.0 + 1e-6 && r.bottom() <= 143.0 + 1e-6);
-        // The constraining side is padded on both ends; the other is centred.
-        assert!((r.x - (236.0 - r.w) / 2.0).abs() < 1e-6 && (r.y - (143.0 - r.h) / 2.0).abs() < 1e-6);
-        let p = (1234.0, -56.0);
-        let back = xf.to_plane(xf.to_map(p));
-        assert!((back.0 - p.0).abs() < 1e-9 && (back.1 - p.1).abs() < 1e-9);
+    fn the_view_is_the_middle_of_the_map() {
+        let mut v = view((5000.0, -300.0), 0.62);
+        v.view_size = (1856.0, 1028.0);
+        let r = map_xform(&[], Some(&v)).rect(&visible_plane_rect(&v));
+        assert!((r.w - 180.0).abs() < 1e-6 && (r.h - 99.7).abs() < 0.01, "{r:?}");
+        assert!((r.x - 21.0).abs() < 1e-6 && (r.y - (124.0 - r.h) / 2.0).abs() < 1e-6, "{r:?}");
+        // the Surface: a taller output keeps room above and below the frame
+        v.view_size = (1600.0, 1057.0);
+        let r = map_xform(&[], Some(&v)).rect(&visible_plane_rect(&v));
+        assert!((r.h - 100.0).abs() < 1e-6 && r.w < 180.0, "{r:?}");
     }
 
     #[test]
-    fn xform_includes_the_viewport() {
-        let windows = [win(1, 0.0, 0.0, 100.0, 100.0, false)];
-        let v = view((5000.0, 0.0), 1.0);
-        let xf = map_xform(&windows, Some(&v));
-        let vr = xf.rect(&visible_plane_rect(&v));
-        assert!(vr.right() <= MAP_W as f64 + 1e-6);
-        assert_eq!(map_xform(&[], None), MapXform::fit(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0), 236.0, 143.0));
+    fn far_windows_do_not_shrink_the_map() {
+        let v = view((0.0, 0.0), 1.0);
+        let near = map_xform(&[win(1, 0.0, 0.0, 100.0, 100.0, true)], Some(&v));
+        let far = win(2, 90_000.0, 0.0, 800.0, 600.0, false);
+        assert_eq!(map_xform(&[win(1, 0.0, 0.0, 100.0, 100.0, true), far.clone()], Some(&v)), near);
+        assert!(near.rect(&far.rect).x > INNER.0, "outside the map, which clips");
+    }
+
+    #[test]
+    fn transform_round_trips() {
+        let xf = map_xform(&[], Some(&view((640.0, -90.0), 0.5)));
+        let p = (1234.0, -56.0);
+        let back = xf.to_plane(xf.to_map(p));
+        assert!((back.0 - p.0).abs() < 1e-9 && (back.1 - p.1).abs() < 1e-9);
+        // no view yet: around the windows
+        let w = win(1, 100.0, 100.0, 1800.0, 900.0, false);
+        assert!((map_xform(std::slice::from_ref(&w), None).rect(&w.rect).w - 180.0).abs() < 1e-6);
     }
 
     #[test]
@@ -869,11 +643,5 @@ mod tests {
             MapHit::Plane(x, y) => assert!((x - 2500.0).abs() < 1e-6 && (y - 1500.0).abs() < 1e-6),
             other => panic!("{other:?}"),
         }
-    }
-
-    #[test]
-    fn plurals() {
-        assert_eq!(plural(1, "window", "windows"), "1 window");
-        assert_eq!(plural(0, "region", "regions"), "0 regions");
     }
 }

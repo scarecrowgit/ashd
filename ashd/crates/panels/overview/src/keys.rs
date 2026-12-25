@@ -1,6 +1,8 @@
 //! The keys of the search surface: what a key press means ([`command`]) and whether holding it
-//! repeats that ([`repeats`]). Nothing here acts on a selection of its own: the actions are for
-//! niri's active window, so the ring and the keyboard always agree. [`Query`] holds the text and
+//! repeats that ([`repeats`]). With an empty query the actions are for niri's active window, so the
+//! ring and the keyboard always agree. While searching, the chosen match of the list is what the
+//! keys are about (board DeskOverviewFind): Up and Down choose, Enter goes there, Delete closes
+//! it, and no key moves a window. [`Query`] holds the text and
 //! knows when the field is [`fresh`]: then `x` and Shift+digit type instead of acting on a window.
 //!
 //! niri has keys of its own for the open overview (arrows, Enter, Escape). They work only while
@@ -18,7 +20,11 @@ pub enum Cmd {
     /// Add this character to the query.
     Search(char),
     Backspace,
-    /// Go to the first match; without a query just close the overview.
+    /// The next (1) or the previous (-1) match.
+    Choose(i32),
+    /// Close the chosen match.
+    CloseChosen,
+    /// Go to the chosen match; without a query just close the overview.
     Submit,
     /// Clear the query; without one close the overview.
     Back,
@@ -77,9 +83,14 @@ impl Query {
         self.since = Some(now);
     }
 
+    /// Whether the empty field is [`fresh`] at `now`.
+    pub fn fresh(&self, now: Instant) -> bool {
+        fresh(self.since, now)
+    }
+
     /// [`command`] for a key pressed `now`.
     pub fn command(&self, key: &str, key_char: Option<&str>, m: Modifiers, now: Instant) -> Cmd {
-        command(key, key_char, m, self.is_empty(), fresh(self.since, now))
+        command(key, key_char, m, self.is_empty(), self.fresh(now))
     }
 }
 
@@ -99,6 +110,15 @@ pub fn modifiers(keystroke: Modifiers, shift_held: bool, layout: Option<&str>) -
 pub fn command(key: &str, key_char: Option<&str>, m: Modifiers, query_empty: bool, fresh: bool) -> Cmd {
     if m.alt || m.platform || m.function {
         return Cmd::None;
+    }
+    if !query_empty {
+        match (key, m.control, m.shift) {
+            ("up", false, false) => return Cmd::Choose(-1),
+            ("down", false, false) => return Cmd::Choose(1),
+            ("left" | "right" | "up" | "down", ..) => return Cmd::None,
+            ("delete", false, false) => return Cmd::CloseChosen,
+            _ => {}
+        }
     }
     let niri = |a| Cmd::Niri(vec![a]);
     match (key, m.control, m.shift) {
@@ -181,7 +201,7 @@ fn digit(c: char, shift: bool) -> Option<(u8, bool)> {
 /// Not closing windows or sending them away (one press, one window), nor leaving the overview.
 pub fn repeats(cmd: &Cmd) -> bool {
     match cmd {
-        Cmd::Search(_) | Cmd::Backspace => true,
+        Cmd::Search(_) | Cmd::Backspace | Cmd::Choose(_) => true,
         Cmd::Niri(actions) => actions.iter().all(|a| {
             matches!(
                 a,
@@ -193,7 +213,7 @@ pub fn repeats(cmd: &Cmd) -> bool {
                     | Action::MoveColumnRight {}
             )
         }),
-        Cmd::Submit | Cmd::Back | Cmd::Map | Cmd::None => false,
+        Cmd::CloseChosen | Cmd::Submit | Cmd::Back | Cmd::Map | Cmd::None => false,
     }
 }
 
@@ -249,8 +269,38 @@ mod tests {
             ("up", CTRL, "None"),
         ] {
             assert_eq!(us(key, m), want, "{key} {m:?}");
-            assert_eq!(name(&command(key, None, m, false, false)), want, "{key} {m:?}, with a query");
         }
+    }
+
+    /// Board DeskOverviewFind: with a query the arrows choose among the matches, and nothing moves
+    /// a window that is not the chosen one.
+    #[test]
+    fn while_searching_the_keys_are_about_the_matches() {
+        let q = |key: &str, m| name(&command(key, None, m, false, false));
+        assert_eq!(q("up", NONE), "Choose(-1)");
+        assert_eq!(q("down", NONE), "Choose(1)");
+        assert_eq!(q("delete", NONE), "CloseChosen");
+        assert_eq!(q("enter", NONE), "Submit");
+        for (key, m) in [("left", NONE), ("right", NONE), ("up", SHIFT), ("down", SHIFT), ("left", SHIFT), ("left", CTRL), ("right", CTRL)] {
+            assert_eq!(q(key, m), "None", "{key} {m:?}");
+        }
+        assert!(repeats(&Cmd::Choose(1)) && !repeats(&Cmd::CloseChosen));
+    }
+
+    /// The fault of the overview before this one ("zen" gave "zeenn"): one press, one character,
+    /// also while a key is still down when the next one is pressed.
+    #[test]
+    fn every_press_types_one_character() {
+        let t = Instant::now();
+        let mut q = Query::default();
+        q.keyboard(Some(t));
+        for (i, c) in ["z", "e", "n"].iter().enumerate() {
+            match q.command(c, Some(c), NONE, t + FRESH * i as u32) {
+                Cmd::Search(c) => q.push(c),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert_eq!(q.text(), "zen");
     }
 
     #[test]
@@ -272,7 +322,6 @@ mod tests {
     #[test]
     fn close_and_editing() {
         assert_eq!(us("delete", NONE), "CloseWindow");
-        assert_eq!(name(&command("delete", None, NONE, false, false)), "CloseWindow");
         assert_eq!(us("x", NONE), "CloseWindow");
         assert_eq!(name(&command("x", Some("x"), NONE, false, false)), "search x");
         for c in ["o", "m", "."] {

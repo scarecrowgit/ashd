@@ -3,12 +3,13 @@
 
 use std::time::{Duration, Instant};
 
-use ashd_svc_notifications::{Notification, NotificationsState, Urgency};
+use ashd_svc_notifications::{Notification, NotificationsState};
 use ashd_tokens::motion::timing::TOAST_OUT;
 
 /// Ordinary (non-critical) cards on screen at once. A newer one pushes the oldest into the
 /// [`Tail`]: nothing waits for a slot, so a burst (a laptop waking up to a backlog) never
-/// turns into minutes of cards popping one after another. Critical cards are not counted.
+/// turns into minutes of cards popping one after another. Cards that need you now are not
+/// counted.
 pub const MAX_CARDS: usize = 2;
 
 /// How long the tail stays once no timed card is left above it.
@@ -20,7 +21,7 @@ pub const EXIT: Duration = Duration::from_millis(TOAST_OUT);
 #[derive(Clone, Debug)]
 pub struct Toast {
     pub n: Notification,
-    /// Full lifetime; `None` = no timer (critical, `expire_timeout` 0).
+    /// Full lifetime; `None` = no timer (needs you now, `expire_timeout` 0).
     pub total: Option<Duration>,
     /// Time left as of `running_since` (or right now while paused / not started).
     pub remaining: Option<Duration>,
@@ -28,8 +29,6 @@ pub struct Toast {
     pub running_since: Option<Instant>,
     pub hovered: bool,
     pub exiting_since: Option<Instant>,
-    /// Bumped whenever the timer (re)starts: keys the timer-bar animation.
-    pub generation: u32,
     /// Arrived in the call that is settling now: never drawn yet, so folding it into the
     /// tail removes it at once instead of fading out a card nobody saw.
     fresh: bool,
@@ -38,7 +37,7 @@ pub struct Toast {
 impl Toast {
     fn new(n: Notification) -> Self {
         let total = n.timeout();
-        Self { n, total, remaining: total, running_since: None, hovered: false, exiting_since: None, generation: 0, fresh: true }
+        Self { n, total, remaining: total, running_since: None, hovered: false, exiting_since: None, fresh: true }
     }
 
     pub fn exiting(&self) -> bool {
@@ -54,15 +53,14 @@ impl Toast {
         })
     }
 
-    /// Fraction of the timer bar still filled at the moment the timer (re)started.
-    pub fn bar_fraction(&self) -> Option<f32> {
-        let (total, rem) = (self.total?, self.remaining?);
+    /// The share of its time that is left right now: the line along the card's bottom edge.
+    pub fn left(&self, now: Instant) -> Option<f32> {
+        let (total, rem) = (self.total?, self.remaining_at(now)?);
         Some((rem.as_secs_f32() / total.as_secs_f32().max(f32::EPSILON)).clamp(0.0, 1.0))
     }
 }
 
-/// The notifications pushed off the stack, summed up in one row ("+15 more": per app, how
-/// many). It stays while timed cards are above it, then lingers [`TAIL_LINGER`]; when it
+/// The notifications pushed off the stack, summed up in one row ("15 more"). It stays while timed cards are above it, then lingers [`TAIL_LINGER`]; when it
 /// goes, its notifications are expired like timed-out cards (they stay in the centre).
 #[derive(Clone, Debug, Default)]
 pub struct Tail {
@@ -72,15 +70,6 @@ pub struct Tail {
     pub running_since: Option<Instant>,
     pub hovered: bool,
     pub exiting_since: Option<Instant>,
-    pub generation: u32,
-}
-
-/// One app in the tail: its name, how many, and its newest notification (for the icon).
-#[derive(Clone, Debug)]
-pub struct TailGroup<'a> {
-    pub app: &'a str,
-    pub count: usize,
-    pub latest: &'a Notification,
 }
 
 impl Tail {
@@ -92,34 +81,11 @@ impl Tail {
         self.items.len()
     }
 
-    /// Per app, most notifications first (ties: the most recent first).
-    pub fn groups(&self) -> Vec<TailGroup<'_>> {
-        let mut groups: Vec<TailGroup<'_>> = Vec::new();
-        for n in &self.items {
-            match groups.iter_mut().find(|g| g.app == n.app_name) {
-                Some(g) => {
-                    g.count += 1;
-                    if n.seq > g.latest.seq {
-                        g.latest = n;
-                    }
-                }
-                None => groups.push(TailGroup { app: &n.app_name, count: 1, latest: n }),
-            }
-        }
-        groups.sort_by_key(|g| (std::cmp::Reverse(g.count), std::cmp::Reverse(g.latest.seq)));
-        groups
-    }
-
     fn remaining_at(&self, now: Instant) -> Duration {
         match self.running_since {
             Some(since) => self.remaining.saturating_sub(now.saturating_duration_since(since)),
             None => self.remaining,
         }
-    }
-
-    /// Fraction of the linger left when its timer (re)started.
-    pub fn bar_fraction(&self) -> f32 {
-        (self.remaining.as_secs_f32() / TAIL_LINGER.as_secs_f32()).clamp(0.0, 1.0)
     }
 }
 
@@ -129,11 +95,13 @@ pub struct Queue {
     pub tail: Option<Tail>,
     /// Highest `seq` handled; only newer notifications pop up.
     pub seen_seq: u64,
+    /// The cards are out of sight (a popup is open): no time runs.
+    paused: bool,
 }
 
 impl Queue {
     pub fn new(seen_seq: u64) -> Self {
-        Self { toasts: Vec::new(), tail: None, seen_seq }
+        Self { toasts: Vec::new(), tail: None, seen_seq, paused: false }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -151,7 +119,6 @@ impl Queue {
                     *t = Toast {
                         exiting_since: None,
                         hovered: t.hovered,
-                        generation: t.generation + 1,
                         fresh: false,
                         ..Toast::new(n.clone())
                     };
@@ -230,6 +197,22 @@ impl Queue {
         self.settle(now);
     }
 
+    /// Stop every timer while the cards are hidden, so that none runs out unseen. Returns
+    /// whether that changed.
+    pub fn set_paused(&mut self, paused: bool, now: Instant) -> bool {
+        if self.paused == paused {
+            return false;
+        }
+        self.paused = paused;
+        self.settle(now);
+        true
+    }
+
+    /// A card's time line is moving.
+    pub fn is_running(&self) -> bool {
+        self.toasts.iter().any(|t| t.running_since.is_some())
+    }
+
     pub fn is_hovered(&self, id: u32) -> bool {
         self.toasts.iter().any(|t| t.n.id == id && t.hovered)
     }
@@ -244,7 +227,7 @@ impl Queue {
         true
     }
 
-    /// The pointer left the surface: nothing is hovered any more. Returns whether it changed.
+    /// The cards went out of sight: nothing is hovered any more. Returns whether it changed.
     pub fn clear_hover(&mut self, now: Instant) -> bool {
         let tail = self.tail.as_ref().is_some_and(|t| t.hovered);
         let any = tail || self.toasts.iter().any(|t| t.hovered);
@@ -291,10 +274,9 @@ impl Queue {
         self.fold(now);
         for t in &mut self.toasts {
             t.fresh = false;
-            let run = !t.hovered && t.total.is_some() && !t.exiting();
+            let run = !self.paused && !t.hovered && t.total.is_some() && !t.exiting();
             if run && t.running_since.is_none() {
                 t.running_since = Some(now);
-                t.generation += 1;
             } else if !run && t.running_since.is_some() {
                 t.remaining = t.remaining_at(now);
                 t.running_since = None;
@@ -307,14 +289,13 @@ impl Queue {
             if cards_up {
                 tail.remaining = TAIL_LINGER;
                 tail.running_since = None;
-            } else if tail.hovered {
+            } else if tail.hovered || self.paused {
                 if tail.running_since.is_some() {
                     tail.remaining = tail.remaining_at(now);
                     tail.running_since = None;
                 }
             } else if tail.running_since.is_none() {
                 tail.running_since = Some(now);
-                tail.generation += 1;
             }
         }
     }
@@ -325,7 +306,7 @@ impl Queue {
         let mut live: Vec<(u64, u32, bool)> = self
             .toasts
             .iter()
-            .filter(|t| !t.exiting() && t.n.urgency != Urgency::Critical)
+            .filter(|t| !t.exiting() && !t.n.needs_you_now())
             .map(|t| (t.n.seq, t.n.id, t.hovered))
             .collect();
         live.sort_by_key(|&(seq, ..)| std::cmp::Reverse(seq));
@@ -377,20 +358,18 @@ impl Queue {
     }
 }
 
-/// "now", "5m", "2h", "3d" (the age label of a card).
-pub fn age_label(received: chrono::DateTime<chrono::Local>, now: chrono::DateTime<chrono::Local>) -> String {
-    let secs = (now - received).num_seconds().max(0);
-    match secs {
-        0..=59 => "now".into(),
-        60..=3599 => format!("{}m", secs / 60),
-        3600..=86399 => format!("{}h", secs / 3600),
-        _ => format!("{}d", secs / 86400),
+/// The time on a card: its age while it is passing by ("now"), the clock ("14:51") on one that
+/// stays until it is acted on.
+pub fn time_label(n: &Notification, timed: bool, now: chrono::DateTime<chrono::Local>) -> String {
+    if !timed {
+        return n.received.format("%H:%M").to_string();
     }
+    ashd_shell_core::ages::short((now - n.received).to_std().unwrap_or_default())
 }
 
 #[cfg(test)]
 mod tests {
-    use ashd_svc_notifications::{Action, Notification};
+    use ashd_svc_notifications::{Action, Notification, Urgency};
 
     use super::*;
 
@@ -432,8 +411,8 @@ mod tests {
         let mut q = Queue::new(0);
         q.sync(&state(vec![notif(1, 1, Urgency::Normal), notif(2, 2, Urgency::Normal)], false), t0);
         assert_eq!(ids(&q), [2, 1]);
-        assert!(q.toasts.iter().all(|t| t.running_since == Some(t0) && t.total == Some(Duration::from_secs(6))));
-        assert_eq!(q.next_deadline(t0), Some(t0 + Duration::from_secs(6)));
+        assert!(q.toasts.iter().all(|t| t.running_since == Some(t0) && t.total == Some(Duration::from_secs(5))));
+        assert_eq!(q.next_deadline(t0), Some(t0 + Duration::from_secs(5)));
     }
 
     #[test]
@@ -499,7 +478,7 @@ mod tests {
         let mut q = Queue::new(0);
         q.sync(&state(normals(1..=4), false), t0);
         assert_eq!(tail_ids(&q), [1, 2]);
-        let t1 = t0 + Duration::from_secs(6);
+        let t1 = t0 + Duration::from_secs(5);
         assert_eq!(q.tick(t1), [3, 4]);
         // no timed card left: the full linger starts now
         assert_eq!(q.tail.as_ref().unwrap().running_since, Some(t1));
@@ -520,26 +499,9 @@ mod tests {
         let mut ns = normals(1..=3);
         ns.push(notif(9, 9, Urgency::Critical));
         q.sync(&state(ns, false), t0);
-        let t1 = t0 + Duration::from_secs(6);
+        let t1 = t0 + Duration::from_secs(5);
         q.tick(t1);
         assert_eq!(q.tail.as_ref().unwrap().running_since, Some(t1));
-    }
-
-    #[test]
-    fn the_tail_counts_per_app_most_first() {
-        let t0 = Instant::now();
-        let mut q = Queue::new(0);
-        let apps = ["mail", "tg", "tg", "cal", "tg", "x", "y"];
-        let ns: Vec<_> = apps
-            .iter()
-            .enumerate()
-            .map(|(i, app)| Notification { app_name: (*app).into(), ..notif(i as u32 + 1, i as u64 + 1, Urgency::Normal) })
-            .collect();
-        q.sync(&state(ns, false), t0);
-        let tail = q.tail.as_ref().unwrap();
-        let groups: Vec<_> = tail.groups().iter().map(|g| (g.app.to_string(), g.count, g.latest.id)).collect();
-        // x and y are the two cards; ties go to the most recent
-        assert_eq!(groups, [("tg".into(), 3, 5), ("cal".into(), 1, 4), ("mail".into(), 1, 1)]);
     }
 
     #[test]
@@ -589,7 +551,7 @@ mod tests {
         let t0 = Instant::now();
         let mut q = Queue::new(0);
         q.sync(&state(normals(1..=3), false), t0);
-        let t1 = t0 + Duration::from_secs(6);
+        let t1 = t0 + Duration::from_secs(5);
         q.tick(t1);
         let t2 = t1 + Duration::from_secs(2);
         assert!(q.set_tail_hover(true, t2));
@@ -608,16 +570,16 @@ mod tests {
         q.set_hover(1, true, t0 + Duration::from_secs(2));
         let t = &q.toasts[0];
         assert_eq!(t.running_since, None);
-        assert_eq!(t.remaining, Some(Duration::from_secs(4)));
+        assert_eq!(t.remaining, Some(Duration::from_secs(3)));
         assert!(q.tick(t0 + Duration::from_secs(60)).is_empty());
         let t1 = t0 + Duration::from_secs(60);
         q.set_hover(1, false, t1);
-        assert_eq!(q.next_deadline(t1), Some(t1 + Duration::from_secs(4)));
-        assert_eq!(q.tick(t1 + Duration::from_secs(4)), [1]);
+        assert_eq!(q.next_deadline(t1), Some(t1 + Duration::from_secs(3)));
+        assert_eq!(q.tick(t1 + Duration::from_secs(3)), [1]);
     }
 
     #[test]
-    fn pointer_leaving_the_surface_resumes_every_timer() {
+    fn clearing_the_hover_resumes_every_timer() {
         let t0 = Instant::now();
         let mut q = Queue::new(0);
         q.sync(&state(vec![notif(1, 1, Urgency::Normal), notif(2, 2, Urgency::Normal)], false), t0);
@@ -627,9 +589,9 @@ mod tests {
         assert!(q.clear_hover(t1));
         assert!(!q.clear_hover(t1));
         let two = q.toasts.iter().find(|t| t.n.id == 2).unwrap();
-        assert_eq!((two.running_since, two.remaining), (Some(t1), Some(Duration::from_secs(5))));
-        // the other card has 3 s left, the resumed one 5 s
-        assert_eq!(q.next_deadline(t1), Some(t1 + Duration::from_secs(3)));
+        assert_eq!((two.running_since, two.remaining), (Some(t1), Some(Duration::from_secs(4))));
+        // the other card has 2 s left, the resumed one 4 s
+        assert_eq!(q.next_deadline(t1), Some(t1 + Duration::from_secs(2)));
     }
 
     #[test]
@@ -641,7 +603,7 @@ mod tests {
         q.sync(&state(vec![notif(1, 2, Urgency::Normal)], false), t1);
         assert_eq!(q.toasts.len(), 1);
         assert_eq!(q.toasts[0].n.seq, 2);
-        assert_eq!(q.next_deadline(t1), Some(t1 + Duration::from_secs(6)));
+        assert_eq!(q.next_deadline(t1), Some(t1 + Duration::from_secs(5)));
     }
 
     #[test]
@@ -678,14 +640,43 @@ mod tests {
         assert!(q.is_empty());
     }
 
+    /// Board Toasts: "now" on the cards that pass, "14:51" on the one that needs you.
     #[test]
-    fn age_labels() {
+    fn times_on_the_cards() {
         let now = chrono::Local::now();
-        let ago = |s: i64| now - chrono::Duration::seconds(s);
-        assert_eq!(age_label(ago(5), now), "now");
-        assert_eq!(age_label(ago(65), now), "1m");
-        assert_eq!(age_label(ago(2 * 3600 + 5), now), "2h");
-        assert_eq!(age_label(ago(3 * 86400), now), "3d");
-        assert_eq!(age_label(now + chrono::Duration::seconds(30), now), "now");
+        let at = |s: i64| Notification { received: now - chrono::Duration::seconds(s), ..notif(1, 1, Urgency::Normal) };
+        assert_eq!(time_label(&at(5), true, now), "now");
+        assert_eq!(time_label(&at(65), true, now), "1 min");
+        assert_eq!(time_label(&at(-30), true, now), "now", "clock skew");
+        assert_eq!(time_label(&at(65), false, now), at(65).received.format("%H:%M").to_string());
+    }
+
+    #[test]
+    fn hidden_cards_do_not_run_out() {
+        let t0 = Instant::now();
+        let sec = Duration::from_secs;
+        let mut q = Queue::new(0);
+        q.sync(&state(normals(1..=3), false), t0);
+        assert_eq!(q.toasts[0].left(t0 + sec(1)), Some(0.8));
+        assert!(q.set_paused(true, t0 + sec(1)) && !q.set_paused(true, t0 + sec(1)));
+        // one that arrives meanwhile waits too
+        q.sync(&state(normals(1..=4), false), t0 + sec(2));
+        assert!(!q.is_running());
+        assert!(q.tick(t0 + sec(60)).is_empty());
+        assert!(q.set_paused(false, t0 + sec(60)));
+        assert!(q.is_running());
+        assert_eq!(q.tick(t0 + sec(64)), [3], "3 had 4 s left, 4 all of its 5");
+    }
+
+    #[test]
+    fn a_device_battery_at_ten_percent_is_a_white_card() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        let mut ns = normals(1..=3);
+        ns[0].category = Some("device.battery.critical".into());
+        ns[0].expire_timeout_ms = Some(3000);
+        q.sync(&state(ns, false), t0);
+        assert!(q.tail.is_none(), "not counted, not folded");
+        assert!(q.toasts.iter().find(|t| t.n.id == 1).unwrap().total.is_none());
     }
 }

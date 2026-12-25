@@ -1,54 +1,57 @@
-//! Notification toasts stacked above the status bar (det-05). Every card is wrapped in
-//! `ashd_shell_core::hit_area`; the rest of the passive overlay is click-through.
+//! Notification toasts (boards `Toasts`, `DeskToasts`): cards at x 76, 12 px above the bar.
+//! Every card is wrapped in `ashd_shell_core::hit_area`; the rest of the passive overlay is
+//! click-through.
 //!
 //! Owner: notifications. Contract: ARCHITECTURE.md "Panels" — `ToastsPanel` is registered by
 //! `ashd-shell` with `reg.register::<ToastsPanel>()`.
 //!
-//! The queue logic lives in [`model`] (no GPUI, unit-tested); this file is the view: the
-//! card, the tail row ("+15 more": what the two-card limit pushed off, per app), the enter /
-//! exit / pulse animations, hover-to-pause, click handling, and the timer task that wakes
-//! the queue when something is due.
+//! The queue logic lives in [`model`] (no GPUI, unit-tested); this file is the view: the cards
+//! (`kit::toast`; white for what needs you now; one line for the network), the tail row
+//! ("15 more": what the two-card limit pushed off), enter and exit, hover-to-pause, click
+//! handling, and the timer task that wakes the queue when something is due.
 //!
-//! Inline reply is not drawn: the passive overlay has no keyboard, so a reply field here
-//! could never take input (see `ashd_svc_notifications::ADVERTISE_INLINE_REPLY`).
+//! Toasts never take the lit frame, and hide while a popup is open ([`Hidden`]).
+//!
+//! There is no typing in a toast: the passive overlay has no keyboard. "Reply" opens the
+//! notification centre on that note (`ashd_shell_core::notes`).
 
 mod model;
 
 use std::{
     collections::HashMap,
+    path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use gpui::{
-    Animation, AnimationExt as _, BoxShadow, ClickEvent, Context, MouseExitEvent, MouseMoveEvent, Div, FontWeight, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, div, img, point, prelude::*, px,
-};
 use ashd_ipc::{PanelOp, Request};
-use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
-use ashd_svc_notifications::{Notification, NotificationImage, Urgency};
-use ashd_tokens::{
-    metrics,
-    motion::{EASE_OUT_CUBIC, timing},
+use ashd_shell_core::{
+    Panel, PanelContext, PanelId, Placement, Spot,
+    apps::{app_for_app_id, dock_glyph},
+    corner::{self, Seat},
+    hit_area,
+    notes::{self, NoteTarget},
 };
-use ashd_ui::{Icon, anim, fx::{flip, follow, hover_wash}, icon, presence::Timing, progress, theme};
+use ashd_svc_notifications::{Notification, NotificationImage};
+use ashd_tokens::{
+    metrics::popup,
+    motion::{EASE_MOVE, lumen, timing},
+};
+use ashd_ui::{Icon, anim, fx::{flip, follow}, icon, kit, light_line, presence::Timing, theme};
+use gpui::{
+    AnyElement, AnimationExt as _, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
+    ObjectFit, ParentElement as _, Render, RenderImage, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Task, TruncateFrom, Window, div, font, img, px,
+};
 
-use model::{Queue, Tail, Toast, age_label};
+use model::{Queue, Tail, Toast, time_label};
 
-/// Slide distance of the enter / exit animation (`translateX(-16px)`).
-const SLIDE: f32 = 16.0;
-/// Margin between the status bar and the lowest card, and from the left edge.
-const EDGE: f32 = 10.0;
-/// One pulse cycle of a critical card (`pulse 2.4s ease-out 2`).
-const PULSE_MS: u64 = 2400;
-/// Ring around a critical card at the top of its pulse (`0 0 0 4px` at 35 %).
-const PULSE_RING: f32 = 4.0;
-const PULSE_ALPHA: f32 = 0.35;
-/// The age labels ("now", "5m") are refreshed at least this often while cards are up.
+/// The ages ("now", "2 min") are refreshed at least this often while cards are up.
 const AGE_REFRESH: Duration = Duration::from_secs(15);
-/// Apps named in the tail row; the rest are summed up as "+N".
-const TAIL_APPS: usize = 4;
+/// Room for the title inside a card: 380 less the padding of 16 on both sides.
+const TITLE_W: f32 = popup::TOAST_W - 32.0;
+/// A sender's picture (an avatar), above the title.
+const PICTURE: f32 = 40.0;
 
 /// Panel state (fm rule: everything this region needs lives here).
 pub struct ToastsPanelState {
@@ -63,7 +66,32 @@ pub struct ToastsPanel {
     pub state: ToastsPanelState,
 }
 
+/// Why the toasts are out of sight.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Hidden {
+    No,
+    /// Under the notification centre: its list shows them, so their time goes on.
+    ByCentre,
+    /// Under another popup: they wait, their time stands still.
+    ByPopup,
+}
+
+impl Hidden {
+    /// `modal` is the open popup. The overview is not one: windows and toasts stay in sight.
+    fn by(modal: Option<PanelId>) -> Self {
+        match modal {
+            None | Some(PanelId("overview")) => Self::No,
+            Some(PanelId("notification-center")) => Self::ByCentre,
+            Some(_) => Self::ByPopup,
+        }
+    }
+}
+
 impl ToastsPanel {
+    fn hidden(&self, cx: &App) -> Hidden {
+        Hidden::by(self.ctx.shell.modal(cx).map(|m| m.panel))
+    }
+
     fn on_state(&mut self, cx: &mut Context<Self>) {
         let was_live = !self.state.queue.is_empty();
         let st = self.ctx.services.notifications.state.read(cx).clone();
@@ -88,10 +116,6 @@ impl ToastsPanel {
         self.after_change(was_live, cx);
     }
 
-    /// Hover is tracked from mouse-move events and the surface's pointer-leave, not from
-    /// GPUI's `on_hover`: the passive overlay keeps its last pointer position after the
-    /// pointer left (no motion outside the input region), so a re-hit-test would keep
-    /// reporting the card as hovered.
     fn set_hover(&mut self, id: u32, hovered: bool, cx: &mut Context<Self>) {
         if self.state.queue.is_hovered(id) == hovered {
             return;
@@ -100,14 +124,14 @@ impl ToastsPanel {
         self.after_change(true, cx);
     }
 
-    fn set_tail_hover(&mut self, cx: &mut Context<Self>) {
-        if self.state.queue.set_tail_hover(true, Instant::now()) {
+    fn set_tail_hover(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        if self.state.queue.set_tail_hover(hovered, Instant::now()) {
             self.after_change(true, cx);
         }
     }
 
     /// Close the tail; what it summed up is expired like timed-out cards (it stays in the
-    /// centre). With `open`, the centre opens on the way (anchored at the bell).
+    /// centre). With `open`, the centre opens on the way.
     fn close_tail(&mut self, open: bool, cx: &mut Context<Self>) {
         for id in self.state.queue.close_tail(Instant::now()) {
             self.ctx.services.notifications.handle.expire(id);
@@ -116,12 +140,6 @@ impl ToastsPanel {
             self.ctx.shell.request(Request::Notifications { op: PanelOp::Open }, None, cx);
         }
         self.after_change(true, cx);
-    }
-
-    fn clear_hover(&mut self, cx: &mut Context<Self>) {
-        if self.state.queue.clear_hover(Instant::now()) {
-            self.after_change(true, cx);
-        }
     }
 
     /// The card was clicked: its default action, or just close it.
@@ -138,6 +156,13 @@ impl ToastsPanel {
     fn invoke(&mut self, id: u32, key: &str, cx: &mut Context<Self>) {
         self.ctx.services.notifications.handle.invoke_action(id, key);
         self.leave(id, cx);
+    }
+
+    /// "Reply": the centre opens on this note with its field focused. The note is not expired:
+    /// for the app it is still open, and a transient one would be gone from the list.
+    fn reply(&mut self, id: u32, cx: &mut Context<Self>) {
+        self.leave(id, cx);
+        notes::open_on(&self.ctx.shell, NoteTarget { id, reply: true }, cx);
     }
 
     fn close(&mut self, id: u32, cx: &mut Context<Self>) {
@@ -180,15 +205,19 @@ impl Panel for ToastsPanel {
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let seen = ctx.services.notifications.state.read(cx).last_seq;
         cx.observe(&ctx.services.notifications.state, |this, _, cx| this.on_state(cx)).detach();
-        // Opening / closing the notification centre hides / brings back the toasts.
+        // A popup that opens hides the toasts, one that closes brings them back.
         if let Some(shell) = ctx.shell.entity() {
-            let mut was_open = false;
+            let mut was = Hidden::No;
             cx.observe(&shell, move |this: &mut Self, _, cx| {
-                let open = this.centre_open(cx);
-                if open != was_open {
-                    was_open = open;
+                let hidden = this.hidden(cx);
+                if hidden != was {
+                    was = hidden;
+                    let live = !this.state.queue.is_empty();
+                    // A card that is gone from under the pointer does not say so.
+                    this.state.queue.clear_hover(Instant::now());
+                    this.state.queue.set_paused(hidden == Hidden::ByPopup, Instant::now());
+                    this.after_change(live, cx);
                     this.ctx.shell.refresh_overlays(cx);
-                    cx.notify();
                 }
             })
             .detach();
@@ -199,20 +228,8 @@ impl Panel for ToastsPanel {
         }
     }
 
-    fn is_live(&self, cx: &gpui::App) -> bool {
-        !self.state.queue.is_empty() && !self.centre_open(cx)
-    }
-}
-
-/// The notification centre (a modal): while it is open toasts stand aside — what they
-/// would show is in its list, and a passive surface created before the modal would be
-/// stacked *under* it (a critical toast half-hidden behind the centre). They come back
-/// (those that did not time out meanwhile) when it closes.
-const NOTIFICATION_CENTER: PanelId = PanelId("notification-center");
-
-impl ToastsPanel {
-    fn centre_open(&self, cx: &gpui::App) -> bool {
-        self.ctx.shell.modal(cx).is_some_and(|m| m.panel == NOTIFICATION_CENTER)
+    fn is_live(&self, cx: &App) -> bool {
+        !self.state.queue.is_empty() && self.hidden(cx) == Hidden::No
     }
 }
 
@@ -226,499 +243,286 @@ fn render_image(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<RenderImage>
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
-/// Card width: the compact det-12 card for network notices, else the det-05 one.
-pub fn toast_width(category: Option<&str>) -> f32 {
-    if category.is_some_and(|c| c.starts_with("network")) { metrics::TOAST_COMPACT_W } else { metrics::TOAST_W }
+/// Network events are one line (board Toasts, "network"): what happened and one short value.
+/// An error is a sentence, and buttons need a card: those are ordinary toasts.
+fn is_line(n: &Notification) -> bool {
+    n.category.as_deref().is_some_and(|c| c.starts_with("network.") && c != "network.error")
+        && !n.needs_you_now()
+        && n.button_actions().next().is_none()
+        && n.body.chars().count() <= 24
 }
 
-/// Freedesktop `*.error` / `*.warning` categories get the warn frame (det-12 "no internet").
-pub fn is_warning(category: Option<&str>) -> bool {
-    category.is_some_and(|c| c.ends_with(".error") || c.ends_with(".warning"))
+fn named_icon(name: &str) -> Option<Icon> {
+    Icon::ALL.iter().copied().find(|ic| ic.path().strip_prefix("icons/").and_then(|p| p.strip_suffix(".svg")) == Some(name))
 }
 
-/// Shell `*.critical` categories (a device battery at 10 %) get the err frame and glyph of a
-/// critical notification, without its pulse and without staying above everything.
-pub fn is_alarm(category: Option<&str>) -> bool {
-    category.is_some_and(|c| c.ends_with(".critical"))
+/// A picture sent as an icon-theme file is the sender's icon, any other its picture.
+fn is_theme_icon(p: &Path) -> bool {
+    p.components().any(|c| matches!(c.as_os_str().to_str(), Some("icons" | "pixmaps")))
 }
 
-/// The glyph in the 32x32 box when the app sent no picture: a ashd icon named by the
-/// notification (shell notices send `ethernet`, `wifi_off` …), else a guess.
-fn fallback_icon(n: &Notification) -> Icon {
-    if let Some(NotificationImage::Name(name)) = &n.image
-        && let Some(ic) = Icon::ALL.iter().copied().find(|ic| ic.path().strip_prefix("icons/").and_then(|p| p.strip_suffix(".svg")) == Some(name.as_str()))
-    {
-        return ic;
-    }
-    let hay = format!(
-        "{} {} {}",
-        n.app_name.to_lowercase(),
-        n.category.as_deref().unwrap_or("").to_lowercase(),
-        n.desktop_entry.as_deref().unwrap_or("").to_lowercase()
-    );
-    if hay.contains("battery") || hay.contains("power") {
-        Icon::Battery
-    } else if hay.contains("transfer") || hay.contains("download") {
-        Icon::Download
-    } else if hay.contains("network") || hay.contains("wifi") {
-        Icon::Wifi
-    } else if hay.contains("volume") || hay.contains("audio") || hay.contains("sound") {
-        Icon::Volume
-    } else {
-        Icon::Chat
-    }
-}
-
-/// Pulse envelope over one cycle: up in the first 10 %, held to 30 %, gone by 40 %.
-fn pulse_ramp(t: f32) -> f32 {
-    let ease = |x: f32| anim::ease_out_quad(x.clamp(0.0, 1.0));
-    match t {
-        t if t < 0.1 => ease(t / 0.1),
-        t if t < 0.3 => 1.0,
-        t if t < 0.4 => 1.0 - ease((t - 0.3) / 0.1),
-        _ => 0.0,
-    }
+/// `text` cut with "…" to one line of a card's title: the kit's title wraps.
+fn one_line(text: &str, cx: &App) -> SharedString {
+    let line = SharedString::from(text.split_whitespace().collect::<Vec<_>>().join(" "));
+    let mut face = font(theme(cx).font_sans.clone());
+    face.weight = FontWeight::MEDIUM;
+    let size = px(ashd_tokens::metrics::text::LEAD.0);
+    cx.text_system().line_wrapper(face, size).truncate_line(line, px(TITLE_W), "…", &[], TruncateFrom::End).0
 }
 
 impl ToastsPanel {
-    fn card(&self, toast: &Toast, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let t = theme(cx).clone();
-        let id = toast.n.id;
-        let n = &toast.n;
-        let critical = n.urgency == Urgency::Critical;
-        let hovered = toast.hovered;
-        let has_default = n.has_default_action();
-
-        // Shell notices (det-12): compact width, warn frame for `*.error` categories.
-        let warn = !critical && is_warning(n.category.as_deref());
-        let alarm = critical || is_alarm(n.category.as_deref());
-        // 32x32 icon box
-        let tint = if alarm {
-            t.err
-        } else if warn {
-            t.warn
-        } else {
-            t.fg
-        };
-        let glyph = icon(fallback_icon(n), 15.).text_color(tint).into_any_element();
-        let picture = match &n.image {
-            Some(NotificationImage::Path(p)) => Some(img(p.clone())),
-            Some(NotificationImage::Rgba { .. }) => self.state.images.get(&(id, n.seq)).map(|i| img(i.clone())),
+    /// The sender's glyph: the one a shell notice names, the app's own line glyph, its colour
+    /// icon, else a guess.
+    fn sender_icon(&self, n: &Notification, size: f32, cx: &App) -> AnyElement {
+        let t = theme(cx);
+        let tint = if n.needs_you_now() { t.now_muted } else { t.fg_muted };
+        let glyph = move |ic: Icon| icon(ic, size).text_color(tint).into_any_element();
+        if let Some(NotificationImage::Name(name)) = &n.image
+            && let Some(ic) = named_icon(name)
+        {
+            return glyph(ic);
+        }
+        let apps = &self.ctx.services.apps.state.read(cx).apps;
+        let name = n.app_name.trim();
+        let entry = n.desktop_entry.as_deref().unwrap_or(name);
+        let app = app_for_app_id(apps, entry.strip_suffix(".desktop").unwrap_or(entry)).or_else(|| app_for_app_id(apps, entry)).or_else(|| app_for_app_id(apps, name));
+        if let Some(ic) = dock_glyph(app, entry, name) {
+            return glyph(ic);
+        }
+        let guess = named_icon(n.glyph_name()).unwrap_or(Icon::Chat);
+        let sent = match &n.image {
+            Some(NotificationImage::Path(p)) if is_theme_icon(p) => Some(p.clone()),
             _ => None,
         };
-        let icon_box = div()
-            .w(px(32.))
-            .h(px(32.))
-            .flex_none()
-            .border_1()
-            .border_color(t.line)
-            .flex()
-            .items_center()
-            .justify_center()
-            .overflow_hidden()
-            .text_color(tint)
-            .child(match picture {
-                Some(pic) => {
-                    let fallback = fallback_icon(n);
-                    pic.size_full().object_fit(ObjectFit::Contain).with_fallback(move || icon(fallback, 15.).into_any_element()).into_any_element()
-                }
-                None => glyph,
-            });
+        match app.and_then(|a| a.icon_path.clone()).or(sent) {
+            Some(path) => ashd_ui::theme_icon(path, size).with_fallback(move || glyph(guess)).into_any_element(),
+            None => glyph(guess),
+        }
+    }
 
-        // header: APP NAME ......... age (cross-fades to the close button on hover)
-        let age = SharedString::from(age_label(n.received, chrono::Local::now()).to_uppercase());
-        let on_close = cx.listener(move |this, _: &ClickEvent, _, cx| {
-            cx.stop_propagation();
-            this.close(id, cx);
-        });
-        let (s2, muted, radius) = (t.surface_2, t.fg_muted, t.radius_control);
-        let swap = follow(
-            SharedString::from(format!("toast-swap-{id}")),
-            if hovered { 1.0 } else { 0.0 },
-            Timing::new(timing::SWAP, anim::EASE_STANDARD),
-            move |p| {
-                div()
-                    .relative()
-                    .flex_none()
-                    .child(div().child(age).opacity(1.0 - p))
-                    .child(
-                        div()
-                            .id(SharedString::from(format!("toast-close-{id}")))
-                            .absolute()
-                            .right(px(-4.))
-                            .top(px(-2.))
-                            .w(px(18.))
-                            .h(px(18.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(radius)
-                            .opacity(p)
-                            .cursor_pointer()
-                            .child(hover_wash(s2, None, radius))
-                            .child(icon(Icon::Close, 11.).text_color(muted))
-                            .on_click(on_close),
-                    )
-            },
+    /// What the app sent as a picture (an avatar, a screenshot).
+    fn picture(&self, n: &Notification, cx: &App) -> Option<AnyElement> {
+        let pic = match &n.image {
+            Some(NotificationImage::Path(p)) if !is_theme_icon(p) => img(p.clone()),
+            Some(NotificationImage::Rgba { .. }) => img(self.state.images.get(&(n.id, n.seq))?.clone()),
+            _ => return None,
+        };
+        let edge = theme(cx).line_2;
+        Some(
+            div()
+                .mt(px(10.))
+                .size(px(PICTURE))
+                .flex_none()
+                .child(pic.size_full().object_fit(ObjectFit::Cover).rounded(px(8.)).border_1().border_color(edge))
+                .into_any_element(),
         )
-        .fade();
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(8.))
-            .h(px(14.))
-            .font_family(t.font_mono.clone())
-            .text_size(px(metrics::type_scale::LABEL.0))
-            .text_color(t.fg_muted)
-            .child(div().flex_1().min_w_0().truncate().child(SharedString::from(n.app_name.to_uppercase())))
-            .child(swap);
+    }
 
-        let mut text = div().flex().flex_col().gap(px(4.)).flex_1().min_w_0().child(header);
-        if !n.summary.is_empty() {
-            text = text.child(
-                div()
-                    .font_family(t.font_sans.clone())
-                    .text_size(px(13.))
-                    .line_height(px(17.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.fg)
-                    .truncate()
-                    .child(SharedString::from(n.summary.clone())),
-            );
-        }
-        if !n.body.is_empty() {
-            text = text.child(
-                div()
-                    .font_family(t.font_sans.clone())
-                    .text_size(px(12.5))
-                    .line_height(px(12.5 * 1.45))
-                    .text_color(t.fg_muted)
-                    .line_clamp(3)
-                    .text_ellipsis()
-                    .child(SharedString::from(n.body.clone())),
-            );
-        }
-        if let Some(p) = n.progress {
-            text = text.child(div().mt(px(2.)).child(progress(p as f32 / 100.0, metrics::PROGRESS_MID, cx)));
-        }
-        let buttons: Vec<Stateful<Div>> = n
-            .button_actions()
-            .enumerate()
-            .map(|(ix, a)| {
-                let key = a.key.clone();
-                div()
-                    .id(SharedString::from(format!("toast-{id}-action-{ix}")))
-                    .h(px(metrics::BUTTON_SM_H))
-                    .px(px(12.))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .border_1()
-                    .border_color(if ix == 0 { t.line } else { gpui::transparent_black() })
-                    .rounded(t.radius_control)
-                    .font_family(t.font_sans.clone())
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.fg)
-                    .whitespace_nowrap()
-                    .cursor_pointer()
-                    .child(hover_wash(t.surface_2, None, t.radius_control))
-                    .child(SharedString::from(a.label.clone()))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.invoke(id, &key, cx);
-                    }))
-            })
-            .collect();
-        if !buttons.is_empty() {
-            text = text.child(div().flex().gap(px(6.)).mt(px(6.)).children(buttons));
-        }
-
-        // timer bar (2px, shrinks linearly; frozen while hovered)
-        let timer_bar = toast.bar_fraction().map(|from| {
-            let track = div().w_full().h(px(metrics::PROGRESS_THIN)).bg(t.line);
-            let fill = div().h_full().bg(t.accent);
-            // The animation runs for the time left when the timer (re)started, not for the
-            // time left now: its start is fixed by the generation in its id.
-            match toast.remaining {
-                Some(left) if toast.running_since.is_some() => track.child(
-                    fill.with_animation(
-                        SharedString::from(format!("toast-bar-{id}-{}", toast.generation)),
-                        Animation::new(left),
-                        move |el, p| el.w(gpui::relative(from * (1.0 - p))),
-                    ),
-                ),
-                _ => track.child(fill.w(gpui::relative(from))),
-            }
-        });
-
-        let ring_base = t.shadow_overlay();
-        let err = t.err;
-        let card = div()
-            .id(SharedString::from(format!("toast-card-{id}")))
-            .w(px(toast_width(n.category.as_deref())))
-            .bg(t.surface)
-            .border_1()
-            .border_color(if alarm {
-                t.err
-            } else if warn {
-                t.warn
-            } else {
-                t.line
-            })
-            .rounded(t.radius_panel)
-            .shadow(ring_base.clone())
-            .overflow_hidden()
-            .when(has_default, |d| d.cursor_pointer())
-            .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.set_hover(id, true, cx)))
+    /// One line, 340×48.
+    fn line(&self, toast: &Toast, left: Option<f32>, cx: &mut Context<Self>) -> AnyElement {
+        let id = toast.n.id;
+        let glyph = self.sender_icon(&toast.n, 20., cx);
+        let has_default = toast.n.has_default_action();
+        kit::toast_line(card_id(id), glyph, toast.n.summary.clone(), toast.n.body.clone(), left, cx)
+            .cursor_pointer()
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(id, *on, cx)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(id, has_default, cx)))
-            .child(div().p(px(14.)).flex().gap(px(12.)).child(icon_box).child(text))
-            .children(timer_bar);
-
-        if critical && !toast.exiting() {
-            // Exactly two pulses, then the plain card.
-            card.with_animations(
-                SharedString::from(format!("toast-pulse-{id}")),
-                vec![Animation::new(Duration::from_millis(PULSE_MS)); 2],
-                move |el, _, p| {
-                    let ramp = pulse_ramp(p);
-                    let mut shadows = ring_base.clone();
-                    shadows.push(BoxShadow {
-                        color: ashd_ui::alpha(err, PULSE_ALPHA * ramp),
-                        offset: point(px(0.), px(0.)),
-                        blur_radius: px(0.),
-                        spread_radius: px(PULSE_RING * ramp),
-                        inset: false,
-                    });
-                    el.shadow(shadows)
-                },
-            )
             .into_any_element()
-        } else {
-            card.into_any_element()
+    }
+
+    fn card(&self, toast: &Toast, now: Instant, cx: &mut Context<Self>) -> AnyElement {
+        // With reduced motion the line stands still, full.
+        let left = toast.left(now).map(|l| if anim::reduced_motion() { 1. } else { l });
+        let n = &toast.n;
+        if is_line(n) {
+            return self.line(toast, left, cx);
         }
+        let (id, white, has_default) = (n.id, n.needs_you_now(), n.has_default_action());
+        let app = n.app_name.trim();
+        let app = if app.is_empty() { "Unknown" } else { app };
+        let title = if n.summary.trim().is_empty() { app } else { n.summary.as_str() };
+        let mut card = kit::toast(card_id(id), one_line(title, cx))
+            .from(self.sender_icon(n, 18., cx), app.to_string())
+            .time(time_label(n, toast.total.is_some(), chrono::Local::now()))
+            .now(white)
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(id, *on, cx)))
+            .on_close(cx.listener(move |this, _: &ClickEvent, _, cx| this.close(id, cx)))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(id, has_default, cx)));
+        if let Some(left) = left {
+            card = card.left(left);
+        }
+        if let Some(picture) = self.picture(n, cx) {
+            card = card.above(picture);
+        }
+        if !n.body.trim().is_empty() || n.progress.is_some() {
+            let t = theme(cx);
+            let ink = if white { t.now_muted } else { t.fg_muted };
+            let progress = n.progress.map(|p| {
+                let line = light_line(f32::from(p) / 100.);
+                div().mt(px(10.)).child(if white { line.on_white() } else { line })
+            });
+            let body = (!n.body.trim().is_empty())
+                .then(|| div().text_color(ink).line_clamp(3).text_ellipsis().child(SharedString::from(n.body.clone())));
+            card = card.below(div().children(body).children(progress));
+        }
+        // The first button of the white card is filled, all others are outlined alike.
+        let mut first = white;
+        let mut add = |card: kit::Toast, button: kit::Button| {
+            let button = if std::mem::take(&mut first) { button.primary() } else { button };
+            card.action(button.focusable(false))
+        };
+        if n.reply_placeholder.is_some() {
+            let button = kit::button("reply", "Reply").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.reply(id, cx);
+            }));
+            card = add(card, button);
+        }
+        for (ix, a) in n.button_actions().enumerate() {
+            let key = a.key.clone();
+            let button = kit::button(("action", ix), a.label.clone()).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                this.invoke(id, &key, cx);
+            }));
+            card = add(card, button);
+        }
+        card.into_any_element()
+    }
+
+    /// "15 more" and "Show all", over the cards. The whole row opens the centre; the × (under
+    /// the pointer) only takes the row away.
+    fn tail(&self, tail: &Tail, cx: &mut Context<Self>) -> AnyElement {
+        let close = kit::close_button("toast-tail-close").focusable(false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.close_tail(false, cx);
+        }));
+        let shown = if tail.hovered { 1. } else { 0. };
+        let close = follow("toast-tail-x", shown, Timing::new(lumen::HOVER, EASE_MOVE), move |p| div().opacity(p).child(close)).fade();
+        let all = kit::link("toast-tail-all", "Show all").focusable(false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.close_tail(true, cx);
+        }));
+        kit::toast_tail(format!("{} more", tail.len()), cx)
+            .id("toast-tail")
+            .cursor_pointer()
+            .on_hover(cx.listener(|this, on: &bool, _, cx| this.set_tail_hover(*on, cx)))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_tail(true, cx)))
+            .child(div().flex().items_center().gap(px(8.)).child(close).child(all))
+            .into_any_element()
     }
 }
 
-impl ToastsPanel {
-    /// The tail row: "+15 MORE" over one chip per app (glyph, name, count), the most
-    /// notifications first. Click: the centre; close (on hover): just the row.
-    fn tail(&self, tail: &Tail, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let t = theme(cx).clone();
-        let label = |s: String| {
-            div()
-                .font_family(t.font_mono.clone())
-                .text_size(px(metrics::type_scale::LABEL.0))
-                .line_height(px(metrics::type_scale::LABEL.1))
-                .child(SharedString::from(s.to_uppercase()))
-        };
-        let groups = tail.groups();
-        let rest: usize = groups.iter().skip(TAIL_APPS).map(|g| g.count).sum();
-        let mut chips: Vec<gpui::AnyElement> = groups
-            .iter()
-            .take(TAIL_APPS)
-            .map(|g| {
-                let app = if g.app.is_empty() { "app" } else { g.app };
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_color(t.fg_muted)
-                    .child(icon(fallback_icon(g.latest), 13.).text_color(t.fg_muted))
-                    .child(label(app.to_string()).max_w(px(120.)).truncate())
-                    .child(label(g.count.to_string()).text_color(t.fg))
-                    .into_any_element()
+fn card_id(id: u32) -> SharedString {
+    format!("toast-card-{id}").into()
+}
+
+/// `.s-up`: a card comes in 180 ms and 8 px up, and leaves by fading, 120 ms. One that arrives
+/// or leaves moves the ones above it: they glide.
+fn placed(key: &str, card: AnyElement, exiting: bool) -> AnyElement {
+    let frame = div().relative().child(hit_area(card));
+    let frame = if exiting {
+        frame
+            .with_animation(SharedString::from(format!("toast-out-{key}")), anim::tween(timing::TOAST_OUT, EASE_MOVE), |el, p| {
+                el.opacity(1.0 - p)
             })
-            .collect();
-        if rest > 0 {
-            chips.push(label(format!("+{rest}")).text_color(t.fg).into_any_element());
-        }
-
-        let hovered = tail.hovered;
-        let (s2, muted, radius) = (t.surface_2, t.fg_muted, t.radius_control);
-        let on_close = cx.listener(|this, _: &ClickEvent, _, cx| {
-            cx.stop_propagation();
-            this.close_tail(false, cx);
-        });
-        let open = label("open".into());
-        let swap = follow(
-            SharedString::from("toast-tail-swap"),
-            if hovered { 1.0 } else { 0.0 },
-            Timing::new(timing::SWAP, anim::EASE_STANDARD),
-            move |p| {
-                div()
-                    .relative()
-                    .flex_none()
-                    .child(div().child(open).opacity(1.0 - p))
-                    .child(
-                        div()
-                            .id("toast-tail-close")
-                            .absolute()
-                            .right(px(-4.))
-                            .top(px(-2.))
-                            .w(px(18.))
-                            .h(px(18.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(radius)
-                            .opacity(p)
-                            .cursor_pointer()
-                            .child(hover_wash(s2, None, radius))
-                            .child(icon(Icon::Close, 11.).text_color(muted))
-                            .on_click(on_close),
-                    )
-            },
-        )
-        .fade();
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(8.))
-            .h(px(14.))
-            .text_color(t.fg_muted)
-            .child(label(format!("+{} more", tail.len())).text_color(t.fg))
-            .child(swap);
-
-        let timer_bar = tail.running_since.is_some().then(|| {
-            let from = tail.bar_fraction();
-            let left = tail.remaining;
-            div().w_full().h(px(metrics::PROGRESS_THIN)).bg(t.line).child(
-                div().h_full().bg(t.accent).with_animation(
-                    SharedString::from(format!("toast-tail-bar-{}", tail.generation)),
-                    Animation::new(left),
-                    move |el, p| el.w(gpui::relative(from * (1.0 - p))),
-                ),
-            )
-        });
-
-        div()
-            .id("toast-tail")
-            .w(px(metrics::TOAST_W))
-            .bg(t.surface)
-            .border_1()
-            .border_color(t.line)
-            .rounded(t.radius_panel)
-            .shadow(t.shadow_overlay())
-            .overflow_hidden()
-            .cursor_pointer()
-            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| this.set_tail_hover(cx)))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_tail(true, cx)))
-            .child(
-                div()
-                    .px(px(14.))
-                    .py(px(10.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(header)
-                    .child(div().flex().flex_wrap().gap_x(px(14.)).gap_y(px(6.)).children(chips)),
-            )
-            .children(timer_bar)
             .into_any_element()
-    }
+    } else {
+        frame
+            .with_animation(SharedString::from(format!("toast-in-{key}")), anim::tween(lumen::POPUP_IN, EASE_MOVE), |el, p| {
+                el.opacity(p).top(px(lumen::POPUP_RISE * (1.0 - p)))
+            })
+            .into_any_element()
+    };
+    flip(SharedString::from(format!("toast-flip-{key}")), frame).into_any_element()
 }
 
 impl Render for ToastsPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = theme(cx).clone();
-        // Floating themes keep a margin around the bar.
-        let margin = match t.layout {
-            ashd_tokens::LayoutVariant::Floating => f32::from(t.gap),
-            ashd_tokens::LayoutVariant::Attached => 0.0,
-        };
-        let shown: Vec<Toast> =
-            if self.centre_open(cx) { Vec::new() } else { self.state.queue.display().into_iter().cloned().collect() };
-        let tail = match &self.state.queue.tail {
-            Some(tail) if !self.centre_open(cx) => {
-                let row = div().relative().child(hit_area(self.tail(tail, cx)));
-                let row = if tail.exiting() {
-                    row.with_animation("toast-tail-out", anim::tween(timing::TOAST_OUT, EASE_OUT_CUBIC), |el, p| el.opacity(1.0 - p))
-                        .into_any_element()
-                } else {
-                    row.with_animation("toast-tail-in", anim::tween(timing::TOAST_IN, EASE_OUT_CUBIC), |el, p| {
-                        el.opacity(p).left(px(-SLIDE * (1.0 - p)))
-                    })
-                    .into_any_element()
-                };
-                Some(flip(SharedString::from("toast-flip-tail"), row).into_any_element())
-            }
-            _ => None,
-        };
-        let cards: Vec<_> = shown
-            .iter()
-            .map(|toast| {
-                let id = toast.n.id;
-                let card = self.card(toast, cx);
-                let frame = div().relative().child(hit_area(card));
-                let animated = if toast.exiting() {
-                    frame
-                        .with_animation(
-                            SharedString::from(format!("toast-out-{id}")),
-                            anim::tween(timing::TOAST_OUT, EASE_OUT_CUBIC),
-                            |el, p| el.opacity(1.0 - p),
-                        )
-                        .into_any_element()
-                } else {
-                    frame
-                        .with_animation(
-                            SharedString::from(format!("toast-in-{id}")),
-                            anim::tween(timing::TOAST_IN, EASE_OUT_CUBIC),
-                            |el, p| el.opacity(p).left(px(-SLIDE * (1.0 - p))),
-                        )
-                        .into_any_element()
-                };
-                // A card that arrives or leaves moves the ones around it: they glide.
-                flip(SharedString::from(format!("toast-flip-{id}")), animated).into_any_element()
-            })
-            .collect();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(display) = self.ctx.display.as_ref().map(|d| d.id) else { return div() };
+        if self.hidden(cx) != Hidden::No || self.state.queue.is_empty() {
+            return div();
+        }
+        let now = Instant::now();
+        if self.state.queue.is_running() && !anim::reduced_motion() {
+            window.request_animation_frame();
+        }
+        let tail = self.state.queue.tail.clone().map(|tail| placed("tail", self.tail(&tail, cx), tail.exiting()));
+        let cards: Vec<Toast> = self.state.queue.display().into_iter().cloned().collect();
+        let cards: Vec<AnyElement> =
+            cards.iter().map(|t| placed(&t.n.id.to_string(), self.card(t, now, cx), t.exiting())).collect();
 
-        let this = cx.entity();
+        // Over the capture's "saved" card when that one is up.
+        let up = corner::lift(display, Seat::Toasts, cx);
+        let place = self.ctx.shell.passive_place(display, Spot::Left, popup::TOAST_W, cx).raised(up);
         div().size_full().relative().child(
-            gpui::canvas(
-                |_, _, _| {},
-                move |_, _, window, _| {
-                    let this = this.clone();
-                    window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
-                        if phase == gpui::DispatchPhase::Bubble {
-                            this.update(cx, |this, cx| this.clear_hover(cx));
-                        }
-                    });
-                },
-            )
-            .absolute()
-            .size_0(),
-        ).child(
-            div()
-                .absolute()
-                .left(px(EDGE + margin))
-                .bottom(px(f32::from(t.bar_h) + margin + EDGE))
-                // the widest card; compact cards keep their own width (left-aligned)
-                .w(px(metrics::TOAST_W))
-                .items_start()
+            place
+                .put(div())
                 .flex()
                 .flex_col()
-                .gap(px(metrics::TOAST_GAP))
+                .items_start()
+                .gap(px(popup::TOAST_GAP))
                 .children(tail)
-                .children(cards),
+                .children(cards)
+                .child(corner::seat(display, Seat::Toasts)),
         )
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use ashd_svc_notifications::Urgency;
+
     use super::*;
 
+    fn note(category: Option<&str>, body: &str) -> Notification {
+        Notification {
+            id: 1,
+            seq: 1,
+            app_name: "Network".into(),
+            summary: "Connected to Home".into(),
+            body: body.into(),
+            actions: vec![],
+            urgency: Urgency::Normal,
+            image: None,
+            category: category.map(Into::into),
+            desktop_entry: None,
+            expire_timeout_ms: None,
+            resident: false,
+            transient: false,
+            progress: None,
+            reply_placeholder: None,
+            expired: false,
+            sync_tag: None,
+            received: chrono::Local::now(),
+        }
+    }
+
+    /// Board Toasts, "network": one line; an error or a long text is an ordinary card.
     #[test]
-    fn frames_by_category() {
-        assert!(is_warning(Some("network.error")) && is_warning(Some("device.battery.warning")));
-        assert!(!is_warning(Some("device.battery.critical")));
-        assert!(is_alarm(Some("device.battery.critical")));
-        assert!(!is_alarm(Some("network.error")) && !is_alarm(None));
-        assert_eq!(toast_width(Some("device.battery.critical")), metrics::TOAST_W);
+    fn network_events_are_one_line() {
+        assert!(is_line(&note(Some("network.connected"), "1 Gb/s")));
+        assert!(is_line(&note(Some("network.disconnected"), "")));
+        assert!(!is_line(&note(Some("network.error"), "Sign in")));
+        assert!(!is_line(&note(Some("network.connected"), "A sentence that has no room at the end")));
+        assert!(!is_line(&note(Some("device.battery.critical"), "")) && !is_line(&note(None, "")));
+    }
+
+    /// Main: any popup hides the toasts, the overview does not. The time of a card stands still
+    /// under a popup, but not under the centre, whose list shows it.
+    #[test]
+    fn popups_hide_toasts() {
+        assert_eq!(Hidden::by(None), Hidden::No);
+        assert_eq!(Hidden::by(Some(PanelId("overview"))), Hidden::No);
+        assert_eq!(Hidden::by(Some(PanelId("launcher"))), Hidden::ByPopup);
+        assert_eq!(Hidden::by(Some(PanelId("quick-settings"))), Hidden::ByPopup);
+        assert_eq!(Hidden::by(Some(PanelId("notification-center"))), Hidden::ByCentre);
+    }
+
+    #[test]
+    fn pictures_and_icons() {
+        assert!(is_theme_icon(Path::new("/run/share/icons/hicolor/48x48/apps/foo.png")));
+        assert!(!is_theme_icon(Path::new("/tmp/avatar.png")));
+        assert_eq!(named_icon("ethernet_off"), Some(Icon::EthernetOff));
+        assert_eq!(named_icon("nope"), None);
     }
 }

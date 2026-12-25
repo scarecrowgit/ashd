@@ -1,47 +1,49 @@
-//! OSD (det-06): volume / mic / brightness, bottom-centre above the dock,
-//! `motion::timing::OSD_{IN,HOLD,OUT}` (100 / 1200 / 200 ms). Claims `Request::Osd`:
-//! performs the change through the audio service handle and then shows the service's new
-//! state. (There is no keyboard-layout popup: the bar's layout chip is the indicator.)
+//! OSD (board `Osd`): volume / microphone / brightness, 300×56 in the middle of the output,
+//! 12 px above the bar; in 180 ms and 8 px up, `OSD_HOLD` 1200, out by fading, 200 ms. Claims
+//! `Request::Osd`: performs the change through the audio service handle and then shows the
+//! service's new state. (There is no keyboard-layout popup: the bar's layout chip is the
+//! indicator.)
 //!
 //! Owner: notifications. Not interactive, so nothing here needs `hit_area`: the passive
 //! overlay is click-through.
 //!
-//! Bluetooth: an audio device that connects shows its level for the same 1.2 s hold
-//! (`Kind::Bluetooth`, 300 × 52 card of the board), on the focused output only.
+//! Bluetooth: an audio device that connects shows its name and level for the same hold
+//! (`Kind::Bluetooth`), on the focused output only.
 //!
 //! Brightness: `Osd(Brightness(delta))` steps all displays through the brightness service and
-//! shows the first display's level (sliders icon, bar, value); with no controllable display
-//! it answers `Response::Error("brightness unavailable")` and shows nothing.
+//! shows the first display's level (sun, line, value); with no controllable display it answers
+//! `Response::Error("brightness unavailable")` and shows nothing.
 
 mod model;
 
 use std::time::Duration;
 
-use gpui::{
-    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px, relative,
-};
+use gpui::{Context, Div, FontWeight, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px};
 use ashd_ipc::{OsdRequest, Request, Response, VolumeChange};
-use ashd_shell_core::{Panel, PanelContext, PanelId, Placement};
+use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Spot};
 use ashd_svc_audio::{Device, Target};
-use ashd_tokens::{metrics, motion::timing};
+use ashd_tokens::{
+    metrics::{light, popup},
+    motion::{EASE_MOVE, EASE_STANDARD, lumen, timing},
+};
 use ashd_ui::{
-    Icon, anim::duration_ms, follow, icon,
+    Icon, anim::duration_ms, fx::fade_slide, icon, kit, light_line,
     presence::{Presence, Timing},
     swap, theme,
 };
 
-use model::{Bar, Kind, brightness_bar, volume_bar};
+use model::{Bar, Kind, battery_text, brightness_bar, volume_bar};
 
 /// If the service has not reported the change this soon, show the OSD anyway (the step may
 /// have been a no-op at a limit, or the service may not be running).
 const REVEAL_FALLBACK: Duration = Duration::from_millis(150);
 
 fn osd_in() -> Timing {
-    Timing::new(timing::OSD_IN, ashd_tokens::motion::EASE_STANDARD)
+    Timing::new(lumen::POPUP_IN, EASE_MOVE)
 }
 
 fn osd_out() -> Timing {
-    Timing::new(timing::OSD_OUT, ashd_tokens::motion::EASE_STANDARD)
+    Timing::new(timing::OSD_OUT, EASE_STANDARD)
 }
 
 /// A request that is waiting for the audio service to report its effect.
@@ -52,19 +54,16 @@ struct Pending {
     _fallback: Task<()>,
 }
 
-/// The connect card of the board: 300 × 52.
-const BT_W: f32 = 300.0;
-const BT_H: f32 = 52.0;
-
 #[derive(Default)]
 pub struct OsdState {
     /// What is shown, `None` when hidden.
     pub showing: Option<Kind>,
     /// Fading out (the hold is over).
     leaving: bool,
-    /// How far it has faded in (100 ms in, 200 ms out, standard curve). A reveal while it
-    /// leaves turns the fade around from where it is.
+    /// How far it has faded in. A reveal while it leaves turns the fade around from where it is.
     presence: Option<Presence>,
+    /// It is on its first way in, which goes up by 8 px; every other fade stays in place.
+    rising: bool,
     hide: Option<Task<()>>,
     pending: Option<Pending>,
     /// The Bluetooth devices of the last snapshot (`None` before the first one: devices
@@ -153,16 +152,24 @@ impl OsdPanel {
         let was_visible = self.state.showing.is_some();
         let now = std::time::Instant::now();
         match self.state.presence.as_mut() {
-            Some(p) if was_visible => p.set_present(true, now),
-            _ => self.state.presence = Some(Presence::entering(osd_in(), osd_out(), now)),
+            Some(p) if was_visible => {
+                // A held key repeats while it is still rising: let it rise.
+                self.state.rising &= !self.state.leaving;
+                p.set_present(true, now);
+            }
+            _ => {
+                self.state.presence = Some(Presence::entering(osd_in(), osd_out(), now));
+                self.state.rising = true;
+            }
         }
         self.state.leaving = false;
         self.state.showing = Some(kind);
         // Replacing the task cancels the previous hold.
         self.state.hide = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(duration_ms(timing::OSD_IN) + timing::OSD_HOLD)).await;
+            cx.background_executor().timer(Duration::from_millis(duration_ms(lumen::POPUP_IN) + timing::OSD_HOLD)).await;
             if this.update(cx, |this, cx| {
                 this.state.leaving = true;
+                this.state.rising = false;
                 if let Some(p) = this.state.presence.as_mut() {
                     p.set_present(false, std::time::Instant::now());
                 }
@@ -235,155 +242,81 @@ impl Panel for OsdPanel {
     }
 }
 
+/// The value at the right end: mono 13, at least 30 wide, so that the line keeps its length.
+fn value(text: impl Into<SharedString>, cx: &gpui::App) -> Div {
+    kit::mono(text, cx).text_color(theme(cx).strong).flex().flex_none().justify_end().min_w(px(30.)).whitespace_nowrap()
+}
+
+/// The name of a device in place of the line.
+fn name(text: impl Into<SharedString>, cx: &gpui::App) -> Div {
+    kit::clip(kit::body(text, cx)).flex_1().font_weight(FontWeight::MEDIUM).text_color(theme(cx).strong)
+}
+
 impl OsdPanel {
     /// The card of one variant.
-    fn card(&mut self, kind: &Kind, cx: &mut Context<Self>) -> gpui::Div {
-        let t = theme(cx).clone();
-        let base = div()
-            .w(px(metrics::OSD_W))
-            .h(px(metrics::OSD_H))
-            .px(px(16.))
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .bg(t.surface)
-            .border_1()
-            .border_color(t.line)
-            .rounded(t.radius_panel)
-            .shadow(t.shadow_overlay())
-            .text_color(t.fg)
-            .font_family(t.font_sans.clone());
-        if let Kind::Bluetooth(address) = kind {
-            return self.bluetooth_card(base, address, cx);
-        }
+    fn card(&self, kind: &Kind, cx: &mut Context<Self>) -> Div {
         let audio = self.ctx.services.audio.state.read(cx);
         match kind {
-            Kind::Bluetooth(_) => unreachable!("handled above"),
             Kind::Volume => {
                 let sink = audio.default_sink();
-                let bar = volume_bar(sink.map_or(0.0, |d| d.volume), sink.is_some_and(|d| d.muted), sink.is_some());
-                self.volume_card(base, bar, Icon::Volume, cx)
+                let muted = sink.is_some_and(|d| d.muted);
+                let bar = volume_bar(sink.map_or(0.0, |d| d.volume), muted, sink.is_some());
+                self.line_card(if muted { Icon::VolumeMute } else { Icon::Volume }, bar, cx)
             }
             Kind::Brightness => {
                 let b = self.ctx.services.brightness.state.read(cx);
                 let bar = brightness_bar(b.primary().map_or(0.0, |d| d.value), b.primary().is_some());
-                self.volume_card(base, bar, Icon::Sliders, cx)
+                self.line_card(Icon::Sun, bar, cx)
             }
             Kind::Mic => {
-                let muted = audio.default_source().is_some_and(|d| d.muted);
-                let text = if muted { "Microphone muted" } else { "Microphone on" };
-                // on <-> muted: glyph and words dip and come back (120 ms)
-                let glyph_color = if muted { t.fg } else { t.fg_muted };
-                base.child(swap("osd-mic", muted, move |p| {
-                    div().flex().flex_1().items_center().gap(px(14.)).opacity(p).child(icon(Icon::Activity, 17.).text_color(glyph_color)).child(
-                        div().flex_1().text_size(px(13.)).child(text),
-                    )
-                }))
+                let source = audio.default_source().map(|d| d.muted);
+                let (ic, text) = match source {
+                    Some(true) => (Icon::MicOff, "off"),
+                    Some(false) => (Icon::Mic, "on"),
+                    None => (Icon::MicOff, "--"),
+                };
+                kit::osd(cx).child(self.glyph(ic, cx)).child(name("Microphone", cx)).child(value(text, cx))
+            }
+            Kind::Bluetooth(address) => {
+                let bt = self.ctx.services.bluetooth.state.read(cx);
+                let Some(d) = bt.devices.iter().find(|d| d.address == *address) else { return kit::osd(cx) };
+                let glyph = Icon::ALL.iter().copied().find(|ic| ic.path() == format!("icons/{}.svg", d.glyph())).unwrap_or(Icon::Bluetooth);
+                let level = battery_text(d.battery, d.buds.and_then(|b| b.left), d.buds.and_then(|b| b.right));
+                kit::osd(cx).child(self.glyph(glyph, cx)).child(name(d.label().to_string(), cx)).children(level.map(|l| value(l, cx)))
             }
         }
     }
 
-    /// The connect card: glyph 18, name (sans 12.5 / 500) over `connected · audio output`
-    /// (mono caps 9.5, ok), the battery glyph 22 × 10 and its percent (L / R for earbuds).
-    fn bluetooth_card(&mut self, base: gpui::Div, address: &str, cx: &mut Context<Self>) -> gpui::Div {
-        let t = theme(cx).clone();
-        let bt = self.ctx.services.bluetooth.state.read(cx);
-        let Some(d) = bt.devices.iter().find(|d| d.address == address).cloned() else { return base.w(px(BT_W)).h(px(BT_H)) };
-        let glyph = Icon::ALL.iter().copied().find(|ic| ic.path() == format!("icons/{}.svg", d.glyph())).unwrap_or(Icon::Bluetooth);
-        let level: Option<gpui::Div> = match (d.buds, d.battery) {
-            (Some(b), _) if b.left.is_some() || b.right.is_some() => {
-                let side = |name: &'static str, id: &'static str, l: Option<u8>| {
-                    l.map(|l| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.))
-                            .child(ashd_ui::label(name, cx).text_size(px(9.5)))
-                            .child(ashd_ui::battery_level(id, l, false, 16.0, 8.0, false, 11.5, 30.0, 6.0, &t))
-                    })
-                };
-                Some(div().flex().items_center().gap(px(8.)).children(side("L", "osd-bt-l", b.left)).children(side("R", "osd-bt-r", b.right)))
-            }
-            (_, Some(l)) => Some(ashd_ui::battery_level("osd-bt", l, d.charging, 22.0, 10.0, false, 11.5, 30.0, 6.0, &t)),
-            _ => None,
-        };
-        base.w(px(BT_W))
-            .h(px(BT_H))
-            .gap(px(12.))
-            .child(icon(glyph, 18.).text_color(t.fg))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(div().truncate().text_size(px(12.5)).font_weight(gpui::FontWeight::MEDIUM).child(SharedString::from(d.label().to_string())))
-                    .child(ashd_ui::label("connected · audio output", cx).text_size(px(9.5)).text_color(t.ok)),
-            )
-            .children(level)
+    /// The glyph, 20 px; it cross-fades when the variant or the muted state changes.
+    fn glyph(&self, ic: Icon, cx: &gpui::App) -> impl IntoElement + use<> {
+        let ink = theme(cx).strong;
+        swap("osd-glyph", ic as u32, move |p| div().flex().flex_none().opacity(p).child(icon(ic, 20.).text_color(ink)))
     }
 
-    fn volume_card(&mut self, base: gpui::Div, bar: Bar, ic: Icon, cx: &mut Context<Self>) -> gpui::Div {
-        let t = theme(cx).clone();
-        // The fill follows the value while the OSD is up (200 ms standard), from wherever it
-        // is when the next step arrives (a held key keeps retargeting it).
-        let fill_color = if bar.muted { t.fg_muted } else { t.accent };
-        let fill = follow(
-            "osd-fill",
-            bar.fill,
-            Timing::new(timing::OSD_IN * 2, ashd_tokens::motion::EASE_STANDARD),
-            move |v| div().absolute().left_0().top_0().bottom_0().w(relative(v)).bg(fill_color),
-        );
-        let track = div()
-            .relative()
-            .flex_1()
-            .h(px(metrics::SLIDER_TRACK_H))
-            .bg(t.line)
-            .child(fill)
-            .children(bar.tick.map(|x| {
-                div().absolute().left(relative(x)).top(px(-3.)).bottom(px(-3.)).w(px(1.)).bg(t.fg)
-            }));
-        let value_color = if bar.boost { t.warn } else { t.fg };
-        let tint = if bar.muted { t.fg_muted } else { t.fg };
-        // The glyph cross-fades when the variant (volume / brightness) or the muted state changes.
-        let glyph = swap("osd-glyph", (ic as u32, bar.muted), move |p| div().flex().flex_none().opacity(p).child(icon(ic, 17.).text_color(tint)));
-        base.text_color(tint)
-            .child(glyph)
-            .child(track)
-            .child(
-                div()
-                    .font_family(t.font_mono.clone())
-                    .text_size(px(12.))
-                    .text_color(if bar.muted { t.fg } else { value_color })
-                    .child(SharedString::from(bar.text)),
-            )
+    /// Glyph, line of light with its node, value. The line follows a held key.
+    fn line_card(&self, ic: Icon, bar: Bar, cx: &gpui::App) -> Div {
+        let line = light_line(bar.fill.unwrap_or(0.0));
+        let line = if bar.fill.is_some() { line.node(light::NODE) } else { line };
+        let line = bar.tick.into_iter().fold(line, |line, at| line.mark(at));
+        kit::osd(cx).child(self.glyph(ic, cx)).child(div().flex_1().child(line)).child(value(bar.text, cx))
     }
 }
 
 impl Render for OsdPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = theme(cx).clone();
-        let Some(kind) = self.state.showing.clone() else { return div() };
-        let margin = match t.layout {
-            ashd_tokens::LayoutVariant::Floating => f32::from(t.gap),
-            ashd_tokens::LayoutVariant::Attached => 0.0,
+        let (Some(kind), Some(display)) = (self.state.showing.clone(), self.ctx.display.as_ref().map(|d| d.id)) else {
+            return div();
         };
         let now = std::time::Instant::now();
-        let fade = self.state.presence.map_or(1.0, |p| p.value(now));
+        let (fade, risen) = self.state.presence.map_or((1.0, 1.0), |p| (p.value(now), p.movement(now)));
         if self.state.presence.is_some_and(|p| p.is_animating(now)) {
             window.request_animation_frame();
         }
+        let rise = if self.state.rising { risen } else { 1.0 };
         // switching variant (volume -> mic -> brightness) while it is up: the card dips and returns
         let card = self.card(&kind, cx);
-        let shown = swap("osd-card", std::mem::discriminant(&kind), move |p| card.opacity(fade * p));
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_end()
-            .pb(px(f32::from(t.bar_h) + margin + (metrics::OSD_BOTTOM - metrics::BAR_H)))
-            .child(shown)
+        let shown = swap("osd-card", std::mem::discriminant(&kind), move |p| fade_slide(card, fade * p, rise, lumen::POPUP_RISE));
+        let place = self.ctx.shell.passive_place(display, Spot::Middle, popup::OSD_W, cx);
+        div().size_full().relative().child(place.put(div()).child(shown))
     }
 }

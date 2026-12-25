@@ -27,7 +27,7 @@ use ashd_ui::{Icon, Theme, anim::motion, follow, icon, mix, open_line, presence:
 use crate::{
     BoundsStore, FADE,
     colmap::{self, HeaderColumn},
-    control, geom, ids, is_open, lights, num, num_width,
+    control, eased, geom, ids, is_open, lights, line_up, num, num_width,
 };
 
 /// What the active workspace of this output is.
@@ -176,7 +176,7 @@ impl BarEndPanel {
         });
         // A resized column glides, the fill fades from column to column.
         follow(("bar-col-w", i), w, Timing::new(motion::lumen::BASE, motion::EASE_MOVE), move |w| {
-            div().id(("bar-col", i)).flex_none().w(px(w)).h(px(geom::BUTTON_H)).flex().items_center().cursor_pointer().on_click(on_click).child(
+            div().id(("bar-col", i)).flex_none().w(px(w)).h(px(geom::BUTTON_H)).pt(px(1.)).flex().items_center().cursor_pointer().on_click(on_click).child(
                 follow("seen", is_seen, FADE, move |s| {
                     follow("focused", focused, FADE, move |f| {
                         div()
@@ -202,8 +202,6 @@ impl BarEndPanel {
             .flex_none()
             .w(px(geom::MODE_W))
             .h(px(geom::MODE_H))
-            .flex()
-            .justify_center()
             .cursor_pointer()
             .child(
                 follow("plate", if pressed { 1. } else { 0. }, FADE, move |p| {
@@ -211,8 +209,8 @@ impl BarEndPanel {
                 })
                 .fade(),
             )
-            .child(lights(pressed, t.fg_muted, t, move |c| {
-                div().w(px(geom::MODE_W)).flex().justify_center().child(icon(ic, geom::END_ICON).text_color(c))
+            .child(eased(pressed, t.fg_muted, t, move |c| {
+                div().size_full().flex().items_center().justify_center().child(icon(ic, geom::END_ICON).text_color(c))
             }))
     }
 }
@@ -267,6 +265,7 @@ impl Render for BarEndPanel {
         // ── recording: a white dot and the time, everywhere until it stops ──
         let rec = rec.map(|(clock, stopping)| {
             control("bar-recording")
+                .pt(px(1.))
                 .gap(px(geom::ICON_GAP))
                 .child(div().flex_none().size(px(geom::REC_DOT)).rounded_full().bg(t.light()))
                 .child(num(clock, t.strong, &t))
@@ -290,11 +289,11 @@ impl Render for BarEndPanel {
                 .items_center()
                 .gap(px(geom::MAP_COUNT_GAP))
                 .when(!cells.is_empty(), |d| d.child(div().flex().flex_none().gap(px(colmap::CELL_GAP)).children(cells)))
-                .child(num(count, t.fg_muted, &t))
+                .child(num(count, t.fg_muted, &t).mt(px(1.)))
         });
 
         // ── strip | canvas: this display's workspace mode (a stock niri always says strip) ──
-        let modes = div().flex().flex_none().gap(px(geom::MODE_GAP));
+        let modes = line_up(div()).gap(px(geom::MODE_GAP));
         let modes = match &view {
             Some(View::Fullscreen { window }) => {
                 let window = *window;

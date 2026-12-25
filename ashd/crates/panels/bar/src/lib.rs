@@ -122,16 +122,25 @@ pub(crate) fn control(id: impl Into<ElementId>) -> Stateful<Div> {
     div().id(id.into()).relative().flex_none().h(px(geom::BUTTON_H)).flex().items_center().cursor_pointer()
 }
 
-/// The content of a [`control`], built with the colour of its glyph and text: `rest`, turning
-/// `strong` under the pointer and while `on` (its popup is open, its mode is chosen).
-pub(crate) fn lights<E: IntoElement + 'static>(on: bool, rest: Hsla, t: &Theme, build: impl FnOnce(Hsla) -> E + 'static) -> impl IntoElement {
+/// Something built with a colour that is `rest` and turns `strong` under the pointer and while
+/// `on` (its popup is open, its mode is chosen).
+pub(crate) fn eased<E: IntoElement + 'static>(on: bool, rest: Hsla, t: &Theme, build: impl FnOnce(Hsla) -> E + 'static) -> impl IntoElement {
     let strong = t.strong;
     follow("lights-on", if on { 1. } else { 0. }, FADE, move |on| {
-        hovered("lights-hover", move |p| {
-            div().h_full().flex().items_center().child(build(mix(rest, strong, on.max(p))))
-        })
+        hovered("lights-hover", move |p| build(mix(rest, strong, on.max(p))))
     })
     .fade()
+}
+
+/// [`eased`] glyph and text of a [`control`], over the whole height of the bar.
+pub(crate) fn lights<E: IntoElement + 'static>(on: bool, rest: Hsla, t: &Theme, build: impl FnOnce(Hsla) -> E + 'static) -> impl IntoElement {
+    eased(on, rest, t, move |c| line_up(div()).child(build(c)))
+}
+
+/// A row over the whole height of the bar. 16 px things in 51 stand on half a pixel, which GPUI
+/// rounds up the screen and the boards down: hence the pixel at the top.
+pub(crate) fn line_up(el: Div) -> Div {
+    el.h_full().pt(px(1.)).flex().flex_none().items_center()
 }
 
 /// 12/16 mono on one line: every figure of the bar.

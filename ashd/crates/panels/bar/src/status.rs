@@ -18,7 +18,7 @@ use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus, LinkKind, NetState, PowerSamp
 use ashd_tokens::metrics::text;
 use ashd_ui::{Icon, Theme, icon, kit, light_line, open_line, theme};
 
-use crate::{BoundsStore, btface, control, fixture, geom, ids, is_open, lights, num, num_width, text_width};
+use crate::{BoundsStore, btface, control, eased, fixture, geom, ids, is_open, lights, line_up, num, num_width, text_width};
 
 /// Two-letter text for a niri/xkb layout name: `English (US)` → `EN`.
 pub fn layout_code(name: &str) -> String {
@@ -280,13 +280,9 @@ impl Panel for BarPanel {
 /// cpu, mem: the caption, the value, the light line under both. It opens nothing.
 fn meter(caption: &'static str, value: f32, label: String, captions: bool, t: &Theme) -> impl IntoElement {
     let least = geom::METER_CHARS as f32 * 0.6 * text::NUM.0;
-    div()
+    line_up(div())
         .id(caption)
         .relative()
-        .flex_none()
-        .h_full()
-        .flex()
-        .items_center()
         .gap(px(geom::METER_GAP))
         .when(captions, |d| d.child(num(caption, t.subtle, t)))
         .child(num(label, t.fg, t).min_w(px(least)).flex().justify_end())
@@ -361,7 +357,7 @@ impl Render for BarPanel {
         let clock = control("bar-clock")
             .child({
                 let tt = t.clone();
-                lights(calendar_open, t.fg_muted, &t, move |c| {
+                eased(calendar_open, t.fg_muted, &t, move |c| {
                     let strong = tt.strong;
                     let sans = tt.font_sans.clone();
                     div()

@@ -382,6 +382,8 @@ impl Render for RailPanel {
             .flex_none()
             .w_full()
             .h(px(geom::CELLS_TOP))
+            // (22 px in 63 stand on half a pixel: right, as on the board)
+            .pl(px(1.))
             .flex()
             .items_center()
             .justify_center()

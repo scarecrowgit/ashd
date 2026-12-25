@@ -18,7 +18,7 @@ use ashd_ui::{
     presence::PresenceList,
 };
 
-use crate::{BarPanel, FADE, control, geom, ids, is_open, lights};
+use crate::{BarPanel, FADE, control, geom, ids, is_open, lights, line_up};
 
 /// The control as drawn: it keeps its last look while it fades out after the player went.
 pub struct NowPlayingBar {
@@ -45,7 +45,6 @@ pub fn now_playing_label(state: &MprisState) -> Option<(String, bool)> {
 /// The note, and the title at most `title` wide.
 fn content(name: String, title: Option<f32>, color: Hsla, t: &Theme) -> Div {
     div()
-        .h_full()
         .flex()
         .flex_none()
         .items_center()
@@ -54,6 +53,8 @@ fn content(name: String, title: Option<f32>, color: Hsla, t: &Theme) -> Div {
         .children(title.map(|max| {
             kit::clip(div())
                 .max_w(px(max))
+                // (18 px, not 16: half a pixel the other way, see `line_up`)
+                .mt(px(-1.))
                 .font_family(t.font_sans.clone())
                 .text_size(px(text::SMALL.0))
                 .line_height(px(text::SMALL.1))
@@ -92,7 +93,7 @@ impl BarPanel {
         } else {
             // it is already gone: no handlers
             self.bounds.forget("media", cx);
-            div().h(px(geom::BUTTON_H)).child(content(name, title, rest_color(playing, t), t)).into_any_element()
+            line_up(div()).h(px(geom::BUTTON_H)).child(content(name, title, rest_color(playing, t), t)).into_any_element()
         };
         Some(div().flex_none().opacity(shown).child(el).into_any_element())
     }

@@ -142,7 +142,7 @@ impl Render for RailFlyoutPanel {
             crate::canvas_map(&canvas_windows, w, geom::CANVAS_MAP_H, &t)
         } else {
             let total: f64 = strip.columns.iter().map(|c| c.width.max(1.0)).sum();
-            div().w_full().h(px(geom::STRIP_H)).flex().flex_none().gap(px(geom::STRIP_GAP)).children(strip.columns.iter().map(|c| {
+            div().h(px(geom::STRIP_H)).flex().flex_none().gap(px(geom::STRIP_GAP)).children(strip.columns.iter().map(|c| {
                 let on = active_window.is_some_and(|w| c.windows.contains(&w));
                 let color = if on { t.light() } else { t.line_2 };
                 let mut cell = div().h_full().min_w(px(2.)).flex_basis(relative(0.)).border_1().border_color(color).when(on, |d| d.bg(color));

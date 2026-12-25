@@ -1,14 +1,15 @@
-//! What the dock shows about an app's windows, as plain data (no GPUI): the indicator under
-//! the button and the rows of the window preview ("Dock — several windows of one app",
-//! "Dock — 40+ windows or tabs").
+//! What the dock shows about an app's windows, as plain data (no GPUI): the marks under the
+//! button (`Bar.dc.html` `.s-pips`), the windows of the hover popup and the age groups of its list
+//! (`DockPeek.dc.html`).
 //!
 //! "Here" is the desk the dock's output shows (a fullscreen workspace counts as the desk it
 //! came from, like every other label of the shell). Windows on a hidden (scratchpad)
 //! workspace are not the app's windows here: the scratchpad lists them.
 
-use std::ops::Range;
+use std::{ops::Range, time::Duration};
 
 use ashd_niri::{NiriState, niri_ipc::Window};
+use ashd_shell_core::ages;
 
 use crate::geom;
 
@@ -40,146 +41,160 @@ pub fn is_hidden(niri: &NiriState, w: &Window) -> bool {
     w.workspace_id.and_then(|id| niri.workspaces.get(&id)).is_some_and(|ws| ws.is_hidden)
 }
 
-// ── indicator ─────────────────────────────────────────────────────────────────
+// ── marks under the button ────────────────────────────────────────────────────
 
-/// How one indicator segment is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Seg {
-    /// The focused window: wide, accent.
-    Focused,
-    /// A window on this desk: fg.
-    Here,
-    /// A window on another desk: dimmed.
-    Elsewhere,
-}
-
-/// The indicator of one button: segments (window id, look) and the `+N` of the rest.
+/// The marks of one button: `(window id, has the focus)` each, and the total when the windows are
+/// too many to mark one by one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Indicator {
-    pub segments: Vec<(u64, Seg)>,
-    pub extra: usize,
+pub struct Pips {
+    pub marks: Vec<(u64, bool)>,
+    pub total: Option<usize>,
 }
 
-/// "One 4 × 2 segment per window, at most four; past that, a mono +N." The segments keep
-/// the windows' opening order (a focus change recolours a segment instead of moving it);
-/// the focused window is always among them.
-pub fn indicator(windows: &[(u64, bool, bool)]) -> Indicator {
-    let mut v: Vec<(u64, bool, bool)> = windows.to_vec();
-    v.sort_unstable_by_key(|w| w.0);
-    let mut shown: Vec<(u64, bool, bool)> = v.iter().copied().take(geom::MAX_SEGMENTS).collect();
-    if let Some(f) = v.iter().skip(geom::MAX_SEGMENTS).find(|w| w.2)
-        && let Some(last) = shown.last_mut()
-    {
-        *last = *f;
+/// One mark per window up to four; from five on a single mark (lit when the app has the focus) and
+/// the total. The marks keep the windows' opening order: a focus change lights another mark
+/// instead of moving one. `windows`: `(id, has the focus)`.
+pub fn pips(windows: &[(u64, bool)]) -> Pips {
+    let mut marks = windows.to_vec();
+    marks.sort_unstable();
+    if marks.len() <= geom::MAX_PIPS {
+        return Pips { marks, total: None };
     }
-    let segments = shown
+    // One mark for the app, whichever of its windows has the focus.
+    Pips { marks: vec![(0, marks.iter().any(|m| m.1))], total: Some(marks.len()) }
+}
+
+// ── the windows of the popup ──────────────────────────────────────────────────
+
+/// The app's windows when the popup opened, most recently used first, with the time since each had
+/// the focus (`None`: never). Order and groups come from it, so nothing jumps while it is open.
+pub type Snapshot = Vec<(u64, Option<Duration>)>;
+
+/// The snapshot of `app_id` now.
+pub fn snapshot(niri: &NiriState, app_id: &str) -> Snapshot {
+    let current = current_window(niri);
+    crate::visible_windows_mru(niri, app_id)
         .into_iter()
-        .map(|(id, here, focused)| {
-            let seg = if focused {
-                Seg::Focused
-            } else if here {
-                Seg::Here
-            } else {
-                Seg::Elsewhere
-            };
-            (id, seg)
+        .map(|id| {
+            let age = if current == Some(id) { Some(Duration::ZERO) } else { niri.windows.get(&id).and_then(ages::unfocused_for) };
+            (id, age)
         })
-        .collect();
-    Indicator { segments, extra: v.len().saturating_sub(geom::MAX_SEGMENTS) }
+        .collect()
 }
 
-/// Width of a segment: 4, the focused one 10 (14 when it is the app's only window).
-pub fn segment_width(seg: Seg, windows: usize) -> f32 {
-    match seg {
-        Seg::Focused if windows == 1 => geom::SEG_ONLY,
-        Seg::Focused => geom::SEG_FOCUSED,
-        _ => geom::SEG_W,
+/// `ASHD_DOCK_AGES="0,120,1860,18000,-"` (seconds, by the order of use; `-`: never): ages for
+/// pictures and tests, the compositor's own cannot be older than its session.
+pub fn with_ages(mut order: Snapshot, ages: &str) -> Snapshot {
+    for (window, age) in order.iter_mut().zip(ages.split(',')) {
+        window.1 = age.trim().parse().ok().map(Duration::from_secs);
     }
+    order
 }
 
-// ── preview rows ──────────────────────────────────────────────────────────────
-
-/// One window of the app as the preview shows it.
+/// One window of the app as the popup shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub id: u64,
     /// The window title (the app id when it has none).
     pub title: String,
-    pub desk: Option<u64>,
-    /// The number of its desk (`02`), as the rail and the bar show it.
-    pub number: Option<usize>,
+    /// On the desk this dock's output shows.
     pub here: bool,
     pub focused: bool,
+    /// Time since it had the focus (`None`: never).
+    pub age: Option<Duration>,
+    pub group: Age,
 }
 
-/// The app's windows (not the hidden ones) in preview order: this desk first, then the other
-/// desks in on-screen order; inside a desk in `order` (the MRU order when the preview
-/// opened, so rows do not jump while it is open), windows opened since at the end.
-pub fn entries(niri: &NiriState, app_id: &str, here: Option<u64>, order: &[u64]) -> Vec<Entry> {
-    let desks: Vec<u64> = niri.workspaces_sorted().iter().map(|w| w.id).collect();
-    let mru = crate::windows_mru(niri, app_id);
+impl Entry {
+    /// `now`, `2 min`, `5 h`, `1 d`; empty for a window that never had the focus.
+    pub fn age_text(&self) -> String {
+        if self.focused { ages::short(Duration::ZERO) } else { self.age.map(ages::short).unwrap_or_default() }
+    }
+}
+
+/// The list's groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Age {
+    LastHour,
+    Today,
+    Earlier,
+}
+
+impl Age {
+    /// The group of a window that had the focus `age` ago, `since_midnight` into the day. A window
+    /// that never had it has nothing to be recent by.
+    pub fn of(age: Option<Duration>, since_midnight: Duration) -> Self {
+        match age {
+            Some(a) if a < Duration::from_secs(3600) => Age::LastHour,
+            Some(a) if a <= since_midnight => Age::Today,
+            _ => Age::Earlier,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Age::LastHour => "Last hour",
+            Age::Today => "Today",
+            Age::Earlier => "Earlier",
+        }
+    }
+}
+
+/// The app's windows (not the hidden ones), most recently used first by the snapshot `order`;
+/// windows opened since come after the others of the last hour.
+pub fn entries(niri: &NiriState, app_id: &str, here: Option<u64>, order: &Snapshot, since_midnight: Duration) -> Vec<Entry> {
     let current = current_window(niri);
-    let rank = |id: u64| {
-        order.iter().position(|o| *o == id).unwrap_or_else(|| order.len() + mru.iter().position(|m| *m == id).unwrap_or(0))
-    };
-    let mut v: Vec<Entry> = niri
+    let mut v: Vec<(usize, Entry)> = niri
         .windows
         .values()
         .filter(|w| w.app_id.as_deref() == Some(app_id) && !is_hidden(niri, w))
         .map(|w| {
+            let at = order.iter().position(|o| o.0 == w.id);
+            let age = at.map_or(Some(Duration::ZERO), |i| order[i].1);
             let desk = window_desk(niri, w);
-            Entry {
+            let entry = Entry {
                 id: w.id,
                 title: w.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| app_id.to_string()),
-                desk,
-                number: desk.and_then(|d| niri.visible_number(d)),
                 here: desk.is_some() && desk == here,
                 focused: current == Some(w.id),
-            }
+                age,
+                group: Age::of(age, since_midnight),
+            };
+            (at.unwrap_or(order.len()), entry)
         })
         .collect();
-    let desk_pos = |d: Option<u64>| d.and_then(|d| desks.iter().position(|x| *x == d)).unwrap_or(usize::MAX);
-    v.sort_by_key(|e| (!e.here, desk_pos(e.desk), e.desk, rank(e.id), e.id));
-    v
+    v.sort_by_key(|(at, e)| (e.group, *at, e.id));
+    v.into_iter().map(|(_, e)| e).collect()
 }
 
-/// `4 windows · 2 here` (the preview header; the theme decides the case).
-pub fn count_label(entries: &[Entry]) -> String {
-    let here = entries.iter().filter(|e| e.here).count();
-    let n = entries.len();
-    format!("{n} window{} · {here} here", if n == 1 { "" } else { "s" })
+/// The row the popup starts on: the window used before the one in focus, like Alt+Tab; the most
+/// recent one when the app does not have the focus.
+pub fn first_choice(rows: &[Entry]) -> usize {
+    usize::from(rows.len() > 1 && rows[0].focused)
 }
 
-/// The workspace chip: `02`.
-pub fn chip(number: Option<usize>) -> String {
-    number.map_or_else(|| "--".into(), |n| format!("{n:02}"))
+/// What to choose after `gone` left the windows `order` (its neighbour below, else above).
+pub fn neighbour(order: &[u64], gone: u64, alive: impl Fn(u64) -> bool) -> Option<u64> {
+    let at = order.iter().position(|id| *id == gone)?;
+    let below = order[at + 1..].iter().copied().find(|id| alive(*id));
+    below.or_else(|| order[..at].iter().rev().copied().find(|id| alive(*id)))
 }
 
-/// A run of rows on one desk.
+/// A run of rows of one age.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
-    pub desk: Option<u64>,
-    pub number: Option<usize>,
-    pub here: bool,
+    pub age: Age,
     /// Indices into the list's rows.
     pub rows: Range<usize>,
 }
 
-impl Group {
-    /// `here · 14` / `workspace 04 · 5`.
-    pub fn label(&self) -> String {
-        let n = self.rows.len();
-        if self.here { format!("here · {n}") } else { format!("workspace {} · {n}", chip(self.number)) }
-    }
-}
-
-/// The groups of `rows` (entries in preview order, so each desk is one run).
+/// The groups of `rows` (entries in popup order, so each age is one run); empty ones are left out.
 pub fn groups(rows: &[&Entry]) -> Vec<Group> {
     let mut out: Vec<Group> = Vec::new();
     for (i, e) in rows.iter().enumerate() {
         match out.last_mut() {
-            Some(g) if g.desk == e.desk => g.rows.end = i + 1,
-            _ => out.push(Group { desk: e.desk, number: e.number, here: e.here, rows: i..i + 1 }),
+            Some(g) if g.age == e.group => g.rows.end = i + 1,
+            _ => out.push(Group { age: e.group, rows: i..i + 1 }),
         }
     }
     out
@@ -221,20 +236,16 @@ pub fn find_ci(hay: &str, needle: &str) -> Option<Range<usize>> {
     None
 }
 
-/// The text right of the search field: `38 windows`, or `5 of 38` while filtering.
-pub fn shown_label(matched: usize, total: usize, query: &str) -> String {
-    if query.trim().is_empty() { format!("{total} windows") } else { format!("{matched} of {total}") }
-}
-
-/// Top of every group header and the total height of the list (fixed row heights).
+/// Top of every group caption and the total height of the list's content (fixed row heights, the
+/// list's padding at both ends).
 pub fn layout(groups: &[Group]) -> (Vec<f32>, f32) {
-    let mut y = 0.0;
+    let mut y = geom::LIST_PAD;
     let mut tops = Vec::with_capacity(groups.len());
     for g in groups {
         tops.push(y);
         y += geom::GROUP_H + g.rows.len() as f32 * geom::ROW_H;
     }
-    (tops, y)
+    (tops, y + geom::LIST_PAD)
 }
 
 /// Top of row `row` in the list.
@@ -243,29 +254,27 @@ pub fn row_top(groups: &[Group], tops: &[f32], row: usize) -> Option<f32> {
     Some(tops[g] + geom::GROUP_H + (row - groups[g].rows.start) as f32 * geom::ROW_H)
 }
 
-/// The scroll offset (≥ 0, px from the top) that shows row `row` below the sticky header,
-/// moving `offset` as little as possible.
+/// The scroll offset (≥ 0, px from the top) that shows row `row` below the caption that stays on
+/// top, moving `offset` as little as possible.
 pub fn scroll_to_row(groups: &[Group], tops: &[f32], total: f32, row: usize, offset: f32, view_h: f32) -> f32 {
     let Some(top) = row_top(groups, tops, row) else { return offset };
     let max = (total - view_h).max(0.0);
-    let mut o = offset;
-    if top - geom::GROUP_H < o {
-        // below the sticky header (the first row of a group: right under its own header)
-        o = top - geom::GROUP_H;
+    let mut o = offset.min(top - geom::GROUP_H);
+    if o <= geom::LIST_PAD {
+        // the first row: the list's own padding too
+        o = 0.0;
     }
-    if top + geom::ROW_H > o + view_h {
-        o = top + geom::ROW_H - view_h;
+    let bottom = top + geom::ROW_H + geom::LIST_PAD;
+    if bottom > o + view_h {
+        o = bottom - view_h;
     }
     o.clamp(0.0, max)
 }
 
-/// The sticky header at scroll offset `offset`: the group whose rows are at the top, and
-/// how far up the next header pushes it (≤ 0). `None` while the list is at its top.
+/// The caption kept on top at scroll offset `offset`: the group whose rows are there, and how far
+/// up the next caption pushes it (≤ 0). `None` while the first one is still in its place.
 pub fn sticky(tops: &[f32], offset: f32) -> Option<(usize, f32)> {
-    if offset <= 0.5 {
-        return None;
-    }
-    let g = tops.iter().rposition(|t| *t <= offset)?;
+    let g = tops.iter().rposition(|t| *t < offset)?;
     let push = tops.get(g + 1).map_or(0.0, |next| (next - offset - geom::GROUP_H).min(0.0));
     Some((g, push))
 }
@@ -329,50 +338,84 @@ mod tests {
         n
     }
 
+    /// Bar.dc.html: `mine.slice(0, mine.length > 4 ? 1 : 4)`, and the total from five on.
     #[test]
-    fn the_indicator_counts_windows_and_marks_the_focused_one() {
-        // one window, focused: the 14 px bar
-        let one = indicator(&[(1, true, true)]);
-        assert_eq!(one.segments, vec![(1, Seg::Focused)]);
-        assert_eq!(segment_width(Seg::Focused, 1), 14.0);
-        // three: focused wide, one here, one elsewhere
-        let three = indicator(&[(3, false, false), (1, true, true), (2, true, false)]);
-        assert_eq!(three.segments, vec![(1, Seg::Focused), (2, Seg::Here), (3, Seg::Elsewhere)]);
-        assert_eq!(three.extra, 0);
-        assert_eq!(segment_width(Seg::Focused, 3), 10.0);
-        assert_eq!(segment_width(Seg::Here, 3), 4.0);
-        // six, all elsewhere: four segments and +2
-        let six: Vec<_> = (1..=6).map(|i| (i, false, false)).collect();
-        let six = indicator(&six);
-        assert_eq!(six.segments.len(), 4);
-        assert_eq!(six.extra, 2);
-        // the focused one past the fourth replaces the last segment
-        let mut many: Vec<_> = (1..=38).map(|i| (i, true, false)).collect();
-        many[30].2 = true;
-        let many = indicator(&many);
-        assert_eq!(many.segments.last(), Some(&(31, Seg::Focused)));
-        assert_eq!(many.extra, 34);
-        assert_eq!(indicator(&[]), Indicator::default());
+    fn a_mark_per_window_up_to_four_then_one_and_the_total() {
+        assert_eq!(pips(&[]), Pips::default());
+        assert_eq!(pips(&[(1, true)]), Pips { marks: vec![(1, true)], total: None });
+        // opening order, whatever the focus order
+        let three = pips(&[(3, true), (1, false), (2, false)]);
+        assert_eq!(three, Pips { marks: vec![(1, false), (2, false), (3, true)], total: None });
+        assert_eq!(pips(&[(1, false), (2, false), (3, false), (4, true)]).marks.len(), 4);
+        let five: Vec<_> = (1..=5).map(|i| (i, i == 5)).collect();
+        assert_eq!(pips(&five), Pips { marks: vec![(0, true)], total: Some(5) });
+        let elsewhere: Vec<_> = (1..=42).map(|i| (i, false)).collect();
+        assert_eq!(pips(&elsewhere), Pips { marks: vec![(0, false)], total: Some(42) });
+    }
+
+    const MIN: u64 = 60;
+    const HOUR: u64 = 3600;
+
+    fn secs(s: u64) -> Option<Duration> {
+        Some(Duration::from_secs(s))
+    }
+
+    /// DockPeek.dc.html, cards: `now`, `2 min`, `31 min`, `2 h`, whatever desk they are on.
+    #[test]
+    fn the_windows_are_in_the_order_they_were_used() {
+        let n = niri();
+        let ids: Vec<_> = snapshot(&n, "kitty").iter().map(|s| s.0).collect();
+        // 11 has the focus; 14 is hidden
+        assert_eq!(ids, vec![11, 12, 10, 13]);
+        assert_eq!(snapshot(&n, "kitty")[0].1, Some(Duration::ZERO));
+        let order = vec![(11, secs(0)), (12, secs(2 * MIN)), (10, secs(31 * MIN)), (13, secs(2 * HOUR))];
+        let e = entries(&n, "kitty", here_desk(&n, Some("DP-1")), &order, Duration::from_secs(14 * HOUR));
+        assert_eq!(e.iter().map(|e| e.id).collect::<Vec<_>>(), vec![11, 12, 10, 13]);
+        assert_eq!(e.iter().map(Entry::age_text).collect::<Vec<_>>(), vec!["now", "2 min", "31 min", "2 h"]);
+        assert_eq!(e.iter().map(|e| e.here).collect::<Vec<_>>(), vec![true, false, false, true]);
+        // the one before the focused window is chosen, as Alt+Tab does
+        assert_eq!(first_choice(&e), 1);
+        assert_eq!(first_choice(&e[1..]), 0, "the app does not have the focus");
+        assert_eq!(first_choice(&e[..1]), 0);
+        // a window that opened since: after the others of the last hour, not at the very end
+        let e = entries(&n, "kitty", None, &vec![(11, secs(0)), (12, secs(2 * MIN)), (13, secs(2 * HOUR))], Duration::from_secs(14 * HOUR));
+        assert_eq!(e.iter().map(|e| e.id).collect::<Vec<_>>(), vec![11, 12, 10, 13]);
+    }
+
+    /// DockPeek.dc.html, list: "Last hour", "Today", "Earlier"; empty groups are left out.
+    #[test]
+    fn the_list_groups_windows_by_age() {
+        let noon = Duration::from_secs(12 * HOUR);
+        let of = |s| Age::of(secs(s), noon);
+        assert_eq!([of(0), of(HOUR - 1), of(HOUR), of(12 * HOUR), of(12 * HOUR + 1)], [Age::LastHour, Age::LastHour, Age::Today, Age::Today, Age::Earlier]);
+        assert_eq!(Age::of(None, noon), Age::Earlier, "never had the focus");
+        // half past midnight: 40 minutes ago is yesterday, and still the last hour
+        assert_eq!(Age::of(secs(40 * MIN), Duration::from_secs(30 * MIN)), Age::LastHour);
+        assert_eq!(Age::of(secs(2 * HOUR), Duration::from_secs(30 * MIN)), Age::Earlier);
+
+        let n = niri();
+        let order = vec![(11, secs(0)), (12, secs(5 * MIN)), (10, secs(30 * HOUR)), (13, None)];
+        let e = entries(&n, "kitty", None, &order, noon);
+        assert_eq!(e.last().map(Entry::age_text).as_deref(), Some(""));
+        let rows: Vec<&Entry> = e.iter().collect();
+        let g: Vec<_> = groups(&rows).into_iter().map(|g| (g.age.label(), g.rows)).collect();
+        assert_eq!(g, vec![("Last hour", 0..2), ("Earlier", 2..4)]);
     }
 
     #[test]
-    fn entries_put_this_desk_first_then_the_others_in_screen_order() {
-        let n = niri();
-        let here = here_desk(&n, Some("DP-1"));
-        assert_eq!(here, Some(1));
-        let order = crate::windows_mru(&n, "kitty");
-        let e = entries(&n, "kitty", here, &order);
-        // hidden window 14 is not listed; here (11 focused, 13), then 01 (12), then 03 (10)
-        let ids: Vec<_> = e.iter().map(|e| e.id).collect();
-        assert_eq!(ids, vec![11, 13, 12, 10]);
-        assert_eq!(e.iter().map(|e| chip(e.number)).collect::<Vec<_>>(), vec!["02", "02", "01", "03"]);
-        assert_eq!(count_label(&e), "4 windows · 2 here");
-        let rows: Vec<&Entry> = e.iter().collect();
-        let g = groups(&rows);
-        assert_eq!(g.iter().map(Group::label).collect::<Vec<_>>(), vec!["here · 2", "workspace 01 · 1", "workspace 03 · 1"]);
-        // a snapshot order wins over the live MRU order
-        let e = entries(&n, "kitty", here, &[13, 11]);
-        assert_eq!(e[0].id, 13);
+    fn fixture_ages_go_by_the_order_of_use() {
+        let order = vec![(7, secs(0)), (5, secs(3)), (6, None), (4, secs(9))];
+        assert_eq!(with_ages(order, "0, 120,-"), vec![(7, secs(0)), (5, secs(120)), (6, None), (4, secs(9))]);
+    }
+
+    #[test]
+    fn closing_the_chosen_window_chooses_its_neighbour() {
+        let order = [1, 2, 3, 4];
+        assert_eq!(neighbour(&order, 2, |id| id != 2), Some(3));
+        assert_eq!(neighbour(&order, 4, |id| id != 4), Some(3));
+        assert_eq!(neighbour(&order, 4, |id| id < 3), Some(2));
+        assert_eq!(neighbour(&order, 1, |_| false), None);
+        assert_eq!(neighbour(&order, 9, |_| true), None);
     }
 
     #[test]
@@ -395,7 +438,7 @@ mod tests {
         }
         n.apply(Event::WorkspacesChanged { workspaces: ws });
         assert_eq!(current_window(&n), Some(13));
-        let e = entries(&n, "kitty", Some(1), &[]);
+        let e = entries(&n, "kitty", Some(1), &Vec::new(), Duration::ZERO);
         assert!(e.iter().find(|e| e.id == 13).unwrap().focused);
     }
 
@@ -409,44 +452,39 @@ mod tests {
         let r = find_ci("Ünïcode Ärger", "ärg").unwrap();
         assert_eq!(&"Ünïcode Ärger"[r], "Ärg");
         let n = niri();
-        let e = entries(&n, "kitty", Some(1), &[]);
+        let e = entries(&n, "kitty", Some(1), &Vec::new(), Duration::ZERO);
         assert_eq!(filter(&e, "T1", "kitty").len(), 4); // t10 … t13
         assert_eq!(filter(&e, "t12", "kitty").iter().map(|e| e.id).collect::<Vec<_>>(), vec![12]);
         assert_eq!(filter(&e, "KIT", "kitty").len(), 4, "the app id matches every window");
         assert_eq!(filter(&e, "  ", "kitty").len(), 4);
-        assert_eq!(shown_label(1, 38, "x"), "1 of 38");
-        assert_eq!(shown_label(38, 38, ""), "38 windows");
     }
 
     #[test]
-    fn the_list_scrolls_rows_into_view_and_keeps_a_sticky_header() {
+    fn the_list_scrolls_rows_into_view_and_keeps_its_caption() {
         // groups of 3 and 20 rows
-        let g = vec![
-            Group { desk: Some(1), number: Some(2), here: true, rows: 0..3 },
-            Group { desk: Some(2), number: Some(1), here: false, rows: 3..23 },
-        ];
+        let g = vec![Group { age: Age::LastHour, rows: 0..3 }, Group { age: Age::Today, rows: 3..23 }];
         let (tops, total) = layout(&g);
-        assert_eq!(tops, vec![0.0, geom::GROUP_H + 3.0 * geom::ROW_H]);
-        assert_eq!(total, 2.0 * geom::GROUP_H + 23.0 * geom::ROW_H);
+        assert_eq!(tops, vec![6.0, 6.0 + geom::GROUP_H + 3.0 * geom::ROW_H]);
+        assert_eq!(total, 12.0 + 2.0 * geom::GROUP_H + 23.0 * geom::ROW_H);
         let view = geom::LIST_H;
         // a row below the view scrolls up just enough
         let o = scroll_to_row(&g, &tops, total, 15, 0.0, view);
         let top = row_top(&g, &tops, 15).unwrap();
-        assert_eq!(o, top + geom::ROW_H - view);
-        // going back up keeps the row under the sticky header
+        assert_eq!(o, top + geom::ROW_H + geom::LIST_PAD - view);
+        // going back up keeps the row under the caption
         let o2 = scroll_to_row(&g, &tops, total, 3, o, view);
         assert_eq!(o2, row_top(&g, &tops, 3).unwrap() - geom::GROUP_H);
         // a row that is already in view does not scroll
         assert_eq!(scroll_to_row(&g, &tops, total, 4, o2, view), o2);
-        // never past the end
-        assert!(scroll_to_row(&g, &tops, total, 22, 0.0, view) <= total - view);
-        // sticky: nothing at the top; the second group's header once its own scrolled away
+        // the first row brings the list's own padding back, the last one never passes the end
+        assert_eq!(scroll_to_row(&g, &tops, total, 0, o, view), 0.0);
+        assert_eq!(scroll_to_row(&g, &tops, total, 22, 0.0, view), total - view);
+        // nothing sticks at the top; then the caption of the rows that are there
         assert_eq!(sticky(&tops, 0.0), None);
+        assert_eq!(sticky(&tops, 6.0), None);
         assert_eq!(sticky(&tops, 10.0), Some((0, 0.0)));
-        // the next header pushes the sticky one up
-        let (gi, push) = sticky(&tops, tops[1] - 10.0).unwrap();
-        assert_eq!(gi, 0);
-        assert_eq!(push, -(geom::GROUP_H - 10.0));
+        // the next caption pushes it up
+        assert_eq!(sticky(&tops, tops[1] - 10.0), Some((0, -(geom::GROUP_H - 10.0))));
         assert_eq!(sticky(&tops, tops[1] + 1.0), Some((1, 0.0)));
     }
 }

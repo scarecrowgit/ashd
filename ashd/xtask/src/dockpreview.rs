@@ -6,14 +6,16 @@
 //! moved to workspace 2; `grp` is not pinned, so its button is the dock's last.
 //!
 //! Scenarios (each prints PASS / FAIL):
-//! 1. three windows: the indicator (screenshot + 4x crop); hovering a pinned, idle button shows
+//! 1. three windows: the marks (screenshot + 4x crop); hovering a pinned, idle button shows
 //!    its tooltip (no preview); hovering the grp button opens the
 //!    preview (`dock-windows`, cards); leaving it closes it;
-//! 2. ← / ↵ in the cards focus the picked window and close the preview;
+//! 2. ↵ in the cards focuses the window used before (the chosen one) and closes the preview; ← →
+//!    choose another;
 //! 3. clicks on the button cycle through all three windows; Escape closes the preview and it
 //!    does not reopen while the pointer rests on the button;
 //! 4. eight windows: the list; typing filters, Escape clears the filter (still open), space
-//!    ticks the cursor row, ctrl+w closes the cursor row's window, Escape closes.
+//!    ticks the cursor row, ctrl+w closes the cursor row's window; a right click opens the row's
+//!    menu, whose Escape leaves the list open; Escape closes.
 //!
 //! Screenshots go to `--evidence` (default `target-notes/`).
 
@@ -29,11 +31,11 @@ use clap::Args;
 use image::{RgbaImage, imageops};
 
 use crate::{
-    check::{layout_for, rgb},
+    check::layout_for,
     harness::{self, Harness},
     keys::Keyboard,
     nested::{StartOpts, parse_size},
-    pointer::{BTN_LEFT, Pointer},
+    pointer::{BTN_LEFT, BTN_RIGHT, Pointer},
     shot::Via,
     util,
 };
@@ -184,11 +186,7 @@ impl Run {
     fn buttons(&self, name: &str) -> Result<(RgbaImage, Vec<i32>)> {
         let img = self.shot(name)?;
         let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
-        let c = &t.colors;
-        let cy = self.bar_cy();
-        let skip = [rgb(c.bg), rgb(c.surface), rgb(c.surface_2), rgb(c.line), rgb(c.frame)];
-        let mut v: Vec<i32> =
-            crate::dock::blobs(&img, cy - 11, cy + 12, &skip).into_iter().filter(|b| b.0 > 600 && b.1 < 1100).map(|b| (b.0 + b.1) / 2).collect();
+        let mut v = crate::dock::dock_centres(&img, &layout_for(t, self.w, self.h), t);
         if !v.is_empty() {
             v.remove(0);
         }
@@ -209,7 +207,7 @@ impl Run {
 fn scenarios(r: &mut Run) -> Result<()> {
     println!("== 1. indicator, hover, leave ==");
     let ids: Vec<u64> = ["alpha", "beta", "gamma"].iter().map(|t| r.kitty(t)).collect::<Result<_>>()?;
-    // gamma to the second workspace: one dim segment
+    // gamma to the second workspace: its mark looks like the others
     r.niri(&["action", "move-window-to-workspace", "--window-id", &ids[2].to_string(), "--focus", "false", "2"])?;
     r.niri(&["action", "focus-window", "--id", &ids[0].to_string()])?;
     r.move_to(900, 400, 300)?;
@@ -231,7 +229,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.check("hovering 300 ms opens the preview", r.wait_modal(Some("dock-windows"), 3), format!("modal {:?}", r.modal()));
     util::sleep_ms(2500); // the pictures
     let img = r.shot("02-cards")?;
-    r.crop(&img, "02-cards", bx, 700, 260)?;
+    r.crop(&img, "02-cards", bx, 700, 280)?;
     r.move_to(bx, by - 300, 100)?;
     r.move_to(1500, 300, 600)?;
     r.check("leaving the button and the preview closes it", r.wait_modal(None, 2), format!("modal {:?}", r.modal()));
@@ -240,11 +238,11 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.move_to(bx, by, 200)?;
     r.check("open again", r.wait_modal(Some("dock-windows"), 3), "");
     util::sleep_ms(300);
-    // the focused window (alpha) is highlighted; ← picks the one before it in the row
-    r.keys("left return")?;
+    // alpha has the focus; the card after it, the window used before, is chosen
+    r.keys("return")?;
     r.check("↵ closes the preview", r.wait_modal(None, 2), format!("modal {:?}", r.modal()));
     let (_, focused) = r.windows();
-    r.check("← ↵ focused another window of the app", focused.is_some_and(|f| f != ids[0] && ids.contains(&f)), format!("focused {focused:?}"));
+    r.check("↵ focused the window used before", focused.is_some_and(|f| f != ids[0] && ids.contains(&f)), format!("focused {focused:?}"));
 
     println!("== 3. clicks cycle; Escape does not reopen ==");
     // closed under the pointer: the button does not reopen it until the pointer leaves
@@ -278,6 +276,22 @@ fn scenarios(r: &mut Run) -> Result<()> {
     util::sleep_ms(800);
     r.check("it does not reopen under the resting pointer", r.modal().is_none(), format!("modal {:?}", r.modal()));
 
+    // right click in the open popup: the button's menu; the next hover opens the popup again
+    r.move_to(1500, 300, 900)?;
+    r.move_to(bx, by, 200)?;
+    r.check("open for the right click", r.wait_modal(Some("dock-windows"), 3), format!("modal {:?}", r.modal()));
+    r.ptr.click(BTN_RIGHT)?;
+    r.check("right click opens the menu in its place", r.wait_modal(Some("dock-menu"), 2), format!("modal {:?}", r.modal()));
+    util::sleep_ms(300);
+    r.keys("esc")?;
+    r.check("Escape closes the menu", r.wait_modal(None, 2), format!("modal {:?}", r.modal()));
+    util::sleep_ms(800);
+    r.check("nothing opens under the resting pointer", r.modal().is_none(), format!("modal {:?}", r.modal()));
+    r.move_to(1500, 300, 900)?;
+    r.move_to(bx, by, 200)?;
+    r.check("the next hover opens the popup again", r.wait_modal(Some("dock-windows"), 3), format!("modal {:?}", r.modal()));
+    r.move_to(1500, 300, 900)?;
+
     println!("== 4. eight windows: the list ==");
     r.move_to(1500, 300, 300)?;
     for t in ["delta", "epsilon", "zeta", "eta", "theta"] {
@@ -287,15 +301,15 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.check("the list opens on hover", r.wait_modal(Some("dock-windows"), 3), format!("modal {:?}", r.modal()));
     util::sleep_ms(1500);
     let img = r.shot("03-list")?;
-    r.crop(&img, "03-list", bx, 860, 640)?;
+    r.crop(&img, "03-list", bx, 480, 560)?;
     r.keys("e t")?;
     let img = r.shot("04-filter")?;
-    r.crop(&img, "04-filter", bx, 860, 640)?;
+    r.crop(&img, "04-filter", bx, 480, 560)?;
     r.keys("esc")?;
     r.check("Escape with a filter clears it and keeps the list", r.modal().as_deref() == Some("dock-windows"), format!("modal {:?}", r.modal()));
     r.keys("down space")?;
     let img = r.shot("05-ticked")?;
-    r.crop(&img, "05-ticked", bx, 860, 640)?;
+    r.crop(&img, "05-ticked", bx, 480, 560)?;
     let before = r.windows().0.len();
     r.keys("+ctrl w -ctrl")?;
     let after = util::wait_until(Duration::from_secs(3), Duration::from_millis(100), || {
@@ -303,6 +317,27 @@ fn scenarios(r: &mut Run) -> Result<()> {
         (n < before).then_some(n)
     });
     r.check("ctrl+w closes the cursor row's window", after == Some(before - 1), format!("{before} -> {after:?}"));
+    // the first row: 12 above the bar, 426 high; border, search row, padding, caption, half a row
+    let lay = layout_for(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash), r.w, r.h);
+    let row = lay.bar.y - 12 - 426 + 1 + 52 + 6 + 32 + 17;
+    r.move_to(bx, by - 60, 80)?;
+    r.move_to(bx, row, 200)?;
+    r.ptr.click(BTN_RIGHT)?;
+    util::sleep_ms(500);
+    let img = r.shot("06-row-menu")?;
+    r.crop(&img, "06-row-menu", bx, 480, 560)?;
+    let before = r.windows().0.len();
+    // Go, (Move here,) Select, Select all, Close window: the last one
+    r.keys("up return")?;
+    let after = util::wait_until(Duration::from_secs(3), Duration::from_millis(100), || {
+        let n = r.windows().0.len();
+        (n < before).then_some(n)
+    });
+    r.check("the last entry of a row's menu closes its window", after == Some(before - 1), format!("{before} -> {after:?}"));
+    r.ptr.click(BTN_RIGHT)?;
+    util::sleep_ms(300);
+    r.keys("esc")?;
+    r.check("Escape closes the row's menu and keeps the list", r.modal().as_deref() == Some("dock-windows"), format!("modal {:?}", r.modal()));
     r.keys("esc")?;
     r.check("Escape closes the list", r.wait_modal(None, 2), format!("modal {:?}", r.modal()));
     Ok(())

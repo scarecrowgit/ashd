@@ -1,31 +1,33 @@
-//! Dock (desk-05 l.1659–1744, sys-04 "Rail and dock"): bordered launcher button, a 1×24
-//! separator, then the app buttons — pinned apps (`shell.json` `dock`) followed by other
-//! running apps (niri windows matched to desktop entries).
+//! Dock (`Bar.dc.html` `.s-dock`, `DockPeek.dc.html`): the launcher button, a 1×20 separator, then
+//! the app buttons: pinned apps (`shell.json` `dock`) followed by other running apps (niri windows
+//! matched to desktop entries).
 //!
-//! App button 34×34, 18px icon (`App::icon_path`, else a stroke glyph). The apps of the
-//! glyph table (`ashd_shell_core::apps::DOCK_GLYPHS`: the det-15 kitty / mail / player glyphs,
-//! the `rice-icons` marks of Zen, Obsidian, Discord, Spotify, Claude, AyuGram / Telegram and
-//! the task monitors, and fm) draw their glyph instead, 19px. States: pinned but not running
-//! (glyph in fg-muted / 55 % icon, no indicator: "Dock — several windows of one app"),
-//! running (glyph in fg), focused (surface-2 plate, 160 ms standard), hover (surface-2).
+//! Every button is 42 wide and as high as the bar, without a plate or a border: the glyph says the
+//! state. Pinned but not running `subtle`, running `code`, the app in focus `strong`; under the
+//! pointer it goes to `strong` in 180 ms. The apps of the glyph table
+//! (`ashd_shell_core::apps::DOCK_GLYPHS`) draw the board's line glyphs, every other app keeps its
+//! own icon (half as bright while it does not run). A button whose popup is open has the bar's
+//! white line over it.
 //!
-//! The indicator ("Dock — several windows of one app", [`model::indicator`]): one 4×2
-//! segment per window, at most four, then a mono `+N`; the focused window's segment grows to
-//! 10 (14 when it is the only window) and turns accent; windows on this desk are fg, on other
-//! desks dimmed; hidden scratchpad windows are not counted. Segments ease (160 ms standard).
+//! Under the glyph ([`model::pips`]): one 4×4 mark per window up to four, the window in focus 16
+//! wide in the spectrum (Ash: the accent); from five windows on one mark and the total. Hidden
+//! scratchpad windows are not counted.
 //!
 //! Click: cycle the app's windows in MRU order ([`cycle`]; launch it when it has none).
-//! Middle click: new window. Wheel: cycle. Right click: the menu ([`menu`]) that pins /
-//! unpins the app and closes its windows. Hover 300 ms: the window preview ([`preview`]) for two or more windows,
-//! else the tooltip ([`tooltip`]). Centred on the output by the bar's surface.
+//! Middle click: new window. Wheel: cycle. Right click: the menu ([`menu`]). Hover 300 ms: the
+//! windows ([`preview`]) for two or more of them, else the tooltip ([`tooltip`]).
+//!
+//! Where the row stands is the bar surface's business (`ashd_shell_core::frame::dock_left`): this
+//! view is as wide as its buttons.
 //!
 //! The pins are `ashd_shell_core::dock_pins::pins`: the Nix list of `shell.json` until the user
 //! edits it (menu, `ashd dock`), then `<state>/dock.json`.
 //!
 //! Owner: shell frame.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Instant};
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc, time::Instant};
 
+pub mod binds;
 pub mod cycle;
 pub mod menu;
 pub mod model;
@@ -37,8 +39,9 @@ pub use preview::DockWindowsPanel;
 pub use tooltip::DockTooltipPanel;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, DisplayId, Div, Global, Hsla, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div,
+    prelude::*, px,
 };
 use ashd_ipc::{PanelOp, Request};
 use ashd_niri::{NiriState, niri_ipc::Action};
@@ -50,113 +53,95 @@ use ashd_shell_core::{
 use ashd_svc_apps::App as DesktopApp;
 use ashd_tokens::{DockVariant, dock_pins::same_pin, metrics};
 use ashd_ui::{
-    Icon,
-    anim::{EASE_OUT_EXPO, EASE_OUT_QUAD, EASE_STANDARD, timing},
-    fx::{follow, hover_wash, mix},
-    icon,
+    Icon, Theme,
+    anim::{EASE_OUT_EXPO, EASE_OUT_QUAD, motion, timing},
+    fx::{follow, hovered, mix},
+    icon, open_line,
     presence::{PresenceList, Timing},
-    theme,
+    spectrum_bar, theme,
 };
-
-use model::Seg;
 
 /// Id of the launcher panel (no crate dependency between panels: ids only).
 pub const LAUNCHER: PanelId = PanelId("launcher");
 
-/// Geometry and timing (desk-05 l.1659–1682, sys-04 l.~760; the indicator and the preview:
-/// "Dock — several windows of one app", "Dock — 40+ windows or tabs").
+/// Geometry and timing (`ashd.css` `.s-dock`, `.s-pips`, `.s-peek`; `DockPeek.dc.html`).
 pub mod geom {
     use std::time::Duration;
 
-    /// Dock row gap (launcher │ apps) and app-button gap.
-    pub const GAP: f32 = 10.0;
-    pub const APP_GAP: f32 = 4.0;
-    /// Bar dock: the row's closest approach to the status block (a long row moves right).
-    pub const BAR_MIN_LEFT: f32 = 28.0;
-    /// Launcher glyph 15 in a 36 box (`metrics::DOCK_BUTTON`).
-    pub const LAUNCHER_ICON: f32 = 15.0;
-    pub const SEP_H: f32 = 24.0;
-    /// Workspace label in the split dock's launcher pill (desk-06 l.1669): gap 10, index
-    /// mono 11 (name / mode: the label size).
+    use ashd_tokens::metrics::bar;
+
+    /// A button: 42 wide, as high as the bar under its hairline.
+    pub const BUTTON_W: f32 = bar::DOCK_BUTTON_W;
+    pub const BUTTON_H: f32 = bar::BUTTON_H;
+    /// The glyph is centred in what is left over this.
+    pub const GLYPH_PAD_BOTTOM: f32 = 5.0;
+    pub const GLYPH: f32 = 20.0;
+    /// 1×20, 9 px from both neighbours, on the glyphs' line.
+    pub const SEP_H: f32 = 20.0;
+    pub const SEP_TOP: f32 = 13.0;
+    pub const SEP_GAP: f32 = 9.0;
+    /// Workspace label in the split dock's launcher pill (no built-in theme has one).
     pub const LABEL_GAP: f32 = 10.0;
     pub const LABEL_INDEX_SIZE: f32 = 11.0;
-    /// App button of the Ash bar (split / pill docks: 38, `ashd_shell_core::frame::dock_app_size`).
-    pub const APP: f32 = 40.0;
-    /// The app glyphs in the dock row (`width="19"` in 40 px buttons).
-    pub const GLYPH: f32 = 19.0;
-    /// The glyph sits this much above the button's centre: room for the indicator under it.
-    pub const GLYPH_LIFT: f32 = 2.0;
-    /// Opacity of a pinned, not running app's (colour) icon: reads as fg-muted.
-    pub const IDLE_OPACITY: f32 = 0.55;
+    /// Opacity of the colour icon of a pinned app that does not run: reads as `subtle`.
+    pub const IDLE_OPACITY: f32 = 0.5;
     /// Touchpad pixels per window step (GPUI scales Wayland axis values ×3).
     pub const SCROLL_STEP_PX: f32 = 240.0;
 
-    // ── indicator ("Indicator · under the 44 px dock tile") ──
-    /// Segments: 2 high, 3 above the button's bottom, 2 apart.
-    pub const IND_H: f32 = 2.0;
-    pub const IND_BOTTOM: f32 = 3.0;
-    pub const SEG_GAP: f32 = 2.0;
-    /// A window 4 wide, the focused one 10, the focused only window 14.
-    pub const SEG_W: f32 = 4.0;
-    pub const SEG_FOCUSED: f32 = 10.0;
-    pub const SEG_ONLY: f32 = 14.0;
-    pub const MAX_SEGMENTS: usize = 4;
-    /// `+N`: mono 8 / 500, 1 px after the segments.
-    pub const COUNT_TEXT: f32 = 8.0;
-    pub const COUNT_GAP: f32 = 1.0;
-    /// A window on another desk: fg-muted at this opacity (`#696762` on the Ash surface).
-    pub const DIM_ALPHA: f32 = 0.65;
+    // ── marks under the glyph ──
+    pub const PIP: f32 = 4.0;
+    pub const PIP_FOCUSED_W: f32 = 16.0;
+    pub const PIP_GAP: f32 = 3.0;
+    pub const PIP_BOTTOM: f32 = 8.0;
+    /// Up to this many windows have a mark each.
+    pub const MAX_PIPS: usize = 4;
+    /// The total: mono 10/8, 2 px further from the mark.
+    pub const TOTAL: (f32, f32) = (10.0, 8.0);
+    pub const TOTAL_GAP: f32 = 2.0;
 
     // ── hover ──
-    /// Hover a button this long: the preview (two or more windows) or the tooltip.
+    /// Hover a button this long: the windows (two or more) or the tooltip.
     pub const HOVER_DELAY: Duration = Duration::from_millis(300);
-    /// The pointer outside the button and the preview this long: it closes.
+    /// The pointer outside the button and the popup this long: it closes.
     pub const LEAVE_DELAY: Duration = Duration::from_millis(200);
-    /// A preview closed under the pointer stays closed until the pointer leaves the button;
+    /// A popup closed under the pointer stays closed until the pointer leaves the button;
     /// leaves within this time of the close are the surface going away, not the pointer.
     pub const SUPPRESS_SETTLE: Duration = Duration::from_millis(600);
     /// Tooltip: at most this wide; a single window's title is cut after this many chars.
     pub const TIP_MAX_W: f32 = 420.0;
     pub const TIP_TITLE_MAX: usize = 48;
 
-    // ── preview ──
-    /// The card's bottom above the bar's top (room for the caret).
-    pub const PREVIEW_GAP: f32 = 14.0;
-    /// The caret: the lower half of a 10 px diamond (half diagonal 7).
-    pub const CARET: f32 = 7.0;
+    // ── menu ──
+    /// Inside the border.
+    pub const MENU_PAD: f32 = 6.0;
+    pub const MENU_ICON: f32 = 18.0;
+
+    // ── windows: cards ──
     /// Up to this many windows: cards; more: the list.
     pub const MAX_CARDS: usize = 5;
-    /// Cards: 176 × 110, 10 apart, padding 12; the inner width never below the key hints.
-    pub const CARD_W: f32 = 176.0;
-    pub const CARD_H: f32 = 110.0;
-    pub const CARD_GAP: f32 = 10.0;
-    pub const CARDS_PAD: f32 = 12.0;
-    pub const CARDS_MIN_INNER_W: f32 = 400.0;
-    /// The app mark on a card without its picture yet / in the list header / in the pane.
-    pub const CARD_MARK: f32 = 24.0;
-    pub const LIST_MARK: f32 = 16.0;
-    pub const PANE_MARK: f32 = 28.0;
-    /// Workspace chip: 16 high, mono 9.5 / 500.
-    pub const CHIP_H: f32 = 16.0;
-    pub const CHIP_TEXT: f32 = 9.5;
-    /// Close buttons: 20 box, 11 glyph.
-    pub const CLOSE_BOX: f32 = 20.0;
-    pub const CLOSE_ICON: f32 = 11.0;
-    /// "New window", "Go", "Move here": the 26 px small button.
-    pub const SMALL_BUTTON_H: f32 = 26.0;
-    /// Key hint text (sans 11, fg-muted).
-    pub const HINT_TEXT: f32 = 11.0;
-    /// List: 820 wide, padding 14; the list box a fixed 380, rows 30, group headers 26; the
-    /// slot under it (selection bar) 34; the preview pane 220 with a 220 × 138 picture.
-    pub const LIST_W: f32 = 820.0;
-    pub const LIST_PAD: f32 = 14.0;
-    pub const LIST_H: f32 = 380.0;
-    pub const ROW_H: f32 = 30.0;
-    pub const GROUP_H: f32 = 26.0;
-    pub const BAR_SLOT_H: f32 = 34.0;
-    pub const PANE_W: f32 = 220.0;
-    pub const PANE_H: f32 = 138.0;
-    /// Closing more ticked windows than this asks once.
+    pub const CARD_W: f32 = 192.0;
+    pub const CARD_PAD: f32 = 8.0;
+    /// Between the cards, and around them.
+    pub const CARD_GAP: f32 = 8.0;
+    /// The picture's box, its border included, and its distance from the title.
+    pub const VIEW_W: f32 = 176.0;
+    pub const VIEW_H: f32 = 110.0;
+    pub const VIEW_TOP: f32 = 8.0;
+    /// The app's mark in a view without its picture yet.
+    pub const VIEW_MARK: f32 = 22.0;
+
+    // ── windows: list ──
+    pub const SEARCH_H: f32 = 52.0;
+    /// The scrolling part keeps its height whatever is typed.
+    pub const LIST_H: f32 = 328.0;
+    pub const LIST_PAD: f32 = 6.0;
+    pub const GROUP_H: f32 = 32.0;
+    pub const ROW_H: f32 = 34.0;
+    pub const ROW_PAD_X: f32 = 10.0;
+    pub const FOOT_H: f32 = 44.0;
+    /// Side padding of the search row and the footer.
+    pub const SIDE: f32 = 16.0;
+    /// Closing more windows than this at once asks once.
     pub const CONFIRM_OVER: usize = 10;
 }
 
@@ -184,13 +169,14 @@ impl DockItem {
     }
 }
 
-/// Windows of `app_id`, most recently focused first (focused window, then
-/// `focus_timestamp`, then newest id).
+/// Windows of `app_id`, most recently focused first (the window that has or gets back the focus,
+/// see [`model::current_window`], then `focus_timestamp`, then newest id).
 pub fn windows_mru(niri: &NiriState, app_id: &str) -> Vec<u64> {
+    let current = model::current_window(niri);
     let mut v: Vec<_> = niri.windows.values().filter(|w| w.app_id.as_deref() == Some(app_id)).collect();
     v.sort_by(|a, b| {
-        b.is_focused
-            .cmp(&a.is_focused)
+        (current == Some(b.id))
+            .cmp(&(current == Some(a.id)))
             .then_with(|| {
                 let ts = |w: &&ashd_niri::niri_ipc::Window| w.focus_timestamp.map(|t| (t.secs, t.nanos));
                 ts(b).cmp(&ts(a))
@@ -270,18 +256,136 @@ pub fn item_name(item: &DockItem) -> String {
     item.app.as_ref().map(|a| a.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| item.app_id.clone())
 }
 
-/// The app's mark: the det-15 glyph of the glyph table, else the application's own icon, else
-/// the generic stroke glyph. `running` = fg (a not-running app: fg-muted / 55 % icon).
-pub fn app_mark(item: &DockItem, running: bool, size: f32, cx: &App) -> AnyElement {
-    let t = theme(cx);
-    let tint = if running { t.fg } else { t.fg_muted };
-    match (dock_glyph(item.app.as_ref(), &item.app_id, &item.key), item.app.as_ref().and_then(|a| a.icon_path.clone())) {
-        (Some(g), _) => icon(g, size).text_color(tint).into_any_element(),
-        (None, Some(path)) => {
-            ashd_ui::theme_icon(path, size).when(!running, |i| i.opacity(geom::IDLE_OPACITY)).into_any_element()
+/// What stands for an app: a line glyph (the board's for the apps of the glyph table, a generic
+/// one for an app without an icon) or the application's own icon.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mark {
+    Glyph(Icon),
+    Own(PathBuf),
+}
+
+impl Mark {
+    pub fn of(item: &DockItem) -> Self {
+        match (dock_glyph(item.app.as_ref(), &item.app_id, &item.key), item.app.as_ref().and_then(|a| a.icon_path.clone())) {
+            (Some(g), _) => Mark::Glyph(g),
+            (None, Some(path)) => Mark::Own(path),
+            (None, None) => Mark::Glyph(app_glyph(item.app.as_ref(), &item.app_id)),
         }
-        (None, None) => icon(app_glyph(item.app.as_ref(), &item.app_id), size).text_color(tint).into_any_element(),
     }
+
+    /// `tint` colours a glyph, `opacity` dims an icon with colours of its own.
+    pub fn draw(self, size: f32, tint: Hsla, opacity: f32) -> AnyElement {
+        match self {
+            Mark::Glyph(g) => icon(g, size).text_color(tint).into_any_element(),
+            Mark::Own(path) => ashd_ui::theme_icon(path, size).opacity(opacity).into_any_element(),
+        }
+    }
+}
+
+/// How a button's glyph is lit: not running, running, in focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Light {
+    Idle,
+    Running,
+    Focused,
+}
+
+impl Light {
+    pub fn of(item: &DockItem) -> Self {
+        match (item.focused && !item.windows.is_empty(), item.running()) {
+            (true, _) => Light::Focused,
+            (_, true) => Light::Running,
+            _ => Light::Idle,
+        }
+    }
+
+    /// The way from idle (0) over running (1) to focused (2), for a colour that eases.
+    fn level(self) -> f32 {
+        self as u8 as f32
+    }
+}
+
+/// The glyph's colour at `level` ([`Light::level`]).
+fn tint_at(t: &Theme, level: f32) -> Hsla {
+    if level <= 1.0 { mix(t.subtle, t.code, level) } else { mix(t.code, t.strong, level - 1.0) }
+}
+
+const FADE: Timing = Timing::new(motion::lumen::HOVER, motion::EASE_MOVE);
+
+/// The face of a dock button: its mark, `level` bright, `strong` under the pointer or while its
+/// popup is `open`; both changes ease.
+fn face(mark: Mark, light: Light, open: bool, t: &Theme) -> impl IntoElement + use<> {
+    let t = t.clone();
+    let goal = if open { 2.0 } else { light.level() };
+    hovered("face", move |under| {
+        follow("light", goal, FADE, move |level| {
+            let tint = mix(tint_at(&t, level), t.strong, under);
+            let opacity = geom::IDLE_OPACITY + (1.0 - geom::IDLE_OPACITY) * level.max(under).min(1.0);
+            div()
+                .w(px(geom::BUTTON_W))
+                .h(px(geom::BUTTON_H))
+                .pb(px(geom::GLYPH_PAD_BOTTOM))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(mark.draw(geom::GLYPH, tint, opacity))
+        })
+        .fade()
+    })
+}
+
+/// The marks under the glyph.
+fn marks(windows: &[(u64, bool)], t: &Theme) -> Option<Div> {
+    let pips = model::pips(windows);
+    if pips.marks.is_empty() {
+        return None;
+    }
+    let subtle = t.subtle;
+    let marks = pips.marks.into_iter().map(|(id, focused)| {
+        follow(gpui::ElementId::NamedInteger("pip".into(), id), if focused { 1.0 } else { 0.0 }, FADE, move |p| {
+            let w = geom::PIP + (geom::PIP_FOCUSED_W - geom::PIP) * p;
+            if focused {
+                spectrum_bar(w, geom::PIP, geom::PIP / 2.0).into_any_element()
+            } else {
+                div().flex_none().w(px(w)).h(px(geom::PIP)).rounded(px(geom::PIP / 2.0)).bg(subtle).into_any_element()
+            }
+        })
+    });
+    let total = pips.total.map(|n| {
+        div()
+            .flex_none()
+            .ml(px(geom::TOTAL_GAP))
+            .font_family(t.font_mono.clone())
+            .text_size(px(geom::TOTAL.0))
+            .line_height(px(geom::TOTAL.1))
+            .text_color(t.fg_muted)
+            .child(n.to_string())
+    });
+    Some(
+        div()
+            .absolute()
+            .bottom(px(geom::PIP_BOTTOM))
+            .left_0()
+            .right_0()
+            .h(px(geom::PIP))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(geom::PIP_GAP))
+            .children(marks)
+            .children(total),
+    )
+}
+
+/// The button (key, display) whose windows or menu were opened last.
+#[derive(Default)]
+struct Opened(Option<(String, Option<DisplayId>)>);
+
+impl Global for Opened {}
+
+/// The windows or the menu of `key`'s button on `display` are about to open.
+pub(crate) fn set_opened(key: &str, display: Option<DisplayId>, cx: &mut App) {
+    cx.set_global(Opened(Some((key.to_string(), display))));
 }
 
 /// Window steps of a wheel event (touchpads accumulate in `acc`): + = next, − = previous.
@@ -397,16 +501,21 @@ impl DockPanel {
         Some(info.bar_to_output(bounds, theme(cx)))
     }
 
-    /// Right click: the pin / unpin menu above the button.
+    /// Right click: the menu above the button.
     fn open_menu(&self, item: &DockItem, cx: &mut App) {
         let anchor = self.button_anchor(&item.key, cx);
-        let target = menu::MenuTarget {
-            key: item.key.clone(),
-            pinned: item.pinned,
-            display: self.ctx.display.as_ref().map(|d| d.id),
-            windows: item.windows.iter().chain(&item.hidden).copied().collect(),
-        };
+        let target = menu::MenuTarget::new(item, self.ctx.display.as_ref().map(|d| d.id));
         menu::begin(target, anchor, &self.ctx.shell, cx);
+    }
+
+    /// The button of this dock whose windows or menu are open.
+    fn opened(&self, cx: &App) -> Option<String> {
+        let modal = self.ctx.shell.modal(cx)?.panel;
+        if modal != DockWindowsPanel::ID && modal != DockMenuPanel::ID {
+            return None;
+        }
+        let (key, display) = cx.try_global::<Opened>()?.0.clone()?;
+        (display == self.ctx.display.as_ref().map(|d| d.id)).then_some(key)
     }
 
     fn hide_tooltip(&self, cx: &mut App) {
@@ -418,6 +527,7 @@ impl DockPanel {
     /// The pointer entered / left the button of `key`.
     fn hover(&mut self, key: &str, hovered: bool, cx: &mut Context<Self>) {
         if hovered {
+            preview::clear_suppressed(key, cx);
             self.state.hovered = Some(key.to_string());
             self.state.hover_seq += 1;
             let seq = self.state.hover_seq;
@@ -439,7 +549,7 @@ impl DockPanel {
         }
     }
 
-    /// The pointer rested on a button: the preview (two or more windows), else the tooltip.
+    /// The pointer rested on a button: its windows (two or more), else the tooltip.
     fn hover_elapsed(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.state.hovered.clone() else { return };
         // another popup is up (the bar is under it): leave it alone
@@ -462,7 +572,19 @@ impl DockPanel {
                 .first()
                 .and_then(|id| self.ctx.niri.read(cx).windows.get(id))
                 .and_then(|w| w.title.clone());
-            tooltip::show(display, tooltip::text(&item_name(&item), title.as_deref()), anchor, &self.ctx.shell, cx);
+            let text = tooltip::text(&item_name(&item), title.as_deref());
+            let seq = self.state.hover_seq;
+            cx.spawn(async move |this, cx| {
+                // read each time: a rebuild changes the binds under a running shell
+                let binds = cx.background_executor().spawn(async { binds::load() }).await;
+                this.update(cx, |this, cx| {
+                    if this.state.hover_seq == seq {
+                        tooltip::show(display, text, binds::key_for(&binds, &item), anchor, &this.ctx.shell, cx);
+                    }
+                })
+                .ok();
+            })
+            .detach();
         }
     }
 }
@@ -473,11 +595,11 @@ impl Panel for DockPanel {
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         // Re-render only when the dock's inputs change (not on every window move): windows,
-        // their apps, focus and workspaces (the indicator's here / elsewhere), and (split
-        // dock: the launcher pill's label) the active workspace of this output.
+        // their apps, focus and workspaces (hidden ones are not counted), and (split dock: the
+        // launcher pill's label) the active workspace of this output.
         type Key = (
             Vec<(u64, Option<String>, bool, Option<u64>)>,
-            (Option<u64>, Option<u64>),
+            Option<u64>,
             Vec<u64>,
             Option<(u8, Option<String>, &'static str)>,
         );
@@ -489,8 +611,7 @@ impl Panel for DockPanel {
                 wins.sort_unstable();
                 let mut hidden: Vec<u64> = n.workspaces.values().filter(|w| w.is_hidden).map(|w| w.id).collect();
                 hidden.sort_unstable();
-                let here = model::here_desk(n, this.output(cx).as_deref());
-                let key = (wins, (here, model::current_window(n)), hidden, this.workspace(cx));
+                let key = (wins, model::current_window(n), hidden, this.workspace(cx));
                 if last.as_ref() != Some(&key) {
                     last = Some(key);
                     cx.notify();
@@ -511,16 +632,9 @@ impl Panel for DockPanel {
 impl Render for DockPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
-        let pins = dock_pins::pins(cx);
         let items = self.items(cx);
-        let (fg, muted, s2, accent) = (t.fg, t.fg_muted, t.surface_2, t.accent);
-        let dim = ashd_ui::alpha(muted, geom::DIM_ALPHA);
-        let niri = self.ctx.niri.read(cx);
-        let here = model::here_desk(niri, self.output(cx).as_deref());
-        // per window: on this desk?
-        let on_here: HashMap<u64, bool> =
-            niri.windows.values().map(|w| (w.id, here.is_some() && model::window_desk(niri, w) == here)).collect();
-        let focused_window = model::current_window(niri);
+        let current = model::current_window(self.ctx.niri.read(cx));
+        let opened = self.opened(cx);
 
         let now = Instant::now();
         self.state.items.sync(now, items.iter().map(|i| (i.key.clone(), i.clone())));
@@ -535,17 +649,11 @@ impl Render for DockPanel {
             .id("dock-launcher")
             .relative()
             .flex_none()
-            .size(px(metrics::DOCK_BUTTON))
-            .flex()
-            .items_center()
-            .justify_center()
-            .border_1()
-            .border_color(t.line)
-            .rounded(t.radius_control)
+            .w(px(geom::BUTTON_W))
+            .h(px(geom::BUTTON_H))
             .cursor_pointer()
-            .when(launcher_open, |d| d.bg(s2).border_color(accent))
-            .when(!launcher_open, |d| d.child(hover_wash(s2, None, t.radius_control)))
-            .child(icon(Icon::Grid, geom::LAUNCHER_ICON).text_color(fg))
+            .child(face(Mark::Glyph(Icon::Search), Light::Running, launcher_open, &t))
+            .child(open_line(launcher_open, cx))
             .child(
                 gpui::canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {}).absolute().top_0().left_0().size_full(),
             )
@@ -554,89 +662,25 @@ impl Render for DockPanel {
                 this.ctx.shell.request(Request::Launcher { op: PanelOp::Toggle, mode: None }, anchor, cx);
             }));
 
-        let app_size = frame::dock_app_size(&t);
         // The apps' width as laid out now (slots grow in and shrink away with the presence).
-        let buttons = shown.into_iter().map(|entry| {
+        let buttons: Vec<_> = shown.into_iter().map(|entry| {
             let (fade, grow, alive) = (entry.presence.value(now), entry.presence.movement(now), entry.is_present());
             let item = entry.value;
-            let running = item.running();
-            let icon_el = app_mark(&item, running, if dock_glyph(item.app.as_ref(), &item.app_id, &item.key).is_some() { geom::GLYPH } else { metrics::icon_size::DOCK }, cx);
-            // The indicator: a segment per window (at most four) and the +N of the rest.
-            let wins: Vec<(u64, bool, bool)> = item
-                .windows
-                .iter()
-                .map(|id| (*id, on_here.get(id).copied().unwrap_or(false), focused_window == Some(*id)))
-                .collect();
-            let ind = model::indicator(&wins);
-            let n = wins.len();
-            let indicator = (!ind.segments.is_empty()).then(|| {
-                let segments = ind.segments.iter().map(|&(id, seg)| {
-                    // fg here, dimmed elsewhere; the focused one eases from that to accent
-                    let base = if on_here.get(&id).copied().unwrap_or(false) { fg } else { dim };
-                    let wide = model::segment_width(Seg::Focused, n);
-                    follow(
-                        gpui::ElementId::NamedInteger("dock-seg".into(), id),
-                        if seg == Seg::Focused { 1.0 } else { 0.0 },
-                        Timing::new(timing::DOCK_INDICATOR, EASE_STANDARD),
-                        move |p| {
-                            div().flex_none().h(px(geom::IND_H)).w(px(geom::SEG_W + (wide - geom::SEG_W) * p)).bg(mix(base, accent, p))
-                        },
-                    )
-                });
-                div()
-                    .absolute()
-                    .bottom(px(geom::IND_BOTTOM))
-                    .left_0()
-                    .right_0()
-                    .h(px(geom::IND_H))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(geom::SEG_GAP))
-                    .children(segments)
-                    .when(ind.extra > 0, |d| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .ml(px(geom::COUNT_GAP))
-                                .font_family(t.font_mono.clone())
-                                .text_size(px(geom::COUNT_TEXT))
-                                .line_height(px(geom::IND_H))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(muted)
-                                .child(format!("+{}", ind.extra)),
-                        )
-                    })
-            });
-            let focused = item.focused;
+            let windows: Vec<(u64, bool)> = item.windows.iter().map(|id| (*id, current == Some(*id))).collect();
+            let open = opened.as_deref() == Some(item.key.as_str());
             let (click, aux, wheel) = (item.clone(), item.clone(), item.clone());
             let bounds = self.button_bounds.clone();
-            let bounds_key = item.key.clone();
-            let radius = t.radius_control;
-            let key = item.key.clone();
-            let hover_key = item.key.clone();
-            // The focused app's plate fades in / out with the indicator (160 ms standard).
-            let plate = follow(
-                gpui::SharedString::from(format!("dock-plate-{key}")),
-                if focused { 1.0 } else { 0.0 },
-                Timing::new(timing::DOCK_INDICATOR, EASE_STANDARD),
-                move |p| div().absolute().top_0().left_0().size_full().rounded(radius).bg(mix(gpui::transparent_black(), s2, p)),
-            )
-            .fade();
+            let (bounds_key, hover_key) = (item.key.clone(), item.key.clone());
             let button = div()
-                .id(gpui::SharedString::from(format!("dock-app-{key}")))
+                .id(gpui::SharedString::from(format!("dock-app-{}", item.key)))
                 .relative()
                 .flex_none()
-                .size(px(app_size))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(t.radius_control)
+                .w(px(geom::BUTTON_W))
+                .h(px(geom::BUTTON_H))
                 .when(alive, |d| d.cursor_pointer())
-                .child(plate)
-                .child(hover_wash(s2, None, radius))
-                .child(div().flex_none().mb(px(2. * geom::GLYPH_LIFT)).child(icon_el))
-                .children(indicator)
+                .child(face(Mark::of(&item), Light::of(&item), open, &t))
+                .children(marks(&windows, &t))
+                .child(open_line(open, cx))
                 .child(
                     gpui::canvas(
                         move |b, _, _| {
@@ -678,33 +722,24 @@ impl Render for DockPanel {
                     }
                 }));
             // The button sits in a slot whose width follows the presence (grows in, shrinks
-            // away); the slot's margin carries the gap so a vanished app leaves no hole.
+            // away). It clips only then: the open line stands above it, on the bar's hairline.
             div()
                 .flex_none()
-                .h(px(app_size))
-                .w(px(app_size * grow))
-                .ml(px(geom::APP_GAP * grow))
-                .overflow_hidden()
+                .h(px(geom::BUTTON_H))
+                .w(px(geom::BUTTON_W * grow))
+                .when(grow < 1.0, |d| d.overflow_hidden())
                 .opacity(fade)
                 .child(button)
-        });
+        }).collect();
 
-        let has_apps = !pins.is_empty() || self.ctx.niri.read(cx).windows.values().any(|w| w.app_id.is_some());
-        let apps = div().flex().flex_none().items_center().ml(px(-geom::APP_GAP)).children(buttons);
-        let sep = || div().flex_none().w(px(1.)).h(px(geom::SEP_H)).bg(t.line);
+        let has_apps = !buttons.is_empty();
+        let apps = div().flex().flex_none().children(buttons);
+        let sep = || div().flex_none().w(px(1.)).h(px(geom::SEP_H)).mt(px(geom::SEP_TOP)).mx(px(geom::SEP_GAP)).bg(t.line_2);
         match t.dock {
-            DockVariant::Bar => {
-                // As wide as its content: the bar's surface puts it in the middle of the output
-                // (`ashd_shell_core::frame::bar_row`).
-                div()
-                    .h_full()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(geom::GAP))
-                    .child(launcher)
-                    .when(has_apps, |d| d.child(sep()))
-                    .child(apps)
+            // As wide as its content: the bar's surface puts it in the middle of the output
+            // (`ashd_shell_core::frame::bar_row`), or into the dock pill it draws around it.
+            DockVariant::Bar | DockVariant::Pill => {
+                div().flex().flex_none().items_start().child(launcher).when(has_apps, |d| d.child(sep())).child(apps)
             }
             // desk-06 l.1664: launcher pill (launcher + "02 code scroll") and
             // the apps pill, spread like CSS `space-between` together with the mode pill
@@ -746,15 +781,6 @@ impl Render for DockPanel {
                     .when(has_apps, |d| d.child(pill().child(apps)))
                     .child(div().flex_1().mr(-t.gap))
             }
-            // desk-07 l.1631: launcher │ apps inside the dock pill that
-            // shell-core draws around this view and the mode switch.
-            DockVariant::Pill => div()
-                .h_full()
-                .flex()
-                .items_center()
-                .gap(px(frame::PILL_GAP))
-                .child(launcher)
-                .when(has_apps, |d| d.child(sep()).child(apps)),
         }
     }
 }
@@ -854,7 +880,7 @@ mod tests {
         let keys: Vec<_> = before.iter().map(|i| (i.key.as_str(), i.pinned)).collect();
         assert_eq!(keys, vec![("kitty", false), ("Mystery-App", false), ("firefox", false)]);
         for item in &before {
-            // pin it (the menu's "Pin to dock") ...
+            // pin it (the menu's "Pin to the dock") ...
             let pins = ashd_tokens::dock_pins::with_pin(&[], &item.key).unwrap();
             let after = dock_items(&pins, &apps, &n);
             assert_eq!(after.len(), before.len(), "{}: no second button", item.key);
@@ -943,5 +969,58 @@ mod tests {
         }
         let items = dock_items(&["kitty".into(), "kitty.desktop".into(), "firefox".into()], &apps, &NiriState::default());
         assert_eq!(items.len(), 2);
+    }
+
+    /// Bar.dc.html: `is-idle` subtle, `is-run` code, `is-on` strong, in both themes three
+    /// different brightnesses.
+    #[test]
+    fn a_glyph_says_idle_running_or_focused() {
+        let item = |windows: Vec<u64>, hidden: Vec<u64>, focused| DockItem {
+            key: "kitty".into(),
+            app: None,
+            app_id: "kitty".into(),
+            pinned: true,
+            windows,
+            hidden,
+            focused,
+        };
+        assert_eq!(Light::of(&item(vec![], vec![], false)), Light::Idle);
+        assert_eq!(Light::of(&item(vec![1], vec![], false)), Light::Running);
+        assert_eq!(Light::of(&item(vec![1], vec![], true)), Light::Focused);
+        // only a hidden scratchpad window: running, never the one in focus
+        assert_eq!(Light::of(&item(vec![], vec![4], true)), Light::Running);
+        for name in ashd_tokens::ThemeName::ALL {
+            let t = Theme::get(name);
+            let l = |light: Light| tint_at(&t, light.level()).l;
+            assert_eq!(tint_at(&t, 2.0), mix(t.code, t.strong, 1.0));
+            assert!(l(Light::Idle) < l(Light::Running) && l(Light::Running) < l(Light::Focused), "{name}");
+        }
+    }
+
+    /// While a popup holds the keyboard niri reports no focused window: the one that gets it back
+    /// is still the most recent, whatever its (debounced) timestamp says.
+    #[test]
+    fn the_window_that_gets_the_focus_back_is_the_most_recent() {
+        use ashd_niri::niri_ipc::{Timestamp, Workspace};
+        let mut n = NiriState::default();
+        n.apply(Event::WorkspacesChanged {
+            workspaces: vec![Workspace {
+                id: 1,
+                idx: 1,
+                name: None,
+                output: Some("DP-1".into()),
+                is_urgent: false,
+                is_active: true,
+                is_focused: true,
+                active_window_id: Some(2),
+                mode: Default::default(),
+                is_hidden: false,
+                fullscreen_window_id: None,
+                fullscreen_origin_id: None,
+            }],
+        });
+        let at = |id, secs| Window { focus_timestamp: Some(Timestamp { secs, nanos: 0 }), ..win(id, "kitty", false) };
+        n.apply(Event::WindowsChanged { windows: vec![at(1, 90), at(2, 50), at(3, 70)] });
+        assert_eq!(windows_mru(&n, "kitty"), vec![2, 1, 3]);
     }
 }

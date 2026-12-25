@@ -1,6 +1,6 @@
-//! The dock button's tooltip ("One window: no preview on hover, just the tooltip"): the app
-//! name (and the window title when it has one window) in the shared `ashd_ui::tooltip`,
-//! centred above the button at the popups' height.
+//! The dock button's tooltip (`DockPeek.dc.html`, "Hover"), for an app with no window or one:
+//! its name (and the title of its one window) and the key that starts it ([`crate::binds`]), in
+//! the kit's tip, centred over the button at the popups' height. It never takes the light.
 //!
 //! The bar surface is only `bar_h` tall, so a GPUI tooltip of the button would be cut off;
 //! the tooltip is a passive overlay panel instead (click-through: it marks no `hit_area`, so
@@ -9,12 +9,11 @@
 
 use std::collections::HashMap;
 
-use ashd_shell_core::{ModalAnchor, Panel, PanelContext, PanelId, Placement, ShellHandle};
-use ashd_tokens::{LayoutVariant, motion, metrics};
-use ashd_ui::{anim, theme};
+use ashd_shell_core::{ModalAnchor, Panel, PanelContext, PanelId, Placement, ShellHandle, Spot};
+use ashd_ui::{anim::{self, motion}, kit};
 use gpui::{
     AnimationExt as _, App, Context, DisplayId, Global, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Window, div, px,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::geom;
@@ -22,6 +21,7 @@ use crate::geom;
 #[derive(Clone, Debug, PartialEq)]
 struct Tip {
     text: SharedString,
+    key: Option<SharedString>,
     /// The button, output-local.
     anchor: ModalAnchor,
     /// Bumped per tip: restarts the fade-in.
@@ -36,12 +36,19 @@ struct Tips {
 
 impl Global for Tips {}
 
-/// Show `text` above `anchor` on `display`.
-pub fn show(display: DisplayId, text: impl Into<SharedString>, anchor: ModalAnchor, shell: &ShellHandle, cx: &mut App) {
+/// Show `text` (and the keycap `key`) above `anchor` on `display`.
+pub fn show(
+    display: DisplayId,
+    text: impl Into<SharedString>,
+    key: Option<String>,
+    anchor: ModalAnchor,
+    shell: &ShellHandle,
+    cx: &mut App,
+) {
     let tips = cx.default_global::<Tips>();
     tips.seq += 1;
     let seq = tips.seq;
-    tips.by_display.insert(display, Tip { text: text.into(), anchor, seq });
+    tips.by_display.insert(display, Tip { text: text.into(), key: key.map(Into::into), anchor, seq });
     shell.refresh_overlays(cx);
 }
 
@@ -99,22 +106,23 @@ impl Render for DockTooltipPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = div().size_full().relative();
         let Some(tip) = self.tip(cx) else { return root };
-        let t = theme(cx).clone();
-        let output_w: f32 =
-            self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).map_or(1920.0, |d| d.size().width.into());
-        let margin = if t.layout == LayoutVariant::Floating { f32::from(t.gap) } else { 0.0 };
-        let bottom = f32::from(t.bar_h) + margin + metrics::POPUP_GAP;
-        let centre = f32::from(tip.anchor.origin.x + tip.anchor.size.width / 2.0);
-        // centred with a flex row as wide as the output (the tooltip hugs its text), kept on it
-        let w = geom::TIP_MAX_W.min(output_w - 2.0 * margin);
-        let left = (centre - w / 2.0).clamp(margin, (output_w - w - margin).max(margin));
+        let Some(display) = self.ctx.display.as_ref().map(|d| d.id) else { return root };
+        // The place is as wide as the tip may get; the tip hugs its text in the middle of it.
+        let place = self.ctx.shell.passive_place(display, Spot::Over(tip.anchor), geom::TIP_MAX_W, cx);
         root.child(
-            div().absolute().left(px(left)).bottom(px(bottom)).w(px(w)).flex().justify_center().child(
-                ashd_ui::tooltip(tip.text.clone(), None, cx).max_w(px(w)).truncate().with_animation(
-                    gpui::ElementId::NamedInteger("dock-tip".into(), tip.seq),
-                    anim::tween(motion::timing::TOOLTIP_IN, motion::EASE_STANDARD),
-                    |el, p| el.opacity(p),
-                ),
+            place.put(div()).flex().justify_center().child(
+                kit::tip(tip.text.clone(), tip.key.clone(), cx)
+                    // 12 and 10 px inside the border, as the board has them
+                    .pl(px(12.))
+                    .when(tip.key.is_some(), |d| d.pr(px(10.)))
+                    .when(tip.key.is_none(), |d| d.pr(px(12.)))
+                    .max_w(px(geom::TIP_MAX_W))
+                    .overflow_hidden()
+                    .with_animation(
+                        gpui::ElementId::NamedInteger("dock-tip".into(), tip.seq),
+                        anim::tween(motion::lumen::HOVER, motion::EASE_MOVE),
+                        |el, p| el.opacity(p),
+                    ),
             ),
         )
     }

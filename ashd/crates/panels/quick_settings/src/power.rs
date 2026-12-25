@@ -1,55 +1,54 @@
-//! The reboot / shut-down countdown, shared by the quick-settings footer and the session
-//! menu (det-13): a 10 s in-place countdown that replaces the row it was started from,
-//! plus press-and-hold (600 ms) on the buttons to skip it. Never a modal dialog.
+//! The countdown of the session menu (Lumen boards `Session`, `SmallPanels`): log out, reboot
+//! and shut down count ten seconds in the place of the row they were started from, and pressing
+//! the row for 600 ms skips them. Never a dialog.
 //!
 //! - [`Machine`] is the pure state machine (unit-tested).
-//! - [`PowerCountdown`] is the GPUI entity around it: ticker, hold timer, execution
-//!   (`logind.reboot()` / `power_off()`, or a log line under `ASHD_FAKE_POWER=1`), and the
-//!   view of the countdown block ([`PowerCountdown::render`]).
-//! - [`session_button`] / [`power_button`] draw the 40×40 buttons with their
-//!   hover / pressed / focus / disabled states.
+//! - [`PowerCountdown`] is the GPUI entity around it: ticker, hold timer, execution (logind,
+//!   niri; a log line under `ASHD_FAKE_POWER=1`), and the block it draws.
 
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt as _, Context, Div, ElementId, Entity, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Stateful,
-    Styled as _, Window, div, percentage, prelude::FluentBuilder as _, px, relative,
+    Animation, AnimationExt as _, Context, FontWeight, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Window, div, px,
 };
 use ashd_niri::niri_ipc::Action;
 use ashd_shell_core::PanelContext;
 use ashd_svc_logind::Inhibitor;
-use ashd_tokens::metrics;
-use ashd_ui::{Icon, hover_ring, hover_wash, icon, label, theme};
+use ashd_tokens::metrics::radius;
+use ashd_ui::{Icon, icon, kit, light_line, theme};
 
 /// Length of the countdown.
 pub const COUNTDOWN_SECS: u32 = 10;
-/// How long a button must be held to skip the countdown.
-pub const HOLD_MS: u64 = 600;
+/// How long a row must be held to skip the countdown.
+pub const HOLD_MS: u64 = ashd_ui::anim::motion::lumen::HOLD;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PowerKind {
+    Logout,
     Reboot,
     PowerOff,
 }
 
 impl PowerKind {
-    /// "Reboot" / "Shut down".
+    /// "Reboot" / "Shut down", for the log.
     pub fn verb(self) -> &'static str {
         match self {
+            PowerKind::Logout => "Log out",
             PowerKind::Reboot => "Reboot",
             PowerKind::PowerOff => "Shut down",
         }
     }
-    /// "Rebooting…" / "Shutting down…".
-    pub fn progressive(self) -> &'static str {
+    /// What is going on: "Rebooting".
+    pub fn doing(self) -> &'static str {
         match self {
-            PowerKind::Reboot => "Rebooting…",
-            PowerKind::PowerOff => "Shutting down…",
+            PowerKind::Logout => "Logging out",
+            PowerKind::Reboot => "Rebooting",
+            PowerKind::PowerOff => "Shutting down",
         }
     }
     pub fn icon(self) -> Icon {
         match self {
+            PowerKind::Logout => Icon::Logout,
             PowerKind::Reboot => Icon::Reboot,
             PowerKind::PowerOff => Icon::Power,
         }
@@ -78,10 +77,13 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// Start a countdown. Only from `Idle`.
+    /// Start a countdown; another one that runs gives way to it. `false` when this one runs
+    /// already or an action was fired.
     pub fn start(&mut self, kind: PowerKind) -> bool {
-        if self.phase != Phase::Idle {
-            return false;
+        match self.phase {
+            Phase::Done(_) => return false,
+            Phase::Counting { kind: k, .. } if k == kind => return false,
+            _ => {}
         }
         self.phase = Phase::Counting { kind, left: COUNTDOWN_SECS };
         self.generation += 1;
@@ -101,12 +103,11 @@ impl Machine {
         }
     }
 
-    /// "{verb} now" / the hold shortcut: run the action immediately (also from `Idle`).
+    /// "Now" / the hold shortcut: run the action immediately (also from `Idle`).
     pub fn fire_now(&mut self, kind: PowerKind) -> Option<PowerKind> {
         match self.phase {
             Phase::Done(_) => None,
             Phase::Idle | Phase::Counting { .. } => {
-                let kind = if let Phase::Counting { kind, .. } = self.phase { kind } else { kind };
                 self.phase = Phase::Done(kind);
                 self.generation += 1;
                 Some(kind)
@@ -126,24 +127,24 @@ impl Machine {
     }
 }
 
-/// The note under the countdown bar: windows that will close and what blocks the action.
-pub fn note_text(windows: usize, inhibitors: &[Inhibitor]) -> String {
-    let mut parts = Vec::new();
-    parts.push(match windows {
-        0 => "no open windows".to_string(),
-        1 => "1 window will close".to_string(),
-        n => format!("{n} windows will close"),
-    });
-    let blockers: Vec<&Inhibitor> = inhibitors.iter().filter(|i| i.blocks() && i.affects("shutdown")).collect();
-    if let Some(first) = blockers.first() {
-        let mut s = if first.why.is_empty() { format!("{} blocks it", first.who) } else { format!("{}: {}", first.who, first.why) };
-        if blockers.len() > 1 {
-            s.push_str(&format!(" (+{} more)", blockers.len() - 1));
-        }
-        parts.push(s);
+/// How many windows go.
+pub fn note_text(windows: usize) -> String {
+    match windows {
+        0 => "No open windows.".into(),
+        1 => "1 window will close.".into(),
+        n => format!("{n} windows will close."),
     }
-    parts.push("esc cancels".into());
-    parts.join(" · ")
+}
+
+/// Who asks not to be interrupted; none for a log out, which nothing but niri does.
+pub fn blocker_text(kind: PowerKind, inhibitors: &[Inhibitor]) -> Option<String> {
+    let blockers: Vec<&Inhibitor> = inhibitors.iter().filter(|i| kind != PowerKind::Logout && i.blocks() && i.affects("shutdown")).collect();
+    let first = blockers.first()?;
+    let why = if first.why.is_empty() { format!("{} is in the way", first.who) } else { format!("{}: {}", first.who, first.why) };
+    Some(match blockers.len() {
+        1 => format!("{why}."),
+        n => format!("{why}, and {} more.", n - 1),
+    })
 }
 
 // ── the entity ────────────────────────────────────────────────────────────────
@@ -198,20 +199,26 @@ pub struct PowerCountdown {
     ctx: PanelContext,
     machine: Machine,
     hold: Hold,
-    /// Narrow layout (session menu, 260 px): buttons on their own row.
-    compact: bool,
 }
 
 impl PowerCountdown {
-    pub fn new(ctx: PanelContext, compact: bool, cx: &mut Context<Self>) -> Self {
+    pub fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.niri, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.logind.state, |_, _, cx| cx.notify()).detach();
-        Self { ctx, machine: Machine::default(), hold: Hold::default(), compact }
+        Self { ctx, machine: Machine::default(), hold: Hold::default() }
     }
 
-    /// A countdown (or its "Rebooting…" tail) is on screen: the host replaces its row.
+    /// A countdown runs or its action was fired.
     pub fn active(&self) -> bool {
         self.machine.is_active()
+    }
+
+    /// Whose row the block takes the place of.
+    pub fn kind(&self) -> Option<PowerKind> {
+        match self.machine.phase {
+            Phase::Idle => None,
+            Phase::Counting { kind, .. } | Phase::Done(kind) => Some(kind),
+        }
     }
 
     pub fn phase(&self) -> Phase {
@@ -240,9 +247,9 @@ impl PowerCountdown {
         }
     }
 
-    /// Mouse down on a power button: start the 600 ms hold timer.
+    /// Mouse down on a row: start the 600 ms hold timer.
     pub fn press(&mut self, kind: PowerKind, cx: &mut Context<Self>) {
-        if self.machine.is_active() {
+        if matches!(self.machine.phase, Phase::Done(_)) {
             return;
         }
         let gen_ = self.hold.press(kind);
@@ -280,7 +287,7 @@ impl PowerCountdown {
 
     fn fire(&mut self, kind: PowerKind, cx: &mut Context<Self>) {
         if let Some(kind) = self.machine.fire_now(kind) {
-            run_power(&self.ctx, kind);
+            run_power(&self.ctx, kind, cx);
         }
         cx.notify();
     }
@@ -296,7 +303,7 @@ impl PowerCountdown {
                             return false;
                         }
                         if let Some(kind) = this.machine.tick() {
-                            run_power(&this.ctx, kind);
+                            run_power(&this.ctx, kind, cx);
                             cx.notify();
                             return false;
                         }
@@ -314,232 +321,59 @@ impl PowerCountdown {
     }
 }
 
-/// Execute a power action: logind (which logs instead under `ASHD_FAKE_POWER=1`).
-pub fn run_power(ctx: &PanelContext, kind: PowerKind) {
-    if ashd_svc_logind::fake_power() {
+/// Execute an action: logind, or for a log out niri's `Quit` (no confirmation), which ends the
+/// compositor and with it the session. Under `ASHD_FAKE_POWER=1` it is only logged.
+pub fn run_power(ctx: &PanelContext, kind: PowerKind, cx: &gpui::App) {
+    let fake = ashd_svc_logind::fake_power();
+    if fake {
         tracing::warn!(target: "ashd::power", "ASHD_FAKE_POWER: {} requested (nothing is done)", kind.verb());
     }
     match kind {
+        PowerKind::Logout if fake => {}
+        PowerKind::Logout => ctx.shell.niri_action(Action::Quit { skip_confirmation: true }, cx),
         PowerKind::Reboot => ctx.services.logind.handle.reboot(),
         PowerKind::PowerOff => ctx.services.logind.handle.power_off(),
     }
 }
 
-/// Log out of the session: niri's `Quit` (no confirmation) ends the compositor and with
-/// it the session; under `ASHD_FAKE_POWER=1` it only logs.
-pub fn run_logout(ctx: &PanelContext, cx: &gpui::App) {
-    if ashd_svc_logind::fake_power() {
-        tracing::warn!(target: "ashd::power", "ASHD_FAKE_POWER: log out requested (nothing is done)");
-        return;
-    }
-    ctx.shell.niri_action(Action::Quit { skip_confirmation: true }, cx);
-}
-
 impl Render for PowerCountdown {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
-        let (kind, left, done) = match self.machine.phase {
+        let (kind, left) = match self.machine.phase {
             Phase::Idle => return div().into_any_element(),
-            Phase::Counting { kind, left } => (kind, left, false),
-            Phase::Done(kind) => (kind, 0, true),
+            Phase::Counting { kind, left } => (kind, Some(left)),
+            Phase::Done(kind) => (kind, None),
         };
-        let tint = if kind == PowerKind::PowerOff { t.err } else { t.accent };
+        let name = kit::body(kind.doing(), cx).text_color(t.strong).font_weight(FontWeight::MEDIUM).flex_1();
+        let right = match left {
+            Some(left) => kit::num(format!("{left} s"), cx).text_color(t.strong).into_any_element(),
+            None => ashd_ui::spinner("power-spin", 16., t.fg_muted).into_any_element(),
+        };
+        let head = div().flex().items_center().gap(px(12.)).child(icon(kind.icon(), 20.).flex_none().text_color(t.fg_muted)).child(name).child(right);
+        let block = div().flex().flex_col().flex_none().p(px(12.)).rounded(px(radius::ROW)).bg(t.line).child(head);
+        let Some(left) = left else { return block.into_any_element() };
 
-        if done {
-            // "Rebooting…" with a spinner (mockup `isDone`).
-            return div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(
-                    icon(Icon::Spinner, 12.)
-                        .text_color(t.accent)
-                        .with_animation(
-                            "power-spin",
-                            Animation::new(Duration::from_millis(800)).repeat(),
-                            |el, d| el.with_rotation(percentage(d)),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .font_family(t.font_sans.clone())
-                        .text_size(px(metrics::type_scale::BODY.0))
-                        .text_color(t.fg)
-                        .child(kind.progressive()),
-                )
-                .into_any_element();
-        }
-
+        // The line runs out over the second that begins now.
+        let (from, to) = ((left + 1).min(COUNTDOWN_SECS) as f32 / COUNTDOWN_SECS as f32, left as f32 / COUNTDOWN_SECS as f32);
+        let line = div().my(px(12.)).with_animation(SharedString::from(format!("power-line-{left}")), Animation::new(Duration::from_secs(1)), move |el, d| {
+            el.child(light_line(from + (to - from) * d).immediate())
+        });
         let windows = self.ctx.niri.read(cx).windows.len();
-        let inhibitors = self.ctx.services.logind.state.read(cx).inhibitors.clone();
-        let note = note_text(windows, &inhibitors);
-        let entity = cx.entity();
-
-        let button = |id: &'static str, text: SharedString, primary: bool| -> Stateful<Div> {
-            let mut b = div()
-                .id(id)
-                .h(px(28.))
-                .px(px(12.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .border_1()
-                .rounded(t.radius_control)
-                .font_family(t.font_sans.clone())
-                .text_size(px(12.))
-                .font_weight(FontWeight::MEDIUM)
-                .cursor_pointer();
-            // The hover fill is a layer under the label, eased in over 80 ms.
-            let r = (t.radius_control - px(1.)).max(px(0.));
-            if primary {
-                b = b
-                    .border_color(tint)
-                    .bg(tint)
-                    .text_color(t.on_accent)
-                    .child(hover_wash(ashd_ui::mix(tint, gpui::black(), 0.12), None, r));
-            } else {
-                b = b.border_color(t.line).text_color(t.fg).child(hover_wash(t.surface_2, None, r));
-            }
-            b.child(text)
-        };
-        let cancel = {
-            let e = entity.clone();
-            button("power-cancel", "Cancel".into(), false).on_click(move |_, _, cx| e.update(cx, |this, cx| this.cancel(cx)))
-        };
-        let now = {
-            let e = entity.clone();
-            button("power-now", format!("{} now", kind.verb()).into(), true)
-                .on_click(move |_, _, cx| e.update(cx, |this, cx| this.fire(kind, cx)))
-        };
-
-        let headline = div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(div().flex().text_color(tint).child(icon(kind.icon(), 16.).text_color(tint)))
+        let blocker = blocker_text(kind, &self.ctx.services.logind.state.read(cx).inhibitors);
+        block
+            .child(line)
+            .child(kit::small(note_text(windows), cx))
+            .children(blocker.map(|b| kit::small(b, cx)))
             .child(
                 div()
-                    .flex_1()
                     .flex()
-                    .items_baseline()
-                    .gap(px(4.))
-                    .font_family(t.font_sans.clone())
-                    .text_size(px(metrics::type_scale::BODY.0))
-                    .text_color(t.fg)
-                    .child(format!("{} in", kind.verb()))
-                    .child(div().font_family(t.font_mono.clone()).text_color(tint).child(format!("{left} s"))),
-            );
-
-        // The bar drains over one second per tick (`transition: width 1s linear`).
-        let from = (left + 1).min(COUNTDOWN_SECS) as f32 / COUNTDOWN_SECS as f32;
-        let to = left as f32 / COUNTDOWN_SECS as f32;
-        let bar = div().h(px(2.)).w_full().bg(t.line).child(
-            div().h(px(2.)).bg(tint).with_animation(
-                SharedString::from(format!("power-bar-{left}")),
-                Animation::new(Duration::from_secs(1)),
-                move |el, d| el.w(relative(from + (to - from) * d)),
-            ),
-        );
-
-        let mut col = div().flex().flex_col().gap(px(10.));
-        if self.compact {
-            col = col
-                .child(headline)
-                .child(div().flex().justify_end().gap(px(8.)).child(cancel).child(now));
-        } else {
-            col = col.child(headline.child(cancel).child(now));
-        }
-        col.child(bar).child(label(note, cx)).into_any_element()
+                    .gap(px(8.))
+                    .mt(px(12.))
+                    .child(kit::button("power-now", "Now").primary().small().on_click(cx.listener(move |this, _, _, cx| this.fire(kind, cx))))
+                    .child(kit::button("power-cancel", "Cancel").small().on_click(cx.listener(|this, _, _, cx| this.cancel(cx)))),
+            )
+            .into_any_element()
     }
-}
-
-// ── buttons ───────────────────────────────────────────────────────────────────
-
-/// A 40×40 session button (17 px icon, 1 px line border) with the documented states:
-/// default transparent, hover `surface-2` (border takes `tint`, the err colour of Shut down), pressed `line` + 1 px down, focus 1 px `fg`
-/// ring, disabled 40 % opacity. Add `.on_click(..)` / key handling yourself.
-pub fn session_button(
-    id: impl Into<ElementId>,
-    ic: Icon,
-    tint: Option<gpui::Hsla>,
-    disabled: bool,
-    focus: Option<&FocusHandle>,
-    cx: &gpui::App,
-) -> Stateful<Div> {
-    let t = theme(cx);
-    let (line, s2, fg) = (t.line, t.surface_2, t.fg);
-    let b = div()
-        .id(id)
-        .relative()
-        .size(px(metrics::SESSION_BUTTON))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .overflow_hidden()
-        .border_1()
-        .border_color(line)
-        .rounded(t.radius_control)
-        .text_color(fg);
-    if disabled {
-        b.child(icon(ic, metrics::SESSION_ICON).text_color(fg)).opacity(0.4)
-    } else {
-        let b = match focus {
-            Some(h) => b.track_focus(h).tab_index(0),
-            None => b,
-        };
-        // Hover: `surface-2` (+ the tint border of Shut down), pressed: `line`; both ease in.
-        let inner = (t.radius_control - px(1.)).max(px(0.));
-        b.cursor_pointer()
-            .child(hover_wash(s2, Some(line), inner))
-            .when_some(tint, |d, c| d.child(hover_ring(c, px(1.), t.radius_control)))
-            .child(icon(ic, metrics::SESSION_ICON).text_color(fg))
-            .active(move |s| s.top(px(1.)))
-            .focus_visible(move |s| s.border_color(fg))
-    }
-}
-
-/// [`session_button`] for Reboot / Shut down: click starts the countdown, press-and-hold
-/// for 600 ms skips it (a 2 px bar fills along the bottom while held).
-pub fn power_button(
-    id: impl Into<ElementId>,
-    kind: PowerKind,
-    disabled: bool,
-    focus: Option<&FocusHandle>,
-    countdown: &Entity<PowerCountdown>,
-    cx: &gpui::App,
-) -> Stateful<Div> {
-    let t = theme(cx).clone();
-    let tint = (kind == PowerKind::PowerOff).then_some(t.err);
-    let bar_colour = tint.unwrap_or(t.accent);
-    let held = countdown.read(cx).holding();
-    let mut b = session_button(id, kind.icon(), tint, disabled, focus, cx);
-    if let Some((k, gen_)) = held.filter(|(k, _)| *k == kind) {
-        let _ = k;
-        b = b.child(
-            div().absolute().left_0().bottom_0().h(px(2.)).bg(bar_colour).with_animation(
-                SharedString::from(format!("hold-{gen_}")),
-                Animation::new(Duration::from_millis(HOLD_MS)),
-                |el, d| el.w(relative(d)),
-            ),
-        );
-    }
-    if disabled {
-        return b;
-    }
-    let (down, up, up_out, click, key) =
-        (countdown.clone(), countdown.clone(), countdown.clone(), countdown.clone(), countdown.clone());
-    b.on_mouse_down(MouseButton::Left, move |_, _, cx| down.update(cx, |c, cx| c.press(kind, cx)))
-        .on_mouse_up(MouseButton::Left, move |_, _, cx| up.update(cx, |c, cx| c.release(cx)))
-        .on_mouse_up_out(MouseButton::Left, move |_, _, cx| up_out.update(cx, |c, cx| c.release(cx)))
-        .on_click(move |_, _, cx| click.update(cx, |c, cx| c.click(kind, cx)))
-        .on_key_down(move |ev, _, cx| {
-            if matches!(ev.keystroke.key.as_str(), "enter" | "space") {
-                key.update(cx, |c, cx| c.begin(kind, cx));
-            }
-        })
 }
 
 #[cfg(test)]
@@ -550,7 +384,7 @@ mod tests {
     fn countdown_runs_ten_seconds_then_fires() {
         let mut m = Machine::default();
         assert!(m.start(PowerKind::Reboot));
-        assert!(!m.start(PowerKind::PowerOff), "one at a time");
+        assert!(!m.start(PowerKind::Reboot), "it runs already");
         for left in (1..COUNTDOWN_SECS).rev() {
             assert_eq!(m.tick(), None);
             assert_eq!(m.phase, Phase::Counting { kind: PowerKind::Reboot, left });
@@ -558,6 +392,19 @@ mod tests {
         assert_eq!(m.tick(), Some(PowerKind::Reboot));
         assert_eq!(m.phase, Phase::Done(PowerKind::Reboot));
         assert_eq!(m.tick(), None, "fires once");
+    }
+
+    #[test]
+    fn another_row_takes_the_countdown_over() {
+        let mut m = Machine::default();
+        m.start(PowerKind::Logout);
+        m.tick();
+        let gen_ = m.generation;
+        assert!(m.start(PowerKind::PowerOff));
+        assert_eq!(m.phase, Phase::Counting { kind: PowerKind::PowerOff, left: COUNTDOWN_SECS });
+        assert_ne!(m.generation, gen_, "the old ticker stops");
+        assert_eq!(m.fire_now(PowerKind::Reboot), Some(PowerKind::Reboot), "a held row fires itself, not the one that counts");
+        assert!(!m.start(PowerKind::Logout), "too late");
     }
 
     #[test]
@@ -626,11 +473,10 @@ mod tests {
             ..Default::default()
         };
         let delay = Inhibitor { mode: "delay".into(), ..blocker.clone() };
-        assert_eq!(note_text(4, &[]), "4 windows will close · esc cancels");
-        assert_eq!(note_text(1, std::slice::from_ref(&delay)), "1 window will close · esc cancels");
-        assert_eq!(
-            note_text(0, &[blocker.clone(), blocker]),
-            "no open windows · Octium: Saving browser state (+1 more) · esc cancels"
-        );
+        assert_eq!((note_text(13), note_text(1), note_text(0)), ("13 windows will close.".into(), "1 window will close.".into(), "No open windows.".into()), "Session");
+        assert_eq!(blocker_text(PowerKind::Reboot, std::slice::from_ref(&delay)), None, "a delay does not block");
+        assert_eq!(blocker_text(PowerKind::Reboot, std::slice::from_ref(&blocker)).as_deref(), Some("Octium: Saving browser state."));
+        assert_eq!(blocker_text(PowerKind::PowerOff, &[blocker.clone(), blocker.clone()]).as_deref(), Some("Octium: Saving browser state, and 1 more."));
+        assert_eq!(blocker_text(PowerKind::Logout, &[blocker]), None);
     }
 }

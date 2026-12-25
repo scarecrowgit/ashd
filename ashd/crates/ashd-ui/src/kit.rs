@@ -193,12 +193,22 @@ fn handle_of(id: &ElementId, window: &mut Window, cx: &mut App) -> FocusHandle {
 /// control that tracks `handle`; `radius` is the control's. Shown only while the keyboard is
 /// used. The kit's controls have it already.
 pub fn focus_mark(handle: &FocusHandle, radius: f32) -> impl IntoElement + use<> {
+    focus_outline(handle, radius, false)
+}
+
+/// The outline's colour: it stands on what is around the control, a dark surface or the
+/// "needs you now" card.
+fn focus_color(on_white: bool, t: &Theme) -> Hsla {
+    if on_white { t.on_accent } else { t.strong }
+}
+
+fn focus_outline(handle: &FocusHandle, radius: f32, on_white: bool) -> impl IntoElement + use<> {
     let handle = handle.clone();
     canvas(
         |_, _, _| {},
         move |b, _, window, cx| {
             if handle.is_focused(window) && window.last_input_was_keyboard() {
-                let color = theme(cx).strong;
+                let color = focus_color(on_white, theme(cx));
                 window.paint_quad(
                     fill(b.dilate(px(4.)), clear()).corner_radii(px(radius + 4.)).border_widths(px(2.)).border_color(color),
                 );
@@ -582,7 +592,7 @@ impl RenderOnce for Button {
             .when(icon_only, |d| d.w(px(h)))
             .rounded(px(r))
             .child(face)
-            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, r.min(24.))))
+            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_outline(f, r.min(24.), self.on_white)))
             .when(self.disabled, |d| d.opacity(0.4).cursor_not_allowed())
             .when(enabled, |d| d.cursor_pointer().active(|s| s.opacity(0.86)))
             .when_some(self.on_click.filter(|_| enabled), |d, f| d.on_click(move |ev, window, cx| f(ev, window, cx)));
@@ -1973,6 +1983,18 @@ mod tests {
         assert_eq!(match_runs("héllo", &[1, 3]), vec![1..4], "é is two bytes");
         assert_eq!(match_runs("abc", &[2, 2, 9]), vec![2..3], "repeats and strays are dropped");
         assert!(match_runs("abc", &[]).is_empty());
+    }
+
+    #[test]
+    fn the_focus_outline_shows_on_the_dark_and_on_the_white_card() {
+        for name in ashd_tokens::ThemeName::ALL {
+            let (t, c) = (Theme::get(name), &ashd_tokens::tokens(name).colors);
+            let r = &ashd_tokens::tokens(name).roles;
+            assert_eq!((focus_color(false, &t), focus_color(true, &t)), (t.strong, t.on_accent));
+            // WCAG 1.4.11: 3:1 for what shows the focus
+            assert!(r.strong.contrast(c.surface) >= 3., "{name}: on a popup");
+            assert!(c.on_accent.contrast(c.accent) >= 3., "{name}: on the card");
+        }
     }
 
     #[test]

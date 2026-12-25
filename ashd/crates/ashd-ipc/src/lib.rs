@@ -292,8 +292,7 @@ pub enum Request {
     /// → [`Response::NotificationCount`]: how many notifications wait in the centre (the lock
     /// screen's "3 notifications"). Never their text.
     NotificationCount,
-    /// "Stay awake" (`ashd caffeine`) → [`Response::Caffeine`], or [`Response::Ok`] for
-    /// [`CaffeineOp::Show`].
+    /// "Stay awake" (`ashd caffeine`) → [`Response::Caffeine`].
     Caffeine(CaffeineOp),
     /// Lock the session now (the shell spawns `ashd-lock`).
     Lock,
@@ -370,8 +369,6 @@ pub enum CaffeineOp {
     /// Off if it is on (`lid`: with the lid's part), else on.
     Toggle { lid: bool },
     Status,
-    /// Open quick settings on its page.
-    Show,
 }
 
 impl Request {

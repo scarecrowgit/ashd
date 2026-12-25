@@ -320,7 +320,7 @@ fn a_refused_inhibitor_leaves_the_switch_off() {
     f.handle.set_awake(Awake::Idle);
     let s = wait_for(&f.rx, "the answer", |s| s.awake.answered == 1);
     assert_eq!(s.awake.mode, Awake::Off);
-    assert_eq!(s.awake.refused.unwrap().why, "The system does not allow it.");
+    assert_eq!(s.awake.refused.unwrap().why, "Not allowed by the system.");
     wait_held(&f.locks, &[]);
 
     // only the lid: what was asked for as one is not given by halves

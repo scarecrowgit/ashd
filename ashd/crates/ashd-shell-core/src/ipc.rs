@@ -61,7 +61,7 @@ pub fn dispatch(shell: &WeakEntity<Shell>, request: &Request, cx: &mut App) -> R
             let n = s.read(cx).services.notifications.state.read(cx);
             Response::NotificationCount { count: n.notifications.len() as u32, dnd: n.dnd }
         }
-        Request::Caffeine(op) if *op != CaffeineOp::Show => {
+        Request::Caffeine(op) => {
             let Some(s) = handle.entity() else { return Response::error("shell is shutting down") };
             let logind = s.read(cx).services.logind.clone();
             let now = logind.state.read(cx).awake.clone();
@@ -89,7 +89,7 @@ fn awake_after(op: CaffeineOp, now: Awake) -> Option<Awake> {
         CaffeineOp::Off { lid: true } => now.min(Awake::Idle),
         CaffeineOp::Toggle { lid: false } => if now.on() { Awake::Off } else { Awake::Idle },
         CaffeineOp::Toggle { lid: true } => if now == Awake::Lid { Awake::Off } else { Awake::Lid },
-        CaffeineOp::Status | CaffeineOp::Show => return None,
+        CaffeineOp::Status => return None,
     })
 }
 

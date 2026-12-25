@@ -20,7 +20,7 @@
 //! Nested sessions only (screenshots): `ASHD_QS_VIEW` opens the panel at a page: `ethernet`,
 //! `ethernet-new` (the static profile editor), `wifi`, `wifi-end` (scrolled down),
 //! `wifi-password`, `wifi-hidden`, `bluetooth`, `bluetooth-open` (first device unfolded),
-//! `night`, `stay`, `sound`, `battery`.
+//! `night`, `sound`, `battery`.
 
 mod awake;
 mod battery;
@@ -44,7 +44,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
     ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, div, point, px,
 };
-use ashd_ipc::{CaffeineOp, PanelOp, Request, Response};
+use ashd_ipc::{PanelOp, Request, Response};
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement, Spot};
 use ashd_tokens::metrics::popup;
 use ashd_ui::{TextInput, TextInputEvent, kit};
@@ -62,13 +62,12 @@ pub enum Page {
     Wifi,
     Bluetooth,
     Night,
-    Awake,
     Sound,
     Battery,
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [Page::Main, Page::Ethernet, Page::Wifi, Page::Bluetooth, Page::Night, Page::Awake, Page::Sound, Page::Battery];
+    pub const ALL: [Page; 7] = [Page::Main, Page::Ethernet, Page::Wifi, Page::Bluetooth, Page::Night, Page::Sound, Page::Battery];
 
     /// The name in the page's header.
     pub fn title(self) -> &'static str {
@@ -78,7 +77,6 @@ impl Page {
             Page::Wifi => "Wi-Fi",
             Page::Bluetooth => "Bluetooth",
             Page::Night => "Night light",
-            Page::Awake => "Stay awake",
             Page::Sound => "Sound",
             Page::Battery => "Battery",
         }
@@ -95,6 +93,8 @@ fn view_of(name: &str) -> Option<(Page, &str)> {
 pub struct QuickSettingsPanelState {
     focus: gpui::FocusHandle,
     page: Page,
+    /// What else changes with the theme, read when the panel opens.
+    follows: String,
     /// The body of the page (the header stays).
     scroll: ScrollHandle,
     pending_sink: Option<(f32, Instant)>,
@@ -142,6 +142,7 @@ impl Panel for QuickSettingsPanel {
         let state = QuickSettingsPanelState {
             focus: cx.focus_handle(),
             page: Page::Main,
+            follows: String::new(),
             scroll: ScrollHandle::new(),
             pending_sink: None,
             pending_source: None,
@@ -172,14 +173,6 @@ impl Panel for QuickSettingsPanel {
             }
             return Some(Response::Ok);
         }
-        if let Request::Caffeine(CaffeineOp::Show) = request {
-            // straight to its page
-            self.enter(Page::Awake, cx);
-            if !open {
-                self.ctx.shell.open_modal(Self::ID, None, cx);
-            }
-            return Some(Response::Ok);
-        }
         let Request::QuickSettings { op } = request else { return None };
         match (op, open) {
             (PanelOp::Open, _) | (PanelOp::Toggle, false) => self.ctx.shell.open_modal(Self::ID, None, cx),
@@ -197,6 +190,16 @@ impl Panel for QuickSettingsPanel {
             self.enter(page, cx);
             self.open_extra(page, extra, window, cx);
         }
+        let task = cx.background_executor().spawn(async { themes::follows(&ashd_theme::ApplyTo::load_saved()) });
+        cx.spawn(async move |this, cx| {
+            let follows = task.await;
+            this.update(cx, |this, cx| {
+                this.state.follows = follows;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
         // Re-read the displays (rate-limited in the service) in case a monitor's own buttons were used.
         self.ctx.services.brightness.handle.refresh();
     }
@@ -279,7 +282,7 @@ impl QuickSettingsPanel {
     pub(crate) fn shown(&self, cx: &App) -> Page {
         let s = &self.ctx.services;
         let there = match self.state.page {
-            Page::Main | Page::Sound | Page::Awake => true,
+            Page::Main | Page::Sound => true,
             Page::Ethernet => s.network.state.read(cx).available,
             Page::Wifi => {
                 let n = s.network.state.read(cx);
@@ -359,7 +362,6 @@ impl Render for QuickSettingsPanel {
             Page::Wifi => self.wifi_page(window, cx),
             Page::Bluetooth => self.bluetooth_page(window, cx),
             Page::Night => self.night_page(window, cx),
-            Page::Awake => self.awake_page(window, cx),
             Page::Sound => self.sound_page(window, cx),
             Page::Battery => self.battery_page(window, cx),
         };
@@ -424,9 +426,9 @@ mod tests {
         assert_eq!(view_of("wifi-end"), Some((Page::Wifi, "end")));
         assert_eq!(view_of("bluetooth-open"), Some((Page::Bluetooth, "open")));
         assert_eq!(view_of("night"), Some((Page::Night, "")));
-        assert_eq!(view_of("stay"), Some((Page::Awake, "")));
         assert_eq!(view_of("sound"), Some((Page::Sound, "")));
         assert_eq!(view_of("battery"), Some((Page::Battery, "")));
+        assert_eq!((view_of("stay"), view_of("theme")), (None, None), "they have no page");
         assert_eq!((view_of(""), view_of("main"), view_of("nope")), (None, None, None));
     }
 }

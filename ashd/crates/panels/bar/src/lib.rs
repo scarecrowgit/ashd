@@ -158,7 +158,8 @@ pub(crate) fn num(s: impl Into<SharedString>, color: Hsla, t: &Theme) -> Div {
         .child(s.into())
 }
 
-/// Width of `s` on one line, px (rounded up to a hundredth: a box of this width does not cut it).
+/// Width of `s` on one line as GPUI lays it out: whole px, rounded up. (With the exact widths the
+/// block came out up to 6 px wider than reckoned, and pushed the dock out of the middle.)
 pub(crate) fn text_width(s: &str, family: &SharedString, size: f32, weight: FontWeight, window: &Window) -> f32 {
     if s.is_empty() {
         return 0.0;
@@ -167,7 +168,7 @@ pub(crate) fn text_width(s: &str, family: &SharedString, size: f32, weight: Font
     f.weight = weight;
     let run = TextRun { len: s.len(), font: f, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
     let line = window.text_system().shape_line(s.to_string().into(), px(size), &[run], None);
-    (f32::from(line.width) * 100.0).ceil() / 100.0
+    f32::from(line.width).ceil()
 }
 
 /// [`text_width`] of a figure ([`num`]).

@@ -64,6 +64,13 @@ pub fn entry_boxes(fullscreen: impl IntoIterator<Item = bool>) -> Vec<(f32, f32)
         .collect()
 }
 
+/// Room for the entries on a rail `height` high: down to the bar, also where the surface goes on
+/// under it to the bottom of the output (`output_h`).
+pub fn entries_room(height: f32, output_h: Option<f32>, bar_h: f32) -> f32 {
+    let above_bar = output_h.map_or(height, |h| h - bar_h);
+    (height.min(above_bar) - CELLS_TOP).max(0.0)
+}
+
 /// How far the entries are scrolled up so that all of the `active` box shows in `room` px, starting
 /// from `scrolled`: nothing moves while it shows, and there is never an empty end.
 pub fn keep_visible(scrolled: f32, active: Option<(f32, f32)>, total: f32, room: f32) -> f32 {
@@ -138,6 +145,14 @@ mod tests {
         // workspaces went away: no empty end
         assert_eq!(keep_visible(end, cell(5), total(6), room), 0.0);
         assert_eq!(keep_visible(end, None, total(25), room), end);
+    }
+
+    #[test]
+    fn entries_end_above_the_bar_however_far_the_surface_reaches() {
+        assert_eq!(entries_room(1028.0, Some(1080.0), 52.0), 956.0);
+        assert_eq!(entries_room(1080.0, Some(1080.0), 52.0), 956.0);
+        assert_eq!(entries_room(1028.0, None, 52.0), 956.0);
+        assert_eq!(entries_room(0.0, Some(1080.0), 52.0), 0.0, "before the first configure");
     }
 
     #[test]

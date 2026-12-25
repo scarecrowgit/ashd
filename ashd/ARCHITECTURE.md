@@ -393,10 +393,12 @@ pub type ModalAnchor = Bounds<Pixels>;                                   // outp
 pub trait Panel: Render + Sized + 'static {
     const ID: PanelId;  const PLACEMENT: Placement;
     const ANCHORS: &'static [&'static str] = &[];                        // named anchors a popup grows from
+    const RANK: ModalRank = ModalRank::Popup;                            // Popup, Request, Alarm: who waits for whom
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self;
     fn on_request(&mut self, &Request, &mut Context<Self>) -> Option<Response> { None }
     fn is_live(&self, &App) -> bool { false }                            // passive panels
     fn on_open(&mut self, &mut Window, &mut Context<Self>) {}            // modal: focus inputs
+    fn still_wanted(&self, &App) -> bool { true }                        // ranked modals: asked before it comes back
     fn on_close(&mut self, &mut Context<Self>) {}
 }
 pub struct PanelContext { shell: ShellHandle, services: Services, niri: Entity<NiriState>, niri_handle, display: Option<DisplayInfo> }
@@ -469,6 +471,12 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   cards (still in the centre). Clicking it opens the centre.
 - **Modal** (launcher, quick settings, session, popups, dialogs): one at a time, on the
   focused display, keyboard Exclusive; opening another closes the current one (`on_close`).
+  Modals that open by themselves have a rank (`Panel::RANK`, `rank.rs`): `Request` (polkit),
+  `Alarm` (critical battery). Between those two the higher one is on screen and the lower one
+  waits: a request under an alarm is *set aside* (no `on_close`, so it keeps its state, a
+  half-typed password too), a request that arrives later waits; when the modal on screen closes,
+  the one that waits opens if `Panel::still_wanted`. A popup never waits: it replaces whatever is
+  up, which is then closed as usual.
   Dismissed by mouse-down outside the panel's `.occlude()`d content, Escape (`ModalDismiss`
   in key context `AshdModal`; a focused `TextInput` turns Escape into `Cancel`: close
   yourself), `Request::Dismiss`, `PanelOp::Close`. The surface is created on open and

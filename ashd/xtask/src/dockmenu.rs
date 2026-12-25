@@ -16,10 +16,11 @@
 //!    `pinned-a` (not running) too; unpinning `pinned-a` removes its button;
 //! 3. a running app (`ghost`, no desktop entry, so no "New window") is pinned by its window app id,
 //!    with ↵ on the first row;
-//! 4. Escape and a click outside close the menu without changing anything; the launcher button
-//!    has no menu;
+//! 4. Escape and a click outside close the menu without changing anything;
 //! 5. `ashd dock pin|unpin|reset` change the running shell's dock at once (no restart), a corrupt
-//!    state file is the Nix list, the real `~/.local/state/ashd` is never written.
+//!    state file is the Nix list, the real `~/.local/state/ashd` is never written;
+//! 6. with 40 pins the row stays between the status block and the end group, and its last button
+//!    opens the list of the apps that did not fit.
 //!
 //! Screenshots (+ 4x crops of the menu) go to `--evidence` (default `target-notes/`).
 
@@ -228,20 +229,17 @@ impl Run {
         self.hs.screenshot_settled(&path)
     }
 
-    /// Centres of the dock's blobs (launcher glyph first, then the app buttons), left to right.
+    /// Centres of the app buttons, left to right.
     fn dock_centres(&self, img: &RgbaImage) -> Vec<i32> {
         let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
         let lay = layout_for(t, self.w, self.h);
         crate::dock::dock_centres(img, &lay, t)
     }
 
-    /// Settle, then the app buttons' centres (the launcher excluded).
+    /// Settle, then the app buttons' centres (the dock has nothing else).
     fn app_buttons(&self, name: &str) -> Result<(RgbaImage, Vec<i32>)> {
         let img = self.shot(name)?;
-        let mut c = self.dock_centres(&img);
-        if !c.is_empty() {
-            c.remove(0);
-        }
+        let c = self.dock_centres(&img);
         Ok((img, c))
     }
 
@@ -404,14 +402,9 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.left_click_at(900, 400)?;
     r.check("a click outside closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
     r.check("and changes nothing", r.pins().as_ref() == Some(&want), format!("{:?}", r.pins()));
-    // the launcher button: 42 wide like the apps, 9 + 1 + 9 left of the first one
-    let launcher_x = c[0] - 42 - 19;
-    r.right_click_at(launcher_x, cy)?;
-    util::sleep_ms(400);
-    r.check("right click on the launcher button opens no menu", r.modal().is_none(), format!("modal {:?}", r.modal()));
-
-    // (off the dock: a cursor beside the launcher's glyph would count as a button)
-    r.move_to(900, 400)?;
+    // no launcher button, no separator: the apps alone are the row, in the middle of the output
+    let mid = (c[0] + c[c.len() - 1]) / 2;
+    r.check("the row of apps stands in the middle", (mid - r.w / 2).abs() <= 2, format!("{c:?}, middle {mid}"));
 
     println!("== 5. ashd dock changes the running dock ==");
     r.ashd(&["dock", "unpin", "ghost"])?;
@@ -430,5 +423,32 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.check("reset deleted the state file", !r.state_file().exists(), "");
     let (_, c) = r.wait_buttons(2, "13-reset")?;
     r.check("after reset the dock is the Nix list", c.len() == 2, format!("{c:?}"));
+
+    println!("== 6. more apps than fit ==");
+    for i in 0..40 {
+        r.ashd(&["dock", "pin", &format!("many-{i}")])?;
+    }
+    util::sleep_ms(1500);
+    let img = r.shot("14-many")?;
+    let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
+    let (row, left, right) = crate::dock::dock_row(&img, &layout_for(t, r.w, r.h), t);
+    r.check(
+        "42 pins: the row ends before both neighbours",
+        row.len() > 15 && row.len() < 42 && left >= 20 && right >= 20,
+        format!("{} buttons, {left} px to the status block, {right} px to the end group", row.len()),
+    );
+    let Some(&last) = row.last() else { bail!("no dock") };
+    r.left_click_at(last, cy)?;
+    r.check("the last button opens the list of the rest", r.wait_modal(Some("dock-menu")), format!("modal {:?}", r.modal()));
+    util::sleep_ms(500);
+    let rest = 42 - (row.len() as i32 - 1);
+    let img = r.shot("15-rest")?;
+    let lay = layout_for(t, r.w, r.h);
+    let (x, y) = (last - 108, lay.bar.y - 12 - 7 - 40 * rest + 20);
+    let first_on = px(&img, x, y) == Some(rgb(t.colors.line)) && px(&img, x, y - 40) != Some(rgb(t.colors.line));
+    r.check("a row for each of them, the first one chosen", first_on, format!("{rest} rows"));
+    r.escape()?;
+    r.check("Escape closes it", r.wait_modal(None), format!("modal {:?}", r.modal()));
+    r.ashd(&["dock", "reset"])?;
     Ok(())
 }

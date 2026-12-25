@@ -83,6 +83,17 @@ mod tests {
         assert!(AppGlyph::of("gimp").is_none() && AppGlyph::of("").is_none());
     }
 
+    /// niri gets the paths of a file joined to one: a later one must start at an absolute point, or
+    /// it is drawn from where the one before ended.
+    #[test]
+    fn every_path_starts_where_it_says() {
+        for g in APP_GLYPHS {
+            for d in g.svg.split(" d=\"").skip(2) {
+                assert!(d.starts_with('M'), "{}: {}", g.icon, &d[..d.len().min(20)]);
+            }
+        }
+    }
+
     /// Everything the hosts pin to the dock or start by a key (`hosts/*/desktop.nix`,
     /// `hosts/*/vars.nix`) has a glyph, read from those files. (Not in a checkout of `ashd/` alone.)
     #[test]

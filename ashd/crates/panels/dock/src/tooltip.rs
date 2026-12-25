@@ -52,6 +52,19 @@ pub fn show(
     shell.refresh_overlays(cx);
 }
 
+pub fn is_shown(display: DisplayId, cx: &App) -> bool {
+    cx.try_global::<Tips>().is_some_and(|t| t.by_display.contains_key(&display))
+}
+
+/// Change what the tooltip of `display` says, in its place and without a new fade.
+pub fn retext(display: DisplayId, text: String, cx: &mut App) {
+    if cx.try_global::<Tips>().and_then(|t| t.by_display.get(&display)).is_some_and(|t| t.text.as_ref() != text)
+        && let Some(tip) = cx.default_global::<Tips>().by_display.get_mut(&display)
+    {
+        tip.text = text.into();
+    }
+}
+
 /// Hide the tooltip of `display` (if any).
 pub fn hide(display: DisplayId, shell: &ShellHandle, cx: &mut App) {
     let had = cx.try_global::<Tips>().is_some_and(|t| t.by_display.contains_key(&display));
@@ -136,5 +149,21 @@ mod tests {
         assert_eq!(text("kitty", Some("~/dots — zsh")), "kitty · ~/dots — zsh");
         let long = "x".repeat(200);
         assert_eq!(text("a", Some(&long)).chars().count(), "a · ".chars().count() + geom::TIP_TITLE_MAX);
+    }
+
+    #[gpui::test]
+    fn a_tooltip_that_is_up_can_be_corrected(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let display = DisplayId::new(1);
+            retext(display, "kitty".into(), cx);
+            assert!(!is_shown(display, cx), "nothing to correct");
+            let anchor = ModalAnchor::default();
+            let tips = cx.default_global::<Tips>();
+            tips.by_display.insert(display, Tip { text: "kitty · build".into(), key: Some("Super+Return".into()), anchor, seq: 7 });
+            // its window closed
+            retext(display, "kitty".into(), cx);
+            let tip = &cx.global::<Tips>().by_display[&display];
+            assert_eq!((tip.text.as_ref(), tip.seq), ("kitty", 7), "the same tip, no new fade");
+        });
     }
 }

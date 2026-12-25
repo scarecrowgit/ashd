@@ -143,10 +143,34 @@ pub(crate) fn row_blobs(img: &RgbaImage, lay: &Layout, t: &Tokens) -> Vec<(i32, 
 }
 
 /// The dock's own blobs, in the middle of the output between the status block and the right end:
-/// the centres of the launcher's glyph and of up to nine apps.
+/// the centres of up to twelve app buttons.
 pub(crate) fn dock_centres(img: &RgbaImage, lay: &Layout, t: &Tokens) -> Vec<i32> {
     let mid = lay.w / 2;
     row_blobs(img, lay, t).into_iter().filter(|b| b.0 > mid - 260 && b.1 < mid + 260).map(|b| (b.0 + b.1) / 2).collect()
+}
+
+/// The whole dock, however long: the centres of the blobs one [`PITCH`] apart around the middle of
+/// the output, and how far the nearest other blobs of the bar are from its first and last button.
+pub(crate) fn dock_row(img: &RgbaImage, lay: &Layout, t: &Tokens) -> (Vec<i32>, i32, i32) {
+    let blobs = row_blobs(img, lay, t);
+    let mut runs: Vec<Vec<(i32, i32)>> = Vec::new();
+    for b in blobs.iter().copied() {
+        let centre = |b: (i32, i32)| (b.0 + b.1) / 2;
+        match runs.last_mut() {
+            Some(run) if (centre(b) - centre(run[run.len() - 1]) - PITCH).abs() <= 3 => run.push(b),
+            _ => runs.push(vec![b]),
+        }
+    }
+    let mid = lay.w / 2;
+    let Some(run) = runs.into_iter().find(|r| r[0].0 <= mid + PITCH && r[r.len() - 1].1 >= mid - PITCH) else {
+        return (Vec::new(), 0, 0);
+    };
+    let (first, last) = (run[0], run[run.len() - 1]);
+    let left = blobs.iter().rev().find(|b| b.1 < first.0).map_or(0, |b| b.1);
+    let right = blobs.iter().find(|b| b.0 > last.1).map_or(lay.w, |b| b.0);
+    let c: Vec<i32> = run.iter().map(|b| (b.0 + b.1) / 2).collect();
+    let (gap_l, gap_r) = (c[0] - PITCH / 2 - left, right - c[c.len() - 1] - PITCH / 2);
+    (c, gap_l, gap_r)
 }
 
 /// Centres of `n` consecutive blobs one `pitch` apart, if the row has such a run.

@@ -18,6 +18,7 @@ pub mod config;
 pub mod corner;
 pub mod dock_pins;
 pub mod frame;
+mod keyboard;
 mod framelog;
 mod ipc;
 pub mod notices;
@@ -134,6 +135,8 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
             let weak = shell.downgrade();
             cx.observe_displays(move |_, cx| {
                 if let Some(s) = weak.upgrade() {
+                    // A changed mode has no event in niri; the answer comes back as a new state.
+                    s.read(cx).services.niri.handle.refresh_outputs();
                     surfaces::sync_displays(&s, cx);
                 }
             })

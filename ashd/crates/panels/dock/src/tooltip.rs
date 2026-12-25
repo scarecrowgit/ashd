@@ -10,10 +10,10 @@
 use std::collections::HashMap;
 
 use ashd_shell_core::{ModalAnchor, Panel, PanelContext, PanelId, Placement, ShellHandle, Spot};
-use ashd_ui::{anim::{self, motion}, kit::{self, KeyTone}};
+use ashd_ui::{anim::{self, motion}, kit};
 use gpui::{
     AnimationExt as _, App, Context, DisplayId, Global, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Window, div, prelude::FluentBuilder as _, px,
+    Window, div, px,
 };
 
 use crate::geom;
@@ -111,13 +111,7 @@ impl Render for DockTooltipPanel {
         let place = self.ctx.shell.passive_place(display, Spot::Over(tip.anchor), geom::TIP_MAX_W, cx);
         root.child(
             place.put(div()).flex().justify_center().child(
-                // The kit's box with a text of our own in it: a long title gives way ("…"), the keycap
-                // never does. (The kit's is one bare text that cannot shrink.)
-                kit::tip("", None, cx)
-                    .gap(px(0.))
-                    .when(tip.key.is_some(), |d| d.pr(px(10.)))
-                    .child(kit::clip(div()).child(tip.text.clone()))
-                    .children(tip.key.clone().map(|k| kit::keycap(k, KeyTone::Subtle, cx).ml(px(10.))))
+                kit::tip(tip.text.clone(), tip.key.clone(), cx)
                     .max_w(px(geom::TIP_MAX_W))
                     .overflow_hidden()
                     .with_animation(

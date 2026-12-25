@@ -100,7 +100,8 @@ pub fn layout_for(t: &Tokens, w: i32, h: i32) -> Layout {
         h,
         gap,
         floating,
-        rail: Rect { x: gap, y: gap, w: rail_w, h: side_h },
+        // attached: the full height, the bar lies over its lower end
+        rail: Rect { x: gap, y: gap, w: rail_w, h: if floating { side_h } else { h } },
         bar,
         scratch: Rect { x: w - gap - scratch_w, y: gap, w: scratch_w, h: scratch_h },
     }
@@ -612,7 +613,7 @@ mod tests {
         let (desk_06, desk_07, desk_08) = (floating(10., 92., 52.), floating(10., 60., 54.), floating(8., 64., 52.));
         // TOKENS.md §6 "Measured": rail boxes (Ash: the bar raised 46 → 52).
         let ash = g(ThemeName::Ash);
-        assert_eq!(ash.rail, Rect { x: 0, y: 0, w: 64, h: 1028 });
+        assert_eq!(ash.rail, Rect { x: 0, y: 0, w: 64, h: 1080 });
         assert_eq!(ash.bar, Rect { x: 0, y: 1028, w: 1920, h: 52 });
         assert_eq!(ash.scratch, Rect { x: 1580, y: 0, w: 340, h: 1028 });
         assert_eq!(desk_06.rail, Rect { x: 10, y: 10, w: 92, h: 998 });
@@ -697,7 +698,7 @@ mod tests {
             theme: ThemeName::Ash,
             niri_connected: true,
             modal: None,
-            surfaces: vec![surf("bar", 1920., 52.), surf("rail", 64., 1028.), surf("scratchpad", 340., 1028.)],
+            surfaces: vec![surf("bar", 1920., 52.), surf("rail", 64., 1080.), surf("scratchpad", 340., 1028.)],
         };
         assert_eq!(check_status(&st, &lay, ThemeName::Ash, true).failures(), 0);
         assert!(check_status(&st, &lay, ThemeName::Ash, false).failures() > 0);

@@ -92,8 +92,6 @@ fn view_of(name: &str) -> Option<(Page, &str)> {
 pub struct QuickSettingsPanelState {
     focus: gpui::FocusHandle,
     page: Page,
-    /// Watches that the keyboard stays on something the panel shows.
-    lost: rows::Lost<gpui::FocusHandle>,
     /// The body of the page (the header stays).
     scroll: ScrollHandle,
     pending_sink: Option<(f32, Instant)>,
@@ -140,7 +138,6 @@ impl Panel for QuickSettingsPanel {
         let state = QuickSettingsPanelState {
             focus: cx.focus_handle(),
             page: Page::Main,
-            lost: rows::Lost::default(),
             scroll: ScrollHandle::new(),
             pending_sink: None,
             pending_source: None,
@@ -334,26 +331,6 @@ impl QuickSettingsPanel {
         }
     }
 
-    /// After a frame: whatever the last action took off the screen (a link, a device, a button of
-    /// the white card), the panel keeps the keyboard, and with it Escape.
-    fn keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.ctx.shell.modal(cx).is_none_or(|m| m.panel != Self::ID) {
-            return;
-        }
-        let focused = window.focused(cx).map(|f| {
-            let seen = f.is_rendered(window);
-            (f, seen)
-        });
-        match self.state.lost.look(focused) {
-            rows::Keyboard::Here => {}
-            rows::Keyboard::Unsure => cx.on_next_frame(window, |this, window, cx| this.keep_keyboard(window, cx)),
-            rows::Keyboard::Gone => {
-                self.state.focus.focus(window, cx);
-                cx.notify();
-            }
-        }
-    }
-
     /// One of the page's text fields has the keyboard: Backspace belongs to it.
     fn typing(&self, window: &Window, cx: &App) -> bool {
         self.state.conn.inputs().any(|i| i.focus_handle(cx).is_focused(window))
@@ -362,7 +339,6 @@ impl QuickSettingsPanel {
 
 impl Render for QuickSettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        cx.on_next_frame(window, |this, window, cx| this.keep_keyboard(window, cx));
         let page = self.shown(cx);
         let card = self.check_card(page, window, cx);
         let blocks: Vec<AnyElement> = match page {

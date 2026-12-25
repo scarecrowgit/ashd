@@ -1084,7 +1084,7 @@ impl RenderOnce for Tabs {
 
 /// A value one can drag: a light line that ends in a 12 px node, 32 px high to the pointer.
 /// `on_change` gets the new value (0..=1) on every move. With the focus: Left / Right by
-/// `step` (.05), Home / End; a 5 px halo around the node shows the focus.
+/// `step` (.05), Home / End; the focus is a 5 px halo around the node and the kit's outline.
 pub fn slider(id: impl Into<ElementId>, value: f32) -> Slider {
     Slider {
         id: id.into(),
@@ -1171,7 +1171,7 @@ impl RenderOnce for Slider {
         let shown = drag.read(cx).at.unwrap_or(self.value);
         let (value, step, enabled) = (self.value, self.step, !self.disabled);
         let line = light_line(shown).from(0.12).when_enabled(enabled).immediate_if(dragging);
-        let (halo_color, node) = (alpha(t.light(), 0.2), lm::SLIDER_NODE);
+        let (halo_color, ring, node) = (alpha(t.light(), 0.2), t.strong, lm::SLIDER_NODE);
         let el = div()
             .id(self.id)
             .relative()
@@ -1191,6 +1191,19 @@ impl RenderOnce for Slider {
                         .size(px(node + 10.))
                         .rounded_full()
                         .bg(halo_color),
+                )
+                // The outline of every control: 2 px, 2 px off the node.
+                .child(
+                    div()
+                        .absolute()
+                        .left(relative(shown))
+                        .top(relative(0.5))
+                        .mt(px(-(node / 2. + 4.)))
+                        .ml(px(-(node / 2. + 4.)))
+                        .size(px(node + 8.))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(ring),
                 )
             })
             .child(line)
@@ -1216,7 +1229,14 @@ impl RenderOnce for Slider {
                 let (d_down, d_up) = (drag.clone(), drag.clone());
                 let (f_down, f_key, f_move, f_up) = (f.clone(), f.clone(), f, self.on_release.clone());
                 let release = self.on_release;
-                el.cursor_pointer()
+                // At 0 and 1 half of the node stands beyond the line: it can be grabbed there too.
+                let grab = div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(-node / 2.))
+                    .right(px(-node / 2.))
+                    .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, move |ev: &MouseDownEvent, window, cx| {
                         let v = d_down.update(cx, |d, cx| {
                             let v = light::share_at(d.bounds, ev.position);
@@ -1225,7 +1245,8 @@ impl RenderOnce for Slider {
                             v
                         });
                         f_down(&v, window, cx);
-                    })
+                    });
+                el.child(grab)
                     .child(
                         // Window-wide while the button is held: the pointer may leave the line.
                         canvas(
@@ -1687,7 +1708,8 @@ pub fn tip(text: impl Into<SharedString>, key: Option<SharedString>, cx: &App) -
         .line_height(px(ts::SMALL.1))
         .whitespace_nowrap()
         .text_color(t.strong)
-        .child(text.into())
+        // In a box too narrow for both the text gives way ("…"), never the keycap.
+        .child(clip(div()).child(text.into()))
         .children(key.map(|k| keycap(k, KeyTone::Subtle, cx)))
 }
 

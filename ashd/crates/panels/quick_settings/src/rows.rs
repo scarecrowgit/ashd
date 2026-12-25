@@ -211,52 +211,6 @@ pub fn looking(text: &'static str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-// ── the keyboard stays in the panel ───────────────────────────────────────────
-
-/// Notices that the control with the keyboard focus went off the screen ("Disconnect" on the page
-/// it takes away). GPUI then sends keys to the window's root, past the panel and past the host's
-/// Escape: the panel has to take the focus back.
-///
-/// Asked once after every frame. A control that has just been given the focus is drawn only with
-/// the next one, so a missing one counts when it is missing twice running.
-pub struct Lost<T>(Option<T>);
-
-impl<T> Default for Lost<T> {
-    fn default() -> Self {
-        Self(None)
-    }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum Keyboard {
-    /// It is on something one can see.
-    Here,
-    /// Ask again after the next frame.
-    Unsure,
-    /// Take it back.
-    Gone,
-}
-
-impl<T: PartialEq> Lost<T> {
-    /// `focused`: what has the focus, and whether the last frame drew it.
-    pub fn look(&mut self, focused: Option<(T, bool)>) -> Keyboard {
-        match focused {
-            Some((_, true)) => {
-                self.0 = None;
-                Keyboard::Here
-            }
-            Some((f, false)) if self.0.as_ref() != Some(&f) => {
-                self.0 = Some(f);
-                Keyboard::Unsure
-            }
-            _ => {
-                self.0 = None;
-                Keyboard::Gone
-            }
-        }
-    }
-}
-
 // ── the keyboard brings its row into view ─────────────────────────────────────
 
 /// Room for a focus outline (2 px, 2 px off the control) inside a scrolling box, which clips
@@ -331,23 +285,6 @@ mod tests {
         assert!(sweep(1., 1.) < 1e-5, "and ends dark");
         assert!((sweep(0.5, 0.5) - 1.).abs() < 1e-5);
         assert_eq!(sweep(0., 0.5), 0.);
-    }
-
-    #[test]
-    fn a_control_that_left_the_screen_gives_the_keyboard_back() {
-        // "Disconnect" had the focus and went with its page
-        let mut l = Lost::default();
-        assert_eq!(l.look(Some(("disconnect", true))), Keyboard::Here);
-        assert_eq!(l.look(Some(("disconnect", false))), Keyboard::Unsure);
-        assert_eq!(l.look(Some(("disconnect", false))), Keyboard::Gone);
-        assert_eq!(l.look(Some(("panel", true))), Keyboard::Here);
-        // a password field gets the focus before it is drawn: hands off
-        assert_eq!(l.look(Some(("password", false))), Keyboard::Unsure);
-        assert_eq!(l.look(Some(("password", true))), Keyboard::Here);
-        // one goes and a new field takes over in between
-        assert_eq!(l.look(Some(("row", false))), Keyboard::Unsure);
-        assert_eq!(l.look(Some(("password", false))), Keyboard::Unsure);
-        assert_eq!(l.look(None), Keyboard::Gone, "nothing has it");
     }
 
     #[test]

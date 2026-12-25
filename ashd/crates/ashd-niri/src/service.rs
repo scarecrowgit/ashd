@@ -84,6 +84,8 @@ struct Cmd {
 #[derive(Clone)]
 pub struct NiriHandle {
     tx: Sender<Cmd>,
+    /// Asks the event loop for the outputs once more.
+    outputs: Sender<()>,
     views: Arc<ViewsHub>,
 }
 
@@ -95,6 +97,13 @@ impl NiriHandle {
     /// subscribe — everything else reads modes and windows from [`NiriState`].
     pub fn subscribe_views(&self) -> Receiver<Arc<LiveViews>> {
         self.views.subscribe()
+    }
+
+    /// Read the outputs again. niri has no event for an output whose mode or scale changed; call
+    /// this when the display list of the toolkit did.
+    pub fn refresh_outputs(&self) {
+        // Full: a refresh is due anyway.
+        let _ = self.outputs.try_send(());
     }
 
     /// Fire-and-forget action (errors are logged). Use from GPUI listeners.
@@ -127,7 +136,7 @@ impl NiriHandle {
     /// For tests and for running panels without a compositor.
     pub fn disconnected() -> Self {
         let (tx, _rx) = async_channel::bounded(1);
-        Self { tx, views: Arc::default() }
+        Self { tx, outputs: async_channel::bounded(1).0, views: Arc::default() }
     }
 }
 
@@ -146,6 +155,7 @@ pub fn start() -> (NiriHandle, Receiver<NiriState>) {
 pub fn start_with(socket: Option<PathBuf>) -> (NiriHandle, Receiver<NiriState>) {
     let (cmd_tx, cmd_rx) = async_channel::unbounded::<Cmd>();
     let (state_tx, state_rx) = async_channel::bounded::<NiriState>(1);
+    let (outputs_tx, outputs_rx) = async_channel::bounded::<()>(1);
     let hub = Arc::new(ViewsHub::default());
     let thread_hub = hub.clone();
     let spawned = std::thread::Builder::new().name("ashd-niri".into()).spawn(move || {
@@ -153,7 +163,7 @@ pub fn start_with(socket: Option<PathBuf>) -> (NiriHandle, Receiver<NiriState>) 
         let (views_tx, views_rx) = async_channel::bounded::<LiveViews>(1);
         let main = future::zip(
             command_loop(ex.clone(), socket.clone(), cmd_rx),
-            future::zip(event_loop(socket, state_tx, views_tx), views_loop(views_rx, thread_hub)),
+            future::zip(event_loop(socket, state_tx, views_tx, outputs_rx), views_loop(views_rx, thread_hub)),
         );
         smol::block_on(ex.run(main));
     });
@@ -165,7 +175,7 @@ pub fn start_with(socket: Option<PathBuf>) -> (NiriHandle, Receiver<NiriState>) 
         let _ = tx.force_send(NiriState::default());
         return (NiriHandle::disconnected(), rx);
     }
-    (NiriHandle { tx: cmd_tx, views: hub }, state_rx)
+    (NiriHandle { tx: cmd_tx, outputs: outputs_tx, views: hub }, state_rx)
 }
 
 /// Forward live view snapshots to the hub, at most one per [`VIEWS_MIN_INTERVAL`]. The
@@ -265,7 +275,7 @@ fn live_views(state: &NiriState) -> LiveViews {
     LiveViews { canvas: state.canvas_views.clone(), strip: state.strip_views.clone() }
 }
 
-async fn event_loop(socket: Option<PathBuf>, tx: Sender<NiriState>, views_tx: Sender<LiveViews>) {
+async fn event_loop(socket: Option<PathBuf>, tx: Sender<NiriState>, views_tx: Sender<LiveViews>, asked: Receiver<()>) {
     let tx = Publisher { state: tx, views: views_tx };
     let mut state = NiriState::default();
     if !publish(&tx, &state) {
@@ -279,7 +289,7 @@ async fn event_loop(socket: Option<PathBuf>, tx: Sender<NiriState>, views_tx: Se
     let mut warned = false;
     loop {
         let started = Instant::now();
-        match follow(&path, &mut state, &tx).await {
+        match follow(&path, &mut state, &tx, &asked).await {
             Ok(()) => tracing::info!("niri event stream closed"),
             Err(e) if !warned || started.elapsed() > HEALTHY_AFTER => tracing::warn!("niri event stream: {e}"),
             Err(e) => tracing::debug!("niri event stream: {e}"),
@@ -305,7 +315,7 @@ async fn event_loop(socket: Option<PathBuf>, tx: Sender<NiriState>, views_tx: Se
 
 /// Follow one event-stream connection until it ends. `Ok(())` = closed by niri or by the
 /// consumer going away.
-async fn follow(path: &Path, state: &mut NiriState, tx: &Publisher) -> Result<(), NiriError> {
+async fn follow(path: &Path, state: &mut NiriState, tx: &Publisher, asked: &Receiver<()>) -> Result<(), NiriError> {
     let stream = timeout(REQUEST_TIMEOUT, async { Ok(UnixStream::connect(path).await?) }).await?;
     let mut writer = stream.clone();
     let mut reader = BufReader::with_capacity(EVENT_BUF, stream);
@@ -331,6 +341,23 @@ async fn follow(path: &Path, state: &mut NiriState, tx: &Publisher) -> Result<()
     *state = NiriState { connected: true, ..NiriState::default() };
     let (mut dirty, mut views_dirty, mut refresh, mut first) = (false, false, false, true);
     loop {
+        // Between two batches somebody may ask for the outputs. (`fill_buf` only waits, it loses no
+        // data; its error comes back from `read_line`. Without a handle left only niri counts.)
+        while !first && reader.buffer().is_empty() {
+            let ask = async {
+                match asked.recv().await {
+                    Ok(()) => true,
+                    Err(_) => future::pending().await,
+                }
+            };
+            if !future::or(async { reader.fill_buf().await.map(|_| false).unwrap_or(false) }, ask).await {
+                break;
+            }
+            refresh_outputs(path, state).await;
+            if !publish(tx, state) {
+                return Ok(());
+            }
+        }
         line.clear();
         if reader.read_line(&mut line).await? == 0 {
             return Ok(());

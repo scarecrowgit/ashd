@@ -1,9 +1,11 @@
 //! Surface registry: the layer-shell windows of every display and the root view that
 //! lays out the panels in them.
 //!
-//! Per display: `bar` (created first: niri arranges exclusive zones in creation order, so
-//! the full-width bar claims the bottom edge and the rail/scratchpad stop above it),
-//! `rail`, `scratchpad` (while `Shell::scratch_visible`; in floating themes plus the
+//! Per display: `rail`, then `bar` (niri arranges exclusive zones in creation order and draws
+//! later surfaces of a layer above earlier ones: the rail is as high as the output, the bar lies
+//! over its lower end, so the rail reaches the bottom when it is revealed alone over a fullscreen
+//! window; the bar's negative left margin takes it back over the rail's zone; floating themes:
+//! the bar first), `scratchpad` (while `Shell::scratch_visible`; in floating themes plus the
 //! invisible `scratchpad-zone`), and on demand `overlay-passive` / `overlay-modal` (see
 //! `overlay.rs`).
 //!
@@ -101,7 +103,11 @@ impl SurfaceKind {
 
 /// Frame surfaces in creation order (= niri's exclusive-zone order) for `theme`.
 pub(crate) fn frame_kinds(scratch: bool, theme: &Theme) -> Vec<SurfaceKind> {
-    let mut kinds = vec![SurfaceKind::Bar, SurfaceKind::Rail];
+    let mut kinds = if theme.layout == LayoutVariant::Floating {
+        vec![SurfaceKind::Bar, SurfaceKind::Rail]
+    } else {
+        vec![SurfaceKind::Rail, SurfaceKind::Bar]
+    };
     if scratch {
         kinds.extend(scratch_kinds(theme));
     }
@@ -220,7 +226,8 @@ pub fn layer_options(kind: SurfaceKind, display: &DisplayInfo, theme: &Theme) ->
             Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM,
             size(zero, theme.bar_h),
             Some(theme.bar_h + gap),
-            (zero, gap, gap, gap),
+            // Attached: back over the rail's zone, to the edge of the output.
+            (zero, gap, gap, if floating { gap } else { -theme.rail_w }),
             KeyboardInteractivity::None,
         ),
         SurfaceKind::Rail => (
@@ -344,6 +351,8 @@ pub struct SurfaceRoot {
     pub size: Size<Pixels>,
     /// Modal overlay only: the root focus target (key-ups must reach the root).
     pub(crate) focus: Option<gpui::FocusHandle>,
+    /// Modal overlay only: watches that the focus stays on something drawn (`keyboard.rs`).
+    pub(crate) keyboard: crate::keyboard::Watch,
     /// Modal overlay only: closed, kept until the keys pressed in it are released
     /// (`overlay.rs`, "key repeat across modal surfaces").
     pub(crate) lingering: bool,
@@ -469,7 +478,11 @@ impl Render for SurfaceRoot {
                             .flex()
                             .flex_col()
                             .children(self.slot(Slot::Scratchpad))
-                            .when(lit, |d| d.child(ashd_ui::lit_frame(0.).key("scratchpad-light").flush())),
+                            // Only the left edge is lit: the other three stand on the edges of the
+                            // screen and the bar, so the ring there lies outside the surface.
+                            .when(lit, |d| {
+                                d.child(ashd_ui::lit_frame(0.).key("scratchpad-light").flush().top(px(-2.)).right(px(-2.)).bottom(px(-2.)))
+                            }),
                     )
                     .into_any_element()
             }
@@ -569,6 +582,7 @@ pub(crate) fn open_surface_with(
                 hit: Default::default(),
                 size: Size::default(),
                 focus: (kind == SurfaceKind::OverlayModal).then(|| cx.focus_handle()),
+                keyboard: Default::default(),
                 lingering: false,
                 presence: overlay::initial_presence(),
                 closing: false,
@@ -712,7 +726,7 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
 /// Recreate the frame surfaces of every display if the theme's frame geometry changed
 /// since they were created (rail width, bar height, floating gap/margins). Layer-shell
 /// margins and anchors cannot change on a live surface (GPUI-NOTES §2 item 9), so this
-/// closes bar/rail/scratchpad and reopens them in creation order (bar first: exclusive
+/// closes bar/rail/scratchpad and reopens them in creation order ([`frame_kinds`]: exclusive
 /// zones). Panel instances are kept — only their windows are new.
 pub(crate) fn sync_shape(shell: &Entity<Shell>, cx: &mut App) {
     let key = ShapeKey::of(theme(cx));
@@ -901,6 +915,17 @@ mod tests {
         let niri = vec![("eDP-1".to_string(), Some(logical_bounds(&l)))];
         let gpui = rect(0., 0., 1248., 832.);
         assert_eq!(display_bounds(Some("eDP-1"), &niri, gpui), rect(0., 0., 1664., 1109.));
+    }
+
+    #[test]
+    fn the_bar_lies_over_the_lower_end_of_the_rail() {
+        // over a fullscreen window the rail alone reaches the bottom of the output
+        for name in ashd_tokens::ThemeName::ALL {
+            let t = Theme::get(name);
+            assert_eq!(frame_kinds(false, &t), vec![SurfaceKind::Rail, SurfaceKind::Bar], "{name}: later is above");
+            let floating = Theme { layout: LayoutVariant::Floating, ..t };
+            assert_eq!(frame_kinds(false, &floating), vec![SurfaceKind::Bar, SurfaceKind::Rail]);
+        }
     }
 
     #[test]

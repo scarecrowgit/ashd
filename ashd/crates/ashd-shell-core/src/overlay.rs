@@ -447,6 +447,9 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
         window.request_animation_frame();
     }
     let closing = root.closing;
+    if !closing {
+        crate::keyboard::watch(window, cx);
+    }
     let (panel, style, slide) = root
         .shell
         .upgrade()

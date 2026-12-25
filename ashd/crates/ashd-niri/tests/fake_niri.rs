@@ -413,6 +413,42 @@ fn actions_and_requests_reach_niri() {
     assert!(matches!(block(handle.action(Action::CloseWindow { id: Some(5) })), Err(NiriError::Niri(_))));
 }
 
+/// A changed mode has no event: the outputs are read again when somebody asks.
+#[test]
+fn outputs_are_read_again_on_request() {
+    let (_dir, fake) = setup();
+    let (handle, rx) = start_with(Some(fake.path.clone()));
+    let width = |want: u32| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Ok(s) = rx.try_recv()
+                && s.outputs.get("DP-1").and_then(|o| o.logical.as_ref()).is_some_and(|l| l.width == want)
+            {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        false
+    };
+    let before = fake.inner.lock().unwrap().outputs["DP-1"].logical.as_ref().unwrap().width;
+    assert!(width(before));
+    fake.with(|g| {
+        g.outputs.insert("DP-1".into(), output("DP-1", before / 2, 600));
+    });
+    handle.refresh_outputs();
+    assert!(width(before / 2), "the new mode never came");
+    // and the events go on
+    fake.emit(&Event::OverviewOpenedOrClosed { is_open: true });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if rx.try_recv().is_ok_and(|s| s.overview_open) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    panic!("no event after the refresh");
+}
+
 #[test]
 fn concurrent_requests_do_not_block_each_other() {
     let (_dir, fake) = setup();

@@ -265,8 +265,8 @@ impl Keeper {
     }
 
     /// logind is there: take what is missing of what this boot's shell held. When it is there again,
-    /// take all of it anew. Without the lid's lock the other one is still worth having; without
-    /// either the switch is off, and says so.
+    /// take all of it anew. What was chosen comes back whole, or the switch is off and says why:
+    /// never as something the user did not choose.
     pub(crate) async fn restore(&mut self, giver: &Giver<'_>) {
         // (what was adopted may be only a part of it)
         let want = self.state.mode.max(self.store.as_ref().map(Store::load).unwrap_or_default());
@@ -285,18 +285,13 @@ impl Keeper {
 
     /// `anew`: also what is held already. The old lock is let go when the new one is there.
     async fn retake(&mut self, want: Awake, giver: &Giver<'_>, anew: bool) {
-        let mut mode = want;
-        let mut refused = None;
-        while mode.on() {
-            match self.take(mode, giver, anew).await {
-                Ok(()) => break,
-                Err(r) => {
-                    tracing::warn!("stay awake: {} not taken again: {}", mode.word(), r.why);
-                    mode = if r.lid { Awake::Idle } else { Awake::Off };
-                    refused = refused.or(Some(r));
-                }
+        let (mode, refused) = match self.take(want, giver, anew).await {
+            Ok(()) => (want, None),
+            Err(r) => {
+                tracing::warn!("stay awake: {} not taken again, it is off: {}", want.word(), r.why);
+                (Awake::Off, Some(r))
             }
-        }
+        };
         (self.state.mode, self.state.refused) = (mode, refused);
         if !mode.on() {
             self.release().await;
@@ -357,7 +352,7 @@ impl Keeper {
 
     async fn lock(&self, what: &'static str, giver: &Giver<'_>) -> Result<Lock, String> {
         match giver {
-            Giver::Nobody => Err("The login service does not answer.".into()),
+            Giver::Nobody => Err("The login service is silent.".into()),
             Giver::Fake if self.mock.refuse || (self.mock.refuse_lid && what == LID_LOCK) => Err(denied()),
             Giver::Fake => {
                 tracing::warn!(target: "ashd_svc_logind::fake", "ASHD_FAKE_POWER: would take the inhibitor {what}");
@@ -371,7 +366,7 @@ impl Keeper {
                 match asked.await {
                     Some(Ok(fd)) => Ok(Lock::Real(fd.into())),
                     Some(Err(e)) => Err(why(&e)),
-                    None => Err("The login service does not answer.".into()),
+                    None => Err("The login service is silent.".into()),
                 }
             }
         }
@@ -379,7 +374,7 @@ impl Keeper {
 }
 
 fn denied() -> String {
-    "The system does not allow it.".into()
+    "Not allowed by the system.".into()
 }
 
 /// logind's error as a sentence.
@@ -392,7 +387,7 @@ fn why(e: &zbus::Error) -> String {
             _ => format!("The system says: {name}."),
         };
     }
-    "The login service does not answer.".into()
+    "The login service is silent.".into()
 }
 
 /// The kernel lists a lid switch.
@@ -437,7 +432,7 @@ mod tests {
     fn a_refusal_changes_nothing_and_says_why() {
         let mut k = keeper("lid,refuse", None);
         assert_eq!((set(&mut k, Awake::Idle), held(&k)), (Awake::Off, (false, false)));
-        assert_eq!(k.state.refused, Some(Refused { lid: false, why: "The system does not allow it.".into() }));
+        assert_eq!(k.state.refused, Some(Refused { lid: false, why: "Not allowed by the system.".into() }));
         // the lid alone: neither half-way from off …
         let mut k = keeper("lid,refuse-lid", None);
         assert_eq!((set(&mut k, Awake::Lid), held(&k)), (Awake::Off, (false, false)));
@@ -474,10 +469,12 @@ mod tests {
         // another boot
         let next = Store { boot: "boot-2".into(), ..store.clone() };
         assert_eq!(start(&next, "lid").state.mode, Awake::Off);
-        // the lid is refused this time: the rest is kept, and that is remembered
+        // the lid is refused this time: off, not the half of it nobody chose
         let k = start(&store, "lid,refuse-lid");
-        assert_eq!((k.state.mode, held(&k), k.state.refused.is_some_and(|r| r.lid)), (Awake::Idle, (true, false), true));
-        assert_eq!(start(&store, "lid").state.mode, Awake::Idle);
+        assert_eq!((k.state.mode, held(&k), k.state.refused.is_some_and(|r| r.lid)), (Awake::Off, (false, false), true));
+        assert_eq!(start(&store, "lid").state.mode, Awake::Off, "and that is remembered");
+        set(&mut start(&store, "lid"), Awake::Idle);
+        assert_eq!(start(&store, "lid").state.mode, Awake::Idle, "on is on, without the lid");
         // switched off: off
         set(&mut start(&store, "lid"), Awake::Off);
         assert_eq!(start(&store, "lid").state.mode, Awake::Off);
@@ -545,6 +542,21 @@ mod tests {
         let mut k = next_shell(&m, &store);
         set(&mut k, Awake::Off);
         assert!(m.names().is_empty() && closed(a) && closed(b), "off is off when the answer is there");
+    }
+
+    #[test]
+    fn stopped_and_started_in_one_boot_with_an_empty_store() {
+        // The unit really stopped (niri was left and started again): systemd dropped the copies,
+        // the file lives on.
+        for chosen in [Awake::Idle, Awake::Lid] {
+            let (m, store) = (Manager::new(), scratch("stopped"));
+            store.save(chosen);
+            let mut k = next_shell(&m, &store);
+            assert_eq!(k.state.mode, Awake::Off, "nothing is held yet");
+            smol::block_on(k.restore(&Giver::Fake));
+            assert_eq!((k.state.mode, held(&k), store.load()), (chosen, (true, chosen.lid()), chosen));
+            store.save(Awake::Off);
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@ use ashd_svc_audio::Target;
 use ashd_tokens::metrics::popup;
 use ashd_ui::{Icon, hovered, icon, kit, mix, theme};
 
-use crate::{QuickSettingsPanel, Page, awake, battery, bluetooth, display, effective, network, percent, rows::{self, row, value_row}, themes, wifi};
+use crate::{QuickSettingsPanel, Page, battery, bluetooth, display, effective, network, percent, rows::{self, row, value_row}, wifi};
 
 /// What a value line shows: a muted one lies at 0 and says "off", whatever its level.
 fn shown_value(level: f32, muted: bool) -> (f32, String) {
@@ -34,7 +34,7 @@ impl QuickSettingsPanel {
     pub(crate) fn page_switch(&mut self, page: Page, cx: &mut Context<Self>) -> Option<kit::Toggle> {
         let s = &self.ctx.services;
         match page {
-            Page::Main | Page::Sound | Page::Battery | Page::Awake => None,
+            Page::Main | Page::Sound | Page::Battery => None,
             Page::Ethernet => {
                 let net = s.network.state.read(cx);
                 let link = network::wired(net)?;
@@ -88,8 +88,6 @@ impl QuickSettingsPanel {
         if display::night_light_visible(night) {
             out.push((Page::Night, Icon::Moon, "Night light", display::row_text(night)));
         }
-        let stay = &s.logind.state.read(cx).awake;
-        out.push((Page::Awake, awake::icon(stay.mode), "Stay awake", awake::row_text(stay.mode).into()));
         out
     }
 
@@ -103,6 +101,7 @@ impl QuickSettingsPanel {
             out.push(r.into_any_element());
         }
 
+        out.push(self.awake_row(cx).line(!out.is_empty()).into_any_element());
         let (on, text) = {
             let n = self.ctx.services.notifications.state.read(cx);
             (n.dnd, n.dnd_line())
@@ -115,13 +114,7 @@ impl QuickSettingsPanel {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, _| flip(this)))
                 .into_any_element(),
         );
-        out.push(
-            kit::setting("theme", "Theme")
-                .icon(Icon::Swatch)
-                .sub(ashd_ui::current_theme_name(cx).title())
-                .on_open(cx.listener(|this, _: &ClickEvent, _, cx| themes::open_switcher(&this.ctx.shell, cx)))
-                .into_any_element(),
-        );
+        out.push(self.theme_row(cx).into_any_element());
 
         let values = self.values(window, cx);
         if !values.is_empty() {

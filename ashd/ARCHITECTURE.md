@@ -224,7 +224,8 @@ pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, I
 inhibitor and its own idle steps (dim, lock, sleep) stand still. "Also with the lid closed" holds
 `handle-lid-switch` besides, so closing the lid changes nothing, on battery and docked too. The user's own
 Suspend still works: the locks are let go for it and taken again after. The choice lasts until the next boot
-or login; the locks live through a restart of the shell in systemd's fd store (`FileDescriptorStoreMax`,
+or login; a shell that starts again in the same boot takes all of it again or, refused, is off with the
+reason in the row, never something in between. The locks live through a restart of the shell in systemd's fd store (`FileDescriptorStoreMax`,
 `services/logind/fdstore.rs`). Two limits: the very first switch to a build with this is not covered, since
 the shell running then has no store yet; and with the lid closed in this mode the session stays unlocked.
 

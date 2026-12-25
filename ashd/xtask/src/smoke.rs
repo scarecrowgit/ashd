@@ -115,6 +115,10 @@ fn steps() -> Vec<Step> {
         step("osd-volume-mute", &["osd", "volume", "mute"], Nothing, 350),
         step("osd-mic-mute", &["osd", "mic-mute"], Nothing, 350),
         step("osd-brightness", &["osd", "brightness", "+5"], Nothing, 350),
+        // (`ASHD_FAKE_POWER`: no lock is asked of the real logind)
+        step("caffeine-on", &["caffeine", "on"], Nothing, 300),
+        step("caffeine-status", &["caffeine", "status"], Nothing, 100),
+        step("caffeine-off", &["caffeine", "off"], Nothing, 300),
         step("scratch-toggle", &["scratch", "toggle"], ScratchFlip, 400),
         step("scratch-toggle-again", &["scratch", "toggle"], ScratchFlip, 400),
         step("scratch-close", &["scratch", "close"], Scratch(false), 400),
@@ -540,7 +544,7 @@ mod tests {
             "canvas fit", "canvas home", "theme get", "theme cycle --no-reload", "dismiss", "app quit",
             "calendar", "media", "media play-pause", "theme pick", "screenshot --region", "record toggle",
             "scratch hide", "scratch show", "overview", "overview --map", "overview --find", "overview --close", "overview --open",
-            "canvas-view 1 --save", "canvas-view 1",
+            "canvas-view 1 --save", "canvas-view 1", "caffeine on", "caffeine status", "caffeine off",
         ] {
             assert!(all.iter().any(|a| a == needle), "no smoke step for `ashd {needle}`");
         }

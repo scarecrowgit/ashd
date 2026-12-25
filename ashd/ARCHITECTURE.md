@@ -205,6 +205,7 @@ pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, I
 | `ashd media [--open\|--close]` · `ashd media play-pause\|next\|previous\|stop` | `Media` · `MediaControl` |
 | `ashd screenshot [--region\|--window\|--output] [--record]` · `ashd record stop\|toggle` | `Screenshot` · `Record` |
 | `ashd osd volume <+N\|-N\|mute>` · `osd mic-mute` · `osd brightness <±N>` | `Osd` (wpctl fallback without a shell) |
+| `ashd caffeine on\|off\|toggle\|status [--lid]` | `Caffeine`: "Stay awake", logind's inhibitors held by the shell (`services/logind/awake.rs`); `--lid` also with the lid closed |
 | `ashd scratch hide\|show [--id N]` · `scratch toggle\|open\|close` | `Scratch` (hide/show go straight to niri without a shell) |
 | `ashd canvas toggle\|zoom-in\|zoom-out\|fit\|home` | `Canvas` (straight to niri without a shell) |
 | `ashd overview [--map\|--find] [--open\|--close]` | `Overview` (niri's overview; `--map`: the canvas map) |

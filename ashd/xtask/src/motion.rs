@@ -511,7 +511,7 @@ fn hovers(run: &mut Run<'_>, table: &mut Table, settle: Duration, only: &[String
         ("bar canvas button", &[], (1796, 1054)),
         ("bar power button", &[], (1892, 1054)),
         ("rail workspace 2", &[], (31, 138)),
-        ("quick settings Bluetooth row", &["quick-settings", "--open"], (160, 753)),
+        ("quick settings Bluetooth row", &["quick-settings", "--open"], (160, 695)),
     ];
     for (name, setup, (x, y)) in targets {
         if !only.is_empty() && !only.iter().any(|o| o == "hover") {

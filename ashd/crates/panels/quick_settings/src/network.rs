@@ -1,36 +1,27 @@
-//! Network tile, Ethernet section (det-12), VPN rows and the "Keep these network settings?"
-//! banner of the quick-settings panel. The Wi-Fi list (det-06) is in [`crate::wifi`], the
-//! Bluetooth section in [`crate::bluetooth`]; the shared bits (section accordion, small
-//! controls) live here.
+//! The Ethernet page (SettingsPages "Ethernet", "No cable", "New address") and the white
+//! "Keep these network settings?" card, which stands on every page while it asks. The Wi-Fi page
+//! is in [`crate::wifi`]; on a machine without NetworkManager it shows this file's link details.
 //!
 //! Everything that decides *what* to show is a plain function (unit-tested); the
 //! `impl QuickSettingsPanel` blocks only lay it out. Controls that need NetworkManager
-//! (profiles, Disconnect, Settings…, the static editor, Retry DHCP, Wi-Fi) render only when
-//! the service says `can_configure`; on a host without NetworkManager the section is
-//! read-only information.
+//! (switches, profiles, Disconnect, All settings, the static editor, Retry DHCP) render only when
+//! the service says `can_configure`; on a host without it the page is information.
 
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Focusable as _,
-    ClickEvent, Context, Div, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, ElementId, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
+    StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
-use ashd_svc_network::{
-    IfKind, Interface, LinkStatus, NetworkState, Profile, ProfileKind, StaticConfig, StepStatus, Vpn, fmt, nm::parse_cidr,
+use ashd_svc_network::{Duplex, IfKind, Interface, IpMethod, LinkStatus, NetworkState, Profile, ProfileKind, Sample, StaticConfig, StepStatus, Vpn, fmt, nm::parse_cidr, speed_text};
+use ashd_tokens::metrics::popup;
+use ashd_ui::{Icon, TextInput, icon, kit, light_chart, light_line, theme};
+
+use crate::{
+    Page, QuickSettingsPanel,
+    identity::duration,
+    rows::{self, foot, sec, sec_label, text_field},
 };
-use ashd_tokens::metrics;
-use ashd_ui::{Icon, TextInput, TextInputEvent, hover_wash, icon, label, theme};
-
-use crate::{QuickSettingsPanel, sparkline, tile};
-
-/// Which connectivity section is expanded under the tile grid (one at a time).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ConnSection {
-    Network,
-    Wifi,
-    Bluetooth,
-}
 
 /// Static-profile editor fields.
 pub(crate) struct Editor {
@@ -41,137 +32,184 @@ pub(crate) struct Editor {
     pub error: Option<String>,
 }
 
-/// Everything the connectivity sections need to remember between frames.
+/// What is open on the network and Bluetooth pages; a page change drops it.
 #[derive(Default)]
 pub(crate) struct ConnState {
-    pub section: Option<ConnSection>,
-    /// The section that was just closed and is folding away (it keeps being built).
-    pub closing: Option<ConnSection>,
-    /// How far the section has unfolded (`crate::fold`).
-    pub view: Option<ashd_ui::presence::Presence>,
-    /// Sparkline scale, latched per view.
-    pub scale: Option<f32>,
-    /// SSID whose inline password field is open.
+    /// SSID whose password field is open.
     pub wifi_pick: Option<String>,
     pub wifi_input: Option<Entity<TextInput>>,
-    /// Scroll position of the Wi-Fi list (a fresh one each time the list opens).
+    /// "Hidden network": name and password.
+    pub hidden: Option<(Entity<TextInput>, Entity<TextInput>)>,
+    /// Scroll position of the Wi-Fi list.
     pub wifi_scroll: gpui::ScrollHandle,
     pub editor: Option<Editor>,
-    /// Copy button that was just used (flips its icon to a check for a moment).
+    /// The value that was just copied (shows a check for a moment).
     pub copied: Option<(&'static str, Instant)>,
-    /// Bluetooth: device path whose row is expanded (history, profile, actions).
+    /// Bluetooth: device path whose row is unfolded.
     pub bt_open: Option<String>,
-    /// ... how far it has unfolded (`crate::fold`).
-    pub bt_view: Option<ashd_ui::presence::Presence>,
-    /// Bluetooth: PIN / passkey entry field of a pairing prompt.
+    /// Bluetooth: PIN / passkey field of a pairing prompt.
     pub bt_input: Option<Entity<TextInput>>,
+    /// Bluetooth: the pairing question that was seen last.
+    pub asked: Option<u64>,
+}
+
+impl ConnState {
+    pub(crate) fn inputs(&self) -> impl Iterator<Item = &Entity<TextInput>> {
+        let editor = self.editor.iter().flat_map(|e| [&e.name, &e.address, &e.gateway, &e.dns]);
+        let hidden = self.hidden.iter().flat_map(|(a, b)| [a, b]);
+        self.wifi_input.iter().chain(self.bt_input.iter()).chain(hidden).chain(editor)
+    }
 }
 
 const COPIED_MS: u64 = 1300;
+/// The chart does not blow the whisper of an idle link up to its full height (bytes/s).
+const CHART_FLOOR: f32 = 125_000.0;
 
 // ── pure decisions ────────────────────────────────────────────────────────────
 
-/// Icon of the network tile.
-pub(crate) fn tile_icon(net: &NetworkState) -> Icon {
-    match net.primary.as_ref() {
-        None => Icon::GlobeOff,
-        Some(p) => match (p.kind, p.status) {
-            (IfKind::Wifi, LinkStatus::Unplugged) => Icon::WifiOff,
-            (IfKind::Wifi, _) => Icon::wifi(net.wifi.as_ref().and_then(|w| w.active()).map(|a| f32::from(a.strength) / 100.0).or(Some(1.0))),
-            (_, LinkStatus::Unplugged) => Icon::EthernetOff,
-            _ => Icon::Ethernet,
-        },
+/// One physical link and what is known about it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Link<'a> {
+    pub iface: &'a Interface,
+    pub status: LinkStatus,
+    pub profile: Option<&'a str>,
+    /// The machine's traffic goes over it: throughput and steps are about this one.
+    pub primary: bool,
+}
+
+/// The cable: the one in use, else one that is plugged in, else the first port.
+pub(crate) fn wired(net: &NetworkState) -> Option<Link<'_>> {
+    if let Some(p) = net.primary.as_ref().filter(|p| p.kind != IfKind::Wifi)
+        && let Some(iface) = net.primary_interface()
+    {
+        return Some(Link { iface, status: p.status, profile: p.profile.as_deref(), primary: true });
+    }
+    let ports = || net.interfaces.iter().filter(|i| i.kind == IfKind::Wired);
+    let iface = ports().find(|i| i.has_carrier()).or_else(|| ports().next())?;
+    let profile = net.profiles.iter().find(|p| p.kind == ProfileKind::Wired && p.active && p.ifname.as_deref().is_none_or(|n| n == iface.name));
+    let status = if !iface.has_carrier() {
+        LinkStatus::Unplugged
+    } else if iface.global_ipv4().is_some() || iface.global_ipv6().is_some() {
+        LinkStatus::Connected
+    } else {
+        LinkStatus::Disconnected
+    };
+    Some(Link { iface, status, profile: profile.map(|p| p.id.as_str()), primary: false })
+}
+
+/// Wi-Fi as a plain link, where there is no NetworkManager to list networks.
+pub(crate) fn wifi_link(net: &NetworkState) -> Option<Link<'_>> {
+    let p = net.primary.as_ref().filter(|p| p.kind == IfKind::Wifi)?;
+    Some(Link { iface: net.primary_interface()?, status: p.status, profile: p.profile.as_deref(), primary: true })
+}
+
+impl Link<'_> {
+    /// `(on, may be changed)` of the switch; none where nothing can be configured. Without a
+    /// cable the port waits for one (on), and there is nothing to switch.
+    pub(crate) fn switch(&self, net: &NetworkState) -> Option<(bool, bool)> {
+        net.can_configure.then_some((self.status != LinkStatus::Disconnected, !matches!(self.status, LinkStatus::Unplugged | LinkStatus::Unknown)))
+    }
+
+    /// "Home, 1 Gb/s".
+    pub(crate) fn row_text(&self) -> String {
+        match self.status {
+            LinkStatus::Connected => {
+                let name = self.profile.unwrap_or(&self.iface.name);
+                self.iface.speed_text().map_or_else(|| name.to_string(), |s| format!("{name}, {s}"))
+            }
+            LinkStatus::Connecting => "Connecting…".into(),
+            LinkStatus::Limited => "No internet".into(),
+            LinkStatus::Unplugged if self.iface.kind == IfKind::Wifi => "Not connected".into(),
+            LinkStatus::Unplugged => "No cable".into(),
+            LinkStatus::Disconnected => "Off".into(),
+            LinkStatus::Unknown => "…".into(),
+        }
+    }
+
+    /// "Connected for 4 d 6 h, 1 Gb/s full duplex." without the parts nobody knows.
+    pub(crate) fn sentence(&self) -> String {
+        let mut s = String::from("Connected");
+        if let Some(up) = self.iface.link_up_secs.filter(|s| *s >= 60) {
+            s.push_str(&format!(" for {}", duration(Duration::from_secs(up))));
+        }
+        let duplex = self.iface.duplex.map(|d| if d == Duplex::Full { "full duplex" } else { "half duplex" });
+        let link: Vec<String> = self.iface.speed_mbps.map(speed_text).into_iter().chain(duplex.map(Into::into)).collect();
+        if !link.is_empty() {
+            s.push_str(&format!(", {}", link.join(" ")));
+        }
+        s + "."
     }
 }
 
-/// The tile is "on" (accent) while there is a link in use.
-pub(crate) fn tile_on(net: &NetworkState) -> bool {
-    matches!(net.status(), LinkStatus::Connected | LinkStatus::Connecting | LinkStatus::Limited)
+/// Glyph and sentence of the row. A laptop has no such row until a cable is in it.
+pub(crate) fn ethernet_row(net: &NetworkState, laptop: bool) -> Option<(Icon, String)> {
+    if !net.available {
+        return None;
+    }
+    let Some(link) = wired(net) else {
+        // No port at all is worth a row only when there is no Wi-Fi either.
+        return (net.wifi.is_none() && wifi_link(net).is_none()).then(|| (Icon::EthernetOff, "No network interface".into()));
+    };
+    if laptop && !link.iface.has_carrier() {
+        return None;
+    }
+    Some((if link.status == LinkStatus::Unplugged { Icon::EthernetOff } else { Icon::Ethernet }, link.row_text()))
 }
 
-/// Header status on the right of the section: text and colour role.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Tone {
-    Ok,
-    Accent,
-    Warn,
-    Muted,
+/// `("84.2", "MB/s")`; three figures at most, so that both directions and the day's sum always
+/// share one line.
+pub(crate) fn rate_parts(bps: f32) -> (String, String) {
+    let text = fmt::rate(bps);
+    let (v, unit) = text.split_once(' ').unwrap_or((&text, ""));
+    let v = v.split_once('.').filter(|(whole, _)| whole.len() > 2).map_or(v, |(whole, _)| whole);
+    (v.into(), unit.into())
 }
 
-pub(crate) fn section_status(net: &NetworkState) -> (String, Tone) {
-    let Some(p) = net.primary.as_ref() else { return ("offline".into(), Tone::Muted) };
-    let age = net.primary_interface().and_then(|i| i.link_up_secs);
-    match p.status {
-        LinkStatus::Connected => match age {
-            Some(s) => (format!("connected · {}", fmt::uptime(s)), Tone::Ok),
-            None => ("connected".into(), Tone::Ok),
-        },
-        LinkStatus::Connecting => ("connecting".into(), Tone::Accent),
-        LinkStatus::Limited => ("limited".into(), Tone::Warn),
-        LinkStatus::Unplugged => ("unplugged".into(), Tone::Muted),
-        LinkStatus::Disconnected => ("disconnected".into(), Tone::Muted),
-        LinkStatus::Unknown => ("…".into(), Tone::Muted),
-    }
-}
-
-/// `↓ 84.2 MB/s`, `↑ 3.1 MB/s`.
-pub(crate) fn rates(net: &NetworkState) -> (String, String) {
-    (format!("↓ {}", fmt::rate(net.throughput.rx_bps)), format!("↑ {}", fmt::rate(net.throughput.tx_bps)))
-}
-
-/// `today 41.6 G`.
-pub(crate) fn today_text(iface: &Interface) -> String {
-    format!("today {}", fmt::bytes(iface.today.total()))
-}
-
-/// A row of the details grid.
-pub(crate) struct Detail {
-    pub key: &'static str,
-    pub label: &'static str,
-    pub value: String,
-    pub copy: bool,
-}
-
-/// IPv4, gateway, DNS, IPv6, MAC, link — rows that have nothing to say are left out.
-pub(crate) fn details(net: &NetworkState, i: &Interface) -> Vec<Detail> {
-    let mut v = Vec::new();
-    if let Some(a) = i.ipv4.first() {
-        v.push(Detail { key: "ipv4", label: "IPv4", value: a.to_string(), copy: true });
-    }
-    if let Some(g) = i.gateway {
-        v.push(Detail { key: "gateway", label: "gateway", value: g.to_string(), copy: false });
-    }
-    if !net.dns.is_empty() {
-        let dns: Vec<String> = net.dns.iter().take(3).map(ToString::to_string).collect();
-        v.push(Detail { key: "dns", label: "DNS", value: dns.join(" · "), copy: false });
-    }
-    if let Some(a) = i.ipv6.first() {
-        v.push(Detail { key: "ipv6", label: "IPv6", value: a.to_string(), copy: true });
-    }
-    if let Some(m) = &i.mac {
-        v.push(Detail { key: "mac", label: "MAC", value: m.clone(), copy: true });
-    }
-    let link = i.link_text();
-    if !link.is_empty() {
-        v.push(Detail { key: "link", label: "link", value: link, copy: false });
+/// Ten minutes of one direction; the last point is the figure above the chart.
+fn series(net: &NetworkState, pick: fn(&Sample) -> f32, now: f32) -> Vec<Option<f32>> {
+    let mut v: Vec<Option<f32>> = net.throughput.ten_minutes.iter().map(|s| s.as_ref().map(pick)).collect();
+    if let Some(last) = v.last_mut() {
+        *last = Some(now);
     }
     v
 }
 
-/// `VPN · wg0` and its sub line `connected · 10.8.0.2`.
-pub(crate) fn vpn_texts(v: &Vpn) -> (String, String) {
-    let sub = if v.connected {
-        match v.addrs.first() {
-            Some(a) => format!("connected · {a}"),
-            None => "connected".into(),
-        }
-    } else {
-        "off".into()
-    };
-    (format!("VPN · {}", v.name), sub)
+/// A row of the facts; `copy` names the ones a click copies.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Fact {
+    pub name: &'static str,
+    pub value: String,
+    pub copy: bool,
 }
 
-/// Wired profiles first for the Ethernet card.
+/// IPv4, gateway, DNS, IPv6, MAC, link: rows that have nothing to say are left out.
+pub(crate) fn facts(net: &NetworkState, i: &Interface) -> Vec<Fact> {
+    let mut v = Vec::new();
+    let mut add = |name, value: Option<String>, copy| v.extend(value.filter(|s| !s.is_empty()).map(|value| Fact { name, value, copy }));
+    add("IPv4", i.ipv4.first().map(ToString::to_string), true);
+    add("Gateway", i.gateway.map(|g| g.to_string()), false);
+    add("DNS", Some(net.dns.iter().take(3).map(ToString::to_string).collect::<Vec<_>>().join(", ")), false);
+    add("IPv6", i.ipv6.first().map(ToString::to_string), true);
+    add("MAC", i.mac.clone(), true);
+    let link: Vec<String> = i.speed_mbps.map(|s| format!("{s} Mb/s")).into_iter().chain([i.name.clone()]).collect();
+    add("Link", Some(link.join(", ")), false);
+    v
+}
+
+/// `VPN wg0` and `Connected, 10.8.0.2, all traffic`.
+pub(crate) fn vpn_texts(v: &Vpn) -> (String, String) {
+    let sub = if v.connected {
+        let mut parts = vec!["Connected".to_string()];
+        parts.extend(v.addrs.first().map(ToString::to_string));
+        parts.extend(v.default_route.then(|| "all traffic".to_string()));
+        parts.join(", ")
+    } else {
+        "Off".into()
+    };
+    (format!("VPN {}", v.name), sub)
+}
+
+/// Wired profiles that fit this port.
 pub(crate) fn wired_profiles(net: &NetworkState, ifname: &str) -> Vec<Profile> {
     net.profiles
         .iter()
@@ -180,7 +218,18 @@ pub(crate) fn wired_profiles(net: &NetworkState, ifname: &str) -> Vec<Profile> {
         .collect()
 }
 
-/// Seconds left on the safe-apply banner.
+/// What stands at the right end of a profile: its address, else how it gets one.
+pub(crate) fn profile_text(p: &Profile) -> String {
+    match (p.method, &p.address) {
+        (IpMethod::Static, Some(a)) => a.clone(),
+        (IpMethod::Static, None) => "static".into(),
+        (IpMethod::Dhcp, _) => "DHCP".into(),
+        (IpMethod::LinkLocal, _) => "link-local".into(),
+        (IpMethod::Disabled, _) => "no IPv4".into(),
+    }
+}
+
+/// Seconds left on the safe-apply card.
 pub(crate) fn seconds_left(deadline: Instant, now: Instant) -> u64 {
     deadline.saturating_duration_since(now).as_secs_f32().ceil() as u64
 }
@@ -189,206 +238,21 @@ pub(crate) fn seconds_left(deadline: Instant, now: Instant) -> u64 {
 pub(crate) fn parse_static(ifname: &str, name: &str, address: &str, gateway: &str, dns: &str) -> Result<StaticConfig, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("give the profile a name".into());
+        return Err("Give the profile a name.".into());
     }
-    let (addr, prefix) = parse_cidr(address).ok_or("address must look like 10.0.0.5/24")?;
+    let (addr, prefix) = parse_cidr(address).ok_or("The address must look like 10.0.0.5/24.")?;
     let gw = gateway.trim();
-    let gateway = if gw.is_empty() { None } else { Some(gw.parse().map_err(|_| "gateway is not an IPv4 address")?) };
+    let gateway = if gw.is_empty() { None } else { Some(gw.parse().map_err(|_| "The gateway is not an IPv4 address.")?) };
     let mut servers = Vec::new();
     for part in dns.split([',', ' ']).filter(|s| !s.is_empty()) {
-        servers.push(part.parse().map_err(|_| format!("{part} is not an IPv4 address"))?);
+        servers.push(part.parse().map_err(|_| format!("{part} is not an IPv4 address."))?);
     }
     Ok(StaticConfig { name: name.into(), ifname: ifname.into(), address: addr, prefix, gateway, dns: servers })
-}
-
-// ── small widgets shared with wifi.rs / bluetooth.rs ──────────────────────────
-
-pub(crate) fn tone_color(t: &ashd_ui::Theme, tone: Tone) -> gpui::Hsla {
-    match tone {
-        Tone::Ok => t.ok,
-        Tone::Accent => t.accent,
-        Tone::Warn => t.warn,
-        Tone::Muted => t.fg_muted,
-    }
-}
-
-/// Mono caps text in a given colour at 10 px (headers, states).
-pub(crate) fn caps(text: impl Into<SharedString>, color: gpui::Hsla, cx: &gpui::App) -> Div {
-    label(text, cx).text_size(px(10.)).text_color(color)
-}
-
-pub(crate) fn dot(color: gpui::Hsla) -> Div {
-    div().size(px(6.)).flex_none().rounded_full().bg(color)
-}
-
-/// The bordered section card: header (title left, status right) over a padded body.
-pub(crate) fn card(title: impl Into<SharedString>, right: impl IntoElement, body: Div, cx: &gpui::App) -> Div {
-    card_with(title, right, body.p(px(10.)).flex().flex_col().gap(px(10.)), cx)
-}
-
-/// [`card`] whose body brings its own padding (rows that run edge to edge).
-pub(crate) fn card_with(title: impl Into<SharedString>, right: impl IntoElement, body: Div, cx: &gpui::App) -> Div {
-    let t = theme(cx).clone();
-    div()
-        .flex()
-        .flex_col()
-        .border_1()
-        .border_color(t.line)
-        .rounded(t.radius_control)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(8.))
-                .border_b_1()
-                .border_color(t.line)
-                .child(caps(title, t.fg, cx))
-                .child(div().flex_1())
-                .child(right),
-        )
-        .child(body)
-}
-
-/// 26 px action button: `primary` = accent fill, `ghost` = no border.
-pub(crate) fn small_button(id: impl Into<ElementId>, text: &str, primary: bool, ghost: bool, cx: &gpui::App) -> Stateful<Div> {
-    let t = theme(cx).clone();
-    let s2 = t.surface_2;
-    let (bg, fg, border) = if primary {
-        (Some(t.accent), t.on_accent, t.accent)
-    } else if ghost {
-        (None, t.fg, gpui::transparent_black())
-    } else {
-        (None, t.fg, t.line)
-    };
-    div()
-        .id(id)
-        .h(px(26.))
-        .px(px(12.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .gap(px(7.))
-        .border_1()
-        .border_color(border)
-        .rounded(t.radius_control)
-        .when_some(bg, |d, c| d.bg(c))
-        .when(bg.is_none(), |d| d.child(hover_wash(s2, None, t.radius_control)))
-        .cursor_pointer()
-        .font_family(t.font_sans.clone())
-        .text_size(px(11.5))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(fg)
-        .whitespace_nowrap()
-        .child(SharedString::from(text.to_string()))
-}
-
-/// 22 px icon button (copy, forget, menu).
-pub(crate) fn tiny_icon_button(id: impl Into<ElementId>, ic: Icon, color: gpui::Hsla, cx: &gpui::App) -> Stateful<Div> {
-    let t = theme(cx).clone();
-    let s2 = t.surface_2;
-    div()
-        .id(id)
-        .size(px(22.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(t.radius_control)
-        .cursor_pointer()
-        .child(hover_wash(s2, None, t.radius_control))
-        .child(icon(ic, 12.).text_color(color))
-}
-
-/// A bordered 32 px text field row (accent border while it is the active one).
-pub(crate) fn field(input: &Entity<TextInput>, cx: &gpui::App) -> Div {
-    let t = theme(cx).clone();
-    div()
-        .h(px(32.))
-        .px(px(10.))
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .border_1()
-        .border_color(t.accent)
-        .bg(t.bg)
-        .rounded(t.radius_control)
-        .font_family(t.font_mono.clone())
-        .text_size(px(12.))
-        .text_color(t.fg)
-        .child(input.clone())
-}
-
-fn sans(cx: &gpui::App) -> Div {
-    let t = theme(cx);
-    div().font_family(t.font_sans.clone()).text_size(px(metrics::type_scale::UI.0)).text_color(t.fg)
-}
-
-fn mono_text(text: impl Into<SharedString>, size: f32, color: gpui::Hsla, cx: &gpui::App) -> Div {
-    div().font_family(theme(cx).font_mono.clone()).text_size(px(size)).text_color(color).child(text.into())
 }
 
 // ── panel integration ─────────────────────────────────────────────────────────
 
 impl QuickSettingsPanel {
-    /// Expand / collapse a connectivity section (accordion). Sampling and the sparkline
-    /// scale follow the Ethernet section; leaving Bluetooth stops a running scan.
-    pub(crate) fn set_section(&mut self, section: Option<ConnSection>, cx: &mut Context<Self>) {
-        let cs = &mut self.state.conn;
-        let previous = cs.section;
-        cs.section = section;
-        // Folding: a section that closes folds away; one that replaces another unfolds
-        // from nothing (the old one is gone at once).
-        let now = Instant::now();
-        match (previous, section) {
-            (Some(p), None) => {
-                cs.closing = Some(p);
-                crate::fold::set(&mut cs.view, false, now);
-            }
-            (prev, Some(s)) => {
-                // Opened again while it was still folding away: turn around from there.
-                if !(prev.is_none() && cs.closing == Some(s) && cs.view.is_some()) {
-                    cs.view = None;
-                }
-                cs.closing = None;
-                crate::fold::set(&mut cs.view, true, now);
-            }
-            (None, None) => {}
-        }
-        cs.scale = None;
-        cs.wifi_pick = None;
-        cs.editor = None;
-        cs.bt_open = None;
-        cs.bt_view = None;
-        let net = &self.ctx.services.network.handle;
-        net.set_sampling(section == Some(ConnSection::Network));
-        // Opening the Wi-Fi list asks NetworkManager for a fresh scan (the service sends at
-        // most one every 10 s and re-reads the list either way).
-        if section == Some(ConnSection::Wifi) && previous != Some(ConnSection::Wifi) {
-            net.wifi_scan();
-            cs.wifi_scroll = gpui::ScrollHandle::new();
-        }
-        if previous == Some(ConnSection::Bluetooth) && section != Some(ConnSection::Bluetooth) {
-            self.ctx.services.bluetooth.handle.stop_discovery();
-        }
-        cx.notify();
-    }
-
-    fn toggle_section(&mut self, s: ConnSection, cx: &mut Context<Self>) {
-        let next = if self.state.conn.section == Some(s) { None } else { Some(s) };
-        self.set_section(next, cx);
-    }
-
-    /// Panel closed: nothing stays expanded and the fast sampler stops.
-    pub(crate) fn connectivity_on_close(&mut self, cx: &mut Context<Self>) {
-        if self.state.conn.section.is_some() {
-            self.set_section(None, cx);
-        }
-        self.state.conn = ConnState::default();
-    }
-
     fn copy(&mut self, key: &'static str, text: String, cx: &mut Context<Self>) {
         self.ctx.shell.spawn(["wl-copy".to_string(), text], cx);
         self.state.conn.copied = Some((key, Instant::now()));
@@ -400,524 +264,381 @@ impl QuickSettingsPanel {
         cx.notify();
     }
 
-    /// The network tile (and the Wi-Fi tile when there is a Wi-Fi device besides it).
-    pub(crate) fn network_tiles(&mut self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    /// "Keep these network settings?": on every page while a new address is being tried, since
+    /// it goes back by itself.
+    pub(crate) fn check_card(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let p = self.ctx.services.network.state.read(cx).pending_apply.clone()?;
+        let now = Instant::now();
+        let left = seconds_left(p.deadline, now);
+        let share = p.deadline.saturating_duration_since(now).as_secs_f32() / ashd_svc_network::SAFE_APPLY_SECS as f32;
+        // The line and the seconds run.
+        window.request_animation_frame();
+        let back = p.revert_to.as_deref().unwrap_or("the previous settings").to_string();
+        Some(
+            kit::now_card(cx)
+                .rounded(px(10.))
+                .mx(px(12.))
+                .mb(px(8.))
+                // the first page has no header above the card
+                .when(page == Page::Main, |d| d.mt(px(6.)))
+                .pt(px(14.))
+                .px(px(16.))
+                .pb(px(16.))
+                .child(kit::now_strong(kit::body("Keep these network settings?", cx), cx).font_weight(gpui::FontWeight::MEDIUM))
+                .child(kit::now_text(format!("{} is on. Going back to {back} in {left} s.", p.profile), cx))
+                .child(div().mt(px(12.)).mb(px(14.)).child(light_line(share).on_white().immediate()))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(
+                            kit::button("net-keep", format!("Keep {}", p.profile))
+                                .primary()
+                                .small()
+                                .on_white()
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.ctx.services.network.handle.keep_apply())),
+                        )
+                        .child(
+                            kit::button("net-revert", "Go back")
+                                .small()
+                                .on_white()
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.ctx.services.network.handle.revert_apply())),
+                        ),
+                ),
+        )
+    }
+
+    pub(crate) fn ethernet_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let net = self.ctx.services.network.state.read(cx).clone();
-        if !net.available {
-            return Vec::new();
+        let mut out = match wired(&net) {
+            Some(link) => self.link_blocks(&net, &link, window, cx),
+            None => vec![kit::empty("No network", "This machine shows no network interface.", cx).into_any_element()],
+        };
+        for (ix, v) in net.vpns.iter().enumerate() {
+            let row = self.vpn_row(ix, v, cx);
+            out.push(if ix == 0 { row.mt(px(8.)).into_any_element() } else { row.into_any_element() });
         }
-        let section = self.state.conn.section;
-        let wifi_primary = net.primary.as_ref().is_some_and(|p| p.kind == IfKind::Wifi) && net.wifi.is_some();
-        let target = if wifi_primary { ConnSection::Wifi } else { ConnSection::Network };
-        let on = tile_on(&net);
-        let mut out = vec![
-            tile("tile-network", tile_icon(&net), net.tile_title(), &net.tile_subtitle(), on, crate::chevron(section == Some(target)), cx)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_section(target, cx))),
-        ];
-        if let (Some(w), false) = (net.wifi.as_ref(), wifi_primary) {
-            let wifi_on = w.enabled && w.active().is_some();
-            let sub = match (w.enabled, w.active()) {
-                (true, Some(a)) => format!("{} · {}", a.ssid, a.band()),
-                (true, None) => format!("{} networks", w.aps.len()),
-                (false, _) if net.status() == LinkStatus::Connected => "off · wired".to_string(),
-                (false, _) => "off".to_string(),
-            };
-            let ic = if w.enabled { Icon::wifi(w.active().map(|a| f32::from(a.strength) / 100.0).or(Some(1.0))) } else { Icon::WifiOff };
+        if let Some(link) = wired(&net).filter(|l| net.can_configure && l.status == LinkStatus::Connected) {
+            let name = link.iface.name.clone();
             out.push(
-                tile("tile-wifi", ic, "Wi-Fi", &sub, wifi_on, crate::chevron(section == Some(ConnSection::Wifi)), cx)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_section(ConnSection::Wifi, cx))),
+                foot(cx)
+                    .child(kit::link("net-settings", "All settings").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.run(["nm-connection-editor"], cx))))
+                    .child(
+                        kit::link("net-disconnect", "Disconnect")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.ctx.services.network.handle.disconnect_device(&name))),
+                    )
+                    .into_any_element(),
             );
         }
         out
     }
 
-    /// "Keep these network settings?" — shown above everything while a manual profile is
-    /// being tried.
-    pub(crate) fn apply_banner(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let net = self.ctx.services.network.state.read(cx).clone();
-        let p = net.pending_apply?;
+    fn vpn_row(&self, ix: usize, v: &Vpn, cx: &mut Context<Self>) -> kit::Setting {
+        let (title, sub) = vpn_texts(v);
+        let row = kit::setting(("vpn", ix), title).icon(Icon::Shield).sub(sub);
+        if !v.toggleable {
+            return row;
+        }
+        let name = v.name.clone();
+        row.control(kit::toggle(("vpn-on", ix), v.connected).on_change(cx.listener(move |this, on: &bool, _, _| this.ctx.services.network.handle.set_vpn(&name, *on))))
+    }
+
+    /// Everything about one link in the state it is in.
+    pub(crate) fn link_blocks(&mut self, net: &NetworkState, link: &Link<'_>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let muted = theme(cx).fg_muted;
+        match link.status {
+            LinkStatus::Connected => self.connected_blocks(net, link, window, cx),
+            LinkStatus::Connecting | LinkStatus::Limited => self.steps_blocks(net, link, cx),
+            LinkStatus::Unplugged | LinkStatus::Unknown => vec![self.unplugged_block(net, link, cx).into_any_element()],
+            LinkStatus::Disconnected => {
+                vec![sec().pt(px(4.)).pb(px(20.)).child(kit::body("The cable is in, but the link is not used.", cx).text_color(muted)).into_any_element()]
+            }
+        }
+    }
+
+    fn connected_blocks(&mut self, net: &NetworkState, link: &Link<'_>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = theme(cx).clone();
-        let now = Instant::now();
-        let left = seconds_left(p.deadline, now);
-        let total = ashd_svc_network::SAFE_APPLY_SECS as f32;
-        let frac = (p.deadline.saturating_duration_since(now).as_secs_f32() / total).clamp(0.0, 1.0);
-        // Keep the countdown bar and the seconds ticking.
-        window.request_animation_frame();
-        let revert_to = p.revert_to.clone().unwrap_or_else(|| "the previous profile".into());
-        Some(
-            div()
+        let i = link.iface;
+        let mut out = vec![sec().pt(px(4.)).child(kit::body(link.sentence(), cx).text_color(t.fg_muted)).into_any_element()];
+
+        // The figures are those of the link the traffic goes over.
+        if link.primary {
+            let (down, up) = (net.throughput.rx_bps, net.throughput.tx_bps);
+            let figure = |bps: f32, word: &str, strong, quiet| {
+                let (v, unit) = rate_parts(bps);
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_baseline()
+                    .gap(px(5.))
+                    .child(kit::title(v, cx).text_color(strong))
+                    .child(kit::small(format!("{unit} {word}"), cx).text_color(quiet))
+            };
+            let figures = div()
                 .flex()
-                .flex_col()
-                .border_1()
-                .border_color(t.line)
-                .rounded(t.radius_control)
-                .child(
+                .items_end()
+                .mb(px(14.))
+                .child(figure(down, "down", t.strong, t.fg_muted))
+                // 24 px, less when all three are long
+                .child(div().w(px(24.)).min_w(px(8.)))
+                .child(figure(up, "up", t.fg_muted, t.subtle))
+                .child(div().flex_1().min_w(px(8.)))
+                .child(kit::num(format!("{} today", fmt::bytes(i.today.total())), cx).text_color(t.subtle).pb(px(6.)));
+            let (a, b) = (series(net, |s| s.rx_bps, down), series(net, |s| s.tx_bps, up));
+            let top = a.iter().chain(&b).flatten().fold(0f32, |m, v| m.max(*v)) * 1.1;
+            out.push(
+                sec()
+                    .child(figures)
+                    .child(light_chart("net-ten-minutes", a).second(b).top(top.max(CHART_FLOOR)).format(|v| fmt::rate(v).into()).height(56.).ends("10 min ago", "now"))
+                    .into_any_element(),
+            );
+        }
+
+        let copied = self.state.conn.copied.filter(|(_, at)| at.elapsed() < Duration::from_millis(COPIED_MS)).map(|(k, _)| k);
+        let mut list = sec();
+        for f in facts(net, i) {
+            let value = kit::clip(kit::mono(f.value.clone(), cx).line_height(px(28.)));
+            list = list.child(if f.copy {
+                let (key, text) = (f.name, f.value.clone());
+                let focus = rows::stop(key, window, cx);
+                let done = copied == Some(key);
+                kit::fact(
+                    key,
                     div()
+                        .id(key)
+                        .group("fact")
+                        .relative()
                         .flex()
                         .items_center()
-                        .flex_wrap()
-                        .gap(px(10.))
-                        .px(px(10.))
-                        .py(px(8.))
-                        .child(icon(Icon::Ethernet, 15.).text_color(t.fg).flex_none())
+                        .gap(px(8.))
+                        .min_w(px(0.))
+                        .cursor_pointer()
+                        .track_focus(&focus)
+                        .child(kit::focus_mark(&focus, 4.))
+                        .child(value)
                         .child(
                             div()
-                                .flex_1()
-                                .min_w(px(250.))
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .child(sans(cx).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Keep these network settings?"))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_wrap()
-                                        .gap(px(4.))
-                                        .font_family(t.font_sans.clone())
-                                        .text_size(px(12.))
-                                        .text_color(t.fg_muted)
-                                        .child(format!("Reverting to {revert_to} in"))
-                                        .child(mono_text(format!("{left} s"), 12., t.accent, cx))
-                                        .child("if you lose access."),
-                                ),
+                                .flex_none()
+                                .when(!done, |d| d.invisible().group_hover("fact", |s| s.visible()))
+                                .child(icon(if done { Icon::Check } else { Icon::Copy }, 14.).text_color(t.fg_muted)),
                         )
-                        .child(
-                            small_button("net-revert", "Revert", false, true, cx)
-                                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.ctx.services.network.handle.revert_apply())),
-                        )
-                        .child(
-                            small_button("net-keep", "Keep", true, false, cx)
-                                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.ctx.services.network.handle.keep_apply())),
-                        ),
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy(key, text.clone(), cx))),
+                    cx,
                 )
-                .child(
-                    div()
-                        .h(px(2.))
-                        .bg(t.line)
-                        .child(div().h(px(2.)).w(gpui::relative(frac)).bg(t.accent)),
+            } else {
+                kit::fact(f.name, value.flex_1(), cx)
+            });
+        }
+        out.push(list.into_any_element());
+
+        if net.can_configure && i.kind == IfKind::Wired {
+            out.push(self.profiles_block(net, &i.name, cx).into_any_element());
+            if self.state.conn.editor.is_some() {
+                out.push(self.editor_view(window, cx).into_any_element());
+            }
+        }
+        out
+    }
+
+    /// The saved profiles of the port, one of them chosen (NetworkManager only).
+    fn profiles_block(&mut self, net: &NetworkState, ifname: &str, cx: &mut Context<Self>) -> Div {
+        let t = theme(cx).clone();
+        let new = kit::link("net-new-profile", "New profile").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_editor(window, cx)));
+        let mut block = sec().child(sec_label("Profiles", Some(new.into_any_element()), cx));
+        for (ix, p) in wired_profiles(net, ifname).into_iter().enumerate() {
+            let (uuid, forget, active) = (p.uuid.clone(), p.uuid.clone(), p.active);
+            let mut right = div().relative().flex_none().child(kit::num(profile_text(&p), cx).text_color(t.subtle));
+            if !active {
+                // Under the pointer the profile can be forgotten, in the place of its address.
+                right = right.child(
+                    div().absolute().right(px(-6.)).top(px(-6.)).bg(t.surface).invisible().group_hover("profile", |s| s.visible()).child(
+                        kit::close_button(("net-forget", ix)).focusable(false).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.ctx.services.network.handle.forget_profile(&forget);
+                        })),
+                    ),
+                );
+            }
+            block = block.child(
+                div().group("profile").child(
+                    kit::choice(ElementId::from(("net-profile", ix)), p.id.clone(), active).trailing(right).on_choose(cx.listener(move |this, _: &ClickEvent, _, _| {
+                        if !active {
+                            this.ctx.services.network.handle.activate_profile(&uuid);
+                        }
+                    })),
                 ),
-        )
-    }
-
-    /// The expanded section below the tile grid (network / Wi-Fi / Bluetooth) with the VPN
-    /// rows under the network ones.
-    pub(crate) fn connectivity_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let now = Instant::now();
-        let open = self.state.conn.section.is_some();
-        if !crate::fold::alive(open, &self.state.conn.view, now) {
-            self.state.conn.closing = None;
-            return None;
-        }
-        let which = self.state.conn.section.or(self.state.conn.closing)?;
-        let content = match which {
-            ConnSection::Network => self.network_section(window, cx),
-            ConnSection::Wifi => self.wifi_section(window, cx),
-            ConnSection::Bluetooth => self.bluetooth_section(window, cx),
-        }?;
-        let (unfold, fade) = crate::fold::progress(&self.state.conn.view, now);
-        Some(div().child(ashd_ui::reveal("qs-conn-reveal", unfold, move |_| content.opacity(fade))))
-    }
-
-    fn network_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let net = self.ctx.services.network.state.read(cx).clone();
-        if !net.available {
-            return None;
-        }
-        let t = theme(cx).clone();
-        let mut out = div().flex().flex_col().gap(px(6.));
-        if let (Some(p), Some(iface)) = (net.primary.as_ref(), net.primary_interface()) {
-            let title = format!("{} · {}", if p.kind == IfKind::Wifi { "wi-fi" } else { "ethernet" }, p.ifname);
-            let (text, tone) = section_status(&net);
-            let color = tone_color(&t, tone);
-            let right = if p.status == LinkStatus::Connecting {
-                div().flex().items_center().gap(px(6.)).child(ashd_ui::spinner("net-hdr-spin", 12., t.accent)).child(caps(text, color, cx))
-            } else {
-                div().flex().items_center().gap(px(6.)).child(dot(color)).child(caps(text, color, cx))
-            };
-            let body = match p.status {
-                LinkStatus::Connected => self.connected_body(&net, iface, window, cx),
-                LinkStatus::Connecting | LinkStatus::Limited => self.steps_body(&net, cx),
-                LinkStatus::Unplugged | LinkStatus::Unknown => self.unplugged_body(&net, iface, cx),
-                LinkStatus::Disconnected => self.disconnected_body(&net, iface, cx),
-            };
-            out = out.child(card(title, right, body, cx));
-        } else {
-            out = out.child(card(
-                "network",
-                div().flex().items_center().gap(px(6.)).child(dot(t.fg_muted)).child(caps("offline", t.fg_muted, cx)),
-                div().child(label("no network interface found", cx)),
-                cx,
-            ));
-        }
-        for v in &net.vpns {
-            out = out.child(self.vpn_row(v, cx));
-        }
-        Some(out)
-    }
-
-    fn vpn_row(&self, v: &Vpn, cx: &gpui::App) -> Div {
-        let t = theme(cx).clone();
-        let (title, sub) = vpn_texts(v);
-        div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .px(px(10.))
-            .py(px(8.))
-            .border_1()
-            .border_color(t.line)
-            .rounded(t.radius_control)
-            .child(icon(Icon::Shield, 15.).text_color(if v.connected { t.accent } else { t.fg_muted }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(sans(cx).truncate().child(title))
-                    .child(caps(sub, t.fg_muted, cx)),
-            )
-            .when(v.default_route, |d| d.child(caps("all traffic", t.fg_muted, cx)))
-    }
-
-    fn connected_body(&mut self, net: &NetworkState, iface: &Interface, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let t = theme(cx).clone();
-        let (down, up) = rates(net);
-        let mut body = div().child(
-            div()
-                .flex()
-                .items_baseline()
-                .justify_between()
-                .child(div().flex().gap(px(14.)).child(mono_text(down, 12., t.accent, cx)).child(mono_text(up, 12., t.fg_muted, cx)))
-                .child(label(today_text(iface), cx)),
-        );
-
-        // Sparkline: scale latched per view; frames only while it is on screen.
-        let th = &net.throughput;
-        let scale = sparkline::update_latch(&mut self.state.conn.scale, th.history.len(), th.window_max_bps);
-        let frac = th.sampled_at.map(|at| at.elapsed().as_secs_f32() / th.interval.as_secs_f32().max(0.001)).unwrap_or(0.0);
-        if net.sampling {
-            window.request_animation_frame();
-        }
-        body = body.child(
-            div()
-                .relative()
-                .w_full()
-                .h(px(sparkline::HEIGHT))
-                .overflow_hidden()
-                .border_b_1()
-                .border_color(t.line)
-                .child(sparkline::chart(th.history.clone(), frac, scale, t.accent, t.fg_muted)),
-        );
-
-        // Details grid.
-        let copied = self.state.conn.copied.filter(|(_, at)| at.elapsed() < Duration::from_millis(COPIED_MS)).map(|(k, _)| k);
-        let mut grid = div().flex().flex_col();
-        for (dix, d) in details(net, iface).into_iter().enumerate() {
-            let key = d.key;
-            let value = d.value.clone();
-            let copy: gpui::AnyElement = if d.copy {
-                let done = copied == Some(key);
-                tiny_icon_button(ElementId::from(("net-copy", dix as u32)), if done { Icon::Check } else { Icon::Copy }, if done { t.ok } else { t.fg_muted }, cx)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy(key, value.clone(), cx)))
-                    .into_any_element()
-            } else {
-                div().into_any_element()
-            };
-            grid = grid.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .h(px(24.))
-                    .font_family(t.font_mono.clone())
-                    .text_size(px(11.5))
-                    .child(div().w(px(74.)).flex_none().text_color(t.fg_muted).child(d.label))
-                    .child(div().flex_1().min_w_0().truncate().text_color(t.fg).child(d.value))
-                    .child(copy),
             );
         }
-        body = body.child(grid);
-
-        if net.can_configure {
-            body = self.profiles_block(body, net, &iface.name, window, cx);
-            body = body.child(
-                div()
-                    .flex()
-                    .gap(px(6.))
-                    .flex_wrap()
-                    .child(small_button("net-settings", "Settings…", false, false, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.ctx.shell.spawn(["nm-connection-editor"], cx);
-                        this.ctx.shell.close_modal(cx);
-                    })))
-                    .child({
-                        let name = iface.name.clone();
-                        small_button("net-disconnect", "Disconnect", false, true, cx)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.ctx.services.network.handle.disconnect_device(&name)))
-                    }),
-            );
-        }
-        body
+        block
     }
 
-    /// Profile radio list + "New profile…" + the static editor (NetworkManager only).
-    fn profiles_block(&mut self, body: Div, net: &NetworkState, ifname: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let t = theme(cx).clone();
-        let profiles = wired_profiles(net, ifname);
-        let mut list = div().flex().flex_col().gap(px(2.)).child(label("profile", cx));
-        for (ix, p) in profiles.iter().enumerate() {
-            let uuid = p.uuid.clone();
-            let forget = p.uuid.clone();
-            let s2 = t.surface_2;
-            list = list.child(
-                div()
-                    .id(ElementId::from(("net-profile", ix as u32)))
-                    .group("profile-row")
-                    .h(px(metrics::ROW_H))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .border_1()
-                    .border_color(if p.active { t.accent } else { gpui::transparent_black() })
-                    .rounded(t.radius_control)
-                    .cursor_pointer()
-                    .when(!p.active, |d| d.child(hover_wash(s2, None, t.radius_control)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.ctx.services.network.handle.activate_profile(&uuid)))
-                    .child(
-                        div()
-                            .size(px(12.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(if p.active { t.accent } else { t.fg_muted })
-                            .when(p.active, |d| d.child(div().size(px(6.)).rounded_full().bg(t.accent))),
-                    )
-                    .child(sans(cx).flex_1().min_w_0().truncate().child(p.id.clone()))
-                    .child(caps(p.summary(), t.fg_muted, cx))
-                    .when(!p.active, |d| {
-                        d.child(
-                            tiny_icon_button(ElementId::from(("net-forget", ix as u32)), Icon::Trash, t.fg_muted, cx)
-                                .invisible()
-                                .group_hover("profile-row", |s| s.visible())
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    cx.stop_propagation();
-                                    this.ctx.services.network.handle.forget_profile(&forget);
-                                })),
-                        )
-                    }),
-            );
-        }
-        if self.state.conn.editor.is_none() {
-            list = list.child(
-                div()
-                    .id("net-new-profile")
-                    .h(px(28.))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .border_1()
-                    .border_dashed()
-                    .border_color(t.line)
-                    .rounded(t.radius_control)
-                    .cursor_pointer()
-                    .text_color(t.fg_muted)
-                    .font_family(t.font_sans.clone())
-                    .text_size(px(12.))
-                    .child(icon(Icon::Plus, 12.).text_color(t.fg_muted))
-                    .child("New profile…")
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_editor(window, cx))),
-            );
-        }
-        let mut body = body.child(list);
-        if self.state.conn.editor.is_some() {
-            body = body.child(self.editor_view(ifname, window, cx));
-        }
-        body
-    }
-
-    fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mk = |ph: &'static str, cx: &mut Context<Self>| {
-            let input = cx.new(|cx| TextInput::new(ph, cx));
-            cx.subscribe_in(&input, window, |this: &mut Self, _, ev: &TextInputEvent, window, cx| match ev {
-                TextInputEvent::Tab | TextInputEvent::Down => window.focus_next(cx),
-                TextInputEvent::Up => window.focus_prev(cx),
-                TextInputEvent::Submit => this.submit_editor(cx),
-                TextInputEvent::Cancel => {
-                    this.state.conn.editor = None;
-                    cx.notify();
-                }
-                _ => {}
-            })
-            .detach();
-            input
-        };
-        let editor = Editor { name: mk("name", cx), address: mk("10.0.0.5/24", cx), gateway: mk("gateway · 10.0.0.1", cx), dns: mk("dns · 1.1.1.1, 9.9.9.9", cx), error: None };
+    pub(crate) fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut field = |hint, cx: &mut Context<Self>| self.text_input(hint, false, |this, window, cx| this.submit_editor(window, cx), |this, _, _| this.state.conn.editor = None, window, cx);
+        let editor = Editor { name: field("Lab", cx), address: field("10.0.0.5/24", cx), gateway: field("10.0.0.1", cx), dns: field("1.1.1.1, 9.9.9.9", cx), error: None };
         editor.name.focus_handle(cx).focus(window, cx);
         self.state.conn.editor = Some(editor);
         cx.notify();
     }
 
-    fn submit_editor(&mut self, cx: &mut Context<Self>) {
+    fn submit_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let net = self.ctx.services.network.state.read(cx).clone();
-        let Some(ifname) = net.primary.as_ref().map(|p| p.ifname.clone()) else { return };
+        let Some(ifname) = wired(&net).map(|l| l.iface.name.clone()) else { return };
         let Some(ed) = self.state.conn.editor.as_mut() else { return };
-        let (name, addr, gw, dns) = (ed.name.read(cx).text().to_string(), ed.address.read(cx).text().to_string(), ed.gateway.read(cx).text().to_string(), ed.dns.read(cx).text().to_string());
-        match parse_static(&ifname, &name, &addr, &gw, &dns) {
+        let text = |i: &Entity<TextInput>| i.read(cx).text().to_string();
+        match parse_static(&ifname, &text(&ed.name), &text(&ed.address), &text(&ed.gateway), &text(&ed.dns)) {
             Ok(cfg) => {
                 self.ctx.services.network.handle.apply_static(cfg);
                 self.state.conn.editor = None;
+                self.state.focus.focus(window, cx);
             }
             Err(e) => ed.error = Some(e),
         }
         cx.notify();
     }
 
-    fn editor_view(&mut self, ifname: &str, _window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let t = theme(cx).clone();
-        let ed = self.state.conn.editor.as_ref().expect("editor open");
-        let rows = [("name", ed.name.clone()), ("address", ed.address.clone()), ("gateway", ed.gateway.clone()), ("dns", ed.dns.clone())];
-        let error = ed.error.clone();
-        let mut col = div().flex().flex_col().gap(px(6.)).child(label(format!("new static profile · {ifname}"), cx));
-        for (name, input) in rows {
-            col = col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(div().w(px(56.)).flex_none().child(label(name, cx)))
-                    .child(div().flex_1().min_w_0().child(field(&input, cx))),
-            );
-        }
-        col.when_some(error, |d, e| d.child(div().text_size(px(11.5)).text_color(t.err).font_family(t.font_sans.clone()).child(e)))
+    /// A new profile with a fixed address: four fields in two rows.
+    fn editor_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let Some(ed) = self.state.conn.editor.as_ref() else { return div() };
+        let pair = |a: Div, b: Div| div().flex().gap(px(12.)).child(a).child(b);
+        let fields = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(pair(text_field("Name", &ed.name, window, cx), text_field("Address", &ed.address, window, cx)))
+            .child(pair(text_field("Gateway", &ed.gateway, window, cx), text_field("DNS", &ed.dns, window, cx)));
+        let strong = theme(cx).strong;
+        sec()
+            .pt(px(12.))
+            .pb(px(8.))
+            .child(fields)
+            .children(ed.error.clone().map(|e| kit::small(e, cx).text_color(strong).mt(px(10.))))
             .child(
                 div()
                     .flex()
-                    .gap(px(6.))
-                    .child(small_button("net-editor-apply", "Apply", true, false, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit_editor(cx))))
-                    .child(small_button("net-editor-cancel", "Cancel", false, true, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .gap(px(8.))
+                    .mt(px(12.))
+                    .child(kit::button("net-editor-apply", "Apply").primary().small().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.submit_editor(window, cx))))
+                    .child(kit::button("net-editor-cancel", "Cancel").small().on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.state.conn.editor = None;
+                        this.state.focus.focus(window, cx);
                         cx.notify();
                     }))),
             )
     }
 
-    /// Connecting / limited: the step list (+ hint + actions that need NetworkManager).
-    fn steps_body(&mut self, net: &NetworkState, cx: &mut Context<Self>) -> Div {
+    /// Connecting: the steps and a way out. Limited: what is wrong on the white card.
+    fn steps_blocks(&mut self, net: &NetworkState, link: &Link<'_>, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = theme(cx).clone();
-        let p = net.primary.as_ref().expect("primary");
-        let mut body = div();
+        let Some(p) = net.primary.as_ref().filter(|_| link.primary) else { return Vec::new() };
+        let limited = link.status == LinkStatus::Limited;
+        let mut out = Vec::new();
+        if limited {
+            let mut card = kit::now_card(cx)
+                .rounded(px(10.))
+                .mx(px(12.))
+                .pt(px(14.))
+                .px(px(16.))
+                .pb(px(16.))
+                .child(kit::now_strong(kit::body("No internet", cx), cx).font_weight(gpui::FontWeight::MEDIUM))
+                .children(p.hint.clone().map(|h| kit::now_text(h, cx)));
+            if net.can_configure {
+                let name = p.ifname.clone();
+                card = card.child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .mt(px(14.))
+                        .child(
+                            kit::button("net-retry", "Retry DHCP")
+                                .primary()
+                                .small()
+                                .on_white()
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.ctx.services.network.handle.reapply(&name))),
+                        )
+                        .child(
+                            kit::button("net-diagnose", "Diagnose")
+                                .small()
+                                .on_white()
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.run(["kitty", "--hold", "nmcli", "device", "show"], cx))),
+                        ),
+                );
+            }
+            out.push(card.into_any_element());
+        } else {
+            out.push(sec().pt(px(4.)).child(kit::body("Connecting…", cx).text_color(t.fg_muted)).into_any_element());
+        }
+        let mut list = sec().pt(px(12.)).pb(px(8.));
         for (ix, s) in p.steps.iter().enumerate() {
-            let (glyph, label_color): (gpui::AnyElement, gpui::Hsla) = match s.status {
-                StepStatus::Done => (icon(Icon::Check, 13.).text_color(t.ok).into_any_element(), t.fg),
-                StepStatus::Active => (ashd_ui::spinner(ElementId::from(("net-step-spin", ix as u32)), 12., t.accent).into_any_element(), t.fg),
-                StepStatus::Pending => (
-                    div().size(px(12.)).flex_none().rounded_full().border_1().border_color(t.line).into_any_element(),
-                    t.fg_muted,
-                ),
-                StepStatus::Warn => (icon(Icon::AlertTriangle, 13.).text_color(t.warn).into_any_element(), t.warn),
-                StepStatus::Fail => (icon(Icon::Close, 13.).text_color(t.err).into_any_element(), t.err),
+            let (glyph, ink) = match s.status {
+                StepStatus::Done => (icon(Icon::Check, 14.).text_color(t.strong).into_any_element(), t.fg),
+                StepStatus::Active => (ashd_ui::spinner(("net-step", ix), 14., t.strong).into_any_element(), t.strong),
+                StepStatus::Pending => (div().size(px(12.)).rounded_full().border_1().border_color(t.line_3).into_any_element(), t.subtle),
+                StepStatus::Warn | StepStatus::Fail => (icon(Icon::Close, 14.).text_color(t.strong).into_any_element(), t.strong),
             };
-            body = body.child(
+            // The service writes "—" where it has nothing to say.
+            let detail = if s.detail == "—" { String::new() } else { s.detail.replace(" · ", ", ") };
+            list = list.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
+                    .gap(px(12.))
                     .h(px(30.))
-                    .child(div().w(px(13.)).flex_none().flex().justify_center().child(glyph))
-                    .child(sans(cx).flex_1().min_w_0().truncate().text_color(label_color).child(s.label.clone()))
-                    .child(mono_text(s.detail.clone(), 11., t.fg_muted, cx)),
+                    .child(div().w(px(14.)).flex_none().flex().justify_center().child(glyph))
+                    .child(kit::clip(kit::body(s.label.replace(" — ", ", "), cx).text_color(ink)).flex_1())
+                    .child(kit::num(detail, cx).text_color(t.subtle)),
             );
         }
-        if let Some(h) = &p.hint {
-            body = body.child(div().font_family(t.font_sans.clone()).text_size(px(12.)).line_height(px(18.)).text_color(t.fg_muted).child(h.clone()));
-        }
-        if net.can_configure {
+        out.push(list.into_any_element());
+        if !limited && net.can_configure {
             let name = p.ifname.clone();
-            let mut row = div().flex().gap(px(6.)).flex_wrap();
-            if p.status == LinkStatus::Limited {
-                let n2 = name.clone();
-                row = row
-                    .child(
-                        small_button("net-retry", "Retry DHCP", true, false, cx)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.ctx.services.network.handle.reapply(&n2))),
-                    )
-                    .child(small_button("net-diagnose", "Diagnose", false, true, cx).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.ctx.shell.spawn(["kitty", "--hold", "nmcli", "device", "show"], cx);
-                        this.ctx.shell.close_modal(cx);
-                    })));
-            } else {
-                row = row.child(
-                    small_button("net-cancel", "Cancel", false, true, cx)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.ctx.services.network.handle.disconnect_device(&name))),
-                );
-            }
-            body = body.child(row);
+            out.push(
+                foot(cx)
+                    .child(kit::link("net-cancel", "Cancel").on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.ctx.services.network.handle.disconnect_device(&name))))
+                    .into_any_element(),
+            );
         }
-        body
+        out
     }
 
-    fn unplugged_body(&mut self, net: &NetworkState, iface: &Interface, cx: &mut Context<Self>) -> Div {
+    /// "No cable in enp5s0" (SettingsPages, "No cable"): a line that ends open.
+    fn unplugged_block(&mut self, net: &NetworkState, link: &Link<'_>, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
-        let wifi = iface.kind == IfKind::Wifi;
-        let (headline, sub) = if wifi {
-            (format!("{} is not connected", iface.name), "Pick a network from the Wi-Fi list.".to_string())
+        let wifi = link.iface.kind == IfKind::Wifi;
+        let (head, text) = if wifi {
+            ("Not connected".to_string(), format!("{} has no network.", link.iface.name))
         } else {
-            let tail = match net.profiles.iter().find(|p| p.autoconnect && p.kind == ProfileKind::Wired) {
-                Some(p) if net.can_configure => format!("Plug a cable in and ashd connects with the {} profile automatically.", p.id),
-                _ => "Plug a cable in — the network comes up on its own.".to_string(),
+            let auto = net.profiles.iter().find(|p| p.autoconnect && p.kind == ProfileKind::Wired).filter(|_| net.can_configure);
+            let text = match auto {
+                Some(p) => format!("Plug one in and it connects with the {} profile.", p.id),
+                None => "Plug one in and the network comes up on its own.".into(),
             };
-            (format!("No cable in {}", iface.name), tail)
+            (format!("No cable in {}", link.iface.name), text)
         };
-        let mut col = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(10.))
-            .px(px(8.))
-            .py(px(18.))
-            .child(icon(if wifi { Icon::WifiOff } else { Icon::EthernetOff }, 26.).text_color(t.fg_muted))
-            .child(sans(cx).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(headline))
+        let clear = ashd_ui::alpha(t.line_3, 0.);
+        let line = div()
+            .relative()
+            .h(px(24.))
+            .mb(px(24.))
             .child(
                 div()
-                    .max_w(px(280.))
-                    .text_center()
-                    .font_family(t.font_sans.clone())
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .text_color(t.fg_muted)
-                    .child(sub),
-            );
+                    .absolute()
+                    .left(px(-popup::PAD))
+                    .top(px(11.))
+                    .w(px(150.))
+                    .h(px(1.5))
+                    .bg(linear_gradient(90., linear_color_stop(clear, 0.), linear_color_stop(t.line_3, 1.))),
+            )
+            .child(div().absolute().left(px(127.)).top(px(8.)).size(px(7.)).rounded_full().border_1().border_color(t.line_3));
+        let mut block = sec().pt(px(28.)).pb(px(24.)).child(line).child(kit::title(head, cx)).child(kit::body(text, cx).text_color(t.fg_muted).mt(px(8.)));
         if net.can_configure && net.wifi.is_some() && !wifi {
-            col = col.child(small_button("net-use-wifi", "Use Wi-Fi instead", false, false, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_section(Some(ConnSection::Wifi), cx))));
-        }
-        div().child(col)
-    }
-
-    fn disconnected_body(&mut self, net: &NetworkState, iface: &Interface, cx: &mut Context<Self>) -> Div {
-        let t = theme(cx).clone();
-        let name = iface.name.clone();
-        let mut col = div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(10.))
-            .py(px(14.))
-            .child(icon(Icon::Ethernet, 22.).text_color(t.fg_muted))
-            .child(sans(cx).font_weight(FontWeight::SEMIBOLD).child("Disconnected"))
-            .child(div().font_family(t.font_sans.clone()).text_size(px(12.)).text_color(t.fg_muted).child("The cable is plugged in, but the link is not in use."));
-        if net.can_configure {
-            col = col.child(
-                small_button("net-connect", "Connect", true, false, cx)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, _| this.ctx.services.network.handle.connect_device(&name))),
+            block = block.child(
+                div()
+                    .flex()
+                    .mt(px(20.))
+                    .child(kit::button("net-use-wifi", "Use Wi-Fi instead").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.go(Page::Wifi, window, cx)))),
             );
         }
-        div().child(col)
+        block
     }
 }
 
@@ -927,70 +648,90 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn tiles_follow_the_primary_connection() {
-        let c = scenario("connected").unwrap();
-        assert_eq!((tile_icon(&c), tile_on(&c)), (Icon::Ethernet, true));
-        let u = scenario("unplugged").unwrap();
-        assert_eq!((tile_icon(&u), tile_on(&u)), (Icon::EthernetOff, false));
-        let o = scenario("offline").unwrap();
-        assert_eq!((tile_icon(&o), tile_on(&o)), (Icon::GlobeOff, false));
-        let l = scenario("limited").unwrap();
-        assert!(tile_on(&l));
-        let w = scenario("wifi").unwrap();
-        assert_eq!(tile_icon(&w), Icon::Wifi);
-        assert_eq!(w.tile_subtitle(), "home · 5 GHz");
+    fn row(name: &str) -> Option<String> {
+        ethernet_row(&scenario(name).unwrap(), false).map(|r| r.1)
     }
 
     #[test]
-    fn section_status_texts() {
-        assert_eq!(section_status(&scenario("connected").unwrap()), ("connected · 4d 02h".to_string(), Tone::Ok));
-        assert_eq!(section_status(&scenario("connecting").unwrap()), ("connecting".to_string(), Tone::Accent));
-        assert_eq!(section_status(&scenario("limited").unwrap()), ("limited".to_string(), Tone::Warn));
-        assert_eq!(section_status(&scenario("unplugged").unwrap()), ("unplugged".to_string(), Tone::Muted));
-        assert_eq!(section_status(&scenario("offline").unwrap()).0, "offline");
+    fn the_row_says_which_profile_and_how_fast() {
+        assert_eq!(row("connected").as_deref(), Some("Home, 1 Gb/s"), "QuickSettings");
+        assert_eq!(row("connecting").as_deref(), Some("Connecting…"));
+        assert_eq!(row("limited").as_deref(), Some("No internet"));
+        assert_eq!(row("unplugged").as_deref(), Some("No cable"));
+        assert_eq!(row("offline").as_deref(), Some("No network interface"));
+        assert_eq!(row("empty"), None, "nothing is known yet");
+        // on Wi-Fi the empty port still has its row on a desktop, not on a laptop
+        assert_eq!(row("wifi").as_deref(), Some("No cable"));
+        assert_eq!(ethernet_row(&scenario("wifi").unwrap(), true), None);
+        assert!(ethernet_row(&scenario("connected").unwrap(), true).is_some(), "a laptop with a cable in it");
+        assert_eq!(row("wifi-few"), None, "no port");
     }
 
     #[test]
-    fn rates_and_today() {
-        let c = scenario("connected").unwrap();
-        assert_eq!(rates(&c), ("↓ 84.2 MB/s".to_string(), "↑ 3.1 MB/s".to_string()));
-        assert_eq!(today_text(c.primary_interface().unwrap()), "today 41.6 G");
+    fn the_switch_needs_networkmanager_and_a_cable() {
+        let of = |name: &str| {
+            let n = scenario(name).unwrap();
+            wired(&n).unwrap().switch(&n)
+        };
+        assert_eq!(of("connected"), None, "read-only");
+        assert_eq!(of("nm"), Some((true, true)));
+        assert_eq!(of("wifi"), Some((true, false)));
+        let mut n = scenario("nm").unwrap();
+        n.primary.as_mut().unwrap().status = LinkStatus::Disconnected;
+        let l = wired(&n).unwrap();
+        assert_eq!((l.switch(&n), l.row_text()), (Some((false, true)), "Off".into()));
     }
 
     #[test]
-    fn details_grid_matches_the_mockup() {
+    fn the_sentence_leaves_out_what_nobody_knows() {
+        let n = scenario("connected").unwrap();
+        assert_eq!(wired(&n).unwrap().sentence(), "Connected for 4 d 2 h, 1 Gb/s full duplex.");
+        let mut n = scenario("connected").unwrap();
+        let i = &mut n.interfaces[0];
+        (i.duplex, i.speed_mbps, i.link_up_secs) = (None, None, Some(12));
+        assert_eq!(wired(&n).unwrap().sentence(), "Connected.");
+    }
+
+    #[test]
+    fn facts_as_on_the_board() {
         let c = scenario("connected").unwrap();
-        let rows: Vec<(String, String, bool)> = details(&c, c.primary_interface().unwrap()).into_iter().map(|d| (d.label.to_string(), d.value, d.copy)).collect();
+        let rows: Vec<(&str, String, bool)> = facts(&c, c.primary_interface().unwrap()).into_iter().map(|d| (d.name, d.value, d.copy)).collect();
         assert_eq!(
             rows,
-            vec![
-                ("IPv4".to_string(), "192.168.1.24/24".to_string(), true),
-                ("gateway".to_string(), "192.168.1.1".to_string(), false),
-                ("DNS".to_string(), "1.1.1.1 · 9.9.9.9".to_string(), false),
-                ("IPv6".to_string(), "2a02:8070::4c1d:a1/64".to_string(), true),
-                ("MAC".to_string(), "3c:7c:3f:5e:12:a1".to_string(), true),
-                ("link".to_string(), "1000 Mb/s · full duplex · MTU 1500".to_string(), false),
+            [
+                ("IPv4", "192.168.1.24/24".to_string(), true),
+                ("Gateway", "192.168.1.1".to_string(), false),
+                ("DNS", "1.1.1.1, 9.9.9.9".to_string(), false),
+                ("IPv6", "2a02:8070::4c1d:a1/64".to_string(), true),
+                ("MAC", "3c:7c:3f:5e:12:a1".to_string(), true),
+                ("Link", "1000 Mb/s, enp5s0".to_string(), false),
             ]
         );
-        // Nothing to say → no rows.
+        // Nothing to say, no row.
         let u = scenario("unplugged").unwrap();
-        let rows = details(&u, u.primary_interface().unwrap());
-        assert!(rows.iter().all(|d| d.label == "MAC" || d.label == "link"));
+        assert!(facts(&u, u.primary_interface().unwrap()).iter().all(|d| d.name == "MAC" || d.name == "Link"));
     }
 
     #[test]
-    fn vpn_row_texts() {
+    fn figures_and_the_ten_minutes_agree() {
+        assert_eq!(rate_parts(24_100_000.), ("24.1".into(), "MB/s".into()));
+        assert_eq!(rate_parts(0.), ("0".into(), "B/s".into()));
+        assert_eq!(rate_parts(124_600_000.).0, "124");
+        let c = scenario("connected").unwrap();
+        let s = series(&c, |s| s.rx_bps, c.throughput.rx_bps);
+        assert_eq!((s.len(), s.last().copied().flatten()), (ashd_svc_network::LONG_LEN, Some(84_200_000.)));
+        assert!(series(&NetworkState::default(), |s| s.rx_bps, 1.).is_empty(), "no history, no line");
+    }
+
+    #[test]
+    fn vpn_and_profile_texts() {
         let v = scenario("vpn").unwrap();
-        assert_eq!(vpn_texts(&v.vpns[1]), ("VPN · wg0".to_string(), "connected · 10.8.0.2".to_string()));
-        assert_eq!(vpn_texts(&v.vpns[0]).0, "VPN · tailscale0");
-    }
-
-    #[test]
-    fn profiles_listed_for_the_interface() {
+        assert_eq!(vpn_texts(&v.vpns[1]), ("VPN wg0".into(), "Connected, 10.8.0.2".into()));
+        assert_eq!(vpn_texts(&Vpn { default_route: true, ..v.vpns[1].clone() }).1, "Connected, 10.8.0.2, all traffic");
+        assert_eq!(vpn_texts(&Vpn { connected: false, ..v.vpns[0].clone() }), ("VPN tailscale0".into(), "Off".into()));
         let n = scenario("nm").unwrap();
         let p = wired_profiles(&n, "enp5s0");
-        assert_eq!(p.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["Home", "Lab"]);
+        assert_eq!(p.iter().map(|p| (p.id.as_str(), profile_text(p))).collect::<Vec<_>>(), [("Home", "DHCP".to_string()), ("Lab", "10.0.0.5/24".to_string())]);
         assert!(wired_profiles(&n, "eth9").is_empty());
     }
 
@@ -1006,7 +747,7 @@ mod tests {
         let ok = parse_static("enp5s0", "Lab", "10.0.0.5/24", "10.0.0.1", "1.1.1.1, 9.9.9.9").unwrap();
         assert_eq!((ok.prefix, ok.dns.len(), ok.gateway.is_some()), (24, 2, true));
         assert!(parse_static("e", "", "10.0.0.5/24", "", "").is_err());
-        assert_eq!(parse_static("e", "x", "10.0.0.5", "", "").unwrap_err(), "address must look like 10.0.0.5/24");
+        assert_eq!(parse_static("e", "x", "10.0.0.5", "", "").unwrap_err(), "The address must look like 10.0.0.5/24.");
         assert!(parse_static("e", "x", "10.0.0.5/24", "nope", "").is_err());
         assert!(parse_static("e", "x", "10.0.0.5/24", "", "1.1.1").unwrap_err().contains("1.1.1"));
         assert!(parse_static("e", "x", "10.0.0.5/24", "", "").unwrap().gateway.is_none());

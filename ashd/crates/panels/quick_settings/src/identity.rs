@@ -1,8 +1,8 @@
-//! Who is logged in where, and for how long: the footer / session-menu header strings.
+//! Who is logged in where, and for how long (the head of the session menu), and how quick
+//! settings and the session menu write a length of time.
 
 use std::time::Duration;
 
-/// `user@host`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub user: String,
@@ -20,26 +20,27 @@ impl Identity {
         Self { user, host: if host.is_empty() { "localhost".into() } else { host } }
     }
 
-    pub fn label(&self) -> String {
-        format!("{}@{}", self.user, self.host)
-    }
-
-    /// The avatar letter.
-    pub fn initial(&self) -> String {
-        self.user.chars().next().map(|c| c.to_lowercase().collect()).unwrap_or_else(|| "u".into())
+    /// `forge, up 4 d 6 h`.
+    pub fn place(&self, up: Option<Duration>) -> String {
+        match up {
+            Some(up) => format!("{}, up {}", self.host, duration(up)),
+            None => self.host.clone(),
+        }
     }
 }
 
-/// `up 4d 02h` / `up 3h 05m` / `up 12m`.
-pub fn format_uptime(up: Duration) -> String {
-    let s = up.as_secs();
-    let (d, h, m) = (s / 86_400, s / 3_600 % 24, s / 60 % 60);
-    if d > 0 {
-        format!("up {d}d {h:02}h")
+/// `4 d 6 h`, `5 h 40 min`, `12 min`: the two largest units, the smaller one left out when it is
+/// zero.
+pub fn duration(d: Duration) -> String {
+    let mins = d.as_secs() / 60;
+    let (days, h, m) = (mins / 1440, mins / 60 % 24, mins % 60);
+    let two = |a: u64, ua: &str, b: u64, ub: &str| if b > 0 { format!("{a} {ua} {b} {ub}") } else { format!("{a} {ua}") };
+    if days > 0 {
+        two(days, "d", h, "h")
     } else if h > 0 {
-        format!("up {h}h {m:02}m")
+        two(h, "h", m, "min")
     } else {
-        format!("up {m}m")
+        format!("{m} min")
     }
 }
 
@@ -54,17 +55,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uptime_formats() {
-        assert_eq!(format_uptime(Duration::from_secs(4 * 86_400 + 2 * 3_600 + 59)), "up 4d 02h");
-        assert_eq!(format_uptime(Duration::from_secs(3 * 3_600 + 5 * 60)), "up 3h 05m");
-        assert_eq!(format_uptime(Duration::from_secs(12 * 60 + 40)), "up 12m");
-        assert_eq!(format_uptime(Duration::ZERO), "up 0m");
+    fn lengths_of_time_as_on_the_boards() {
+        let d = |s: u64| duration(Duration::from_secs(s));
+        assert_eq!(d(4 * 86_400 + 6 * 3_600 + 59 * 60), "4 d 6 h", "Session, SettingsPages");
+        assert_eq!(d(5 * 3_600 + 40 * 60), "5 h 40 min", "SettingsPages: laptop battery");
+        assert_eq!(d(3 * 3_600), "3 h");
+        assert_eq!(d(12 * 60 + 40), "12 min");
+        assert_eq!(d(0), "0 min");
     }
 
     #[test]
-    fn identity_label() {
-        let id = Identity { user: "Ivan".into(), host: "forge".into() };
-        assert_eq!(id.label(), "Ivan@forge");
-        assert_eq!(id.initial(), "i");
+    fn the_head_of_the_session_menu() {
+        let id = Identity { user: "vxwwx".into(), host: "forge".into() };
+        assert_eq!(id.place(Some(Duration::from_secs(4 * 86_400 + 6 * 3_600))), "forge, up 4 d 6 h");
+        assert_eq!(id.place(None), "forge");
     }
 }

@@ -1,32 +1,23 @@
-//! Night light tile (+ expandable settings) and the brightness rows of the quick-settings
-//! panel (det-06).
+//! The Night light page, its row on the first page, and the brightness lines.
 //!
-//! * The tile is the sibling of "Do not disturb": click toggles the night light, the
-//!   chevron at its right edge expands a section with the temperature slider and the mode
-//!   selector. Sub-label: `until 07:00` (tinted by a schedule), `from 21:00` (scheduled,
-//!   not tinted yet), `manual`, `off`. Hidden while the service has no outputs at all.
-//! * One brightness row per display (icon, 4 px bar, mono value); hidden when the service
-//!   is unavailable. With several displays each row gets a small caps caption.
-//!
-//! Everything that decides *what* to show is a plain function below (unit-tested); the
-//! `impl QuickSettingsPanel` at the end only lays it out.
+//! What the page says follows the mode and whether the screen is warm now; the curve is the
+//! warmth over today, lit up to now. Sunrise and sunset are said only when a place is configured:
+//! without one the "Sun" mode follows the fixed times, and the page says that.
 
 use std::time::Instant;
 
-use gpui::{
-    ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
-};
-use ashd_svc_nightlight::{Mode, NightlightState};
-use ashd_tokens::metrics;
-use ashd_ui::{Icon, icon, label, theme};
+use gpui::{AnyElement, Context, Div, ElementId, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
+use ashd_svc_nightlight::{Mode, NEUTRAL_K, NightlightState, TimeOfDay, local_now};
+use ashd_ui::{Icon, kit, light_chart, theme};
 
-use crate::{QuickSettingsPanel, effective, percent, tile};
+use crate::{QuickSettingsPanel, effective, percent, rows::{INDENT, sec, value_row}};
 
-/// Coolest / warmest night temperatures the slider offers.
-pub const TEMP_MIN: u32 = 2000;
+/// The warmth one can choose (SettingsPages, "Night light").
+pub const TEMP_MIN: u32 = 2500;
 pub const TEMP_MAX: u32 = 6000;
-const TEMP_STEP: u32 = 50;
+const TEMP_STEP: u32 = 100;
+/// Points of the day's curve: one every 15 minutes.
+const CURVE: usize = 97;
 
 /// Slider position (0..=1, left = warm) -> Kelvin in `TEMP_STEP`s.
 pub fn temp_from_slider(v: f32) -> u32 {
@@ -38,221 +29,180 @@ pub fn slider_from_temp(k: u32) -> f32 {
     (k.clamp(TEMP_MIN, TEMP_MAX) - TEMP_MIN) as f32 / (TEMP_MAX - TEMP_MIN) as f32
 }
 
-/// The tile's second line.
-pub fn night_light_label(s: &NightlightState) -> String {
+/// The second line of the row.
+pub fn row_text(s: &NightlightState) -> String {
     if !s.available {
-        return "unavailable".into();
+        return "Unavailable".into();
     }
     match (s.mode, s.until) {
-        (Mode::Off, _) => "off".into(),
-        (Mode::On, _) => "manual".into(),
-        (_, Some(t)) if s.active => format!("until {t}"),
-        (_, Some(t)) => format!("from {t}"),
-        (_, None) if s.active => "on".into(),
-        (_, None) => "scheduled".into(),
+        (Mode::Off, _) => "Off".into(),
+        (Mode::On, _) => "Always on".into(),
+        (_, Some(t)) if s.active => format!("Until {t}"),
+        (_, Some(t)) => format!("From {t}"),
+        // the sun does not rise or set today
+        (_, None) if s.active => "On all day".into(),
+        (_, None) => "Not today".into(),
     }
 }
 
-/// Show the tile at all? Not when the compositor has no outputs to tint (service down,
-/// no gamma protocol).
+/// Show the row at all? Not when the compositor has no outputs to tint (service down, no gamma
+/// protocol).
 pub fn night_light_visible(s: &NightlightState) -> bool {
     s.available || !s.outputs.is_empty()
 }
 
-/// Segment order of the mode selector.
+/// Segment order of the mode pick.
 pub const MODES: [Mode; 4] = [Mode::Off, Mode::On, Mode::Fixed, Mode::Sun];
-pub const MODE_LABELS: [&str; 4] = ["off", "manual", "times", "sun"];
+pub const MODE_LABELS: [&str; 4] = ["Off", "Always", "Times", "Sun"];
 
 pub fn mode_index(m: Mode) -> usize {
     MODES.iter().position(|x| *x == m).unwrap_or(0)
 }
 
-/// A line explaining the selected mode.
-pub fn mode_hint(s: &NightlightState) -> String {
+/// When it is warm today: from, until. `None` for the modes without times and on a day without
+/// a sunrise.
+fn window_of(s: &NightlightState) -> Option<(TimeOfDay, TimeOfDay)> {
     match s.mode {
-        Mode::Off => "never tinted".into(),
-        Mode::On => "stays on".into(),
-        Mode::Fixed => format!("{} to {}", s.start, s.end),
-        Mode::Sun if s.has_location => "sunset to sunrise".into(),
-        Mode::Sun => format!("no location in shell.json · using {} to {}", s.start, s.end),
+        Mode::Off | Mode::On => None,
+        Mode::Sun if s.has_location => s.sun.map(|d| (d.set, d.rise)),
+        Mode::Fixed | Mode::Sun => Some((s.start, s.end)),
     }
 }
 
-/// Brightness icon (the design uses the sliders glyph for brightness).
-pub const BRIGHTNESS_ICON: Icon = Icon::Sliders;
+/// The page's headline and the sentence under it.
+pub fn page_text(s: &NightlightState) -> (String, String) {
+    if !s.available {
+        return ("Not available".into(), "The screen does not take a colour temperature right now.".into());
+    }
+    let sun = s.mode == Mode::Sun && s.has_location;
+    match (s.mode, window_of(s)) {
+        (Mode::Off, _) => ("Never warms".into(), format!("The screen stays at {NEUTRAL_K} K.")),
+        (Mode::On, _) => ("Warm all day".into(), "It stays on until you change it.".into()),
+        (_, None) if s.active => ("Warm all day".into(), "The sun does not rise today.".into()),
+        (_, None) => ("Not warm today".into(), "The sun does not set today.".into()),
+        (_, Some((from, until))) => {
+            let next = s.until.unwrap_or(if s.active { until } else { from });
+            let (head, back) = if s.active {
+                (format!("Warm until {next}"), format!("it warms again at {from}"))
+            } else {
+                (format!("Warms at {next}"), format!("back to daylight at {until}"))
+            };
+            let text = if sun {
+                format!("Sunset to sunrise, {back}.")
+            } else {
+                let mut b = back;
+                b[..1].make_ascii_uppercase();
+                let place = if s.mode == Mode::Sun { " No place is set for the sun, so it goes by the clock." } else { "" };
+                format!("{b}.{place}")
+            };
+            (head, text)
+        }
+    }
+}
+
+/// The warmth over the day in Kelvin, midnight to midnight.
+pub fn curve(s: &NightlightState) -> Vec<f32> {
+    let minutes = |t: TimeOfDay| u32::from(t.hour) * 60 + u32::from(t.minute);
+    let warm = |m: u32| match (s.mode, window_of(s)) {
+        (Mode::Off, _) => false,
+        (Mode::On, _) => true,
+        (_, None) => s.active,
+        (_, Some((from, until))) => {
+            let (from, until) = (minutes(from), minutes(until));
+            if from == until {
+                false
+            } else if from < until {
+                (from..until).contains(&m)
+            } else {
+                m >= from || m < until
+            }
+        }
+    };
+    let step = 1440 / (CURVE as u32 - 1);
+    (0..CURVE as u32).map(|i| if warm(i * step % 1440) { s.temperature as f32 } else { NEUTRAL_K as f32 }).collect()
+}
 
 impl QuickSettingsPanel {
-    /// The tile; `None` while hidden.
-    pub(crate) fn night_light_tile(&mut self, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
+    pub(crate) fn night_page(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let s = self.ctx.services.nightlight.state.read(cx).clone();
-        if !night_light_visible(&s) {
-            return None;
-        }
         let t = theme(cx).clone();
-        let on = s.enabled && s.available;
-        let open = self.state.night_open;
-        // Its own hit target: a click on the tile toggles night light, one on the chevron
-        // opens the settings.
-        let chevron = div()
-            .id("qs-night-expand")
-            .flex_none()
-            .size(px(22.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(t.radius_control)
-            .cursor_pointer()
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.state.night_open = !this.state.night_open;
-                crate::fold::set(&mut this.state.night_view, this.state.night_open, std::time::Instant::now());
-                cx.notify();
-            }));
-        let trailing: crate::Trailing = Box::new(move |fg| chevron.child(crate::chevron_glyph(open, fg)).into_any_element());
-        let handle = self.ctx.services.nightlight.handle.clone();
-        Some(tile("tile-night", Icon::Moon, "Night light", &night_light_label(&s), on, Some(trailing), cx).on_click(move |_, _, _| handle.toggle()))
-    }
-
-    /// The expanded settings under the tile grid.
-    pub(crate) fn night_light_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let now = Instant::now();
-        if !crate::fold::alive(self.state.night_open, &self.state.night_view, now) {
-            return None;
+        let (head, text) = page_text(&s);
+        let now = local_now();
+        let at = (f32::from(now.hour) * 60. + f32::from(now.minute)) / 1440.;
+        let top = sec()
+            .pt(px(4.))
+            .child(kit::title(head, cx))
+            .child(kit::body(text, cx).text_color(t.fg_muted).mt(px(4.)).mb(px(22.)))
+            .child(light_chart("night-day", curve(&s).into_iter().map(Some)).unit("K").top(7000.).at(at).height(64.).ends("00:00", "24:00"));
+        if !s.available {
+            return vec![top.pb(px(8.)).into_any_element()];
         }
-        let s = self.ctx.services.nightlight.state.read(cx).clone();
-        if !night_light_visible(&s) {
-            return None;
-        }
-        let (unfold, fade) = crate::fold::progress(&self.state.night_view, now);
-        let t = theme(cx).clone();
-        let slider_value = match self.state.pending_temp {
-            Some((v, at)) if at.elapsed() < std::time::Duration::from_millis(crate::PENDING_MS) => v,
-            _ => slider_from_temp(s.temperature),
-        };
-        let kelvin = temp_from_slider(slider_value);
-        let slider = ashd_ui::slider(
-            "qs-night-temp",
-            slider_value,
-            cx.listener(|this, v: &f32, _, cx| {
-                this.state.pending_temp = Some((*v, Instant::now()));
-                this.ctx.services.nightlight.handle.set_temperature(temp_from_slider(*v));
-                this.pending_clear(cx);
-                cx.notify();
-            }),
-            window,
-            cx,
-        );
-        let handle = self.ctx.services.nightlight.handle.clone();
-        let modes = ashd_ui::segmented(
-            "qs-night-mode",
-            MODE_LABELS,
-            mode_index(s.mode),
-            move |ix, _, _| handle.set_mode(MODES[(*ix).min(MODES.len() - 1)]),
-            cx,
-        );
-        let content = 
+        let value = effective(slider_from_temp(s.temperature), self.state.pending_temp);
+        let slider = kit::slider("warmth", value).step(TEMP_STEP as f32 / (TEMP_MAX - TEMP_MIN) as f32).on_change(cx.listener(|this, v: &f32, _, cx| {
+            let k = temp_from_slider(*v);
+            this.state.pending_temp = Some((slider_from_temp(k), Instant::now()));
+            this.ctx.services.nightlight.handle.set_temperature(k);
+            this.pending_clear(cx);
+            cx.notify();
+        }));
+        let warmth = sec().child(
             div()
-                .p(px(12.))
                 .flex()
-                .flex_col()
-                .gap(px(10.))
-                .border_1()
-                .border_color(t.line)
-                .rounded(t.radius_control)
-                .opacity(fade)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .child(icon(Icon::Sun, 15.).text_color(t.fg_muted))
-                        .child(div().flex_1().child(slider))
-                        .child(
-                            div()
-                                .w(px(50.))
-                                .flex_none()
-                                .flex()
-                                .justify_end()
-                                .font_family(t.font_mono.clone())
-                                .text_size(px(11.5))
-                                .text_color(t.fg)
-                                .child(format!("{kelvin}K")),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap(px(10.))
-                        .child(div().min_w_0().flex_1().truncate().child(label(mode_hint(&s), cx)))
-                        .child(modes),
-                );
-        Some(div().child(ashd_ui::reveal("qs-night-reveal", unfold, move |_| content)))
+                .items_center()
+                .gap(px(14.))
+                .h(px(44.))
+                .child(kit::small("Warmth", cx).w(px(58.)).flex_none())
+                .child(slider)
+                .child(kit::num(format!("{} K", temp_from_slider(value)), cx).w(px(48.)).text_color(t.strong).flex().justify_end()),
+        );
+        let modes = sec().pb(px(8.)).child(
+            kit::pick("night-mode", mode_index(s.mode))
+                .items(MODE_LABELS)
+                .on_pick(cx.listener(|this, i: &usize, _, _| this.ctx.services.nightlight.handle.set_mode(MODES[(*i).min(MODES.len() - 1)]))),
+        );
+        vec![top.into_any_element(), warmth.into_any_element(), modes.into_any_element()]
     }
 
-    /// One row per display; empty when the service is unavailable.
-    pub(crate) fn brightness_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
+    /// One line per display, with its name when there are several; none without the service.
+    pub(crate) fn brightness_rows(&mut self, cx: &mut Context<Self>) -> Vec<Div> {
         let b = self.ctx.services.brightness.state.read(cx).clone();
         if !b.available {
             return Vec::new();
         }
-        let t = theme(cx).clone();
         let several = b.displays.len() > 1;
-        let mut rows = Vec::new();
-        for (ix, d) in b.displays.iter().enumerate() {
-            let pending = self.state.pending_brightness.get(&d.id).copied();
-            let v = effective(d.value, pending);
-            let id = d.id.clone();
-            let slider = ashd_ui::slider(
-                ElementId::from(("qs-brightness", ix as u32)),
-                v,
-                cx.listener(move |this, v: &f32, _, cx| {
+        b.displays
+            .iter()
+            .enumerate()
+            .map(|(ix, d)| {
+                let v = effective(d.value, self.state.pending_brightness.get(&d.id).copied());
+                let id = d.id.clone();
+                let slider = kit::slider(ElementId::from(("brightness", ix)), v).on_change(cx.listener(move |this, v: &f32, _, cx| {
                     this.state.pending_brightness.insert(id.clone(), (*v, Instant::now()));
                     this.ctx.services.brightness.handle.set(ashd_svc_brightness::Target::Display(id.clone()), *v);
                     this.pending_clear(cx);
                     cx.notify();
-                }),
-                window,
-                cx,
-            );
-            let row = div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(icon(BRIGHTNESS_ICON, 15.).text_color(t.fg))
-                .child(div().flex_1().child(slider))
-                .child(
-                    div()
-                        .w(px(30.))
-                        .flex_none()
-                        .flex()
-                        .justify_end()
-                        .font_family(t.font_mono.clone())
-                        .text_size(px(11.5))
-                        .text_color(t.fg)
-                        .child(percent(v)),
-                );
-            rows.push(if several {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(label(SharedString::from(d.name.clone()), cx).text_size(px(metrics::type_scale::LABEL.0 - 0.5)))
-                    .child(row)
-            } else {
-                row
-            });
-        }
-        rows
+                }));
+                let line = value_row(("brightness-icon", ix), Icon::Sun, None, slider, percent(v), cx);
+                if several {
+                    let name = kit::clip(kit::meta(d.name.clone(), cx)).pl(px(INDENT - 20.)).mt(px(6.)).mb(px(-6.));
+                    div().flex().flex_col().child(name).child(line)
+                } else {
+                    line
+                }
+            })
+            .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use ashd_svc_nightlight::{OutputStatus, TimeOfDay};
+    use ashd_svc_nightlight::{OutputStatus, SunTimes};
 
     use super::*;
+
+    fn at(h: u8, m: u8) -> TimeOfDay {
+        TimeOfDay::new(h, m)
+    }
 
     fn state(mode: Mode, active: bool, until: Option<TimeOfDay>) -> NightlightState {
         NightlightState {
@@ -267,44 +217,39 @@ mod tests {
     }
 
     #[test]
-    fn labels_follow_the_design() {
-        let seven = Some(TimeOfDay::new(7, 0));
-        assert_eq!(night_light_label(&state(Mode::Fixed, true, seven)), "until 07:00");
-        assert_eq!(night_light_label(&state(Mode::Fixed, false, Some(TimeOfDay::new(21, 0)))), "from 21:00");
-        assert_eq!(night_light_label(&state(Mode::On, true, None)), "manual");
-        assert_eq!(night_light_label(&state(Mode::Off, false, None)), "off");
-        assert_eq!(night_light_label(&state(Mode::Sun, true, None)), "on");
-        assert_eq!(night_light_label(&state(Mode::Sun, false, None)), "scheduled");
-        let mut s = state(Mode::Fixed, true, seven);
-        s.available = false;
-        assert_eq!(night_light_label(&s), "unavailable");
+    fn the_row_says_from_and_until() {
+        assert_eq!(row_text(&state(Mode::Fixed, true, Some(at(7, 0)))), "Until 07:00");
+        assert_eq!(row_text(&state(Mode::Sun, false, Some(at(16, 26)))), "From 16:26", "QuickSettings");
+        assert_eq!(row_text(&state(Mode::On, true, None)), "Always on");
+        assert_eq!(row_text(&state(Mode::Off, false, None)), "Off");
+        assert_eq!(row_text(&state(Mode::Sun, true, None)), "On all day");
+        let s = NightlightState { available: false, ..state(Mode::Fixed, true, None) };
+        assert_eq!(row_text(&s), "Unavailable");
     }
 
     #[test]
-    fn tile_is_hidden_without_any_output() {
+    fn the_row_is_hidden_without_any_output() {
         assert!(!night_light_visible(&NightlightState::default()));
         assert!(night_light_visible(&state(Mode::Off, false, None)));
         let mut s = NightlightState::default();
         s.outputs.push(OutputStatus { name: "DP-1".into(), available: false });
-        assert!(night_light_visible(&s), "an output in use by another client still shows the tile (as unavailable)");
+        assert!(night_light_visible(&s), "an output in use by another client still shows the row (as unavailable)");
     }
 
     #[test]
-    fn temperature_slider_maps_both_ways_in_50k_steps() {
-        assert_eq!(temp_from_slider(0.0), TEMP_MIN);
-        assert_eq!(temp_from_slider(1.0), TEMP_MAX);
-        assert_eq!(temp_from_slider(-3.0), TEMP_MIN);
-        assert_eq!(temp_from_slider(0.35), 3400);
-        assert_eq!(temp_from_slider(0.3517) % 50, 0);
-        assert!((slider_from_temp(3400) - 0.35).abs() < 1e-6);
-        assert_eq!(slider_from_temp(100), 0.0);
-        for k in (TEMP_MIN..=TEMP_MAX).step_by(50) {
+    fn warmth_goes_from_2500_to_6000_in_hundreds() {
+        // SettingsPages, "Night light": min 2500, max 6000, step 100
+        assert_eq!((temp_from_slider(0.0), temp_from_slider(1.0), temp_from_slider(-3.0)), (2500, 6000, 2500));
+        assert_eq!(temp_from_slider(slider_from_temp(4200)), 4200);
+        assert_eq!(temp_from_slider(0.3517) % 100, 0);
+        assert_eq!(slider_from_temp(2000), 0.0, "a warmer one set before stands at the end");
+        for k in (TEMP_MIN..=TEMP_MAX).step_by(100) {
             assert_eq!(temp_from_slider(slider_from_temp(k)), k);
         }
     }
 
     #[test]
-    fn mode_selector_order_matches_the_labels() {
+    fn mode_order_matches_the_labels() {
         for (i, m) in MODES.iter().enumerate() {
             assert_eq!(mode_index(*m), i);
         }
@@ -312,12 +257,34 @@ mod tests {
     }
 
     #[test]
-    fn hints_explain_the_mode() {
-        let mut s = state(Mode::Fixed, true, None);
-        assert_eq!(mode_hint(&s), "21:00 to 07:00");
-        s.mode = Mode::Sun;
-        assert!(mode_hint(&s).starts_with("no location"));
+    fn the_page_speaks_as_on_the_board() {
+        let text = |s: &NightlightState| page_text(s);
+        assert_eq!(text(&state(Mode::Off, false, None)), ("Never warms".into(), "The screen stays at 6500 K.".into()));
+        assert_eq!(text(&state(Mode::On, true, None)), ("Warm all day".into(), "It stays on until you change it.".into()));
+        assert_eq!(text(&state(Mode::Fixed, false, Some(at(21, 0)))), ("Warms at 21:00".into(), "Back to daylight at 07:00.".into()));
+        assert_eq!(text(&state(Mode::Fixed, true, Some(at(7, 0)))), ("Warm until 07:00".into(), "It warms again at 21:00.".into()));
+        // The sun needs a place.
+        let mut s = state(Mode::Sun, false, Some(at(16, 26)));
         s.has_location = true;
-        assert_eq!(mode_hint(&s), "sunset to sunrise");
+        s.sun = Some(SunTimes { rise: at(8, 5), set: at(16, 26) });
+        assert_eq!(text(&s), ("Warms at 16:26".into(), "Sunset to sunrise, back to daylight at 08:05.".into()));
+        let s = state(Mode::Sun, false, Some(at(21, 0)));
+        let (head, sentence) = text(&s);
+        assert_eq!(head, "Warms at 21:00");
+        assert!(!sentence.contains("sunrise") && sentence.contains("No place is set"), "{sentence}");
+    }
+
+    #[test]
+    fn the_curve_is_warm_at_night() {
+        let c = curve(&state(Mode::Fixed, false, None));
+        assert_eq!(c.len(), CURVE);
+        assert_eq!((c[0], c[27], c[28], c[83], c[84], c[96]), (3400., 3400., 6500., 6500., 3400., 3400.));
+        assert!(curve(&state(Mode::Off, false, None)).iter().all(|k| *k == 6500.));
+        assert!(curve(&state(Mode::On, true, None)).iter().all(|k| *k == 3400.));
+        let mut s = state(Mode::Sun, false, None);
+        s.has_location = true;
+        s.sun = Some(SunTimes { rise: at(8, 0), set: at(16, 0) });
+        let c = curve(&s);
+        assert_eq!((c[31], c[32], c[63], c[64]), (3400., 6500., 6500., 3400.));
     }
 }

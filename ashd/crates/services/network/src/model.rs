@@ -274,7 +274,16 @@ pub struct Throughput {
     /// When the newest sample was taken: scroll offset = `sampled_at.elapsed() / interval`.
     #[serde(skip)]
     pub sampled_at: Option<Instant>,
+    /// The last ten minutes, oldest first, one mean per [`LONG_STEP`] and [`LONG_LEN`] of them;
+    /// kept whether or not somebody samples. `None` where nothing was measured (the shell is
+    /// younger than that, the machine slept). Empty without a primary interface.
+    pub ten_minutes: Vec<Option<Sample>>,
 }
+
+/// One step of [`Throughput::ten_minutes`]; two readings of the slow poll.
+pub const LONG_STEP: Duration = Duration::from_secs(10);
+/// 61 points: both ends of the ten minutes.
+pub const LONG_LEN: usize = 61;
 
 /// 60 samples = 30 s at 500 ms.
 pub const HISTORY_LEN: usize = 60;
@@ -537,7 +546,11 @@ pub enum Command {
     WifiScan,
     /// Connect to `ssid`; `password` goes straight into the NM call and is never logged.
     WifiConnect { ssid: String, password: Option<Zeroizing<String>> },
+    /// Join a network that does not announce its name; without a password as an open one.
+    WifiConnectHidden { ssid: String, password: Option<Zeroizing<String>> },
     WifiDisconnect,
+    /// Start / stop the VPN connection NetworkManager has under this name ([`Vpn::name`]).
+    SetVpn { name: String, on: bool },
 }
 
 impl std::fmt::Debug for Command {
@@ -549,6 +562,12 @@ impl std::fmt::Debug for Command {
                 .field("ssid", ssid)
                 .field("password", &password.as_ref().map(|_| "<redacted>"))
                 .finish(),
+            Self::WifiConnectHidden { ssid, password } => f
+                .debug_struct("WifiConnectHidden")
+                .field("ssid", ssid)
+                .field("password", &password.as_ref().map(|_| "<redacted>"))
+                .finish(),
+            Self::SetVpn { name, on } => write!(f, "SetVpn({name}, {on})"),
             Self::SetSampling(v) => write!(f, "SetSampling({v})"),
             Self::Refresh => write!(f, "Refresh"),
             Self::ConnectDevice { ifname } => write!(f, "ConnectDevice({ifname})"),

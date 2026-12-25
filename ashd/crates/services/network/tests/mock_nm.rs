@@ -30,9 +30,12 @@ const NM: &str = "/org/freedesktop/NetworkManager";
 const DEV_ETH: &str = "/org/freedesktop/NetworkManager/Devices/1";
 const DEV_WIFI: &str = "/org/freedesktop/NetworkManager/Devices/2";
 const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
+const ACTIVE_VPN: &str = "/org/freedesktop/NetworkManager/ActiveConnection/2";
 const PROFILE_HOME: &str = "/org/freedesktop/NetworkManager/Settings/1";
 const PROFILE_LAB: &str = "/org/freedesktop/NetworkManager/Settings/2";
 const PROFILE_WIFI: &str = "/org/freedesktop/NetworkManager/Settings/3";
+const PROFILE_WORK: &str = "/org/freedesktop/NetworkManager/Settings/4";
+const PROFILE_TRAVEL: &str = "/org/freedesktop/NetworkManager/Settings/5";
 const AP_HOME: &str = "/org/freedesktop/NetworkManager/AccessPoint/1";
 const AP_STUDIO: &str = "/org/freedesktop/NetworkManager/AccessPoint/2";
 const AP_CAFE: &str = "/org/freedesktop/NetworkManager/AccessPoint/3";
@@ -91,6 +94,13 @@ impl Manager {
     fn devices(&self) -> Vec<OwnedObjectPath> {
         vec![op(DEV_ETH), op(DEV_WIFI)]
     }
+    #[zbus(property)]
+    fn active_connections(&self) -> Vec<OwnedObjectPath> {
+        vec![op(ACTIVE), op(ACTIVE_VPN)]
+    }
+    fn deactivate_connection(&self, active: ObjectPath<'_>) {
+        self.log.lock().unwrap().push(format!("DeactivateConnection {active}"));
+    }
 }
 
 struct SettingsRoot;
@@ -98,7 +108,7 @@ struct SettingsRoot;
 #[interface(name = "org.freedesktop.NetworkManager.Settings")]
 impl SettingsRoot {
     fn list_connections(&self) -> Vec<OwnedObjectPath> {
-        vec![op(PROFILE_HOME), op(PROFILE_LAB), op(PROFILE_WIFI)]
+        vec![op(PROFILE_HOME), op(PROFILE_LAB), op(PROFILE_WIFI), op(PROFILE_WORK), op(PROFILE_TRAVEL)]
     }
 }
 
@@ -164,7 +174,7 @@ impl Device {
     }
 }
 
-struct ActiveConn(&'static str, &'static str);
+struct ActiveConn(&'static str, &'static str, &'static str);
 
 #[interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
 impl ActiveConn {
@@ -175,6 +185,14 @@ impl ActiveConn {
     #[zbus(property)]
     fn uuid(&self) -> String {
         self.1.into()
+    }
+    #[zbus(property, name = "Type")]
+    fn kind(&self) -> String {
+        self.2.into()
+    }
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        2
     }
 }
 
@@ -288,7 +306,13 @@ fn fixture(fake: bool, connectivity: u32, safe_apply: Duration) -> Fixture {
             .unwrap()
             .serve_at(DEV_WIFI, Wireless { log: log.clone() })
             .unwrap()
-            .serve_at(ACTIVE, ActiveConn("Home", "u-home"))
+            .serve_at(ACTIVE, ActiveConn("Home", "u-home", "802-3-ethernet"))
+            .unwrap()
+            .serve_at(ACTIVE_VPN, ActiveConn("Work", "u-work", "vpn"))
+            .unwrap()
+            .serve_at(PROFILE_WORK, Profile { log: log.clone(), path: PROFILE_WORK, settings: profile_settings("Work", "u-work", "vpn", None, "auto", None, false) })
+            .unwrap()
+            .serve_at(PROFILE_TRAVEL, Profile { log: log.clone(), path: PROFILE_TRAVEL, settings: profile_settings("Travel", "u-travel", "wireguard", Some("wg0"), "auto", None, false) })
             .unwrap()
             .serve_at(AP_HOME, Ap { ssid: "home", strength: 88, rsn: 0x100, freq: 5240 })
             .unwrap()
@@ -369,7 +393,7 @@ fn state_merges_kernel_facts_with_networkmanager() {
     assert_eq!(s.tile_title(), "Ethernet");
     assert_eq!(s.tile_subtitle(), "enp5s0 · 1 Gb/s");
 
-    assert_eq!(s.profiles.len(), 3);
+    assert_eq!(s.profiles.len(), 5);
     let home = s.profiles.iter().find(|p| p.id == "Home").unwrap();
     assert!(home.active && home.autoconnect);
     assert_eq!(home.summary(), "DHCP · auto-connect");
@@ -442,6 +466,34 @@ fn wifi_connect_hands_the_password_to_networkmanager_only() {
     f.handle.wifi_connect("cafe-guest", None);
     let line = wait_log(&f.log, "AddAndActivateConnection id=cafe-guest");
     assert!(line.contains("psk=-"), "{line}");
+}
+
+#[test]
+fn a_hidden_network_is_joined_by_its_name() {
+    let f = fixture(false, 4, Duration::from_secs(15));
+    wait_for(&f.rx, "ready", |s| s.wifi.is_some());
+    f.handle.wifi_connect_hidden("attic", Some(Zeroizing::new("hunter22".to_string())));
+    let line = wait_log(&f.log, "AddAndActivateConnection id=attic");
+    assert!(line.contains("ssid=attic") && line.contains("psk=hunter22"), "{line}");
+    assert!(line.contains(&format!("dev={DEV_WIFI} ap=/")), "no access point: NetworkManager looks for it: {line}");
+    wait_for(&f.rx, "connecting marker", |s| s.wifi.as_ref().is_some_and(|w| w.connecting.as_deref() == Some("attic")));
+    let c = Command::WifiConnectHidden { ssid: "attic".into(), password: Some(Zeroizing::new("s3cret-pass".to_string())) };
+    assert!(!format!("{c:?}").contains("s3cret"), "{c:?}");
+}
+
+#[test]
+fn vpn_connections_start_and_stop() {
+    let f = fixture(false, 4, Duration::from_secs(15));
+    let s = wait_for(&f.rx, "ready", |s| !s.vpns.is_empty());
+    let mut vpns: Vec<_> = s.vpns.iter().map(|v| (v.name.as_str(), v.connected, v.toggleable)).collect();
+    vpns.sort();
+    assert_eq!(vpns, [("Work", true, true), ("wg0", false, true)]);
+    f.handle.set_vpn("wg0", true);
+    assert_eq!(wait_log(&f.log, "ActivateConnection /org"), format!("ActivateConnection {PROFILE_TRAVEL} / /"));
+    f.handle.set_vpn("Work", false);
+    assert_eq!(wait_log(&f.log, "DeactivateConnection"), format!("DeactivateConnection {ACTIVE_VPN}"));
+    f.handle.set_vpn("wg0", false);
+    wait_for(&f.rx, "error", |s| s.error.as_deref() == Some("wg0 is not active"));
 }
 
 #[test]

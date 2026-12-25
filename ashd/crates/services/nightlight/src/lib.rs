@@ -80,7 +80,32 @@ pub struct NightlightState {
     pub end: TimeOfDay,
     /// `sun` mode has a latitude and longitude to work with.
     pub has_location: bool,
+    /// Today's sunrise and sunset at the configured place, whatever the mode; `None` without a
+    /// place and on a day without them.
+    pub sun: Option<SunTimes>,
     pub outputs: Vec<OutputStatus>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SunTimes {
+    pub rise: TimeOfDay,
+    pub set: TimeOfDay,
+}
+
+/// The wall clock now (for a picture of the day with a "now" in it).
+pub fn local_now() -> TimeOfDay {
+    TimeOfDay::of(&Local::now())
+}
+
+/// Sunrise and sunset on the day of `now`, in its time zone.
+fn sun_times<Tz: TimeZone>(s: &Schedule, now: &DateTime<Tz>) -> Option<SunTimes> {
+    match sun_day(now.date_naive(), s.latitude?, s.longitude?) {
+        SunDay::Normal { rise, set } => {
+            let tz = now.timezone();
+            Some(SunTimes { rise: TimeOfDay::of(&rise.with_timezone(&tz)), set: TimeOfDay::of(&set.with_timezone(&tz)) })
+        }
+        _ => None,
+    }
 }
 
 impl Default for NightlightState {
@@ -97,6 +122,7 @@ impl Default for NightlightState {
             start: s.schedule.start,
             end: s.schedule.end,
             has_location: false,
+            sun: None,
             outputs: Vec::new(),
         }
     }
@@ -465,6 +491,7 @@ fn snapshot<Tz: TimeZone>(core: &Core, eval: &Eval<Tz>, kelvin: f32, gamma: Opti
         start: s.schedule.start,
         end: s.schedule.end,
         has_location: s.schedule.latitude.is_some() && s.schedule.longitude.is_some(),
+        sun: sun_times(&s.schedule, &Local::now()),
         outputs,
     }
 }
@@ -542,6 +569,19 @@ mod tests {
         core.evaluate(t1, t(21, 5), Reason::Manual);
         assert_eq!(core.glide_ends_at(), Some(t1 + DEFAULT_MANUAL_TRANSITION));
         assert_eq!(core.advance(t1 + Duration::from_secs(2)), 6500.0);
+    }
+
+    #[test]
+    fn sunrise_and_sunset_need_a_place() {
+        let mut s = Schedule::default();
+        assert_eq!(sun_times(&s, &t(12, 0)), None);
+        // Greenwich in the middle of November: about 07:20 and 16:10.
+        (s.latitude, s.longitude) = (Some(51.48), Some(0.));
+        let sun = sun_times(&s, &t(12, 0)).unwrap();
+        assert_eq!((sun.rise.hour, sun.set.hour), (7, 16), "{sun:?}");
+        // The polar night has neither.
+        s.latitude = Some(85.);
+        assert_eq!(sun_times(&s, &t(12, 0)), None);
     }
 
     #[test]

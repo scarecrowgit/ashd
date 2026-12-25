@@ -31,6 +31,9 @@ pub const NM: &str = "org.freedesktop.NetworkManager";
 const MANAGER: &str = "/org/freedesktop/NetworkManager";
 const SETTINGS: &str = "/org/freedesktop/NetworkManager/Settings";
 const PROPS: &str = "org.freedesktop.DBus.Properties";
+const ACTIVE_IFACE: &str = "org.freedesktop.NetworkManager.Connection.Active";
+/// `NMActiveConnectionState`: activated.
+const ACTIVE_ACTIVATED: u32 = 2;
 
 pub type Props = HashMap<String, OwnedValue>;
 type Settings = HashMap<String, HashMap<String, OwnedValue>>;
@@ -112,6 +115,9 @@ pub struct NmSnapshot {
     pub wifi: Option<NmWifi>,
     /// `(object path, profile)`.
     pub profiles: Vec<(String, Profile)>,
+    /// Profile uuids of the VPN connections that are up (a VPN made by a plugin is the active
+    /// connection of no device of its own).
+    pub active_vpns: Vec<String>,
 }
 
 // ── reading ──────────────────────────────────────────────────────────────────
@@ -264,6 +270,16 @@ pub async fn read_snapshot(conn: &Connection) -> zbus::Result<NmSnapshot> {
         snap.devices.push(dev);
     }
 
+    for ac in mgr.paths("ActiveConnections") {
+        let Ok(a) = get_all(conn, &ac, ACTIVE_IFACE).await else { continue };
+        if matches!(a.text("Type").as_deref(), Some("vpn" | "wireguard"))
+            && a.num("State") == Some(ACTIVE_ACTIVATED)
+            && let Some(uuid) = a.text("Uuid")
+        {
+            snap.active_vpns.push(uuid);
+        }
+    }
+
     if let Ok(list) = conn.call_method(Some(NM), path(SETTINGS)?, Some("org.freedesktop.NetworkManager.Settings"), "ListConnections", &()).await
         && let Ok(paths) = list.body().deserialize::<Vec<OwnedObjectPath>>()
     {
@@ -371,7 +387,7 @@ pub fn overlay(state: &mut NetworkState, nm: &NmSnapshot, ov: &Overlay) {
             state.vpns.push(Vpn {
                 name,
                 kind: VpnKind::Other,
-                connected: false,
+                connected: nm.active_vpns.contains(&p.uuid),
                 addrs: Vec::new(),
                 default_route: false,
                 toggleable: true,
@@ -545,18 +561,30 @@ pub fn static_profile_settings(cfg: &StaticConfig, uuid: &str) -> Settings {
 /// Settings for a new Wi-Fi profile. The passphrase is copied into the D-Bus value only
 /// here, at the last moment.
 pub fn wifi_profile_settings(ssid: &str, security: Security, password: Option<&Zeroizing<String>>, uuid: &str) -> Settings {
+    wifi_settings(ssid, security, password, uuid, false)
+}
+
+/// [`wifi_profile_settings`] for a network that does not announce its name: NetworkManager has
+/// to ask for it by name, now and whenever it looks for known networks.
+pub fn hidden_profile_settings(ssid: &str, password: Option<&Zeroizing<String>>, uuid: &str) -> Settings {
+    let security = if password.is_some() { Security::Psk } else { Security::Open };
+    wifi_settings(ssid, security, password, uuid, true)
+}
+
+fn wifi_settings(ssid: &str, security: Security, password: Option<&Zeroizing<String>>, uuid: &str, hidden: bool) -> Settings {
     let mut out = Settings::new();
     out.insert(
         "connection".into(),
         dict(vec![("id", s(ssid)), ("uuid", s(uuid)), ("type", s("802-11-wireless"))]),
     );
-    out.insert(
-        "802-11-wireless".into(),
-        dict(vec![
-            ("ssid", Value::from(ssid.as_bytes().to_vec()).try_to_owned().expect("ssid")),
-            ("mode", s("infrastructure")),
-        ]),
-    );
+    let mut wireless = vec![
+        ("ssid", Value::from(ssid.as_bytes().to_vec()).try_to_owned().expect("ssid")),
+        ("mode", s("infrastructure")),
+    ];
+    if hidden {
+        wireless.push(("hidden", b(true)));
+    }
+    out.insert("802-11-wireless".into(), dict(wireless));
     let key_mgmt = match security {
         Security::Open => None,
         Security::Wep => Some("none"),
@@ -704,6 +732,54 @@ impl Commands<'_> {
         .map_err(|e| e.to_string())
     }
 
+    /// Join a network that is not in the list by its name. A saved profile of that name is
+    /// activated when no password is given, and replaced when one is.
+    pub async fn wifi_connect_hidden(&self, ssid: &str, password: Option<&Zeroizing<String>>) -> Result<(), String> {
+        let w = self.nm.wifi.as_ref().ok_or("no Wi-Fi device")?;
+        let saved = self.nm.profiles.iter().find(|(_, p)| p.kind == ProfileKind::Wifi && p.id == ssid);
+        match (saved, password) {
+            (Some((pp, _)), None) => return self.activate(pp, &w.device_path, "/").await.map_err(|e| e.to_string()),
+            (Some((pp, _)), Some(_)) => self.delete_path(pp).await,
+            (None, _) => {}
+        }
+        let settings = hidden_profile_settings(ssid, password, &new_uuid());
+        self.call(
+            MANAGER,
+            "org.freedesktop.NetworkManager",
+            "AddAndActivateConnection",
+            &(settings, path(&w.device_path).map_err(|e| e.to_string())?, path("/").map_err(|e| e.to_string())?),
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+
+    /// Start / stop the VPN connection shown as `name` (its interface, or its own name).
+    pub async fn set_vpn(&self, name: &str, on: bool) -> Result<(), String> {
+        let (pp, profile) = self
+            .nm
+            .profiles
+            .iter()
+            .find(|(_, p)| p.kind == ProfileKind::Vpn && p.ifname.as_deref().unwrap_or(&p.id) == name)
+            .ok_or_else(|| format!("NetworkManager has no VPN connection {name}"))?;
+        if on {
+            // No device: NetworkManager makes the tunnel, or picks the link under it.
+            return self.activate(pp, "/", "/").await.map_err(|e| e.to_string());
+        }
+        let mgr = get_all(self.conn, MANAGER, "org.freedesktop.NetworkManager").await.map_err(|e| e.to_string())?;
+        for ac in mgr.paths("ActiveConnections") {
+            let Ok(a) = get_all(self.conn, &ac, ACTIVE_IFACE).await else { continue };
+            if a.text("Uuid").as_deref() == Some(profile.uuid.as_str()) {
+                return self
+                    .call(MANAGER, "org.freedesktop.NetworkManager", "DeactivateConnection", &(path(&ac).map_err(|e| e.to_string())?,))
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| e.to_string());
+            }
+        }
+        Err(format!("{name} is not active"))
+    }
+
     pub async fn wifi_disconnect(&self) -> Result<(), String> {
         let w = self.nm.wifi.as_ref().ok_or("no Wi-Fi device")?;
         self.call(&w.device_path, "org.freedesktop.NetworkManager.Device", "Disconnect", &()).await.map(|_| ()).map_err(|e| e.to_string())
@@ -778,6 +854,33 @@ mod tests {
         // Open networks have no security section; a secured one without a password too.
         assert!(!wifi_profile_settings("cafe", Security::Open, None, "u").contains_key("802-11-wireless-security"));
         assert!(!wifi_profile_settings("x", Security::Psk, None, "u").contains_key("802-11-wireless-security"));
+    }
+
+    #[test]
+    fn hidden_networks_are_asked_for_by_name() {
+        let hidden = |st: &Settings| st.get("802-11-wireless").and_then(|w| w.get("hidden")).and_then(|v| v.downcast_ref::<bool>().ok());
+        let pw = Zeroizing::new("hunter22".to_string());
+        let st = hidden_profile_settings("attic", Some(&pw), "u-3");
+        assert_eq!(hidden(&st), Some(true));
+        assert_eq!(st.get("802-11-wireless-security").and_then(|s| s.get("key-mgmt")).and_then(s_of).as_deref(), Some("wpa-psk"));
+        let open = hidden_profile_settings("attic", None, "u-4");
+        assert_eq!(hidden(&open), Some(true));
+        assert!(!open.contains_key("802-11-wireless-security"));
+        assert_eq!(hidden(&wifi_profile_settings("studio-5G", Security::Psk, Some(&pw), "u-5")), None);
+    }
+
+    #[test]
+    fn a_vpn_of_a_plugin_is_on_when_its_connection_is() {
+        let work = Profile { id: "Work".into(), uuid: "u-work".into(), kind: ProfileKind::Vpn, ..Default::default() };
+        let mut nm = NmSnapshot { connectivity: 4, profiles: vec![("/p/7".into(), work)], ..Default::default() };
+        let vpn = |nm: &NmSnapshot| {
+            let mut st = base_state();
+            overlay(&mut st, nm, &Overlay::default());
+            (st.vpns[0].name.clone(), st.vpns[0].connected, st.vpns[0].toggleable)
+        };
+        assert_eq!(vpn(&nm), ("Work".into(), false, true));
+        nm.active_vpns = vec!["u-work".into()];
+        assert_eq!(vpn(&nm), ("Work".into(), true, true));
     }
 
     fn dev(state: u32) -> NmDevice {
@@ -946,6 +1049,7 @@ mod tests {
                 state: dev_state,
             }),
             profiles: vec![],
+            active_vpns: vec![],
         }
     }
 

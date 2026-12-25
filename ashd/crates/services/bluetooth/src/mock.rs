@@ -278,7 +278,12 @@ fn apply(s: &mut BluetoothState, cmd: Command, ops: &mut Vec<(Instant, String, B
             }
         }
         Command::Remove { path } => s.devices.retain(|d| d.path != path),
-        Command::Refresh | Command::SetPinned { .. } => {}
+        Command::SetPinned { address, pinned } => {
+            s.pinned.retain(|a| *a != address);
+            s.hidden.retain(|a| *a != address);
+            if pinned { s.pinned.push(address) } else { s.hidden.push(address) }
+        }
+        Command::Refresh => {}
     }
 }
 

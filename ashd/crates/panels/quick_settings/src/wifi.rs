@@ -1,70 +1,68 @@
-//! The Wi-Fi list of the quick-settings panel (det-06, LT-Desktop Wi-Fi view): one row per
-//! network (the service merges access points of one network and leaves hidden ones out),
-//! the connected one first. A row is signal bars | name | state | lock, each in its own
-//! column, so a long name ends in an ellipsis and never moves the right-hand columns; an
-//! inline masked password field opens under the row being connected. At most
-//! [`MAX_ROWS`] rows are visible: the list scrolls inside that height, with a scrollbar
-//! thumb while there is more. Needs NetworkManager (the service only reports Wi-Fi then).
+//! The Wi-Fi page (SettingsPages "Wi-Fi", "Wi-Fi password"): one row per network (the service
+//! merges the access points of one network and leaves hidden ones out), the connected one first.
+//! A row is signal, name over its state and band, lock, so a long name ends in an ellipsis and
+//! never moves the lock. The password field opens under the row it is for. At most [`MAX_ROWS`]
+//! rows are seen at once; more scroll inside that height, with a thin thumb. Under the list:
+//! "Looking for networks…" while a scan runs, and "Hidden network", which asks for a name.
 
-use gpui::{
-    Focusable as _,
-    ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div,
-    prelude::*, px,
-};
-use ashd_svc_network::{AccessPoint, WifiState};
-use ashd_tokens::metrics;
-use ashd_ui::{Icon, TextInput, TextInputEvent, hover_wash, icon, label, theme};
+use gpui::{AnyElement, ClickEvent, Context, Div, ElementId, Focusable as _, InteractiveElement as _, IntoElement as _, ParentElement as _, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px};
+use ashd_svc_network::{AccessPoint, NetworkState};
+use ashd_ui::{Icon, icon, kit, theme};
 
 use crate::{
-    QuickSettingsPanel,
-    network::{Tone, caps, card_with, field, tiny_icon_button, tone_color},
+    QuickSettingsPanel, network,
+    rows::{self, foot, sec, text_field},
 };
 
-/// Bar heights of the signal meter (px).
-const BAR_H: [f32; 4] = [4., 7., 10., 13.];
-/// Row of the LT-Desktop Wi-Fi view: 38 high, 10 px side padding, 10 px between columns.
-pub(crate) const ROW_H: f32 = 38.0;
-const ROW_PAD_X: f32 = 10.0;
-const COL_GAP: f32 = 10.0;
-/// Columns: the 4-bar meter (4 × 3 px + 3 × 2 px), the state ("CONNECTING" is 10 characters
-/// of 10 px mono ≈ 60 px, plus slack for wider mono faces), the lock.
-const BARS_W: f32 = 18.0;
-const TAG_W: f32 = 66.0;
-// "CONNECTING" at 10 px mono (0.6 em per character) fits the state column.
-const _: () = assert!(10.0 * 10.0 * 0.6 <= TAG_W);
-const LOCK_W: f32 = 12.0;
-/// The list shows at most this many rows (the six networks of the LT-Desktop board) and
-/// scrolls inside that height.
+/// Row of the board: 52 high, 6 12 inside, in a list 8 px from the edge.
+pub(crate) const ROW_H: f32 = 52.0;
+const LIST_PAD_X: f32 = 8.0;
+/// The list shows at most this many rows and scrolls inside that height.
 pub(crate) const MAX_ROWS: usize = 6;
-const LIST_PAD_Y: f32 = 4.0;
-pub(crate) const LIST_MAX_H: f32 = MAX_ROWS as f32 * ROW_H + 2.0 * LIST_PAD_Y;
-/// The password block under a row (field + status line + paddings), for the scrollbar
-/// before the first layout has measured it.
-const PASSWORD_BLOCK_H: f32 = 74.0;
+pub(crate) const LIST_MAX_H: f32 = MAX_ROWS as f32 * ROW_H;
+/// The password block under a row, for the thumb before the first layout has measured it.
+const PASSWORD_BLOCK_H: f32 = 124.0;
 const THUMB_W: f32 = 2.0;
 const THUMB_MIN: f32 = 18.0;
-/// Width left for the network name in a row of the panel (panel padding 14 and the card's
-/// 1 px border on each side, lib.rs / network.rs `card_with`).
-#[cfg(test)]
-fn name_w() -> f32 {
-    const PANEL_PAD: f32 = 14.0;
-    const CARD_BORDER: f32 = 1.0;
-    metrics::QUICK_SETTINGS_W - 2.0 * (PANEL_PAD + CARD_BORDER + ROW_PAD_X) - BARS_W - TAG_W - LOCK_W - 3.0 * COL_GAP
+
+/// The second line: "Connected, 5 GHz", "Saved, 5 GHz", "2.4 GHz", "Open", "Connecting…".
+pub(crate) fn state_text(ap: &AccessPoint, connecting: bool) -> String {
+    if connecting && !ap.active {
+        return "Connecting…".into();
+    }
+    match (ap.active, ap.known, ap.secured()) {
+        (true, ..) => format!("Connected, {}", ap.band()),
+        (_, true, _) => format!("Saved, {}", ap.band()),
+        (.., false) => "Open".into(),
+        _ => ap.band().into(),
+    }
 }
 
-/// The state column of a row: connected / connecting, else saved (a profile exists) or open.
-pub(crate) fn row_tag(ap: &AccessPoint, connecting: bool) -> Option<(&'static str, Tone)> {
-    if ap.active {
-        Some(("connected", Tone::Accent))
-    } else if connecting {
-        Some(("connecting", Tone::Accent))
-    } else if ap.known {
-        Some(("saved", Tone::Muted))
-    } else if !ap.secured() {
-        Some(("open", Tone::Muted))
-    } else {
-        None
+/// Lit arcs of the glyph: the dot alone, one, two.
+pub(crate) fn arcs(ap: &AccessPoint) -> u8 {
+    match ap.bars() {
+        0 | 1 => 0,
+        2 => 1,
+        _ => 2,
     }
+}
+
+/// Glyph and sentence of the row on the first page; none without a Wi-Fi device.
+pub(crate) fn wifi_row(net: &NetworkState) -> Option<(Icon, String)> {
+    let Some(w) = &net.wifi else {
+        return network::wifi_link(net).map(|l| (Icon::Wifi, l.row_text()));
+    };
+    let text = match (w.enabled, &w.connecting, w.active()) {
+        (false, ..) => "Off".into(),
+        (_, _, Some(a)) => format!("{}, {}", a.ssid, a.band()),
+        (_, Some(name), _) if !name.is_empty() => format!("Connecting to {name}…"),
+        _ => match w.aps.len() {
+            0 => "No networks nearby".into(),
+            1 => "1 network nearby".into(),
+            n => format!("{n} networks nearby"),
+        },
+    };
+    Some((Icon::Wifi, text))
 }
 
 /// The scrollbar thumb `(top, height)` over a viewport of `view` px showing `content` px
@@ -76,17 +74,6 @@ pub(crate) fn scroll_thumb(view: f32, content: f32, offset: f32) -> Option<(f32,
     let h = (view * view / content).clamp(THUMB_MIN.min(view), view);
     let max = content - view;
     Some(((view - h) * (offset / max).clamp(0.0, 1.0), h))
-}
-
-/// Section title: `wi-fi · 5 networks`.
-pub(crate) fn wifi_title(w: &WifiState) -> String {
-    if !w.enabled {
-        return "wi-fi · off".into();
-    }
-    match w.aps.len() {
-        1 => "wi-fi · 1 network".into(),
-        n => format!("wi-fi · {n} networks"),
-    }
 }
 
 /// What a click on a row does.
@@ -108,182 +95,220 @@ pub(crate) fn row_action(ap: &AccessPoint) -> RowAction {
 }
 
 impl QuickSettingsPanel {
-    fn pick_network(&mut self, ap: &AccessPoint, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn pick_network(&mut self, ap: &AccessPoint, window: &mut Window, cx: &mut Context<Self>) {
         let handle = self.ctx.services.network.handle.clone();
+        // A second click on the row closes its field.
+        let again = self.state.conn.wifi_pick.as_deref() == Some(ap.ssid.as_str());
+        self.close_password(window, cx);
         match row_action(ap) {
             RowAction::Disconnect => handle.wifi_disconnect(),
-            RowAction::Connect => {
-                self.state.conn.wifi_pick = None;
-                handle.wifi_connect(&ap.ssid, None);
-            }
+            RowAction::Connect => handle.wifi_connect(&ap.ssid, None),
+            RowAction::AskPassword if again => {}
             RowAction::AskPassword => {
-                let ssid = ap.ssid.clone();
-                let input = cx.new(|cx| {
-                    let mut i = TextInput::new("password", cx);
-                    i.set_masked(true, cx);
-                    i
-                });
-                let ssid2 = ssid.clone();
-                cx.subscribe_in(&input, window, move |this: &mut Self, input, ev: &TextInputEvent, _, cx| match ev {
-                    TextInputEvent::Submit => {
-                        let secret = input.update(cx, |i, cx| i.take_secret(cx));
-                        if !secret.is_empty() {
-                            this.ctx.services.network.handle.wifi_connect(&ssid2, Some(secret));
-                        }
-                        cx.notify();
-                    }
-                    TextInputEvent::Cancel => {
-                        this.state.conn.wifi_pick = None;
-                        this.state.conn.wifi_input = None;
-                        cx.notify();
-                    }
-                    _ => {}
-                })
-                .detach();
+                self.state.conn.hidden = None;
+                let input = self.text_input("", true, |this, window, cx| this.join(window, cx), |this, window, cx| this.close_password(window, cx), window, cx);
                 input.focus_handle(cx).focus(window, cx);
-                self.state.conn.wifi_pick = Some(ssid);
+                self.state.conn.wifi_pick = Some(ap.ssid.clone());
                 self.state.conn.wifi_input = Some(input);
             }
         }
         cx.notify();
     }
 
-    pub(crate) fn wifi_section(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let net = self.ctx.services.network.state.read(cx).clone();
-        let w = net.wifi?;
-        // Connected to the network the password field was open for: it has done its job.
-        if let Some(pick) = self.state.conn.wifi_pick.clone()
-            && w.active().is_some_and(|a| a.ssid == pick)
-        {
-            self.state.conn.wifi_pick = None;
-            self.state.conn.wifi_input = None;
+    fn close_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.conn.wifi_pick = None;
+        if self.state.conn.wifi_input.take().is_some() {
+            self.state.focus.focus(window, cx);
         }
-        let t = theme(cx).clone();
-        let s2 = t.surface_2;
-
-        let toggle = ashd_ui::toggle("wifi-power", w.enabled, {
-            let handle = self.ctx.services.network.handle.clone();
-            move |on, _, _| handle.wifi_set_enabled(*on)
-        }, cx);
-        let right: gpui::AnyElement = if w.scanning {
-            ashd_ui::spinner("wifi-scan-spin", 12., t.accent).into_any_element()
-        } else if w.enabled {
-            tiny_icon_button("wifi-scan", Icon::Refresh, t.fg_muted, cx)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.ctx.services.network.handle.wifi_scan()))
-                .into_any_element()
-        } else {
-            div().into_any_element()
-        };
-        let header_right = div().flex().items_center().gap(px(10.)).child(right).child(toggle);
-
-        let mut body = div().flex().flex_col();
-        if !w.enabled {
-            body = body.child(div().px(px(10.)).py(px(12.)).child(label("wi-fi is off", cx)));
-        } else if w.aps.is_empty() {
-            body = body.child(div().px(px(10.)).py(px(12.)).child(label(if w.scanning { "scanning…" } else { "no networks in range" }, cx)));
-        }
-        if w.enabled && !w.aps.is_empty() {
-            // Rows never shrink: the list is a fixed-height scroll box, not a squeeze.
-            let mut rows = div().flex().flex_col();
-            let mut password_open = false;
-            for (ix, ap) in w.aps.iter().enumerate() {
-                let picked = self.state.conn.wifi_pick.as_deref() == Some(ap.ssid.as_str());
-                let connecting = w.connecting.as_deref() == Some(ap.ssid.as_str());
-                let bars = (0..4).fold(div().w(px(BARS_W)).h(px(14.)).flex_none().flex().items_end().gap(px(2.)), |d, i| {
-                    d.child(div().w(px(3.)).h(px(BAR_H[i])).bg(if (i as u8) < ap.bars() { t.fg } else { t.line }))
-                });
-                let tag = row_tag(ap, connecting).map(|(text, tone)| caps(text, tone_color(&t, tone), cx).whitespace_nowrap());
-                let ap_c = ap.clone();
-                rows = rows.child(
-                    div()
-                        .id(ElementId::from(("wifi-ap", ix as u32)))
-                        .relative()
-                        .flex_none()
-                        .h(px(ROW_H))
-                        .px(px(ROW_PAD_X))
-                        .flex()
-                        .items_center()
-                        .gap(px(COL_GAP))
-                        .cursor_pointer()
-                        .when(picked || ap.active, |d| d.bg(s2))
-                        .when(!picked, |d| d.child(hover_wash(s2, None, t.radius_control)))
-                        .child(bars)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .font_family(t.font_sans.clone())
-                                .text_size(px(metrics::type_scale::UI.0))
-                                .text_color(t.fg)
-                                .child(ap.ssid.clone()),
-                        )
-                        .child(div().w(px(TAG_W)).flex_none().flex().justify_end().children(tag))
-                        .child(
-                            div()
-                                .w(px(LOCK_W))
-                                .flex_none()
-                                .flex()
-                                .justify_center()
-                                .when(ap.secured(), |d| d.child(icon(Icon::Lock, LOCK_W).text_color(t.fg_muted))),
-                        )
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_network(&ap_c, window, cx))),
-                );
-                if picked && let Some(input) = self.state.conn.wifi_input.clone() {
-                    password_open = true;
-                    let status: gpui::AnyElement = if connecting {
-                        div().text_color(t.fg_muted).child(format!("Connecting to {}…", ap.ssid)).into_any_element()
-                    } else if let Some(err) = &w.failed {
-                        div().text_color(t.err).child(err.clone()).into_any_element()
-                    } else {
-                        div().text_color(t.fg_muted).child("Enter the password and press Enter").into_any_element()
-                    };
-                    let mut f = field(&input, cx);
-                    if connecting {
-                        f = f.child(ashd_ui::spinner("wifi-pw-spin", 12., t.accent));
-                    }
-                    rows = rows.child(
-                        div()
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .gap(px(8.))
-                            .px(px(10.))
-                            .pt(px(8.))
-                            .pb(px(10.))
-                            .bg(t.surface_2)
-                            .child(f)
-                            .child(div().font_family(t.font_sans.clone()).text_size(px(11.5)).child(status)),
-                    );
-                }
-            }
-
-            let scroll = self.state.conn.wifi_scroll.clone();
-            let estimate = w.aps.len() as f32 * ROW_H + 2.0 * LIST_PAD_Y + if password_open { PASSWORD_BLOCK_H } else { 0.0 };
-            let measured = f32::from(scroll.max_offset().y);
-            let view = estimate.min(LIST_MAX_H);
-            let content = if measured > 0.0 { view + measured } else { estimate };
-            let overflows = content > view + 0.5;
-            let thumb = scroll_thumb(view, content, -f32::from(scroll.offset().y));
-            let list = div()
-                .id("wifi-list")
-                .max_h(px(LIST_MAX_H))
-                .overflow_y_scroll()
-                .track_scroll(&scroll)
-                .py(px(LIST_PAD_Y))
-                .flex()
-                .flex_col()
-                .child(rows)
-                // The wheel scrolls the list, not the panel around it, while there is more.
-                .when(overflows, |d| d.on_scroll(|_: &ScrollEvent, _, cx| cx.stop_propagation()));
-            let thumb_color = ashd_ui::alpha(t.fg_muted, 0.55);
-            body = body.child(div().relative().child(list).children(thumb.map(|(top, h)| {
-                div().absolute().right(px(2.)).top(px(top)).w(px(THUMB_W)).h(px(h)).rounded(px(THUMB_W / 2.0)).bg(thumb_color)
-            })));
-        }
-        let c = card_with(wifi_title(&w), header_right, body, cx);
-        Some(div().flex().flex_col().gap(px(6.)).child(c))
+        cx.notify();
     }
+
+    /// Connect with the password that was typed. The field stays (empty) until it worked, so
+    /// that a wrong password can be typed again.
+    fn join(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        let (Some(ssid), Some(input)) = (self.state.conn.wifi_pick.clone(), self.state.conn.wifi_input.clone()) else { return };
+        let secret = input.update(cx, |i, cx| i.take_secret(cx));
+        if !secret.is_empty() {
+            self.ctx.services.network.handle.wifi_connect(&ssid, Some(secret));
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn open_hidden(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_password(window, cx);
+        let mut field = |masked, cx: &mut Context<Self>| self.text_input("", masked, |this, window, cx| this.join_hidden(window, cx), |this, _, _| this.state.conn.hidden = None, window, cx);
+        let fields = (field(false, cx), field(true, cx));
+        fields.0.focus_handle(cx).focus(window, cx);
+        self.state.conn.hidden = Some(fields);
+        cx.notify();
+    }
+
+    fn join_hidden(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((name, password)) = &self.state.conn.hidden else { return };
+        let ssid = name.read(cx).text().trim().to_string();
+        if ssid.is_empty() {
+            name.focus_handle(cx).focus(window, cx);
+            return;
+        }
+        let secret = password.update(cx, |i, cx| i.take_secret(cx));
+        self.ctx.services.network.handle.wifi_connect_hidden(&ssid, Some(secret).filter(|s| !s.is_empty()));
+        self.state.conn.hidden = None;
+        self.state.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn wifi_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let net = self.ctx.services.network.state.read(cx).clone();
+        let Some(w) = &net.wifi else {
+            // No NetworkManager: no list, but the link itself.
+            return match network::wifi_link(&net) {
+                Some(link) => self.link_blocks(&net, &link, window, cx),
+                None => Vec::new(),
+            };
+        };
+        let t = theme(cx).clone();
+        if !w.enabled {
+            return vec![sec().pt(px(4.)).pb(px(20.)).child(kit::body("Turn it on to see the networks nearby.", cx).text_color(t.fg_muted)).into_any_element()];
+        }
+        // Connected to the network the field was open for: it has done its job.
+        if self.state.conn.wifi_pick.is_some() && w.active().map(|a| &a.ssid) == self.state.conn.wifi_pick.as_ref() {
+            self.close_password(window, cx);
+        }
+        let mut out = Vec::new();
+        if w.aps.is_empty() {
+            out.push(sec().pt(px(4.)).pb(px(12.)).child(kit::body("No networks nearby.", cx).text_color(t.fg_muted)).into_any_element());
+        } else {
+            out.push(self.network_list(&net, window, cx).into_any_element());
+        }
+        if let Some((name, password)) = self.state.conn.hidden.clone() {
+            out.push(
+                sec()
+                    .pb(px(6.))
+                    .child(div().flex().gap(px(12.)).child(text_field("Network name", &name, window, cx)).child(text_field("Password, if it has one", &password, window, cx)))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .mt(px(10.))
+                            .child(kit::button("hidden-join", "Connect").primary().small().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.join_hidden(window, cx))))
+                            .child(kit::button("hidden-cancel", "Cancel").small().on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.state.conn.hidden = None;
+                                this.state.focus.focus(window, cx);
+                                cx.notify();
+                            }))),
+                    )
+                    .into_any_element(),
+            );
+        }
+        // A failure that has no open field to stand under, and a network that has no row.
+        let unlisted = w.connecting.as_ref().filter(|n| !n.is_empty() && !w.aps.iter().any(|a| a.ssid == **n));
+        let say = match (unlisted, w.failed.as_ref().filter(|_| self.state.conn.wifi_pick.is_none())) {
+            (Some(name), _) => Some((format!("Connecting to {name}…"), t.fg_muted)),
+            (None, Some(e)) => Some((failure(e), t.strong)),
+            _ => None,
+        };
+        out.extend(say.map(|(text, ink)| div().px(px(20.)).pt(px(8.)).child(kit::small(text, cx).text_color(ink)).into_any_element()));
+        let scan = if w.scanning {
+            rows::looking("Looking for networks…", cx)
+        } else {
+            kit::link("wifi-scan", "Look again").on_click(cx.listener(|this, _: &ClickEvent, _, _| this.ctx.services.network.handle.wifi_scan())).into_any_element()
+        };
+        out.push(
+            foot(cx)
+                .mt(px(8.))
+                .child(scan)
+                .child(div().flex_1())
+                .child(kit::link("wifi-hidden", "Hidden network").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_hidden(window, cx))))
+                .into_any_element(),
+        );
+        out
+    }
+
+    fn network_list(&mut self, net: &NetworkState, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let t = theme(cx).clone();
+        let Some(w) = &net.wifi else { return div() };
+        let scroll = self.state.conn.wifi_scroll.clone();
+        let mut list = div().flex().flex_col().flex_none().px(px(LIST_PAD_X));
+        let mut field_open = false;
+        for (ix, ap) in w.aps.iter().enumerate() {
+            let connecting = w.connecting.as_deref() == Some(ap.ssid.as_str());
+            let lit = [Icon::Wifi0, Icon::Wifi1, Icon::Wifi][usize::from(arcs(ap))];
+            // The arcs that are out stay at 28 %.
+            let signal = div()
+                .relative()
+                .size(px(20.))
+                .flex_none()
+                .child(div().absolute().top_0().left_0().opacity(0.28).child(icon(Icon::Wifi, 20.).text_color(t.fg_muted)))
+                .child(div().absolute().top_0().left_0().child(icon(lit, 20.).text_color(t.fg_muted)));
+            let name = kit::body(ap.ssid.clone(), cx).when(ap.active, |d| d.text_color(t.strong).font_weight(gpui::FontWeight::MEDIUM));
+            let ap_c = ap.clone();
+            let row = kit::item(ElementId::from(("wifi-ap", ix)), false)
+                .focusable(true)
+                .min_h(px(ROW_H))
+                .lead(signal)
+                .child(div().flex_1().min_w(px(0.)).flex().flex_col().child(kit::clip(name)).child(kit::clip(kit::meta(state_text(ap, connecting), cx))))
+                .children(ap.secured().then(|| icon(Icon::Lock, 16.).flex_none().text_color(t.fg_muted)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_network(&ap_c, window, cx)));
+            let mut entry = div().flex().flex_col().child(row);
+            if self.state.conn.wifi_pick.as_deref() == Some(ap.ssid.as_str())
+                && let Some(input) = self.state.conn.wifi_input.clone()
+            {
+                field_open = true;
+                entry = entry.child(self.password_block(&input, w.failed.as_deref().filter(|_| !connecting), connecting, window, cx));
+            }
+            list = list.child(rows::in_view(("wifi-row", ix), entry, &scroll, window, cx));
+        }
+
+        let max_h = LIST_MAX_H + if field_open { PASSWORD_BLOCK_H } else { 0.0 };
+        let estimate = w.aps.len() as f32 * ROW_H + if field_open { PASSWORD_BLOCK_H } else { 0.0 };
+        let measured = f32::from(scroll.max_offset().y);
+        let view = estimate.min(max_h);
+        let content = if measured > 0.0 { view + measured } else { estimate };
+        let thumb = scroll_thumb(view, content, -f32::from(scroll.offset().y));
+        let body = div()
+            .id("wifi-list")
+            .max_h(px(max_h))
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(list)
+            // The wheel scrolls the list, not the page around it, while there is more.
+            .when(thumb.is_some(), |d| d.on_scroll(|_: &ScrollEvent, _, cx| cx.stop_propagation()));
+        div().relative().child(body).children(
+            thumb.map(|(top, h)| div().absolute().right(px(3.)).top(px(top)).w(px(THUMB_W)).h(px(h)).rounded(px(THUMB_W / 2.0)).bg(t.line_3)),
+        )
+    }
+
+    /// "Password", the field, Connect and Cancel, under the row they are for (4 12 14 44).
+    fn password_block(&mut self, input: &gpui::Entity<ashd_ui::TextInput>, failed: Option<&str>, connecting: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let strong = theme(cx).strong;
+        div()
+            .flex()
+            .flex_col()
+            .pt(px(4.))
+            .pr(px(12.))
+            .pb(px(14.))
+            .pl(px(44.))
+            .child(text_field("Password", input, window, cx))
+            .children(failed.map(|e| kit::small(failure(e), cx).text_color(strong).mt(px(8.))))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .mt(px(10.))
+                    .child(kit::button("wifi-join", "Connect").primary().small().disabled(connecting).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.join(window, cx))))
+                    .child(kit::button("wifi-cancel", "Cancel").small().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_password(window, cx)))),
+            )
+    }
+}
+
+/// The service's reason as a sentence.
+fn failure(e: &str) -> String {
+    let mut c = e.replace(" — ", ", ").chars().collect::<Vec<_>>();
+    if let Some(f) = c.first_mut() {
+        *f = f.to_ascii_uppercase();
+    }
+    let s: String = c.into_iter().collect();
+    if s.ends_with(['.', '?', '!']) { s } else { s + "." }
 }
 
 #[cfg(test)]
@@ -293,11 +318,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn titles() {
-        let s = scenario("wifi").unwrap();
-        assert_eq!(wifi_title(s.wifi.as_ref().unwrap()), "wi-fi · 4 networks");
-        let off = scenario("nm").unwrap();
-        assert_eq!(wifi_title(off.wifi.as_ref().unwrap()), "wi-fi · off");
+    fn the_row_on_the_first_page() {
+        let row = |n: &str| wifi_row(&scenario(n).unwrap()).map(|r| r.1);
+        assert_eq!(row("wifi").as_deref(), Some("home, 5 GHz"), "QuickSettings on a laptop");
+        assert_eq!(row("wifi-disconnected").as_deref(), Some("3 networks nearby"));
+        assert_eq!(row("wifi-off").as_deref(), Some("Off"));
+        assert_eq!(row("connected"), None, "no Wi-Fi device");
+        let mut n = scenario("wifi-disconnected").unwrap();
+        n.wifi.as_mut().unwrap().connecting = Some("cafe".into());
+        assert_eq!(wifi_row(&n).unwrap().1, "Connecting to cafe…");
+        n.wifi.as_mut().unwrap().connecting = None;
+        n.wifi.as_mut().unwrap().aps.truncate(1);
+        assert_eq!(wifi_row(&n).unwrap().1, "1 network nearby");
+        // without NetworkManager the link itself
+        let mut n = scenario("wifi").unwrap();
+        n.wifi = None;
+        assert_eq!(wifi_row(&n).unwrap().1, "home");
     }
 
     #[test]
@@ -315,36 +351,23 @@ mod tests {
     }
 
     #[test]
-    fn signal_bars_follow_strength() {
+    fn the_second_line_and_the_arcs() {
         let w = scenario("wifi").unwrap().wifi.unwrap();
-        assert_eq!(w.aps.iter().map(|a| a.bars()).collect::<Vec<_>>(), vec![4, 3, 2, 1]);
-    }
-
-    #[test]
-    fn state_column() {
-        let w = scenario("wifi").unwrap().wifi.unwrap();
-        let tags: Vec<_> = w.aps.iter().map(|a| row_tag(a, false).map(|t| t.0)).collect();
-        assert_eq!(tags, vec![Some("connected"), None, Some("open"), None]);
-        assert_eq!(row_tag(&w.aps[1], true), Some(("connecting", Tone::Accent)));
+        let text: Vec<_> = w.aps.iter().map(|a| state_text(a, false)).collect();
+        assert_eq!(text, ["Connected, 5 GHz", "5 GHz", "Open", "2.4 GHz"], "SettingsPages");
+        assert_eq!(state_text(&w.aps[1], true), "Connecting…");
         let mut saved = w.aps[1].clone();
         saved.known = true;
-        assert_eq!(row_tag(&saved, false), Some(("saved", Tone::Muted)));
-    }
-
-    #[test]
-    fn row_columns_leave_the_name_its_room() {
-        // The right-hand columns are fixed: the name gets what is left, a long one is cut
-        // with an ellipsis there (32 bytes of SSID at 12.5 px are ~200 px).
-        assert_eq!(name_w(), 400.0 - 2.0 * 25.0 - 18.0 - 66.0 - 12.0 - 30.0);
-        assert!(name_w() >= 200.0, "{}", name_w());
+        assert_eq!(state_text(&saved, false), "Saved, 5 GHz");
+        assert_eq!(w.aps.iter().map(arcs).collect::<Vec<_>>(), [2, 2, 1, 0]);
     }
 
     #[test]
     fn many_networks_scroll_inside_six_rows() {
-        assert_eq!(LIST_MAX_H, 6.0 * 38.0 + 8.0);
+        assert_eq!(LIST_MAX_H, 6.0 * 52.0);
         let many = scenario("wifi-many").unwrap().wifi.unwrap();
         assert!(many.aps.len() > MAX_ROWS);
-        let content = many.aps.len() as f32 * ROW_H + 8.0;
+        let content = many.aps.len() as f32 * ROW_H;
         let (top, h) = scroll_thumb(LIST_MAX_H, content, 0.0).unwrap();
         assert_eq!(top, 0.0);
         assert!((18.0..LIST_MAX_H).contains(&h), "{h}");
@@ -352,8 +375,12 @@ mod tests {
         let (top, h2) = scroll_thumb(LIST_MAX_H, content, content - LIST_MAX_H).unwrap();
         assert!((top + h2 - LIST_MAX_H).abs() < 0.01 && h2 == h);
         // Three networks fit: no thumb.
-        let few = scenario("wifi-few").unwrap().wifi.unwrap();
-        assert_eq!(scroll_thumb(LIST_MAX_H.min(3.0 * ROW_H + 8.0), few.aps.len() as f32 * ROW_H + 8.0, 0.0), None);
-        assert_eq!(wifi_title(&many), format!("wi-fi · {} networks", many.aps.len()));
+        assert_eq!(scroll_thumb(3.0 * ROW_H, 3.0 * ROW_H, 0.0), None);
+    }
+
+    #[test]
+    fn failures_are_sentences() {
+        assert_eq!(failure("could not connect — wrong password?"), "Could not connect, wrong password?");
+        assert_eq!(failure("connection timed out"), "Connection timed out.");
     }
 }

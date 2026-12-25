@@ -142,7 +142,9 @@ in
   }
 
   // The largest zoom of the overview: the fork makes it smaller where a monitor's workspaces and
-  // strips need it. The backdrop and the look of the workspace labels are in the theme fragment.
+  // strips need it. The backdrop and the look of the workspace labels are in the theme fragment,
+  // and so is `rows { }`, the layout of the design, once the niri input has it
+  // (ashd-tokens, NIRI_FOCUS_LIGHT); neither of the two below does anything then.
   overview {
       zoom 0.5
       // Here so that a niri without it fails the build's config check, not the login.

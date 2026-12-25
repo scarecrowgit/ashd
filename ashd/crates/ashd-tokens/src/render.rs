@@ -489,10 +489,11 @@ pub fn niri_canvas_grid(t: &Tokens) -> (&'static str, f32, f32, Rgba) {
 
 /// Whether [`niri_kdl`] writes the blocks that the newer niri fork has for this design:
 /// `focus-frame` and `focus-beam` (branch `lumen-frame`, ASHD-FORK.md "Light on the focused
-/// window") and `recent-windows { band }` (branch `lumen-switcher`, "The switcher as a band").
+/// window"), `recent-windows { band }` ("The switcher as a band") and `overview { rows }`
+/// ("Overview in rows"); the branch with all of them is `lumen-int`.
 ///
 /// The one switch for them. It stays `false` until the `niri` input in `flake.lock` contains
-/// both branches: an older niri rejects the whole config over a block it does not know. Flip it
+/// that branch: an older niri rejects the whole config over a block it does not know. Flip it
 /// in the same commit as the bump; both positions are tested below. `cargo xtask mru` checks
 /// the band by itself once this is on.
 pub const NIRI_FOCUS_LIGHT: bool = false;
@@ -640,65 +641,105 @@ fn niri_window_frame(t: &Tokens, light: bool) -> String {
     s
 }
 
-/// An app glyph of the switcher: path data in a 24 x 24 box, drawn as a line, and the window app
-/// ids it stands for. niri compares them exactly, so the spellings that occur are all listed.
-struct SwitcherIcon {
-    path: &'static str,
+/// An app glyph for niri: the shell's SVG file and the window app ids it stands for (lower case;
+/// compared without regard to case, like the dock does).
+struct AppGlyph {
+    /// File name in `assets/icons`, without `.svg`.
+    icon: &'static str,
+    svg: &'static str,
     ids: &'static [&'static str],
 }
 
-/// The mock's glyphs (`Main.dc.html`, `I.app_*`) for the apps of the shell's dock table
-/// (`ashd-shell-core`, `DOCK_GLYPHS`; there they are SVG files). An app without a row gets
-/// [`SWITCHER_ICON_OTHER`].
-const SWITCHER_ICONS: &[SwitcherIcon] = &[
-    SwitcherIcon {
-        path: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
-        ids: &["ashd-fm", "ashd-fm-picker"],
-    },
-    SwitcherIcon {
-        path: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2zM7 9.5L10 12 7 14.5M12 15L16.5 15",
-        ids: &["kitty"],
-    },
-    SwitcherIcon {
-        path: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0zM8.2 12a3.8 9 0 1 0 7.6 0a3.8 9 0 1 0 -7.6 0zM3 12L21 12",
-        ids: &["zen", "zen-twilight", "zen-beta", "zen-browser", "app.zen_browser.zen"],
-    },
-    SwitcherIcon {
-        path: "M6 3h8l4 4v14H6zM14 3L14 7 18 7M8.2 11.5a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0zM13.2 14a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0zM8.2 17.5a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0zM10.7 12.1l2.6 1.3M9.5 12.8v3.4",
-        ids: &["obsidian", "md.obsidian.Obsidian"],
-    },
-    SwitcherIcon {
-        path: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM3.5 6.5L12 12.5 20.5 6.5",
-        ids: &["thunderbird", "org.mozilla.Thunderbird"],
-    },
-    SwitcherIcon {
-        path: "M15.5 6.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8.5l3-2.5h2M9.5 11a2 2 0 0 1 2-2H19a2 2 0 0 1 2 2v9.5l-3-2.5h-6.5a2 2 0 0 1-2-2z",
-        ids: &["discord", "com.discordapp.Discord", "vesktop", "dev.vencord.Vesktop"],
-    },
-    SwitcherIcon {
-        path: "M9 18V6l11-2.5v12M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0zM15 15.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0zM9 10L20 7.5",
-        ids: &["spotify", "Spotify", "com.spotify.Client"],
-    },
-    SwitcherIcon {
-        path: "M20.5 12a8.5 8.5 0 0 1-12.4 7.6L3.5 20.5l1-4.4A8.5 8.5 0 1 1 20.5 12zM12 7.6l1.15 3.25L16.4 12l-3.25 1.15L12 16.4l-1.15-3.25L7.6 12l3.25-1.15z",
-        ids: &["claude", "Claude", "claude-desktop", "com.anthropic.Claude"],
-    },
-    SwitcherIcon {
-        path: "M20.5 12a8.5 8.5 0 0 1-12.4 7.6L3.5 20.5l1-4.4A8.5 8.5 0 1 1 20.5 12zM7.5 12.2L9.7 14.4 13.2 10M12 14.2L12.2 14.4 15.8 10",
-        ids: &["ayugram-desktop", "com.ayugram.desktop", "telegram-desktop", "org.telegram.desktop"],
-    },
-    SwitcherIcon {
-        path: "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2zM10 8L15 10.5 10 13 10 8zM3 20.5L21 20.5",
-        ids: &["mpv", "io.mpv.Mpv", "vlc", "org.videolan.VLC"],
-    },
-    SwitcherIcon {
-        path: "M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM6 10h3l2-4 3 8 2-4h2M9 21h6m-3-4v4",
-        ids: &["ashd-am", "btop", "htop"],
-    },
+macro_rules! app_glyph {
+    ($icon:literal, $ids:expr) => {
+        AppGlyph { icon: $icon, svg: include_str!(concat!("../../../assets/icons/", $icon, ".svg")), ids: &$ids }
+    };
+}
+
+/// The apps with a glyph of their own, for the switcher's band and the overview alike. The
+/// drawings are the shell's files; the ids are those of the dock (`DOCK_GLYPHS` in
+/// `ashd-shell-core`, which this crate cannot depend on: a test compares the two), and the two
+/// apps of this desktop that the dock draws with their own icon or never sees.
+const APP_GLYPHS: &[AppGlyph] = &[
+    app_glyph!("folder", ["fm", "ashd-fm", "ashd-fm-picker"]),
+    app_glyph!("app_kitty", ["kitty"]),
+    app_glyph!("app_zen", ["zen-browser", "zen", "app.zen_browser.zen", "zen-twilight", "zen-beta"]),
+    app_glyph!("app_obsidian", ["obsidian", "md.obsidian.obsidian"]),
+    app_glyph!("app_mail", ["mail", "thunderbird", "org.mozilla.thunderbird"]),
+    app_glyph!("app_discord", ["discord", "com.discordapp.discord", "vesktop", "dev.vencord.vesktop"]),
+    app_glyph!("app_spotify", ["spotify", "spotify-client", "com.spotify.client"]),
+    app_glyph!("app_claude", ["claude", "claude-desktop", "com.anthropic.claude"]),
+    app_glyph!(
+        "app_ayugram",
+        ["ayugram", "ayugram-desktop", "com.ayugram.desktop", "telegram", "telegram-desktop", "org.telegram.desktop"]
+    ),
+    app_glyph!("app_player", ["mpv", "io.mpv.mpv", "vlc", "org.videolan.vlc"]),
+    app_glyph!(
+        "app_task_monitor",
+        [
+            "btop",
+            "htop",
+            "gnome-system-monitor",
+            "org.gnome.systemmonitor",
+            "io.missioncenter.missioncenter",
+            "net.nokyan.resources",
+            "plasma-systemmonitor",
+            "org.kde.plasma-systemmonitor",
+            "ashd-am",
+        ]
+    ),
 ];
 
-/// The glyph of every other app: a window (the mock's `I.window`).
-const SWITCHER_ICON_OTHER: &str = "M3 4h18v16h-18zM3 9L21 9";
+/// The glyph of every other app in the switcher; the overview has the same one built in.
+const OTHER_APP_SVG: &str = include_str!("../../../assets/icons/window.svg");
+
+/// The drawing of one of the shell's icons as one string of path data, which is all that niri
+/// takes. Knows the elements those files use; `None` for any other.
+fn svg_path_data(svg: &str) -> Option<String> {
+    let mut out = String::new();
+    for tag in svg.split('<').skip(1).filter(|t| !t.starts_with(['/', '?', '!'])) {
+        let attr = |name: &str| {
+            let (_, rest) = tag.split_once(&format!(" {name}=\""))?;
+            rest.split_once('"').map(|(value, _)| value)
+        };
+        let num = |name: &str| attr(name)?.parse::<f32>().ok();
+        match tag.split([' ', '>', '/']).next()? {
+            "svg" => {}
+            "path" => out += attr("d")?,
+            "line" => out += &format!("M{} {}L{} {}", num("x1")?, num("y1")?, num("x2")?, num("y2")?),
+            "polyline" => out += &format!("M{}", attr("points")?),
+            "rect" => {
+                let (x, y, w, h) = (num("x")?, num("y")?, num("width")?, num("height")?);
+                let r = num("rx").unwrap_or(0.0);
+                let (iw, ih) = (w - 2.0 * r, h - 2.0 * r);
+                out += &if r > 0.0 {
+                    format!(
+                        "M{} {y}h{iw}a{r} {r} 0 0 1 {r} {r}v{ih}a{r} {r} 0 0 1 -{r} {r}h-{iw}a{r} {r} 0 0 1 -{r} -{r}v-{ih}a{r} {r} 0 0 1 {r} -{r}z",
+                        x + r
+                    )
+                } else {
+                    format!("M{x} {y}h{w}v{h}h-{w}z")
+                };
+            }
+            _ => return None,
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The `icon` nodes of [`APP_GLYPHS`], for `recent-windows { band }` and `overview { rows }`: one
+/// per glyph, `app-id` a regular expression for all of its ids.
+fn niri_app_icons() -> String {
+    let mut s = String::new();
+    for glyph in APP_GLYPHS {
+        // `[.]`, not an escaped dot: no backslashes in a KDL string
+        let ids = glyph.ids.join("|").replace('.', "[.]");
+        if let Some(path) = svg_path_data(glyph.svg) {
+            s.push_str(&format!("        icon \"{path}\" app-id=\"(?i)^({ids})$\"\n"));
+        }
+    }
+    s
+}
 
 /// The key hints of the switcher (`Switcher.dc.html`): text only. They follow the `bm` binds of
 /// modules/desktop/niri/binds.nix and what niri does in the open switcher (Del, Esc).
@@ -716,8 +757,8 @@ const SWITCHER_KEYS: [(&str, &str); 5] = [
 /// is an error within one file, and merges from an included one.
 fn niri_switcher_band(t: &Tokens) -> String {
     let c = &t.colors;
-    // ink-subtle and ink-strong of the mock; Ash has its own pair for quiet and loud text.
-    let (text, active) = if t.prism.is_some() { (c.syn_comment, c.accent) } else { (c.fg_muted, c.fg) };
+    // ink-subtle in the mock; Ash has a quieter grey there than its small text can do with.
+    let text = if t.prism.is_some() { t.roles.subtle } else { c.fg_muted };
     let mut s = format!(
         r#"
 recent-windows {{
@@ -744,14 +785,12 @@ recent-windows {{
         sans = t.fonts.sans,
         mono = t.fonts.mono,
         text = text.hex(),
-        active = active.hex(),
+        active = t.roles.strong.hex(),
     );
-    for icon in SWITCHER_ICONS {
-        for id in icon.ids {
-            s.push_str(&format!("        icon \"{}\" app-id=\"{id}\"\n", icon.path));
-        }
+    s.push_str(&niri_app_icons());
+    if let Some(path) = svg_path_data(OTHER_APP_SVG) {
+        s.push_str(&format!("        icon \"{path}\"\n"));
     }
-    s.push_str(&format!("        icon \"{SWITCHER_ICON_OTHER}\"\n"));
     for (key, what) in SWITCHER_KEYS {
         s.push_str(&format!("        key \"{key}\" \"{what}\"\n"));
     }
@@ -761,6 +800,66 @@ recent-windows {{
     }
     s.push_str("        }\n    }\n}\n");
     s
+}
+
+/// The `overview` section. niri takes one per file; it merges with the one of the static config,
+/// which has only the zoom and an empty `workspace-label` (both without effect on rows).
+///
+/// - `light` off: niri's row of workspaces, on a `line` backdrop so that they read as cards, with
+///   labels.
+/// - `light` on: the fork's rows, boards `DeskOverview*`. All strips stand on the plain background,
+///   in x 96 to 1888 and y 112 to 962 of 1920 x 1080: `margins` count from the working area,
+///   which is x 64 to 1920 and y 0 to 1028 between rail and bar as [`niri_top_strut`] is 0.
+///   The shell draws its search line above and its key hints below them. The way in and out is
+///   `animations { overview-open-close }` of the static config.
+fn niri_overview(t: &Tokens, light: bool) -> String {
+    let (c, r) = (&t.colors, &t.roles);
+    if !light {
+        return format!(
+            r#"overview {{
+    backdrop-color "{line}"
+    workspace-label {{
+        font "{mono}"
+        active-color "{fg}"
+        inactive-color "{muted}"
+    }}
+}}
+"#,
+            line = c.line.hex(),
+            mono = t.fonts.mono,
+            fg = c.fg.hex(),
+            muted = c.fg_muted.hex(),
+        );
+    }
+    format!(
+        r#"overview {{
+    backdrop-color "{bg}"
+    rows {{
+        max-zoom 0.46
+        margins left=32 right=32 top=112 bottom=66
+        gap 48
+        row-gap 24
+        font "{sans}"
+        number-font "{mono}"
+        color "{muted}"
+        active-color "{strong}"
+        number-color "{subtle}"
+        outline-color "{outline}"
+        empty-color "{line}"
+        empty-text "Drop a window here"
+{icons}    }}
+}}
+"#,
+        bg = c.bg.hex(),
+        sans = t.fonts.sans,
+        mono = t.fonts.mono,
+        muted = c.fg_muted.hex(),
+        strong = r.strong.hex(),
+        subtle = r.subtle.hex(),
+        outline = c.frame.hex(),
+        line = c.line.hex(),
+        icons = niri_app_icons(),
+    )
 }
 
 /// niri's `default-workspace-mode` value for a theme.
@@ -787,8 +886,8 @@ pub fn niri_default_mode(t: &Tokens) -> &'static str {
 /// Contents: gaps, workspace background, default workspace mode, top strut, work-area outline
 /// and clip (floating themes), window border and the frame of the focused window
 /// and the switcher's band ([`NIRI_FOCUS_LIGHT`]), canvas grid / plane background / region colours and font, insert
-/// hint, the overview's backdrop (`line`: the workspaces have the `bg` colour and read as cards
-/// on it) and workspace labels (the block turns them on) and the window corner radius.
+/// hint (the accent: also where a window is dropped in the overview), the overview
+/// ([`niri_overview`]) and the window corner radius.
 /// `title-bar` is off, windows have no title strips; its font and colours are those of the
 /// captions above canvas windows (`canvas { title-labels }`), the focused one's in the ring's
 /// `active-color`.
@@ -833,15 +932,7 @@ fn niri_kdl_with(t: &Tokens, light: bool) -> String {
     }}
 }}
 
-overview {{
-    backdrop-color "{line}"
-    workspace-label {{
-        font "{mono}"
-        active-color "{fg}"
-        inactive-color "{muted}"
-    }}
-}}
-
+{overview}
 window-rule {{
     geometry-corner-radius {radius}
     clip-to-geometry true
@@ -855,7 +946,7 @@ window-rule {{
         // the mock's ink-subtle
         subtle = c.syn_comment.hex(),
         sans = t.fonts.sans,
-        fg = c.fg.hex(),
+        overview = niri_overview(t, light),
         muted = c.fg_muted.hex(),
         line = c.line.hex(),
         mono = t.fonts.mono,
@@ -1337,7 +1428,7 @@ mod tests {
     fn niri_frame_without_the_fork_light() {
         for name in ThemeName::ALL {
             let out = niri_kdl_with(tokens(name), false);
-            for block in ["focus-frame", "focus-beam", "recent-windows", "band"] {
+            for block in ["focus-frame", "focus-beam", "recent-windows", "band", "rows", "icon"] {
                 assert!(!out.contains(block), "{name}: {block} in\n{out}");
             }
             assert!(out.contains("    focus-ring {\n        on\n        width 0.5\n"), "{name}");
@@ -1411,7 +1502,7 @@ mod tests {
                 "        key \"Tab\" \"Next\"\n        key \"Shift+Tab\" \"Back\"\n        key \"`\" \"This app only\"\n        \
                  key \"Del\" \"Close it\"\n        key \"Esc\" \"Stay here\"\n"
                     .to_string(),
-                format!("        icon \"{SWITCHER_ICON_OTHER}\"\n"),
+                "        icon \"M3 4h18v16h-18zM3 9L21 9\"\n".to_string(),
             ] {
                 assert!(band.contains(&needle), "{name}: missing `{needle}` in\n{band}");
             }
@@ -1420,18 +1511,55 @@ mod tests {
         }
     }
 
+    /// One list in both blocks: a path and a regular expression per glyph.
     #[test]
-    fn switcher_icons_are_paths_and_name_each_app_once() {
-        let mut seen = std::collections::HashSet::new();
-        for icon in SWITCHER_ICONS {
-            assert!(icon.path.starts_with('M'), "{}", icon.path);
-            assert!(icon.path.chars().all(|c| c.is_ascii_alphanumeric() || " .-".contains(c)), "{}", icon.path);
-            for id in icon.ids {
-                assert!(seen.insert(*id), "{id} twice");
-            }
+    fn niri_app_icons_are_the_shells_files() {
+        let icons = niri_app_icons();
+        assert_eq!(icons.lines().count(), APP_GLYPHS.len(), "a file has an element that svg_path_data does not know");
+        assert!(svg_path_data(OTHER_APP_SVG).is_some());
+        assert!(!icons.contains('\\'));
+        // rect with round corners, polyline and line: the mock's own path for kitty
+        assert!(icons.contains(
+            "        icon \"M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z\
+             M7 9.5 10 12 7 14.5M12 15L16.5 15\" app-id=\"(?i)^(kitty)$\"\n"
+        ));
+        assert!(icons.contains("app-id=\"(?i)^(obsidian|md[.]obsidian[.]obsidian)$\""));
+        assert_eq!(svg_path_data("<svg><circle cx=\"1\" cy=\"1\" r=\"1\"/></svg>"), None);
+        for name in ThemeName::ALL {
+            let out = niri_kdl_with(tokens(name), true);
+            assert_eq!(out.matches(&icons).count(), 2, "{name}: band and rows");
         }
-        for id in ["kitty", "zen-twilight", "ashd-fm", "ashd-am", "com.anthropic.Claude"] {
-            assert!(seen.contains(id), "{id}");
+    }
+
+    /// The dock's table is in a crate above this one, so its source is read here.
+    #[test]
+    fn app_glyphs_are_those_of_the_dock() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../ashd-shell-core/src/apps.rs");
+        let source = std::fs::read_to_string(path).unwrap();
+        let (_, table) = source.split_once("pub const DOCK_GLYPHS: &[GlyphRow] = &[").expect("DOCK_GLYPHS");
+        let (table, _) = table.split_once("\n];").unwrap();
+        let dock: Vec<(String, Vec<&str>)> = table
+            .split("glyph: Icon::")
+            .skip(1)
+            .map(|row| {
+                let (glyph, rest) = row.split_once(',').unwrap();
+                // AppTaskMonitor -> app_task_monitor
+                let mut file = String::new();
+                for (i, ch) in glyph.chars().enumerate() {
+                    if ch.is_ascii_uppercase() && i > 0 {
+                        file.push('_');
+                    }
+                    file.push(ch.to_ascii_lowercase());
+                }
+                (file, rest.split('"').skip(1).step_by(2).collect())
+            })
+            .collect();
+        assert_eq!(dock.len(), APP_GLYPHS.len());
+        let only_here = ["ashd-fm-picker", "ashd-am"];
+        for (glyph, (file, ids)) in APP_GLYPHS.iter().zip(&dock) {
+            assert_eq!(glyph.icon, file);
+            let shared: Vec<&str> = glyph.ids.iter().copied().filter(|id| !only_here.contains(id)).collect();
+            assert_eq!(&shared, ids, "{file}");
         }
     }
 
@@ -1441,7 +1569,7 @@ mod tests {
         for name in ThemeName::ALL {
             let t = tokens(name);
             assert_eq!(niri_kdl(t), niri_kdl_with(t, NIRI_FOCUS_LIGHT), "{name}");
-            for block in ["focus-frame {", "focus-beam {", "    band {"] {
+            for block in ["focus-frame {", "focus-beam {", "    band {", "    rows {"] {
                 assert_eq!(niri_kdl(t).contains(block), NIRI_FOCUS_LIGHT, "{name}: {block}");
             }
         }
@@ -1466,6 +1594,14 @@ mod tests {
         assert!(out.find("work-area").unwrap() < out.find("overview {").unwrap());
     }
 
+    /// A colour as niri is told it in the `overview` section, not the token it should come from.
+    fn overview_color(out: &str, key: &str) -> Rgba {
+        let (_, section) = out.split_once("\noverview {").unwrap();
+        let (_, rest) = section.split_once(&format!(" {key} \"")).unwrap();
+        Rgba::parse(rest.split_once('"').unwrap().0).unwrap()
+    }
+
+    /// Without the fork's rows: niri's own overview, workspaces as cards with labels.
     #[test]
     fn niri_overview_labels_per_theme() {
         let rows = [
@@ -1475,26 +1611,56 @@ mod tests {
         for (name, mono, active, inactive) in rows {
             let t = tokens(name);
             let c = &t.colors;
-            let out = niri_kdl(t);
+            let out = niri_kdl_with(t, false);
             // the block turns the labels on, so no `off` in it
             let block = format!(
-                "overview {{\n    backdrop-color \"{}\"\n    workspace-label {{\n        font \"{mono}\"\n        active-color \"{active}\"\n        inactive-color \"{inactive}\"\n    }}\n}}\n",
+                "\noverview {{\n    backdrop-color \"{}\"\n    workspace-label {{\n        font \"{mono}\"\n        active-color \"{active}\"\n        inactive-color \"{inactive}\"\n    }}\n}}\n",
                 c.line.hex()
             );
             assert!(out.contains(&block), "{name}: missing\n{block}in\n{out}");
-            // the colours niri is told, not the tokens they should come from
-            let color = |key: &str| {
-                let (_, rest) = out.split_once("\noverview {").unwrap().1.split_once(&format!("{key} \"")).unwrap();
-                crate::color::Rgba::parse(rest.split_once('"').unwrap().0).unwrap()
-            };
-            let backdrop = color("backdrop-color");
-            for text in [color("inactive-color"), color("active-color")] {
+            let backdrop = overview_color(&out, "backdrop-color");
+            for text in ["inactive-color", "active-color"].map(|k| overview_color(&out, k)) {
                 assert!(text.contrast(backdrop) >= 4.5, "{name}: {} on {}", text.hex(), backdrop.hex());
             }
             // the workspaces (`layout { background-color }`) read as cards on it
             assert!(out.contains(&format!("\n    background-color \"{}\"\n", c.bg.hex())), "{name}");
             let contrast = backdrop.contrast(c.bg);
             assert!(contrast >= 1.2, "{name}: backdrop {} on {}: {contrast}", backdrop.hex(), c.bg.hex());
+        }
+    }
+
+    /// With them: boards `DeskOverview`, `DeskOverviewFind`, `DeskOverviewMany` (`Main.dc.html`:
+    /// X0 96, FIT 1792, TOP 112, LOW 962, GAP 48, row gap 24, scale from 0.46 down).
+    #[test]
+    fn niri_overview_rows_per_theme() {
+        // (background, sans, mono, caption, aimed, number, outline, empty)
+        let rows = [
+            (ThemeName::Lumen, "#0A0A0A", "Geist", "Geist Mono", "#A1A1A1", "#FFFFFF", "#808080", "#2E2E2E", "#222222"),
+            (ThemeName::Ash, "#111110", "Inter", "JetBrains Mono", "#96938B", "#DAD7CF", "#8A877F", "#2A2A27", "#2A2A27"),
+        ];
+        for (name, bg, sans, mono, caption, aimed, number, outline, empty) in rows {
+            let t = tokens(name);
+            let out = niri_kdl_with(t, true);
+            assert_eq!(out.matches("\noverview {").count(), 1, "{name}: niri takes one per file");
+            let block = format!(
+                "\noverview {{\n    backdrop-color \"{bg}\"\n    rows {{\n        max-zoom 0.46\n        \
+                 margins left=32 right=32 top=112 bottom=66\n        gap 48\n        row-gap 24\n        \
+                 font \"{sans}\"\n        number-font \"{mono}\"\n        color \"{caption}\"\n        \
+                 active-color \"{aimed}\"\n        number-color \"{number}\"\n        outline-color \"{outline}\"\n        \
+                 empty-color \"{empty}\"\n        empty-text \"Drop a window here\"\n        icon "
+            );
+            assert!(out.contains(&block), "{name}: missing\n{block}in\n{out}");
+            // rows draw no labels; the captions stand on the plain background of the desktop
+            assert!(!out.contains("workspace-label"), "{name}");
+            assert!(out.contains(&format!("\n    background-color \"{bg}\"\n")), "{name}");
+            let backdrop = overview_color(&out, "backdrop-color");
+            for text in ["color", "active-color", "number-color"].map(|k| overview_color(&out, k)) {
+                assert!(text.contrast(backdrop) >= 4.5, "{name}: {} on {}", text.hex(), backdrop.hex());
+            }
+            // the margins count from the working area
+            assert_eq!(niri_top_strut(t), 0.0, "{name}");
+            // not niri's blue where a dragged window would go
+            assert!(out.contains(&format!("    insert-hint {{\n        color \"{}40\"\n", t.colors.accent.hex())), "{name}");
         }
     }
 
@@ -1518,7 +1684,7 @@ mod tests {
 
     /// The same for the other position of [`NIRI_FOCUS_LIGHT`], with a niri that has the blocks.
     #[test]
-    #[ignore = "needs a niri with focus-frame, focus-beam and the band in NIRI_LIGHT_BIN"]
+    #[ignore = "needs a niri with focus-frame, focus-beam, band and rows in NIRI_LIGHT_BIN"]
     fn niri_validate_accepts_the_light() {
         validate_with(&std::env::var("NIRI_LIGHT_BIN").expect("NIRI_LIGHT_BIN"), |t| niri_kdl_with(t, true));
     }

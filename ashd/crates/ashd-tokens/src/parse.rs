@@ -79,6 +79,8 @@ struct RawFont {
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case")]
 struct RawShape {
+    /// No default on purpose: a theme has to say which design it is drawn in.
+    design: crate::Design,
     layout: crate::LayoutVariant,
     gap: String,
     rail: RawRail,
@@ -297,6 +299,7 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
             fonts: Fonts { sans: t.font.sans.clone(), mono: t.font.mono.clone() },
             radius: Radii { panel: r("panel")?, window: r("window")?, control: r("control")? },
             shape: Shape {
+                design: t.shape.design,
                 layout: t.shape.layout,
                 gap: px(&t.shape.gap)?,
                 rail: t.shape.rail.variant,

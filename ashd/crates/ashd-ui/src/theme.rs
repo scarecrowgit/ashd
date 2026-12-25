@@ -4,7 +4,8 @@
 //!
 //! Theme switches go through [`set_theme`], which crossfades every surface over
 //! `motion::timing::THEME_CROSSFADE` (300 ms) by interpolating the colour tokens; fonts,
-//! radii and shape switch at the midpoint.
+//! radii and shape switch at the midpoint. Between themes of different [`Design`]s the contents
+//! of the panels dip as well ([`Theme::content`]): two layouts cannot be mixed.
 
 use std::time::{Duration, Instant};
 
@@ -14,11 +15,17 @@ use ashd_tokens::{
     motion,
 };
 
-pub use ashd_tokens::metrics;
+pub use ashd_tokens::{Design, metrics};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
     pub name: ThemeName,
+    /// Which layout the panels draw. Branch on this, never on `name`.
+    pub design: Design,
+    /// Opacity of the panels' contents: 1.0 at rest. In a crossfade between two designs it goes
+    /// to 0 at the midpoint and back, so that the layout changes while nothing of it is visible.
+    /// The surfaces apply it; a view does not.
+    pub content: f32,
     // ── 17 colour tokens ──
     pub bg: Hsla,
     pub surface: Hsla,
@@ -100,6 +107,8 @@ impl Theme {
         let c = &t.colors;
         Theme {
             name: t.name,
+            design: t.shape.design,
+            content: 1.0,
             bg: color(c.bg),
             surface: color(c.surface),
             surface_2: color(c.surface_2),
@@ -264,6 +273,19 @@ impl Theme {
     /// Colour interpolation between two themes (`t` in 0..=1). Non-colour fields come
     /// from `self` before the midpoint and from `to` after it.
     pub fn lerp(&self, to: &Theme, t: f32) -> Theme {
+        self.blend(to, t, t)
+    }
+
+    /// The theme `time` (0..=1, linear) into a switch from `self` to `to`. Colours are eased;
+    /// between two designs the contents dip and the layout changes by the clock, half of the
+    /// time each way (the easing is past its middle after a seventh of the time).
+    fn crossfade(&self, to: &Theme, time: f32) -> Theme {
+        let eased = motion::EASE_STANDARD.eval(time);
+        self.blend(to, eased, if self.design == to.design { eased } else { time })
+    }
+
+    /// Colours at `t`, everything else at `swap`.
+    fn blend(&self, to: &Theme, t: f32, swap: f32) -> Theme {
         let mix = |a: Hsla, b: Hsla| -> Hsla {
             let (a, b): (Rgba, Rgba) = (a.into(), b.into());
             Rgba {
@@ -274,7 +296,7 @@ impl Theme {
             }
             .into()
         };
-        let base = if t < 0.5 { self.clone() } else { to.clone() };
+        let base = if swap < 0.5 { self.clone() } else { to.clone() };
         Theme {
             bg: mix(self.bg, to.bg),
             surface: mix(self.surface, to.surface),
@@ -301,6 +323,12 @@ impl Theme {
             control_off: mix(self.control_off, to.control_off),
             control_knob: mix(self.control_knob, to.control_knob),
             now_muted: mix(self.now_muted, to.now_muted),
+            // a switch that interrupts another one starts from the content it finds
+            content: match (self.design == to.design, swap < 0.5) {
+                (true, _) => self.content + (to.content - self.content) * swap,
+                (false, true) => self.content * (1.0 - 2.0 * swap),
+                (false, false) => to.content * (2.0 * swap - 1.0),
+            },
             ..base
         }
     }
@@ -356,8 +384,7 @@ pub fn set_theme(name: ThemeName, animate: bool, cx: &mut App) {
                     return true; // superseded by a newer switch
                 }
                 let t = (start.elapsed().as_secs_f32() / total.as_secs_f32()).min(1.0);
-                let eased = motion::EASE_STANDARD.eval(t);
-                cx.set_global(if t >= 1.0 { to.clone() } else { from.lerp(&to, eased) });
+                cx.set_global(if t >= 1.0 { to.clone() } else { from.crossfade(&to, t) });
                 cx.refresh_windows();
                 t >= 1.0
             });
@@ -400,6 +427,24 @@ mod tests {
         let q: Rgba = a.lerp(&b, 0.5).bg.into();
         let (p0, p1): (Rgba, Rgba) = (a.bg.into(), b.bg.into());
         assert!((q.r - (p0.r + p1.r) / 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn contents_dip_only_between_designs() {
+        let (a, l) = (Theme::get(ThemeName::Ash), Theme::get(ThemeName::Lumen));
+        assert_eq!((a.design, a.content), (Design::Classic, 1.0));
+        for (t, content) in [(0.0, 1.0), (0.25, 0.5), (0.5, 0.0), (0.75, 0.5), (1.0, 1.0)] {
+            assert_eq!(a.lerp(&l, t).content, content, "at {t}");
+        }
+        // by the clock: half of the time out, half in, while the colours are eased
+        assert_eq!((a.crossfade(&l, 0.25).content, a.crossfade(&l, 0.25).design), (0.5, Design::Classic));
+        assert_eq!((a.crossfade(&l, 0.75).content, a.crossfade(&l, 0.75).design), (0.5, Design::Lumen));
+        // going back before the middle: no jump to full contents
+        let half = a.crossfade(&l, 0.25);
+        assert_eq!((half.crossfade(&a, 0.0).content, half.crossfade(&a, 1.0).content), (0.5, 1.0));
+        assert_eq!((a.lerp(&l, 0.49).design, a.lerp(&l, 0.51).design), (Design::Classic, Design::Lumen));
+        let same = Theme { accent: a.err, ..a.clone() };
+        assert_eq!(a.lerp(&same, 0.5).content, 1.0, "colours alone cross-fade without a dip");
     }
 
     #[test]

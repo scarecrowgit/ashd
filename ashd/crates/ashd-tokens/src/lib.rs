@@ -224,6 +224,37 @@ pub struct Radii {
     pub control: f32,
 }
 
+/// Which of the shell's two layouts a theme is drawn in: the frame, every panel, lock and login.
+/// A property of the theme: code asks `tokens(name).shape.design` or `theme(cx).design`, never
+/// for a theme's name.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Design {
+    /// The shell as it was before Lumen (Ash).
+    Classic,
+    /// The boards of the Lumen mock.
+    Lumen,
+}
+
+impl Design {
+    pub const ALL: [Design; 2] = [Self::Classic, Self::Lumen];
+
+    /// As written in tokens.json.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Lumen => "lumen",
+        }
+    }
+}
+
+impl ThemeName {
+    /// The design this theme is drawn in (short for `tokens(name).shape.design`).
+    pub fn design(self) -> Design {
+        tokens(self).shape.design
+    }
+}
+
 /// `attached`: panels touch the screen edges (Ash, Lumen). `floating`: panels are inset by
 /// `gap` and rounded (no built-in theme).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -254,6 +285,7 @@ pub enum WindowMode {
 /// Per-theme structure (docs/design/TOKENS.md §6 "Theme structure").
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Shape {
+    pub design: Design,
     pub layout: LayoutVariant,
     /// Gap between panels / windows and inset of floating panels from the screen edge.
     pub gap: f32,
@@ -567,6 +599,19 @@ mod tests {
         for name in ThemeName::ALL.into_iter().filter(|n| *n != ThemeName::Lumen) {
             assert!(tokens(name).prism.is_none(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_theme_says_its_design() {
+        assert_eq!(ThemeName::Ash.design(), Design::Classic);
+        assert_eq!(ThemeName::Lumen.design(), Design::Lumen);
+        let mut json: serde_json::Value = serde_json::from_str(TOKENS_JSON).unwrap();
+        for d in Design::ALL {
+            json["themes"]["ash"]["shape"]["design"] = d.label().into();
+            assert_eq!(TokenSet::from_json(&json.to_string()).unwrap().get(ThemeName::Ash).shape.design, d);
+        }
+        json["themes"]["ash"]["shape"].as_object_mut().unwrap().remove("design");
+        assert!(TokenSet::from_json(&json.to_string()).is_err(), "a theme that does not say it is refused");
     }
 
     #[test]

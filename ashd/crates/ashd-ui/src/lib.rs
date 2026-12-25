@@ -38,7 +38,7 @@ pub use icons::{Icon, IconElement, app_icon, icon, spinner};
 pub use theme_icon::theme_icon;
 pub use overlays::*;
 pub use text_input::{TextInput, TextInputEvent};
-pub use theme::{Theme, color, current_theme_name, metrics, set_theme, theme};
+pub use theme::{Design, Theme, color, current_theme_name, metrics, set_theme, theme};
 pub use ui::*;
 
 /// Theme global + TextInput key bindings. Call once at startup, before opening windows.

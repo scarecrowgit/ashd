@@ -110,7 +110,8 @@ pub struct Colors { bg, surface, surface_2, line, frame, fg, fg_muted, accent, o
                     syn_keyword, syn_string, syn_number, syn_comment: Rgba }
 pub struct Roles { strong, subtle, line_2, line_3, code, control_off, control_knob, now_muted: Rgba }
 pub struct Tokens { name, colors, roles, fonts: Fonts { sans, mono }, radius: Radii { panel, window, control }, shape: Shape }
-pub struct Shape { layout: LayoutVariant /* Attached|Floating */, gap, rail: RailVariant /* Num|Thumb|Pill */, rail_width,
+pub enum Design { Classic /* before Lumen: ash */, Lumen }   // ThemeName::design(); a required field of the theme's shape
+pub struct Shape { design: Design, layout: LayoutVariant /* Attached|Floating */, gap, rail: RailVariant /* Num|Thumb|Pill */, rail_width,
                    dock_height, default_mode: WindowMode /* Scroll|Canvas */ }
 pub fn tokens(ThemeName) -> &'static Tokens;  pub fn shared() -> &'static Shared;  pub const TOKENS_JSON: &str;
 ```

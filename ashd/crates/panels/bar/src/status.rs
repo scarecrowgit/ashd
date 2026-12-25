@@ -19,7 +19,7 @@ use ashd_svc_network::{
 };
 use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus, LinkKind, NetState, PowerSample, RaplPower, SysinfoState, power};
 use ashd_tokens::metrics::text;
-use ashd_ui::{Icon, Theme, icon, icons::level_glyph, kit, light_line, open_line, theme};
+use ashd_ui::{Icon, Theme, icon, icons::level_glyph, light_line, open_line, theme};
 
 use crate::{BoundsStore, btface, control, eased, fixture, geom, ids, is_open, lights, line_up, num, num_width, text_width};
 
@@ -134,9 +134,9 @@ pub fn unread_label(n: usize) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Net {
     icon: NetIcon,
+    /// A cable's speed, or what is wrong. A Wi-Fi that works has its glyph alone: its name is in quick
+    /// settings (the owner's wish, against BarStates.png "Laptop").
     text: String,
-    /// `text` is a Wi-Fi's name: it may be cut, and goes when room is short.
-    name: bool,
     /// Connecting: the glyph breathes.
     pulse: bool,
     shield: bool,
@@ -173,7 +173,7 @@ fn net_of(svc: &ashd_svc_network::NetworkState, sum: &ashd_svc_sysinfo::NetworkS
             (NetState::NoCarrier, LinkKind::Wired) => (Icon::EthernetOff, Some("off".into())),
             (NetState::Unknown, _) => (Icon::GlobeOff, None),
         };
-        return Net { icon: if icon == Icon::Wifi { NetIcon::Wifi(2) } else { NetIcon::Plain(icon) }, text: text.unwrap_or_default(), name: false, pulse: false, shield: false };
+        return Net { icon: if icon == Icon::Wifi { NetIcon::Wifi(2) } else { NetIcon::Plain(icon) }, text: text.unwrap_or_default(), pulse: false, shield: false };
     }
     if let Some(net) = other_link(svc) {
         return net;
@@ -187,14 +187,8 @@ fn net_of(svc: &ashd_svc_network::NetworkState, sum: &ashd_svc_sysinfo::NetworkS
         Glyph::Ethernet | Glyph::EthernetOff => NetIcon::Plain(Icon::EthernetOff),
         Glyph::GlobeOff => NetIcon::Plain(Icon::GlobeOff),
     };
-    let ssid = matches!(b.glyph, Glyph::Wifi(_)).then(|| svc.wifi.as_ref()?.active().map(|a| a.ssid.clone())).flatten();
-    let (text, name) = match (b.warn_dot, b.text, ssid) {
-        (true, ..) => (NO_INTERNET.into(), false),
-        (_, Some(text), _) => (text, false),
-        (_, None, Some(ssid)) => (ssid, true),
-        _ => (String::new(), false),
-    };
-    Net { icon, text, name, pulse: b.pulse, shield: b.vpn.is_some() }
+    let text = if b.warn_dot { NO_INTERNET.into() } else { b.text.unwrap_or_default() };
+    Net { icon, text, pulse: b.pulse, shield: b.vpn.is_some() }
 }
 
 /// The link in use when it is not the service's primary one: that one is down (its cable is out, it
@@ -206,11 +200,11 @@ fn other_link(svc: &ashd_svc_network::NetworkState) -> Option<Net> {
     }
     let shield = svc.vpns.iter().any(|v| v.connected);
     if let Some(ap) = svc.wifi.as_ref().and_then(|w| w.active()) {
-        return Some(Net { icon: NetIcon::Wifi(wifi_arcs(ap.strength)), text: ap.ssid.clone(), name: true, pulse: false, shield });
+        return Some(Net { icon: NetIcon::Wifi(wifi_arcs(ap.strength)), text: String::new(), pulse: false, shield });
     }
     let primary = svc.primary.as_ref().map(|p| p.ifname.as_str());
     let cable = svc.interfaces.iter().find(|i| i.kind == IfKind::Wired && Some(i.name.as_str()) != primary && i.has_carrier() && !i.ipv4.is_empty())?;
-    Some(Net { icon: NetIcon::Plain(Icon::Ethernet), text: cable.speed_short().unwrap_or_default(), name: false, pulse: false, shield })
+    Some(Net { icon: NetIcon::Plain(Icon::Ethernet), text: cable.speed_short().unwrap_or_default(), pulse: false, shield })
 }
 
 #[derive(Default)]
@@ -457,8 +451,7 @@ impl Render for BarPanel {
             caption: nw("cpu"),
             cpu: nw(&cpu).max(cpu_least),
             mem: nw(&mem).max(mem_least),
-            net: if net.name { nw(&net.text).min(geom::NAME_MAX) } else { nw(&net.text) },
-            net_is_name: net.name,
+            net: nw(&net.text),
             shield: net.shield,
             volume: volume.as_deref().map(nw),
             battery: battery.as_ref().map(|b| (nw(&b.percent), b.sub.as_deref().map_or(0.0, nw))),
@@ -550,13 +543,11 @@ impl Render for BarPanel {
                 } else {
                     net_glyph(net.icon, c).into_any_element()
                 };
-                let net_text = Some(SharedString::from(net.text)).filter(|s| !s.is_empty() && (form.net_name || !net.name));
+                let net_text = Some(SharedString::from(net.text)).filter(|s| !s.is_empty());
                 let net_stat = stat(mark)
                     .children(net_text.map(|s| {
                         let (color, tt) = (t.fg, t.clone());
-                        ashd_ui::swap("net-text", s.clone(), move |p| {
-                            kit::clip(num(s, color, &tt)).when(net.name, |d| d.max_w(px(geom::NAME_MAX))).opacity(p)
-                        })
+                        ashd_ui::swap("net-text", s.clone(), move |p| num(s, color, &tt).opacity(p))
                     }))
                     .when(net.shield, |d| d.child(glyph(Icon::Shield, geom::SHIELD_ICON)));
                 let volume_stat =
@@ -720,14 +711,13 @@ mod tests {
         let net = |name: &str| net_of(&scenario(name).unwrap(), &NetworkSummary::default());
         // BarStates.png: "1G", "VPN is on", "No internet", "Laptop"
         let n = net("connected");
-        assert_eq!((n.icon, n.text.as_str(), n.name, n.shield), (NetIcon::Plain(Icon::Ethernet), "1G", false, false));
+        assert_eq!((n.icon, n.text.as_str(), n.shield), (NetIcon::Plain(Icon::Ethernet), "1G", false));
         assert!(net("vpn").shield);
         let n = net("limited");
-        assert_eq!((n.icon, n.text.as_str(), n.name), (NetIcon::Plain(Icon::EthernetOff), "no internet", false));
-        let s = scenario("wifi").unwrap();
+        assert_eq!((n.icon, n.text.as_str()), (NetIcon::Plain(Icon::EthernetOff), "no internet"));
+        // a Wi-Fi that works: no name, whatever it is called
         let n = net("wifi");
-        assert!(n.name);
-        assert_eq!(Some(n.text), s.wifi.as_ref().and_then(|w| w.active()).map(|a| a.ssid.clone()));
+        assert!(matches!(n.icon, NetIcon::Wifi(_)) && n.text.is_empty());
         assert!(net("connecting").pulse);
         assert_eq!(net("unplugged").text, "off");
         assert_eq!(net("offline").icon, NetIcon::Plain(Icon::GlobeOff));
@@ -772,8 +762,7 @@ mod tests {
         assert_eq!(net_of(&s, &sum).text, "1G", "both up: the primary one");
         s.primary.as_mut().unwrap().status = LinkStatus::Disconnected;
         let n = net_of(&s, &sum);
-        assert_eq!((n.text.as_str(), n.name), (s.wifi.as_ref().unwrap().active().unwrap().ssid.as_str(), true));
-        assert!(matches!(n.icon, NetIcon::Wifi(_)));
+        assert!(matches!(n.icon, NetIcon::Wifi(_)) && n.text.is_empty());
         // Wi-Fi off too: off
         s.wifi = None;
         assert_eq!((net_of(&s, &sum).icon, net_of(&s, &sum).text.as_str()), (NetIcon::Plain(Icon::EthernetOff), "off"));

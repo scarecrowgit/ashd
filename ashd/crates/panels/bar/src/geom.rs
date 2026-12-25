@@ -28,7 +28,7 @@ pub const ICON: f32 = 16.0;
 pub const WIFI_ICON: f32 = 20.0;
 pub const BATTERY_ICON: f32 = 18.0;
 pub const SHIELD_ICON: f32 = 15.0;
-/// A track title and a Wi-Fi name are cut at this width; under the other one a title is left out.
+/// A track title is cut at this width; under the other one it is left out.
 pub const NAME_MAX: f32 = 92.0;
 pub const TITLE_MIN: f32 = 40.0;
 /// Touchpad travel that counts as one wheel notch on the now-playing control.
@@ -51,9 +51,8 @@ pub struct Widths {
     pub caption: f32,
     pub cpu: f32,
     pub mem: f32,
-    /// The network's text, and whether it is a name (a Wi-Fi's) that may go.
+    /// The network's text.
     pub net: f32,
-    pub net_is_name: bool,
     pub shield: bool,
     /// `None`: no sound sink.
     pub volume: Option<f32>,
@@ -75,7 +74,6 @@ pub struct Form {
     /// Width the title gets at most, `None`: the glyph alone.
     pub title: Option<f32>,
     pub battery_sub: bool,
-    pub net_name: bool,
     pub all_devices: bool,
     pub gap: f32,
     pub date: bool,
@@ -86,7 +84,6 @@ impl Form {
     pub const FULL: Form = Form {
         title: Some(NAME_MAX),
         battery_sub: true,
-        net_name: true,
         all_devices: true,
         gap: bar::STATUS_GAP,
         date: true,
@@ -103,7 +100,7 @@ fn stat(icon: f32, text: f32) -> f32 {
 pub fn width(w: &Widths, f: &Form) -> f32 {
     let meter = |value: f32| value + if f.captions { w.caption + METER_GAP } else { 0.0 };
     let mut stats = vec![
-        stat(ICON, if w.net_is_name && !f.net_name { 0.0 } else { w.net }) + if w.shield { ICON_GAP + SHIELD_ICON } else { 0.0 },
+        stat(ICON, w.net) + if w.shield { ICON_GAP + SHIELD_ICON } else { 0.0 },
     ];
     stats.extend(w.volume.map(|v| stat(ICON, v)));
     stats.extend(w.battery.map(|(percent, sub)| stat(BATTERY_ICON, percent) + if f.battery_sub && sub > 0.0 { ICON_GAP + sub } else { 0.0 }));
@@ -124,9 +121,9 @@ pub fn width(w: &Widths, f: &Form) -> f32 {
 }
 
 /// The fullest form not wider than `room`. What goes, in this order (kit/DECISIONS.md "B: rail
-/// and bar"): the track title (cut first), the watts, the Wi-Fi's name (then every device but
-/// the first), the gaps 24 -> 16 -> 12, the date, the meters' captions; the time a low battery has
-/// left goes last. A row still too wide then pushes the dock out of the middle.
+/// and bar"): the track title (cut first), the watts, every device but the first, the gaps
+/// 24 -> 16 -> 12, the date, the meters' captions; the time a low battery has left goes last. A
+/// row still too wide then pushes the dock out of the middle.
 pub fn fit(w: &Widths, room: f32) -> Form {
     let mut f = Form::FULL;
     if width(w, &f) <= room {
@@ -139,9 +136,8 @@ pub fn fit(w: &Widths, room: f32) -> Form {
         f.title = Some(left.floor().min(NAME_MAX));
         return f;
     }
-    let steps: [fn(&mut Form, &Widths); 8] = [
+    let steps: [fn(&mut Form, &Widths); 7] = [
         |f, w| f.battery_sub = w.battery_low,
-        |f, _| f.net_name = false,
         |f, _| f.all_devices = false,
         |f, _| f.gap = 16.0,
         |f, _| f.gap = 12.0,
@@ -186,8 +182,7 @@ mod tests {
     /// BarStates.png "Laptop", with a title and a VPN: everything there is.
     fn laptop() -> Widths {
         Widths {
-            net: ch(4),
-            net_is_name: true,
+            net: 0.0,
             shield: true,
             battery: Some((ch(3), ch(4))),
             devices: vec![ch(3)],
@@ -207,9 +202,10 @@ mod tests {
         let w = width(&desktop(), &Form::FULL);
         assert!((w - 602.0).abs() < 3.0, "{w}");
         // BarStates.png "Laptop": 704 - 56, less the gap the mock keeps before an empty title
+        // and the Wi-Fi's name, which the owner took out
         let laptop = Widths { shield: false, devices: vec![], title: Some(0.0), ..laptop() };
         let w = width(&laptop, &Form::FULL);
-        assert!((w - 642.0).abs() < 3.0, "{w}");
+        assert!((w - 607.0).abs() < 3.0, "{w}");
     }
 
     #[test]
@@ -240,7 +236,6 @@ mod tests {
             stages.push(f);
         };
         next(|f| f.battery_sub = false);
-        next(|f| f.net_name = false);
         next(|f| f.gap = 16.0);
         next(|f| f.gap = 12.0);
         next(|f| f.date = false);
@@ -256,7 +251,7 @@ mod tests {
     fn the_surface_keeps_the_block_clear_of_the_dock() {
         for w in [
             laptop(),
-            Widths { net: ch(11), net_is_name: false, shield: false, ..laptop() },
+            Widths { net: ch(11), shield: false, ..laptop() },
             Widths { battery: Some((ch(4), ch(4))), volume: Some(ch(4)), mem: ch(5), unread: ch(3), ..laptop() },
         ] {
             let f = fit(&w, SURFACE);

@@ -1,6 +1,8 @@
 //! `ashd-shell`: registers every panel crate and runs the shell. Wiring only — no
 //! logic belongs here (ARCHITECTURE.md). Adding a panel = one `register` line.
 
+mod lost;
+
 use clap::Parser;
 use ashd_shell_core::ShellOptions;
 use ashd_tokens::ThemeName;
@@ -46,11 +48,12 @@ fn refuse_live_debug_run(live: bool) -> anyhow::Result<()> {
 }
 
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,naga=warn,wgpu=warn".into()),
-        )
-        .with_writer(std::io::stderr)
+    use tracing_subscriber::{Layer as _, filter::LevelFilter, layer::SubscriberExt as _, util::SubscriberInitExt as _};
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,naga=warn,wgpu=warn".into());
+    tracing_subscriber::registry()
+        // Its own filter: `RUST_LOG` may not silence it.
+        .with(lost::LostConnection::default().with_filter(LevelFilter::ERROR))
+        .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr).with_filter(filter))
         .init();
     let args = Args::parse();
     refuse_live_debug_run(args.live)?;

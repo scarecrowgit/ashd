@@ -189,7 +189,7 @@ impl Render for CanvasMapPanel {
                     .child(self.nothing(cx)),
             ),
         };
-        root.child(div().absolute().left(px(geom::ASK_LEFT)).top(px(geom::ASK_TOP)).child(line)).child(hints(keys, h, cx)).children(
+        root.child(div().absolute().left(px(geom::ASK_LEFT)).top(px(geom::ASK_TOP)).child(line)).child(hints(keys, &self.aside, h, cx)).children(
             self.toast.clone().map(|text| {
                 div().absolute().left(px(geom::ASK_LEFT)).bottom(px(bar_h + geom::PLANE_BOTTOM)).child(
                     kit::small(text, cx)

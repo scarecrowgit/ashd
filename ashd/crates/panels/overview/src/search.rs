@@ -62,6 +62,12 @@ pub fn count(total: usize, found: Option<usize>) -> String {
     }
 }
 
+/// The aim to put back after `matches` changed under a search: niri starts again at the first one
+/// when a window of the search comes or goes.
+pub fn kept_aim(aim: Option<u64>, matches: &[u64]) -> Option<u64> {
+    aim.filter(|id| matches.contains(id))
+}
+
 /// The match `step` further than `chosen`, stopping at both ends.
 pub fn step(matches: &[u64], chosen: Option<u64>, step: i32) -> Option<u64> {
     let last = matches.len().checked_sub(1)?;
@@ -148,6 +154,13 @@ mod tests {
         assert_eq!(count(1, None), "1 window");
         assert_eq!(count(0, None), "0 windows");
         assert_eq!(count(13, Some(3)), "3 of 13");
+    }
+
+    #[test]
+    fn the_aim_survives_a_change_of_the_windows() {
+        assert_eq!(kept_aim(Some(8), &[7, 8]), Some(8));
+        assert_eq!(kept_aim(Some(9), &[7, 8]), None, "its window went: the first one again");
+        assert_eq!(kept_aim(None, &[7, 8]), None);
     }
 
     #[test]

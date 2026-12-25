@@ -1,26 +1,24 @@
-//! The dialog card (det-09 "polkit"): 440 wide, padding 20, gap 14; header (36×36 icon
-//! box with an accent border, title 15/600, message 12.5 muted, action id mono 11 muted);
-//! user picker field (34, chevron when there are several identities); password field
-//! (34, `bg` fill, accent border when focused / `err` on error, error line 11.5 `err`);
-//! footer with the CAPS "details ›" toggle, Cancel (ghost) and Authenticate (primary)
-//! 32 px buttons. Details (requesting processes + polkit's details map) unfold below.
+//! The dialog card (board Polkit): 440 wide, padding 24. "NEEDS YOUR PASSWORD", polkit's message as
+//! the heading, who asked; the user picker when there are several identities; the password field
+//! (44 high) with what went wrong in words under it; Authenticate, Cancel and the "Details" link;
+//! the details (action, program, process, then everything else polkit sent) under a hairline; the
+//! line about waiting requests.
 
 use gpui::{
-    AnimationExt as _, AnyElement, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, deferred, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, deferred, div, prelude::FluentBuilder as _, px,
 };
-use ashd_svc_polkit::{AuthRequest, Phase, ProcessRole};
-use ashd_tokens::{metrics, motion};
-use ashd_ui::{
-    ButtonKind, ControlState, Icon, MenuItem, Theme, anim, button, button_state, field_error, hline, icon, label, menu, spinner,
-    theme,
-};
+use ashd_svc_polkit::{AuthRequest, Phase, ProcessInfo, ProcessRole};
+use ashd_tokens::metrics::{control, popup};
+use ashd_ui::{Icon, icon, kit, spinner, theme};
 
-use crate::{DIALOG_W, PolkitDialogPanel, primary_label, prompt_label, queue_label};
+use crate::{PolkitDialogPanel, asked_by, error_text, heading, primary_label, queue_label};
 
-const TITLE: &str = "Administrator password required";
-const PAD: f32 = 20.0;
+const PAD: f32 = 24.0;
+/// Height of the password field and of the user picker.
+const FIELD_H: f32 = 44.0;
+/// Longer details scroll, so that the buttons stay on a small screen.
+const DETAILS_MAX_H: f32 = 460.0;
 
 pub(crate) fn render(
     p: &mut PolkitDialogPanel,
@@ -28,7 +26,6 @@ pub(crate) fn render(
     window: &mut Window,
     cx: &mut Context<PolkitDialogPanel>,
 ) -> AnyElement {
-    let t = theme(cx).clone();
     // Full-output layer over the scrim: occluding it means a click outside the card never
     // reaches the modal host's dismiss handler — the dialog closes only via Cancel/Escape.
     let root = div().size_full().relative().flex().items_center().justify_center().occlude();
@@ -36,23 +33,9 @@ pub(crate) fn render(
     let queue = p.ctx.services.polkit.state.read(cx).queue_len;
     let input_focused = p.state.input.read(cx).is_focused(window);
 
-    let body = div()
+    let card = kit::popup(cx)
+        .w(px(popup::DIALOG_W))
         .p(px(PAD))
-        .flex()
-        .flex_col()
-        .gap(px(14.))
-        .child(header(&req, queue, &t, cx))
-        .child(user_field(p, &req, &t, cx))
-        .child(password_field(p, &req, input_focused, &t, cx))
-        .child(footer(p, &req, cx))
-        .when(p.state.details_open, |d| d.child(details(&req, &t, cx)));
-
-    let card = ashd_ui::overlay_panel(cx)
-        .id("polkit-card")
-        .occlude()
-        .w(px(DIALOG_W))
-        .text_color(t.fg)
-        .font_family(t.font_sans.clone())
         .track_focus(&p.state.focus)
         .key_context("PolkitDialog")
         .on_action(cx.listener(|this, _: &crate::EscapeRequest, _, cx| this.escape(cx)))
@@ -73,207 +56,158 @@ pub(crate) fn render(
                 cx.notify();
             }),
         )
-        .child(body)
-        .with_animation(
-            SharedString::from(format!("polkit-in-{}", req.id)),
-            anim::tween(motion::DUR_FAST, anim::EASE_STANDARD),
-            |el, d| el.opacity(d),
-        );
+        .child(header(&req, cx))
+        .when(req.identities.len() > 1, |d| d.child(user_field(p, &req, cx)))
+        .child(password_field(p, &req, input_focused, cx))
+        .child(actions(p, &req, cx))
+        .when(p.state.details_open, |d| d.child(details(&req, cx)))
+        .children(queue_label(queue).map(|q| kit::meta(q, cx).mt(px(16.))));
     root.child(card).into_any_element()
 }
 
-fn header(req: &AuthRequest, queue: usize, t: &Theme, cx: &App) -> Div {
-    let icon_box = div()
-        .size(px(36.))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .border_1()
-        .border_color(t.accent)
-        .rounded(t.radius_control)
-        .child(icon(Icon::Lock, 16.).text_color(t.accent));
-    let text = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(4.))
-        .child(
-            div()
-                .text_size(px(metrics::type_scale::TITLE.0))
-                .line_height(px(metrics::type_scale::TITLE.1))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(t.fg)
-                .child(TITLE),
-        )
-        .child(
-            div()
-                .text_size(px(metrics::type_scale::UI.0))
-                .line_height(px(metrics::type_scale::UI.0 * 1.5))
-                .text_color(t.fg_muted)
-                .child(req.message.clone()),
-        )
-        .child(div().font_family(t.font_mono.clone()).text_size(px(11.)).text_color(t.fg_muted).child(req.action_id.clone()));
+fn header(req: &AuthRequest, cx: &App) -> Div {
     div()
-        .flex()
-        .gap(px(12.))
-        .items_start()
-        .child(icon_box)
-        .child(text)
-        .children(queue_label(queue).map(|q| label(q, cx)))
+        .child(kit::label("Needs your password", cx))
+        .child(kit::heading(heading(&req.message), cx).mt(px(10.)))
+        .children(asked_by(&req.processes).map(|who| kit::body(who, cx).mt(px(6.)).text_color(theme(cx).fg_muted)))
 }
 
-/// Frame of the two 34 px fields.
-fn field_frame(t: &Theme) -> Div {
-    div()
-        .h(px(metrics::INPUT_H))
-        .w_full()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(8.))
-        .px(px(10.))
-        .border_1()
-        .rounded(t.radius_control)
-}
-
-fn user_field(p: &PolkitDialogPanel, req: &AuthRequest, t: &Theme, cx: &mut Context<PolkitDialogPanel>) -> Div {
-    let several = req.identities.len() > 1;
-    let enabled = several && req.phase != Phase::Checking;
+/// Who authenticates, when polkit accepts several.
+fn user_field(p: &PolkitDialogPanel, req: &AuthRequest, cx: &mut Context<PolkitDialogPanel>) -> Div {
+    let muted = theme(cx).fg_muted;
+    let enabled = req.phase != Phase::Checking;
     let current = req.selected_identity().map(|i| i.label()).unwrap_or_default();
     let open = p.state.menu_open && enabled;
-    let mut field = field_frame(t)
+    let field = kit::field(open, cx)
+        .h(px(FIELD_H))
         .id("polkit-user")
-        .border_color(if open { t.accent } else { t.line })
-        .text_size(px(metrics::type_scale::UI.0))
-        .text_color(t.fg)
-        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(current))
-        .child(div().flex_1())
-        .when(several, |d| {
-            d.child(icon(if open { Icon::ChevronDown } else { Icon::ChevronRight }, 12.).text_color(t.fg_muted))
-        });
-    if enabled {
-        field = field
-            .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|this, _, _, cx| {
+        .child(kit::clip(div()).flex_1().child(current))
+        .child(icon(if open { Icon::ChevronDown } else { Icon::ChevronRight }, 16.).text_color(muted));
+    let field = if enabled {
+        field.cursor_pointer().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(cx.listener(
+            |this, _, _, cx| {
                 this.state.menu_open = !this.state.menu_open;
                 cx.notify();
-            }));
-    } else if several {
-        field = field.opacity(0.4);
-    }
-    let mut block = div().relative().flex().flex_col().gap(px(6.)).child(label("user", cx)).child(field);
+            },
+        ))
+    } else {
+        field.opacity(0.4)
+    };
+    let mut block = div().relative().mt(px(18.)).child(field);
     if open {
-        let mut list = menu(cx).w(px(DIALOG_W - 2.0 * PAD)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        // Part of the dialog, which has the light already.
+        let mut list = kit::menu(cx)
+            .lit(false)
+            .w(px(popup::DIALOG_W - 2.0 - 2.0 * PAD))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         for (ix, ident) in req.identities.iter().enumerate() {
             let uid = ident.uid;
             list = list.child(
-                MenuItem::new(("polkit-identity", ix as u32), ident.label())
+                kit::item(("polkit-identity", ix as u32), req.selected == Some(uid))
                     .icon(Icon::User)
-                    .selected(req.selected == Some(uid))
-                    .build(cx)
+                    .title(ident.label())
                     .on_click(cx.listener(move |this, _, _, cx| this.select_identity(uid, cx))),
             );
         }
-        let top = metrics::type_scale::LABEL.1 + 6.0 + metrics::INPUT_H + metrics::POPUP_GAP / 2.0;
-        block = block.child(deferred(div().absolute().top(px(top)).left_0().child(list)).with_priority(1));
+        block = block.child(deferred(div().absolute().top(px(FIELD_H + 6.)).left_0().child(list)).with_priority(1));
     }
     block
 }
 
-fn password_field(p: &PolkitDialogPanel, req: &AuthRequest, focused: bool, t: &Theme, cx: &App) -> Div {
+fn password_field(p: &PolkitDialogPanel, req: &AuthRequest, focused: bool, cx: &App) -> Div {
+    let muted = theme(cx).fg_muted;
     let prompting = req.phase == Phase::Prompting;
     let busy = matches!(req.phase, Phase::Checking | Phase::Starting);
-    let has_error = req.error.is_some();
-    let border = if has_error && !busy {
-        t.err
-    } else if focused && prompting {
-        t.accent
-    } else {
-        t.line
-    };
-    let field = field_frame(t)
-        .border_color(border)
-        .bg(t.bg)
-        .font_family(t.font_mono.clone())
-        .text_size(px(metrics::type_scale::CODE.0))
-        .text_color(t.fg)
+    let field = kit::field(focused && prompting, cx)
+        .h(px(FIELD_H))
         .child(div().flex().flex_1().min_w_0().child(p.state.input.clone()))
-        .when(busy, |d| d.child(spinner(SharedString::from(format!("polkit-spin-{}", req.id)), 14., t.fg_muted)))
+        .when(busy, |d| d.child(spinner(SharedString::from(format!("polkit-spin-{}", req.id)), 16., muted)))
         .when(req.phase == Phase::Unavailable, |d| d.opacity(0.4));
+    let above = if req.identities.len() > 1 { 8. } else { 18. };
     div()
-        .flex()
-        .flex_col()
-        .gap(px(6.))
-        .child(label(prompt_label(req.prompt.as_deref()), cx))
+        .mt(px(above))
         .child(field)
-        .children(req.error.clone().filter(|_| !busy).map(|e| field_error(e, cx)))
-        .children(req.info.clone().map(|i| {
-            div().text_size(px(11.5)).text_color(t.fg_muted).child(i.trim_end().to_string())
-        }))
+        .children(req.error.as_deref().filter(|_| !busy).map(|e| kit::small(error_text(e).to_string(), cx).mt(px(10.))))
+        .children(req.info.as_deref().map(|i| kit::small(i.trim_end().to_string(), cx).mt(px(10.))))
 }
 
-fn footer(p: &PolkitDialogPanel, req: &AuthRequest, cx: &mut Context<PolkitDialogPanel>) -> Div {
-    let toggle = div()
-        .id("polkit-details")
-        .cursor_pointer()
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.state.details_open = !this.state.details_open;
-            cx.notify();
-        }))
-        .child(label(if p.state.details_open { "details ‹" } else { "details ›" }, cx));
-    let label_text = primary_label(req.phase);
+fn actions(p: &PolkitDialogPanel, req: &AuthRequest, cx: &mut Context<PolkitDialogPanel>) -> Div {
     let ready = matches!(req.phase, Phase::Prompting | Phase::Unavailable);
-    let primary = if ready {
-        button("polkit-auth", label_text, ButtonKind::Primary, cx).on_click(cx.listener(|this, _, _, cx| this.authenticate(cx)))
-    } else {
-        button_state("polkit-auth", label_text, ButtonKind::Primary, ControlState::Disabled, false, cx)
-    };
-    div().flex().justify_between().items_center().child(toggle).child(
-        div()
-            .flex()
-            .gap(px(8.))
-            .child(button("polkit-cancel", "Cancel", ButtonKind::Ghost, cx).on_click(cx.listener(|this, _, _, cx| this.cancel(cx))))
-            .child(primary),
-    )
-}
-
-fn detail_row(key: impl Into<SharedString>, value: impl Into<SharedString>, t: &Theme) -> Div {
+    // No keyboard focus on any of them: Enter belongs to the request (see the crate docs).
     div()
         .flex()
-        .gap(px(10.))
-        .font_family(t.font_mono.clone())
-        .text_size(px(11.))
-        .line_height(px(16.))
-        .child(div().w(px(132.)).flex_none().text_color(t.fg_muted).child(key.into()))
-        .child(div().flex_1().min_w_0().text_color(t.fg).child(value.into()))
+        .items_center()
+        .gap(px(8.))
+        .mt(px(18.))
+        .child(
+            kit::button("polkit-auth", primary_label(req.phase))
+                .primary()
+                .focusable(false)
+                .disabled(!ready)
+                .on_click(cx.listener(|this, _, _, cx| this.authenticate(cx))),
+        )
+        .child(kit::button("polkit-cancel", "Cancel").focusable(false).on_click(cx.listener(|this, _, _, cx| this.cancel(cx))))
+        .child(
+            kit::link("polkit-details", if p.state.details_open { "Hide details" } else { "Details" })
+                .focusable(false)
+                .ml_auto()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.state.details_open = !this.state.details_open;
+                    cx.notify();
+                })),
+        )
 }
 
-fn details(req: &AuthRequest, t: &Theme, cx: &App) -> Div {
-    let mut col = div().flex().flex_col().gap(px(6.)).child(hline(cx));
-    for proc_ in &req.processes {
-        let role = match proc_.role {
-            ProcessRole::Subject => "requested by",
-            ProcessRole::Caller => "caller",
-        };
-        let who = if proc_.exe.is_none() && proc_.comm.is_none() {
-            format!("pid {} (gone or not readable)", proc_.pid)
-        } else {
-            format!("{} (pid {})", proc_.program(), proc_.pid)
-        };
-        col = col.child(detail_row(role, who, t));
-        if let Some(cmd) = &proc_.cmdline {
-            col = col.child(detail_row("", cmd.clone(), t));
-        }
+/// A row of the details. Values wrap instead of being cut: this is what one says yes to.
+fn row(key: impl Into<SharedString>, value: impl Into<SharedString>, cx: &App) -> Div {
+    let key: SharedString = key.into();
+    // A detail key polkit sent can be longer than the column.
+    let name = kit::meta(key, cx).w(px(96.)).flex_none().line_height(px(20.));
+    div()
+        .flex()
+        .items_start()
+        .gap(px(12.))
+        .min_h(px(control::FACT_H))
+        .py(px(4.))
+        .child(name)
+        .child(kit::mono(value, cx).flex_1().min_w_0())
+}
+
+fn process_rows(p: &ProcessInfo, cx: &App) -> Vec<Div> {
+    // The process the request is for has the board's names, the one that relayed it its own.
+    let (program, pid) = match p.role {
+        ProcessRole::Subject => ("Program", "Process"),
+        ProcessRole::Caller => ("Asked through", "Its process"),
+    };
+    let known = p.exe.is_some() || p.comm.is_some();
+    let mut rows = vec![
+        row(program, if known { p.program() } else { "gone or not readable".into() }, cx),
+        row(pid, p.pid.to_string(), cx),
+    ];
+    if let Some(cmd) = &p.cmdline {
+        rows.push(row("Command", cmd.clone(), cx));
     }
-    col = col.child(detail_row("action", req.action_id.clone(), t));
+    rows
+}
+
+fn details(req: &AuthRequest, cx: &App) -> impl IntoElement + use<> {
+    let mut col = div().child(row("Action", req.action_id.clone(), cx));
+    for p in &req.processes {
+        col = col.children(process_rows(p, cx));
+    }
     if !req.icon_name.is_empty() {
-        col = col.child(detail_row("icon", req.icon_name.clone(), t));
+        col = col.child(row("Icon", req.icon_name.clone(), cx));
     }
     for (k, v) in &req.details {
-        col = col.child(detail_row(k.clone(), v.clone(), t));
+        col = col.child(row(k.clone(), v.clone(), cx));
     }
-    col
+    div()
+        .id("polkit-details-list")
+        .mt(px(18.))
+        .pt(px(10.))
+        .border_t_1()
+        .border_color(theme(cx).line)
+        .max_h(px(DETAILS_MAX_H))
+        .overflow_y_scroll()
+        .child(col)
 }

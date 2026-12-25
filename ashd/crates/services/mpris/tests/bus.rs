@@ -15,7 +15,7 @@ use std::{
 
 use async_channel::Receiver;
 use mock::{MockPlayer, MockTrack};
-use ashd_svc_mpris::{Command, Handle, MprisState, PlaybackStatus, start_at};
+use ashd_svc_mpris::{Command, Handle, MprisState, PlaybackStatus, Repeat, start_at};
 
 struct Bus {
     child: Child,
@@ -231,6 +231,32 @@ fn commands_reach_the_right_player() {
 
     // commands for a player that does not exist are dropped silently
     f.handle.send(Command::Next(Some("org.mpris.MediaPlayer2.ghost".into())));
+}
+
+#[test]
+fn shuffle_and_repeat_are_properties_of_the_players_that_have_them() {
+    let Some(mut f) = fixture() else { return };
+    let (mpd, ff) = (f.mpd.bus_name.clone(), f.firefox.bus_name.clone());
+    f.handle.set_active(mpd.clone());
+    let s = f.probe.wait("mpd pinned", |s| s.active.as_deref() == Some(&mpd));
+    assert_eq!((s.player(&mpd).unwrap().shuffle, s.player(&mpd).unwrap().repeat), (Some(false), Some(Repeat::Off)));
+    assert_eq!((s.player(&ff).unwrap().shuffle, s.player(&ff).unwrap().repeat), (None, None));
+
+    f.handle.set_shuffle(true);
+    wait_log(&f.mpd, "Set(Shuffle,true)");
+    f.probe.wait("shuffle on", |s| s.player(&mpd).unwrap().shuffle == Some(true));
+    for (repeat, said) in [(Repeat::All, "Playlist"), (Repeat::One, "Track"), (Repeat::Off, "None")] {
+        f.handle.set_repeat(repeat);
+        wait_log(&f.mpd, &format!("Set(LoopStatus,{said})"));
+        f.probe.wait(said, |s| s.player(&mpd).unwrap().repeat == Some(repeat));
+    }
+
+    // a player without them is not asked
+    f.handle.send(Command::SetShuffle { player: Some(ff.clone()), on: true });
+    f.handle.send(Command::SetRepeat { player: Some(ff), repeat: Repeat::One });
+    f.handle.set_shuffle(false);
+    wait_log(&f.mpd, "Set(Shuffle,false)");
+    assert!(f.firefox.log().iter().all(|l| !l.starts_with("Set(")), "{:?}", f.firefox.log());
 }
 
 #[test]

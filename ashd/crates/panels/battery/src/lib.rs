@@ -1,29 +1,33 @@
-//! Critical-battery dialog (det-09).
+//! Critical-battery card (board Polkit, view "battery") and the low-battery notices ([`low`]).
 //!
 //! Owner: polkit. Contract: ARCHITECTURE.md "Panels" — `BatteryPanel` is registered by
 //! `ashd-shell` with `reg.register::<BatteryPanel>()`.
 //!
 //! Driven by the sysinfo service's battery sample (`/sys/class/power_supply`, every
 //! sysinfo tick): when the system battery is discharging at or below
-//! [`CRITICAL_PERCENT`], a 360 px card with an `err` border opens (60 % scrim): "Battery
-//! N% — sleeping in 60 s", "Sleep now" and, when logind can, "Hibernate". Plugging in a
+//! [`CRITICAL_PERCENT`], the white card opens over the scrim: "3%", "Sleeping in 52 s" with a
+//! line that runs out, "Sleep now" and, when logind can, "Hibernate". Plugging in a
 //! charger closes it and cancels the countdown; Escape / dismissing closes it and skips
 //! the automatic sleep for this discharge (re-armed after the next charge). When the
 //! countdown ends the session goes to sleep through logind (logged only under
-//! `ASHD_FAKE_POWER=1`): it hibernates when logind can ([`auto_sleep`]; the title then
-//! says "hibernating in 60 s"), because a suspended laptop keeps drawing power and the last
+//! `ASHD_FAKE_POWER=1`): it hibernates when logind can ([`auto_sleep`]; the card then
+//! says "Hibernating in 60 s"), because a suspended laptop keeps drawing power and the last
 //! 5 % do not last a night; it suspends otherwise. Hosts without a battery never see it.
+
+pub mod low;
 
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnimationExt as _, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    App, Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
 use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus};
-use ashd_tokens::{metrics, motion};
-use ashd_ui::{ButtonKind, Icon, anim, button_small, icon, theme};
+use ashd_svc_logind::LogindState;
+use ashd_svc_powerprofiles::Profile;
+use ashd_tokens::metrics::popup;
+use ashd_ui::{kit, light_line, theme};
 
 /// Discharging at or below this opens the dialog.
 pub const CRITICAL_PERCENT: u8 = 5;
@@ -31,9 +35,6 @@ pub const CRITICAL_PERCENT: u8 = 5;
 pub const GRACE: Duration = Duration::from_secs(60);
 /// After an automatic sleep, wait this long before counting down again.
 pub const COOLDOWN: Duration = Duration::from_secs(120);
-/// Card width (det-09).
-pub const CARD_W: f32 = 360.0;
-
 /// The countdown state machine (no GPUI; unit-tested).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Watch {
@@ -113,16 +114,47 @@ impl Watch {
         self.deadline.is_some()
     }
 
+    /// What is left of the countdown, 1 to 0: the length of the line.
+    pub fn share(&self, now: Instant) -> f32 {
+        self.deadline.map_or(0., |d| d.saturating_duration_since(now).as_secs_f32() / GRACE.as_secs_f32()).min(1.)
+    }
+
     /// Whole seconds left (rounded up).
     pub fn remaining(&self, now: Instant) -> u64 {
         self.deadline.map(|d| d.saturating_duration_since(now).as_secs_f64().ceil() as u64).unwrap_or(0)
     }
 }
 
+/// The card's two sentences and whether a countdown runs under them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Words {
+    heading: String,
+    sentence: &'static str,
+    counting: bool,
+}
+
+/// What the end of the countdown will do, from what logind can.
+fn words(can_hibernate: bool, can_suspend: bool, remaining: u64) -> Words {
+    let (heading, sentence, counting) = match (can_hibernate, can_suspend) {
+        (true, _) => (format!("Hibernating in {remaining} s"), "Plug in a charger to stop this.", true),
+        (false, true) => (format!("Sleeping in {remaining} s"), "Plug in a charger to stop this.", true),
+        (false, false) => ("Plug in a charger".into(), "This computer cannot go to sleep by itself.", false),
+    };
+    Words { heading, sentence, counting }
+}
+
+/// Suspend works, or logind has not said that it does not.
+fn can_suspend(l: &LogindState) -> bool {
+    l.can_suspend || !l.available
+}
+
 /// Panel state (fm rule: everything this region needs lives here).
-#[derive(Default)]
 pub struct BatteryPanelState {
     pub watch: Watch,
+    pub notices: low::Notices,
+    /// The last toast button seen ([`ashd_svc_notifications::InvokedAction::seq`]).
+    handled: u64,
+    focus: FocusHandle,
     ticking: bool,
 }
 
@@ -139,7 +171,24 @@ impl BatteryPanel {
     fn sync(&mut self, cx: &mut Context<Self>) {
         let battery = self.ctx.services.sysinfo.state.read(cx).battery.clone();
         self.state.watch.update(battery.as_ref(), Instant::now());
+        if let (Some(level), Some(b)) = (self.state.notices.update(battery.as_ref(), self.state.watch.visible()), &battery) {
+            let saver = low::can_save(self.ctx.services.power_profiles.state.read(cx));
+            tracing::info!("battery at {} %: {level:?} notice", b.percent);
+            self.ctx.services.notifications.handle.post(low::notice(level, b, saver));
+        }
         self.apply(cx);
+    }
+
+    /// "Turn on Saver" on the notice.
+    fn on_toast_button(&mut self, cx: &mut Context<Self>) {
+        let Some(a) = self.ctx.services.notifications.state.read(cx).last_action.clone().filter(|a| a.seq > self.state.handled) else {
+            return;
+        };
+        self.state.handled = a.seq;
+        // The tag is the shell's own: an app that calls itself "Battery" has none.
+        if a.tag.as_deref() == Some(low::TAG) && a.key == low::SAVER_KEY {
+            self.ctx.services.power_profiles.handle.set(Profile::PowerSaver);
+        }
     }
 
     fn apply(&mut self, cx: &mut Context<Self>) {
@@ -227,7 +276,21 @@ impl Panel for BatteryPanel {
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.sysinfo.state, |this, _, cx| this.sync(cx)).detach();
         cx.observe(&ctx.services.logind.state, |_, _, cx| cx.notify()).detach();
-        Self { ctx, state: BatteryPanelState::default() }
+        cx.observe(&ctx.services.notifications.state, |this, _, cx| this.on_toast_button(cx)).detach();
+        let state = BatteryPanelState {
+            watch: Watch::default(),
+            notices: low::Notices::default(),
+            handled: 0,
+            focus: cx.focus_handle(),
+            ticking: false,
+        };
+        Self { ctx, state }
+    }
+
+    /// Tab goes to the buttons; until then no key does anything (the card comes up while one
+    /// types), except Escape.
+    fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.focus.focus(window, cx);
     }
 
     fn on_close(&mut self, _cx: &mut Context<Self>) {
@@ -240,63 +303,36 @@ impl Panel for BatteryPanel {
 
 impl Render for BatteryPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = theme(cx).clone();
         let root = div().size_full().flex().items_center().justify_center();
         if !self.state.watch.visible() {
             return root;
         }
         let logind = self.ctx.services.logind.state.read(cx).clone();
+        let now = Instant::now();
         let percent = self.state.watch.percent.unwrap_or(0);
-        let remaining = self.state.watch.remaining(Instant::now());
-        let title = if logind.can_hibernate {
-            format!("Battery {percent}% — hibernating in {remaining} s")
-        } else if logind.can_suspend || !logind.available {
-            format!("Battery {percent}% — sleeping in {remaining} s")
-        } else {
-            format!("Battery {percent}% — plug in a charger")
-        };
-        let mut actions = div().flex().gap(px(8.)).child(
-            button_small("battery-sleep", "Sleep now", ButtonKind::Secondary, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.suspend(cx))),
-        );
-        if logind.can_hibernate {
-            actions = actions.child(
-                button_small("battery-hibernate", "Hibernate", ButtonKind::Ghost, cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.hibernate(cx))),
-            );
-        }
-        let card = ashd_ui::overlay_panel(cx)
-            .id("battery-card")
-            .occlude()
-            .w(px(CARD_W))
-            .border_color(t.err)
-            .text_color(t.fg)
-            .font_family(t.font_sans.clone())
-            .child(
-                div()
-                    .p(px(20.))
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .gap(px(12.))
-                    .child(icon(Icon::battery(f32::from(percent) / 100.0, false), metrics::icon_size::EMPTY).text_color(t.err))
-                    .child(
-                        div()
-                            .text_size(px(metrics::type_scale::TITLE.0))
-                            .line_height(px(metrics::type_scale::TITLE.1))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(metrics::type_scale::UI.0))
-                            .text_color(t.fg_muted)
-                            .child("Your work will be saved. Plug in a charger to cancel."),
-                    )
-                    .child(actions),
-            )
-            .with_animation("battery-in", anim::tween(motion::DUR_FAST, anim::EASE_STANDARD), |el, d| el.opacity(d));
-        root.child(card)
+        let words = words(logind.can_hibernate, can_suspend(&logind), self.state.watch.remaining(now));
+        let muted = theme(cx).now_muted;
+        let sleep = can_suspend(&logind).then(|| {
+            kit::button("battery-sleep", "Sleep now").primary().on_white().on_click(cx.listener(|this, _, _, cx| this.suspend(cx)))
+        });
+        let hibernate = logind.can_hibernate.then(|| {
+            kit::button("battery-hibernate", "Hibernate").on_white().on_click(cx.listener(|this, _, _, cx| this.hibernate(cx)))
+        });
+        root.child(
+            kit::focus_scope(kit::now_card(cx))
+                .track_focus(&self.state.focus)
+                .w(px(popup::DIALOG_W))
+                // 24 and the border the board has around it, which is white too.
+                .p(px(25.))
+                .child(kit::now_strong(kit::display(format!("{percent}%"), cx), cx))
+                .child(kit::now_strong(kit::heading(words.heading, cx), cx).mt(px(14.)))
+                .child(kit::body(words.sentence, cx).mt(px(4.)).text_color(muted))
+                // Something can be done: the time left, and the buttons.
+                .when(words.counting, |d| {
+                    d.child(div().mt(px(18.)).mb(px(20.)).child(light_line(self.state.watch.share(now)).on_white()))
+                        .child(div().flex().gap(px(8.)).children(sleep).children(hibernate))
+                }),
+        )
     }
 }
 
@@ -333,6 +369,26 @@ mod tests {
         assert!(!w.visible());
         w.update(bat(3, BatteryStatus::Discharging).as_ref(), t0 + Duration::from_secs(61) + COOLDOWN);
         assert!(w.visible());
+    }
+
+    #[test]
+    fn the_line_runs_out_with_the_countdown() {
+        // Polkit.dc.html "battery": 52 s left, the line at 86 %
+        let t0 = Instant::now();
+        let mut w = Watch::default();
+        assert_eq!(w.share(t0), 0.);
+        w.update(bat(3, BatteryStatus::Discharging).as_ref(), t0);
+        assert_eq!(w.share(t0), 1.);
+        assert!((w.share(t0 + Duration::from_secs(8)) - 0.866).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_card_says_what_will_happen() {
+        let w = words(false, true, 52);
+        assert_eq!((w.heading.as_str(), w.sentence, w.counting), ("Sleeping in 52 s", "Plug in a charger to stop this.", true));
+        assert_eq!(words(true, true, 9).heading, "Hibernating in 9 s");
+        let none = words(false, false, 52);
+        assert_eq!((none.heading.as_str(), none.counting), ("Plug in a charger", false), "nothing will happen: no countdown");
     }
 
     #[test]

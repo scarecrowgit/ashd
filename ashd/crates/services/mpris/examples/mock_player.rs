@@ -15,6 +15,8 @@
 //!     track <player> <n>              jump to track n (1-based)
 //!     art <player> on|off             show / remove the cover
 //!     jump <player> <seconds>         the player seeks by itself (`Seeked`)
+//!     seekable <player> on|off        whether the player can seek
+//!     modes <player> on|off           whether it has shuffle and repeat
 //!     quit                            exit
 
 #[path = "../tests/support/mock.rs"]
@@ -106,6 +108,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ["art", p, "on"] => player(p).set_art(art_url.clone()).await?,
                 ["art", p, "off"] => player(p).set_art(None).await?,
                 ["jump", p, s] => player(p).jump_to((s.parse::<f64>().unwrap_or(0.0) * 1e6) as i64).await?,
+                ["seekable", p, on] => player(p).set_can_seek(*on == "on").await?,
+                ["modes", p, on] => player(p).set_modes(*on == "on").await?,
                 other => eprintln!("unknown command {other:?}"),
             }
         }

@@ -1,14 +1,14 @@
-//! Media popup (det-11): the active MPRIS player's card.
+//! Media popup (board Media): the active MPRIS player's card.
 //!
 //! Owner: media. Contract: ARCHITECTURE.md "Panels" — `MediaPanel` is registered by
 //! `ashd-shell` with `reg.register::<MediaPanel>()`.
 //!
-//! A 340 px card growing up from the status bar: art (72×72, the real cover when the
-//! player gives a local file, else a placeholder), title / CAPS subtitle, a 3 px progress
-//! bar with mono times (click or drag to seek when the player can), prev / play-pause /
-//! next, the queue when the player has a `TrackList`, and a chip per player to switch the
-//! active one. Space toggles play/pause, Left / Right skip, Escape closes (the overlay's
-//! `ModalDismiss`).
+//! A 340 px card at the left, above the bar: the cover (88×88, a note when there is none), title,
+//! artist and album, the light line with a node (drag to seek when the player can), elapsed and
+//! remaining time, five round buttons (shuffle, previous, play / pause, next, repeat), the next
+//! three tracks when the player has a `TrackList`, and the players by name when there are two or
+//! more. Nothing playing: a sentence, and "Open Spotify" when Spotify is installed. Space toggles
+//! play / pause, Left / Right skip, Escape closes.
 //!
 //! `Request::Media { op }` opens / closes the card; `Request::MediaControl` (media keys:
 //! `ashd media play-pause|next|previous|stop`) is answered even while it is closed. The
@@ -17,32 +17,35 @@
 
 mod format;
 
-use std::{cell::Cell, rc::Rc};
-
 use gpui::{
-    AnyElement, Bounds, Context, Div, ElementId, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _,
-    Pixels, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, img,
-    prelude::*, px, relative,
+    AnyElement, Context, Div, ElementId, FocusHandle, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    MouseMoveEvent, ObjectFit, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, img, prelude::*, px,
 };
 use ashd_ipc::{MediaControl, PanelOp, Request, Response};
-use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
-use ashd_svc_mpris::{MprisState, Player, PlaybackStatus};
-use ashd_tokens::{LayoutVariant, metrics};
-use ashd_ui::{Icon, hover_wash, icon, label, theme};
+use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement, Spot, apps};
+use ashd_svc_mpris::{MprisState, PlaybackStatus, Player, Repeat};
+use ashd_tokens::metrics::{popup, radius};
+use ashd_ui::{Icon, hover_wash, hovered, icon, kit, mix, theme};
 
-// Card width (det-11: 340): the shared metric.
-use ashd_tokens::metrics::MEDIA_W as CARD_W;
-/// Queue rows shown ("up next", starting at the current track).
-const QUEUE_ROWS: usize = 5;
+/// Tracks under "Next".
+const NEXT_ROWS: usize = 3;
+/// The player offered when nothing plays: desktop id and name.
+const MUSIC_APP: (&str, &str) = ("spotify", "Spotify");
+
+/// The node of the seek line while it is held, and until the player answers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Seek {
+    /// Share of the track.
+    at: f32,
+    /// Released: the player was asked to go there.
+    sent: bool,
+}
 
 /// Panel state (fm rule: everything this region needs lives here).
 pub struct MediaPanelState {
     focus: FocusHandle,
-    /// Where the progress bar was last laid out (window coordinates), for pointer maths.
-    bar: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// Fraction under the pointer while the bar is being dragged; the seek is sent on release.
-    drag: Option<f32>,
+    seek: Option<Seek>,
 }
 
 pub struct MediaPanel {
@@ -56,10 +59,18 @@ impl Panel for MediaPanel {
     const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::MEDIA, ashd_shell_core::anchors::names::CLOCK];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        cx.observe(&ctx.services.mpris.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.mpris.state, |this, _, cx| {
+            // The player answered: its own position counts again.
+            if this.state.seek.is_some_and(|s| s.sent) {
+                this.state.seek = None;
+            }
+            cx.notify();
+        })
+        .detach();
+        cx.observe(&ctx.services.apps.state, |_, _, cx| cx.notify()).detach();
         // Nobody looks at the position while the card is closed: no polling until it opens.
         ctx.services.mpris.handle.set_position_polling(false);
-        let state = MediaPanelState { focus: cx.focus_handle(), bar: Rc::new(Cell::new(None)), drag: None };
+        let state = MediaPanelState { focus: cx.focus_handle(), seek: None };
         Self { ctx, state }
     }
 
@@ -92,115 +103,76 @@ impl Panel for MediaPanel {
     }
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.state.drag = None;
+        self.state.seek = None;
         self.state.focus.focus(window, cx);
         self.ctx.services.mpris.handle.set_position_polling(true);
     }
 
     fn on_close(&mut self, _cx: &mut Context<Self>) {
-        self.state.drag = None;
+        self.state.seek = None;
         self.ctx.services.mpris.handle.set_position_polling(false);
     }
 }
 
 // ── small view helpers ────────────────────────────────────────────────────────
 
-/// Which kind of transport button.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Ghost,
-    Primary,
+/// A section of the card with a hairline above it.
+fn section(cx: &gpui::App) -> Div {
+    div().border_t_1().border_color(theme(cx).line)
 }
 
-/// A 32×32 transport button; disabled ones are dimmed and inert (no `on_click` should be
-/// added by the caller when `enabled` is false).
-fn transport_button(id: &'static str, ic: Icon, kind: Kind, enabled: bool, cx: &gpui::App) -> Stateful<Div> {
-    let t = theme(cx).clone();
-    let (fg, hover_bg) = match kind {
-        Kind::Primary => (t.on_accent, t.accent),
-        Kind::Ghost => (t.fg, t.surface_2),
-    };
+/// A round control (`.ctl`): 40 px, `fg_muted`, strong under the pointer or when `on`; a mode that
+/// is on has a dot under it as well. Without `enabled` it is dimmed and does nothing.
+fn control(id: &'static str, ic: Icon, size: f32, on: bool, enabled: bool, cx: &gpui::App) -> Stateful<Div> {
+    let t = theme(cx);
+    let (rest, over) = (if on { t.strong } else { t.fg_muted }, t.strong);
     div()
         .id(id)
-        .size(px(metrics::ICON_BUTTON))
+        .relative()
+        .size(px(40.))
         .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(t.radius_control)
-        .border_1()
-        .border_color(if kind == Kind::Primary { t.accent } else { gpui::transparent_black() })
-        .when(kind == Kind::Primary, |d| d.bg(t.accent))
-        .when(!enabled, |d| d.opacity(0.4))
-        .when(enabled, |d| {
-            let wash = if kind == Kind::Primary { ashd_ui::mix(t.accent, gpui::black(), 0.12) } else { hover_bg };
-            d.cursor_pointer().child(hover_wash(wash, None, t.radius_control))
+        .rounded_full()
+        .map(|d| if enabled { d.cursor_pointer() } else { d.opacity(0.4) })
+        .child(hovered("glyph", move |p| {
+            let p = if enabled { p } else { 0. };
+            div().size_full().flex().items_center().justify_center().child(icon(ic, size).text_color(mix(rest, over, p)))
+        }))
+        .when(on, |d| {
+            d.child(div().absolute().left(px(18.5)).bottom(px(3.)).size(px(3.)).rounded_full().bg(t.strong))
         })
-        .child(icon(ic, 14.).text_color(fg))
 }
 
-/// The art cell: the cover if there is a local file, else the music glyph. 72×72, 1px line.
-fn art(player: Option<&Player>, cx: &gpui::App) -> Div {
-    let t = theme(cx).clone();
+/// The cover, or a note where there is none.
+fn art(player: &Player, cx: &gpui::App) -> Div {
+    let t = theme(cx);
     let muted = t.fg_muted;
-    let placeholder = move || icon(Icon::Music, 26.).text_color(muted).into_any_element();
-    let inner: AnyElement = match player.and_then(|p| p.track.art_path.clone()) {
-        Some(path) => img(path)
-            .size_full()
-            .object_fit(ObjectFit::Cover)
-            .with_fallback(move || div().size_full().flex().items_center().justify_center().child(placeholder()).into_any_element())
-            .into_any_element(),
-        None => div().size_full().flex().items_center().justify_center().child(placeholder()).into_any_element(),
+    let note = move || {
+        div().size_full().flex().items_center().justify_center().child(icon(Icon::Music, 26.).text_color(muted)).into_any_element()
+    };
+    let inner: AnyElement = match player.track.art_path.clone() {
+        Some(path) => {
+            img(path).size_full().rounded(px(radius::ROW - 1.)).object_fit(ObjectFit::Cover).with_fallback(note).into_any_element()
+        }
+        None => note(),
     };
     div()
-        .size(px(72.))
+        .size(px(88.))
         .flex_none()
+        .bg(t.bg)
         .border_1()
-        .border_color(t.line)
-        .rounded(t.radius_control)
+        .border_color(t.line_2)
+        .rounded(px(radius::ROW))
         .overflow_hidden()
-        .text_color(t.fg_muted)
         .child(inner)
 }
 
-/// Mono time readout (11 px, muted).
-fn time_text(text: String, cx: &gpui::App) -> Div {
-    let t = theme(cx);
-    div().font_family(t.font_mono.clone()).text_size(px(11.)).text_color(t.fg_muted).child(SharedString::from(text))
-}
-
-/// A truncating CAPS label that may shrink (`ashd_ui::label` is `flex_none`).
-fn subtitle_label(text: String, cx: &gpui::App) -> Div {
-    label(text, cx).flex_shrink(1.).min_w_0().max_w_full().truncate()
-}
-
 impl MediaPanel {
-    fn seek_fraction(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        if let Some(b) = self.state.bar.get() {
-            self.state.drag = Some(format::fraction_at(f32::from(x), f32::from(b.left()), f32::from(b.size.width)));
-            cx.notify();
-        }
-    }
-
-    /// Mouse down on the bar: start dragging if the active player can seek.
-    fn begin_seek(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        let state = self.ctx.services.mpris.state.read(cx);
-        if state.active_player().is_some_and(|p| p.can_seek && p.track.length.is_some()) {
-            self.seek_fraction(x, cx);
-        }
-    }
-
-    fn drag_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        if self.state.drag.is_some() {
-            self.seek_fraction(x, cx);
-        }
-    }
-
-    /// Mouse released: send the seek.
-    fn end_seek(&mut self, cx: &mut Context<Self>) {
-        let Some(fraction) = self.state.drag.take() else { return };
+    /// The seek line was let go: ask the player.
+    fn end_seek(&mut self, at: f32, cx: &mut Context<Self>) {
+        self.state.seek = None;
         if let Some(len) = self.ctx.services.mpris.state.read(cx).active_player().and_then(|p| p.track.length) {
-            self.ctx.services.mpris.handle.seek_to(len.mul_f32(fraction));
+            self.ctx.services.mpris.handle.seek_to(len.mul_f32(at));
+            self.state.seek = Some(Seek { at, sent: true });
         }
         cx.notify();
     }
@@ -217,245 +189,223 @@ impl MediaPanel {
         }
     }
 
-    fn header(&self, player: Option<&Player>, cx: &mut Context<Self>) -> Div {
-        let t = theme(cx).clone();
-        let (title, subtitle, muted) = match player {
-            Some(p) if !p.track.is_blank() => (format::title(&p.track), format::subtitle(p), false),
-            Some(p) => ("Nothing playing".to_string(), p.display_name().to_string(), true),
-            None => ("Nothing playing".to_string(), "no player running".to_string(), true),
-        };
+    fn header(&self, p: &Player, cx: &gpui::App) -> Div {
+        let t = theme(cx);
+        let (artist, album) = format::lines(&p.track);
         div()
             .flex()
             .items_center()
-            .gap(px(14.))
-            .child(art(player, cx))
+            .gap(px(16.))
+            .pt(px(20.))
+            .px(px(20.))
+            .pb(px(14.))
+            .child(art(p, cx))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .truncate()
-                            .font_family(t.font_sans.clone())
-                            .text_size(px(14.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(if muted { t.fg_muted } else { t.fg })
-                            .child(SharedString::from(title)),
-                    )
-                    .child(subtitle_label(subtitle, cx)),
+                    .child(kit::clip(kit::heading(format::title(&p.track), cx)))
+                    .children(artist.map(|a| kit::clip(kit::body(a, cx)).text_color(t.fg_muted)))
+                    .children(album.map(|a| kit::clip(kit::meta(a, cx)).mt(px(6.)))),
             )
     }
 
     fn progress(&self, p: &Player, cx: &mut Context<Self>) -> Div {
-        let t = theme(cx).clone();
+        let subtle = theme(cx).subtle;
         let length = p.track.length;
-        let can_seek = p.can_seek && length.is_some();
-        let fraction = self.state.drag.unwrap_or_else(|| p.progress());
-        let elapsed = match (self.state.drag, length) {
-            (Some(f), Some(len)) => len.mul_f32(f),
+        let share = self.state.seek.map_or_else(|| p.progress(), |s| s.at);
+        let elapsed = match (self.state.seek, length) {
+            (Some(s), Some(len)) => len.mul_f32(s.at),
             _ => p.position.min(length.unwrap_or(p.position)),
         };
-        let bar = self.state.bar.clone();
-        let track = div()
-            .relative()
-            .w_full()
-            .h(px(metrics::PROGRESS_MID))
-            .bg(t.line)
-            .child(div().h_full().w(relative(fraction)).bg(t.accent))
-            .child(canvas(move |bounds, _, _| bar.set(Some(bounds)), |_, _, _, _| {}).absolute().size_full());
-        // The hit area is taller than the 3 px bar: easier to grab.
-        let hit = div()
-            .id("media-seek")
-            .w_full()
-            .h(px(11.))
-            .flex()
-            .items_center()
-            .when(can_seek, |d| d.cursor_pointer())
-            .child(track)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, _, cx| this.begin_seek(ev.position.x, cx)),
-            );
         div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(hit)
+            .px(px(20.))
+            .child(
+                div().flex().child(
+                    // The arrows skip tracks here: the line takes no keys.
+                    kit::slider("media-seek", share)
+                        .focusable(false)
+                        .disabled(!p.can_seek || length.is_none())
+                        .on_change(cx.listener(|this, at: &f32, _, cx| {
+                            this.state.seek = Some(Seek { at: *at, sent: false });
+                            cx.notify();
+                        }))
+                        .on_release(cx.listener(|this, at: &f32, _, cx| this.end_seek(*at, cx))),
+                ),
+            )
             .child(
                 div()
                     .flex()
                     .justify_between()
-                    .child(time_text(format::clock(elapsed), cx))
-                    .child(time_text(length.map_or_else(|| "--:--".to_string(), format::clock), cx)),
+                    // Media.dc.html says -4, under an inline input whose line box is 6 px higher.
+                    .mt(px(2.))
+                    .child(kit::num(format::clock(elapsed), cx).text_color(subtle))
+                    .child(kit::num(format::remaining(elapsed, length), cx).text_color(subtle)),
             )
     }
 
     fn controls(&self, p: &Player, cx: &mut Context<Self>) -> Div {
+        let t = theme(cx).clone();
         let playing = p.status == PlaybackStatus::Playing;
         let can_toggle = p.can_control && if playing { p.can_pause } else { p.can_play };
-        let mut prev = transport_button("media-prev", Icon::SkipBack, Kind::Ghost, p.can_go_previous, cx);
-        if p.can_go_previous {
-            prev = prev.on_click(cx.listener(|this, _, _, _| this.ctx.services.mpris.handle.previous()));
-        }
-        let mut toggle = transport_button(
-            "media-toggle",
-            if playing { Icon::Pause } else { Icon::Play },
-            Kind::Primary,
-            can_toggle,
-            cx,
-        );
-        if can_toggle {
-            toggle = toggle.on_click(cx.listener(|this, _, _, _| this.ctx.services.mpris.handle.play_pause()));
-        }
-        let mut next = transport_button("media-next", Icon::SkipForward, Kind::Ghost, p.can_go_next, cx);
-        if p.can_go_next {
-            next = next.on_click(cx.listener(|this, _, _, _| this.ctx.services.mpris.handle.next()));
-        }
-        div().flex().justify_center().gap(px(10.)).child(prev).child(toggle).child(next)
+        let (shuffle_on, can_shuffle) = (p.shuffle == Some(true), p.can_control && p.shuffle.is_some());
+        let (repeat, can_repeat) = (p.repeat.unwrap_or_default(), p.can_control && p.repeat.is_some());
+
+        let shuffle = control("media-shuffle", Icon::Shuffle, 18., shuffle_on, can_shuffle, cx)
+            .when(can_shuffle, |d| d.on_click(cx.listener(move |this, _, _, _| this.ctx.services.mpris.handle.set_shuffle(!shuffle_on))));
+        let previous = control("media-prev", Icon::SkipBack, 20., false, p.can_go_previous, cx)
+            .when(p.can_go_previous, |d| d.on_click(cx.listener(|this, _, _, _| this.ctx.services.mpris.handle.previous())));
+        let main = div()
+            .id("media-toggle")
+            .relative()
+            .size(px(48.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(t.light())
+            .child(icon(if playing { Icon::Pause } else { Icon::Play }, 20.).text_color(t.on_accent))
+            .map(|d| {
+                if can_toggle {
+                    d.cursor_pointer().on_click(cx.listener(|this, _, _, _| this.ctx.services.mpris.handle.play_pause()))
+                } else {
+                    d.opacity(0.4)
+                }
+            });
+        let next = control("media-next", Icon::SkipForward, 20., false, p.can_go_next, cx)
+            .when(p.can_go_next, |d| d.on_click(cx.listener(|this, _, _, _| this.ctx.services.mpris.handle.next())));
+        let again = control("media-repeat", Icon::Repeat, 18., repeat != Repeat::Off, can_repeat, cx)
+            .when(repeat == Repeat::One, |d| {
+                d.child(kit::num("1", cx).absolute().top(px(3.)).right(px(5.)).text_size(px(10.)).line_height(px(12.)).text_color(t.strong))
+            })
+            .when(can_repeat, |d| d.on_click(cx.listener(move |this, _, _, _| this.ctx.services.mpris.handle.set_repeat(repeat.next()))));
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .pt(px(8.))
+            .px(px(14.))
+            .pb(px(16.))
+            .child(shuffle)
+            .child(previous)
+            .child(main)
+            .child(next)
+            .child(again)
     }
 
-    fn queue(&self, p: &Player, cx: &mut Context<Self>) -> Option<Div> {
-        if !p.has_track_list || p.queue.is_empty() {
+    /// The tracks after the current one; a click plays one.
+    fn next_up(&self, p: &Player, cx: &mut Context<Self>) -> Option<Div> {
+        let rows = format::upcoming(p.queue.len(), p.queue_index(), NEXT_ROWS);
+        if !p.has_track_list || rows.is_empty() {
             return None;
         }
         let t = theme(cx).clone();
-        let current = p.queue_index();
-        let (start, count) = format::queue_window(p.queue.len(), current, QUEUE_ROWS);
-        let rows = p.queue.iter().enumerate().skip(start).take(count).map(|(i, track)| {
-            let is_current = Some(i) == current;
-            let s2 = t.surface_2;
-            let id = track.id.clone();
-            let mut row = div()
+        let rows = rows.map(|i| {
+            let track = &p.queue[i];
+            div()
                 .id(ElementId::from(("media-queue", i as u32)))
-                .h(px(28.))
+                .relative()
+                .h(px(36.))
                 .flex()
                 .items_center()
-                .gap(px(10.))
-                .font_family(t.font_sans.clone())
-                .text_size(px(metrics::type_scale::UI.0))
-                .text_color(if is_current { t.accent } else { t.fg })
-                .child(hover_wash(s2, None, t.radius_control))
-                .child(
-                    div()
-                        .font_family(t.font_mono.clone())
-                        .text_size(px(10.5))
-                        .text_color(t.fg_muted)
-                        .child(SharedString::from(format::index_label(i))),
-                )
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format::title(track))))
-                .child(time_text(track.length.map_or_else(String::new, format::clock), cx));
-            if let Some(id) = id {
-                row = row.cursor_pointer().on_click(cx.listener(move |this, _, _, _| this.ctx.services.mpris.handle.go_to(id.clone())));
-            }
-            row
+                .gap(px(12.))
+                // The plate under the pointer is 8 px wider than the text on both sides.
+                .child(div().absolute().top_0().bottom_0().left(px(-8.)).right(px(-8.)).child(hover_wash(t.surface_2, None, px(radius::ROW))))
+                .child(kit::clip(kit::body(format::title(track), cx)).flex_1())
+                .when(!track.artists.is_empty(), |d| d.child(kit::clip(kit::meta(track.artist_line(), cx)).max_w(px(120.))))
+                .children(track.length.map(|l| kit::num(format::clock(l), cx).text_color(t.subtle)))
+                .when_some(track.id.clone(), |d, id| {
+                    d.cursor_pointer().on_click(cx.listener(move |this, _, _, _| this.ctx.services.mpris.handle.go_to(id.clone())))
+                })
         });
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .pt(px(10.))
-                .border_t_1()
-                .border_color(t.line)
-                .child(label(format!("queue · {}", chip_name(p)), cx))
-                .children(rows),
-        )
+        Some(section(cx).pt(px(12.)).px(px(20.)).pb(px(8.)).child(kit::label("Next", cx).mb(px(4.))).children(rows))
     }
 
-    fn chips(&self, state: &MprisState, cx: &mut Context<Self>) -> Option<Div> {
+    /// The players by name, when there is a choice. A click keeps one in front (a dot says so),
+    /// a second click lets it go.
+    fn players(&self, state: &MprisState, cx: &mut Context<Self>) -> Option<Div> {
         if state.players.len() < 2 {
             return None;
         }
         let t = theme(cx).clone();
-        let labels = format::chip_labels(&state.players);
-        let chips = state.players.iter().zip(labels).enumerate().map(|(i, (p, text))| {
+        let names = state.players.iter().zip(format::player_names(&state.players)).enumerate().map(|(i, (p, name))| {
             let active = state.active.as_deref() == Some(p.bus_name.as_str());
             let pinned = active && state.pinned.is_some();
-            let (fg, border) = if active { (t.accent, t.accent) } else { (t.fg_muted, t.line) };
-            let hover_fg = t.fg;
+            let (rest, over) = (if active { t.strong } else { t.fg_muted }, t.strong);
+            let name = SharedString::from(name);
             let bus = p.bus_name.clone();
             div()
-                .id(ElementId::from(("media-chip", i as u32)))
-                .h(px(22.))
-                .px(px(8.))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(5.))
-                .border_1()
-                .border_color(border)
-                .rounded(t.radius_control)
-                .font_family(t.font_mono.clone())
-                .text_size(px(10.5))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(fg)
+                .id(ElementId::from(("media-player", i as u32)))
+                .min_w_0()
                 .cursor_pointer()
-                .when(!active, |d| d.hover(move |s| s.text_color(hover_fg)))
-                .when(pinned, |d| d.child(div().size(px(5.)).flex_none().rounded_full().bg(fg)))
-                .child(SharedString::from(text))
+                .child(hovered("name", move |p| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .text_color(mix(rest, over, p))
+                        .when(pinned, |d| d.child(div().size(px(5.)).flex_none().rounded_full().bg(over)))
+                        .child(kit::clip(div()).max_w(px(140.)).child(name))
+                }))
                 .on_click(cx.listener(move |this, _, _, _| {
                     let handle = &this.ctx.services.mpris.handle;
-                    // Clicking the pinned, active chip lets go of the pin.
-                    if active && pinned { handle.unpin() } else { handle.set_active(bus.clone()) }
+                    if pinned { handle.unpin() } else { handle.set_active(bus.clone()) }
                 }))
         });
-        Some(div().flex().flex_wrap().gap(px(6.)).children(chips))
+        Some(section(cx).flex().flex_wrap().items_center().gap_x(px(18.)).gap_y(px(8.)).min_h(px(48.)).py(px(14.)).px(px(20.)).children(names))
     }
-}
 
-/// `mpd` for the "queue · mpd" label.
-fn chip_name(p: &Player) -> String {
-    format::chip_labels(std::slice::from_ref(p)).remove(0)
+    /// Nothing plays: say so, and offer the music player if it is installed.
+    fn nothing(&self, cx: &mut Context<Self>) -> Div {
+        let t = theme(cx);
+        let installed = apps::pin_app(&self.ctx.services.apps.state.read(cx).apps, MUSIC_APP.0).map(|a| a.id.clone());
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .pt(px(28.))
+            .px(px(20.))
+            .pb(px(30.))
+            .child(kit::title("Nothing playing", cx))
+            .child(kit::body("Start something and it shows up here.", cx).mt(px(8.)).text_color(t.fg_muted))
+            .children(installed.map(|id| {
+                kit::button("media-open", format!("Open {}", MUSIC_APP.1)).mt(px(20.)).on_click(cx.listener(move |this, _, _, cx| {
+                    this.ctx.shell.launch(&id, cx);
+                    this.ctx.shell.close_modal(cx);
+                }))
+            }))
+    }
 }
 
 impl Render for MediaPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = theme(cx).clone();
         let state = self.ctx.services.mpris.state.read(cx).clone();
-        let player = state.active_player().cloned();
-
-        // ── placement: bottom = bar_h + POPUP_GAP above the status bar, left from the anchor ──
-        let anchor = self.ctx.shell.modal_anchor(Self::ID, cx);
-        let output_w: f32 = self.ctx.shell.modal_display(cx).map(|d| d.size().width.into()).unwrap_or(1920.0);
-        let margin = if t.layout == LayoutVariant::Floating { f32::from(t.gap) } else { 0.0 };
-        let bottom = f32::from(t.bar_h) + margin + metrics::POPUP_GAP;
-        let left = anchor.map(|a| f32::from(a.origin.x)).unwrap_or(margin);
-        let left = left.min(output_w - CARD_W - margin).max(margin);
-
-        let mut body = div().p(px(16.)).flex().flex_col().gap(px(14.)).child(self.header(player.as_ref(), cx));
-        if let Some(p) = &player {
-            body = body.child(self.progress(p, cx)).child(self.controls(p, cx));
-            if let Some(queue) = self.queue(p, cx) {
-                body = body.child(queue);
-            }
-        }
-        if let Some(chips) = self.chips(&state, cx) {
-            body = body.child(chips);
-        }
-
-        let card = ashd_ui::overlay_panel(cx)
-            .occlude()
+        let place = self.ctx.shell.popup_place(Spot::Left, popup::MEDIA_W, cx);
+        let card = kit::focus_scope(kit::popup(cx))
             .track_focus(&self.state.focus)
             .key_context("Media")
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.on_key(ev, cx)))
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.drag_to(ev.position.x, cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_seek(cx)))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_seek(cx)))
-            .absolute()
-            .left(px(left))
-            .bottom(px(bottom))
-            .w(px(CARD_W))
-            .font_family(t.font_sans.clone())
-            .text_color(t.fg)
-            .child(body);
-        // The root also follows a drag that leaves the card.
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.on_key(ev, cx)));
+        let card = match state.active_player().filter(|p| !p.track.is_blank()) {
+            Some(p) => card
+                .child(self.header(p, cx))
+                .child(self.progress(p, cx))
+                .child(self.controls(p, cx))
+                .children(self.next_up(p, cx)),
+            None => card.child(self.nothing(cx)),
+        };
         div()
             .size_full()
             .relative()
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.drag_to(ev.position.x, cx)))
-            .child(card)
+            // A button let go over another screen: the slider forgets the drag, and so does this.
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+                if ev.pressed_button != Some(MouseButton::Left) && this.state.seek.is_some_and(|s| !s.sent) {
+                    this.state.seek = None;
+                    cx.notify();
+                }
+            }))
+            .child(place.put(card.children(self.players(&state, cx))))
     }
 }
-

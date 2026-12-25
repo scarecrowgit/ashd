@@ -1,21 +1,23 @@
-//! Polkit authentication dialog (det-09) for the built-in agent (`ashd-svc-polkit`).
+//! Polkit authentication dialog (board Polkit) for the built-in agent (`ashd-svc-polkit`).
 //!
 //! Owner: polkit. Contract: ARCHITECTURE.md "Panels" — `PolkitDialogPanel` is registered by
 //! `ashd-shell` with `reg.register::<PolkitDialogPanel>()`.
 //!
-//! A modal with the 60 % scrim, centred, 440 px. It opens by itself while the service has
-//! a pending request (one at a time; "+N waiting" when more are queued) and cannot be
-//! dismissed by clicking outside: Escape or Cancel cancel the request (so does anything
-//! else that closes the modal — `ashd dismiss`, another modal opening). It shows exactly
-//! what polkit sent: the message, the action id, and under "details" the requesting
-//! processes (`polkit.subject-pid` / `polkit.caller-pid` resolved from `/proc` by the
-//! service) and every detail key.
+//! A modal over the scrim, centred, 440 px. It opens by itself while the service has
+//! a pending request (one at a time; "2 more requests are waiting." when more are queued) and
+//! cannot be dismissed by clicking outside: Escape or Cancel cancel the request (so does
+//! anything else that closes the modal — `ashd dismiss`, another modal opening). It shows
+//! exactly what polkit sent: the message is the heading, the program that asked is named under
+//! it, and "Details" has the action id, the requesting processes (`polkit.subject-pid` /
+//! `polkit.caller-pid` resolved from `/proc` by the service) and every detail key.
 //!
 //! The password field is the kit's `TextInput` in masked mode: the typed text lives only
 //! in a `Zeroizing` buffer, is moved out on submit (the field is empty from then on) and
 //! wiped on cancel / close. Enter = Authenticate. While the helper checks, a spinner
 //! shows and the inputs are disabled (focus leaves the field); a wrong password brings
-//! the error line and the focus back into the cleared field.
+//! the line "That was not it. Try again." and the focus back into the cleared field. Whether a
+//! password was right is only ever the service's word: the dialog closes when the request is gone.
+//! Its buttons take no keyboard focus: Enter always answers the request, Escape always cancels.
 
 mod view;
 
@@ -25,11 +27,8 @@ use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement, KeyBinding, Render, Window, actions,
 };
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
-use ashd_svc_polkit::{AuthRequest, Phase};
+use ashd_svc_polkit::{AuthRequest, Phase, ProcessInfo, ProcessRole};
 use ashd_ui::{TextInput, TextInputEvent};
-
-/// Card width (det-09).
-pub const DIALOG_W: f32 = 440.0;
 
 actions!(polkit_dialog, [EscapeRequest]);
 
@@ -45,11 +44,47 @@ pub fn focus_target(phase: Phase) -> FocusTarget {
     if phase == Phase::Prompting { FocusTarget::Input } else { FocusTarget::Dialog }
 }
 
-/// The field label for the helper's prompt: `Password: ` → `password`; other prompts
-/// (one-time codes, …) as sent, without the trailing colon.
-pub fn prompt_label(prompt: Option<&str>) -> String {
+/// The words in the empty field: "Password for vxwwx"; other prompts (one-time codes, …) as
+/// sent, without the trailing colon.
+pub fn placeholder(prompt: Option<&str>, login: Option<&str>) -> String {
     let p = prompt.unwrap_or("").trim().trim_end_matches(':').trim();
-    if p.is_empty() { "password".into() } else { p.to_lowercase() }
+    match login {
+        Some(login) if p.is_empty() || p.eq_ignore_ascii_case("password") => format!("Password for {login}"),
+        _ if p.is_empty() => "Password".into(),
+        _ => p.into(),
+    }
+}
+
+/// The heading: polkit's message without its full stop.
+pub fn heading(message: &str) -> String {
+    let m = message.trim();
+    let m = m.strip_suffix('.').filter(|m| !m.ends_with('.')).unwrap_or(m);
+    if m.is_empty() { "A program needs more rights".into() } else { m.into() }
+}
+
+/// "nm-connection-editor asked for this.": the file name of the program the request is for (the
+/// one that called polkit when that is all there is). `None` when neither can be named.
+pub fn asked_by(processes: &[ProcessInfo]) -> Option<String> {
+    let of = |role| processes.iter().find(|p| p.role == role).and_then(program_name);
+    of(ProcessRole::Subject).or_else(|| of(ProcessRole::Caller)).map(|name| format!("{name} asked for this."))
+}
+
+/// A process names itself, so only its first 48 printable characters are shown.
+fn program_name(p: &ProcessInfo) -> Option<String> {
+    let full = p.exe.as_deref().map(|e| e.rsplit('/').next().unwrap_or(e)).or(p.comm.as_deref())?;
+    // Nix wraps a program `x` as `.x-wrapped`.
+    let name = full.strip_prefix('.').and_then(|n| n.strip_suffix("-wrapped")).unwrap_or(full);
+    let name: String = name.chars().filter(|c| !c.is_control()).take(48).collect();
+    (!name.trim().is_empty()).then_some(name)
+}
+
+/// The service's line for a rejected password in the words of the board; PAM's own messages pass
+/// unchanged.
+pub fn error_text(error: &str) -> &str {
+    match error {
+        "Wrong password. Try again." => "That was not it. Try again.",
+        e => e,
+    }
 }
 
 /// Label of the primary button.
@@ -57,9 +92,13 @@ pub fn primary_label(phase: Phase) -> &'static str {
     if phase == Phase::Unavailable { "Retry" } else { "Authenticate" }
 }
 
-/// "+N waiting" for queued requests.
+/// The line about queued requests.
 pub fn queue_label(queue_len: usize) -> Option<String> {
-    (queue_len > 0).then(|| format!("+{queue_len} waiting"))
+    match queue_len {
+        0 => None,
+        1 => Some("1 more request is waiting.".into()),
+        n => Some(format!("{n} more requests are waiting.")),
+    }
 }
 
 /// Panel state (fm rule: everything this region needs lives here).
@@ -76,6 +115,8 @@ pub struct PolkitDialogPanelState {
     focused: Option<(u64, Phase, FocusTarget)>,
     /// The field is echoing (`PAM_PROMPT_ECHO_ON`) instead of masked.
     echo: bool,
+    /// What the empty field says.
+    placeholder: String,
 }
 
 pub struct PolkitDialogPanel {
@@ -105,6 +146,11 @@ impl PolkitDialogPanel {
                 if req.echo != self.state.echo {
                     self.state.echo = req.echo;
                     self.state.input.update(cx, |i, cx| i.set_masked(!req.echo, cx));
+                }
+                let words = placeholder(req.prompt.as_deref(), req.selected_identity().map(|i| i.name.as_str()));
+                if words != self.state.placeholder {
+                    self.state.placeholder = words.clone();
+                    self.state.input.update(cx, |i, cx| i.set_placeholder(words, cx));
                 }
                 if !open {
                     self.ctx.shell.open_modal(Self::ID, None, cx);
@@ -221,6 +267,7 @@ impl Panel for PolkitDialogPanel {
             menu_open: false,
             focused: None,
             echo: false,
+            placeholder: String::new(),
         };
         // A request may already be pending (service started before the panels).
         cx.defer_in_this(|this: &mut Self, cx| this.sync(cx));
@@ -281,12 +328,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prompts_become_field_labels() {
-        assert_eq!(prompt_label(Some("Password: ")), "password");
-        assert_eq!(prompt_label(Some("Passwort:")), "passwort");
-        assert_eq!(prompt_label(Some("Verification code:")), "verification code");
-        assert_eq!(prompt_label(None), "password");
-        assert_eq!(prompt_label(Some("  :")), "password");
+    fn prompts_become_placeholders() {
+        // Polkit.dc.html: "Password for vxwwx"
+        assert_eq!(placeholder(Some("Password: "), Some("vxwwx")), "Password for vxwwx");
+        assert_eq!(placeholder(None, Some("root")), "Password for root");
+        assert_eq!(placeholder(None, None), "Password");
+        assert_eq!(placeholder(Some("Passwort:"), Some("vxwwx")), "Passwort");
+        assert_eq!(placeholder(Some("Verification code:"), Some("vxwwx")), "Verification code");
+        assert_eq!(placeholder(Some("  :"), Some("vxwwx")), "Password for vxwwx");
+    }
+
+    #[test]
+    fn the_message_is_the_heading() {
+        assert_eq!(heading("Restart the network service."), "Restart the network service");
+        assert_eq!(heading("Authentication is needed to run `x' as the super user"), "Authentication is needed to run `x' as the super user");
+        assert_eq!(heading("Wait..."), "Wait...");
+        assert_eq!(heading(" "), "A program needs more rights");
+    }
+
+    fn process(role: ProcessRole, exe: Option<&str>, comm: Option<&str>) -> ProcessInfo {
+        ProcessInfo { role, pid: 7, exe: exe.map(Into::into), comm: comm.map(Into::into), cmdline: None }
+    }
+
+    #[test]
+    fn the_program_that_asked_is_named() {
+        let (subject, caller) = (ProcessRole::Subject, ProcessRole::Caller);
+        let pkexec = process(subject, Some("/run/wrappers/bin/pkexec"), Some("pkexec"));
+        let daemon = process(caller, None, Some("NetworkManager"));
+        assert_eq!(asked_by(&[daemon.clone(), pkexec]).as_deref(), Some("pkexec asked for this."));
+        assert_eq!(asked_by(&[process(subject, None, None), daemon]).as_deref(), Some("NetworkManager asked for this."));
+        let wrapped = process(subject, Some("/nix/store/x/bin/.nm-connection-editor-wrapped"), None);
+        assert_eq!(asked_by(&[wrapped]).as_deref(), Some("nm-connection-editor asked for this."));
+        let rude = process(subject, Some(&format!("/tmp/a\n{}", "b".repeat(300))), None);
+        assert_eq!(asked_by(&[rude]).unwrap(), format!("a{} asked for this.", "b".repeat(47)));
+        assert_eq!(asked_by(&[process(subject, None, None)]), None);
+        assert_eq!(asked_by(&[]), None);
+    }
+
+    #[test]
+    fn a_rejected_password_in_the_words_of_the_board() {
+        assert_eq!(error_text("Wrong password. Try again."), "That was not it. Try again.");
+        assert_eq!(error_text("Your account is locked."), "Your account is locked.");
     }
 
     #[test]
@@ -302,6 +384,7 @@ mod tests {
         assert_eq!(primary_label(Phase::Prompting), "Authenticate");
         assert_eq!(primary_label(Phase::Unavailable), "Retry");
         assert_eq!(queue_label(0), None);
-        assert_eq!(queue_label(2).as_deref(), Some("+2 waiting"));
+        assert_eq!(queue_label(1).as_deref(), Some("1 more request is waiting."));
+        assert_eq!(queue_label(2).as_deref(), Some("2 more requests are waiting."));
     }
 }

@@ -20,8 +20,8 @@ use ashd_ui::{
 };
 
 use crate::{
-    CanvasMapPanel, geom, glyph,
-    model::{CanvasRow, Row},
+    CanvasMapPanel, geom, glyph, labels,
+    model::{CanvasRow, Group, Row},
     out_size, search,
     view::{ask, hints},
 };
@@ -171,10 +171,12 @@ impl Render for CanvasMapPanel {
             .child(div().absolute().left(area.origin.x).top(area.origin.y).child(hit_area(ground)));
         let root = match (shown, xf) {
             (Some((row, c)), Some(xf)) => {
-                root.children(self.groups(c, &xf, cx)).child(self.trail_line(&trail, &xf, cx)).children(self.tiles(c, &xf, cx)).children(
-                    self.view_frame(c, &xf, cx),
-                )
-                .child(self.views(row, c, w, cx))
+                let (under, over) = self.frames(c, &xf, &plane, cx);
+                root.children(under)
+                    .child(self.trail_line(&trail, &xf, cx))
+                    .children(self.tiles(c, &xf, cx))
+                    .children(over)
+                    .child(self.views(row, c, w, cx))
             }
             _ => root.child(
                 div()
@@ -251,37 +253,50 @@ impl CanvasMapPanel {
         .size_full()
     }
 
-    /// Frames and names of the regions and of the clusters of two windows and more. A click on the
-    /// name fits the group.
-    fn groups(&self, c: &CanvasRow, xf: &MapXform, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (line, subtle, fg) = (theme(cx).line, theme(cx).subtle, theme(cx).fg);
-        c.groups
-            .iter()
-            .enumerate()
-            .filter(|(_, g)| g.region || g.windows.len() > 1)
-            .map(|(i, g)| {
-                let rect = g.rect;
-                // a region has the air its owner gave it
-                let r = if g.region { xf.rect(&rect) } else { xf.rect(&rect).padded(geom::GROUP_PAD as f64) };
-                let name = kit::clip(kit::label(g.name.clone(), cx)).max_w(px((r.w as f32).max(80.0)));
-                at(r)
-                    .border_1()
-                    .border_color(line)
-                    .rounded(px(radius::CONTROL))
-                    .child(
-                        div()
-                            .id(("map-group", i))
-                            .absolute()
-                            .left(px(-1.))
-                            .top(px(-geom::GROUP_NAME_UP - 1.))
-                            .occlude()
-                            .cursor_pointer()
-                            .child(hovered("name", move |p| name.text_color(mix(subtle, fg, p))))
-                            .on_click(cx.listener(move |this, _, _, cx| this.fly_fit(rect, 1.12, cx))),
-                    )
-                    .into_any_element()
-            })
-            .collect()
+    /// Frames and names of the regions and of the clusters of two windows and more, then the frame of
+    /// the view and its label: `(under the tiles, over them)`. Where the texts stand: `labels.rs`. A
+    /// click on a name fits the group.
+    fn frames(&self, c: &CanvasRow, xf: &MapXform, plane: &PlaneRect, cx: &mut Context<Self>) -> (Vec<AnyElement>, Vec<AnyElement>) {
+        let t = theme(cx).clone();
+        let shown: Vec<_> = c.groups.iter().filter(|g| g.region || g.windows.len() > 1).collect();
+        // a region has the air its owner gave it
+        let frame = |g: &Group| if g.region { xf.rect(&g.rect) } else { xf.rect(&g.rect).padded(geom::GROUP_PAD as f64) };
+        let named: Vec<_> = shown.iter().map(|g| (frame(g), g.name.as_str())).collect();
+        let mut texts: Vec<PlaneRect> = c.windows.iter().filter_map(|(_, r)| labels::tile_text(&xf.rect(r))).collect();
+        let places = labels::names(&named, &texts, plane.right());
+        texts.extend(places.iter().flatten());
+
+        let under = named.iter().map(|(r, _)| at(*r).border_1().border_color(t.line).rounded(px(radius::CONTROL)).into_any_element()).collect();
+        let mut over: Vec<AnyElement> = Vec::new();
+        if let (Some(view), Some(visible)) = (&c.view, c.visible()) {
+            let r = xf.rect(&visible);
+            over.push(at(r).border_1().border_color(t.subtle).into_any_element());
+            let text = format!("what you see now, {}", percent(view.target_zoom));
+            if let Some(place) = labels::view(&r, &text, &texts, plane) {
+                over.push(at(place).flex().justify_end().child(kit::num(text, cx).text_color(t.fg_muted)).into_any_element());
+            }
+        }
+        for (i, (g, place)) in shown.iter().zip(places).enumerate() {
+            let Some(place) = place else { continue };
+            let rect = g.rect;
+            let (subtle, fg) = (t.subtle, t.fg);
+            let name = kit::clip(kit::label(g.name.clone(), cx)).max_w(px(place.w as f32));
+            over.push(
+                div()
+                    .id(("map-group", i))
+                    .absolute()
+                    .left(px(place.x as f32))
+                    .top(px(place.y as f32))
+                    // the frame of the view does not strike a name through
+                    .bg(t.bg)
+                    .occlude()
+                    .cursor_pointer()
+                    .child(hovered("name", move |p| name.text_color(mix(subtle, fg, p))))
+                    .on_click(cx.listener(move |this, _, _, cx| this.fly_fit(rect, 1.12, cx)))
+                    .into_any_element(),
+            );
+        }
+        (under, over)
     }
 
     /// The windows, the chosen one last: its light falls on the others.
@@ -335,21 +350,6 @@ impl CanvasMapPanel {
                 if ev.click_count() >= 2 { this.focus_window(id, cx) } else { this.select(id, cx) }
             }));
         lit(0., tile).key(("map-tile-light", id)).lit(on).into_any_element()
-    }
-
-    /// "what you see now, 62%".
-    fn view_frame(&self, c: &CanvasRow, xf: &MapXform, cx: &App) -> Option<Div> {
-        let t = theme(cx);
-        let view = c.view.as_ref()?;
-        Some(
-            at(xf.rect(&c.visible()?)).border_1().border_color(t.subtle).child(
-                kit::num(format!("what you see now, {}", percent(view.target_zoom)), cx)
-                    .text_color(t.fg_muted)
-                    .absolute()
-                    .right_0()
-                    .top(px(-22.)),
-            ),
-        )
     }
 
     /// The saved views, "Everything" and "Save this view".

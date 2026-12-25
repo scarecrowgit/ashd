@@ -30,6 +30,7 @@ pub mod follow;
 pub mod geom;
 pub mod hints;
 pub mod keys;
+mod labels;
 pub mod map;
 pub mod map_keys;
 pub mod map_panel;

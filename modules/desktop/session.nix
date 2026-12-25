@@ -130,7 +130,7 @@ in
     };
 
     theme = mkOption {
-      type = types.enum [ "ash" "ink" "midnight" "moss" "lumen" ];
+      type = types.enum [ "ash" "lumen" ];
       default = "lumen";
       description = ''
         Theme of the graphical login screen, separate from `ashd.theme`: its layout is the

@@ -475,8 +475,9 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   `Alarm` (critical battery). Between those two the higher one is on screen and the lower one
   waits: a request under an alarm is *set aside* (no `on_close`, so it keeps its state, a
   half-typed password too), a request that arrives later waits; when the modal on screen closes,
-  the one that waits opens if `Panel::still_wanted`. A popup never waits: it replaces whatever is
-  up, which is then closed as usual.
+  the one that waits opens if `Panel::still_wanted`. A popup never waits: over
+  an alarm (the overview's search surface too) it only covers it, the countdown goes on and the
+  card is back when the popup closes; over anything else it replaces it, which is then closed.
   Dismissed by mouse-down outside the panel's `.occlude()`d content, Escape (`ModalDismiss`
   in key context `AshdModal`; a focused `TextInput` turns Escape into `Cancel`: close
   yourself), `Request::Dismiss`, `PanelOp::Close`. The surface is created on open and

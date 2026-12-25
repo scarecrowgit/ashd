@@ -682,9 +682,10 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
         shell.read(cx).displays.keys().copied().filter(|id| !current.iter().any(|(c, _, _)| c == id)).collect();
     for id in gone {
         tracing::info!("display {id:?} removed");
-        // A modal shown there is dismissed properly (`on_close`), not just forgotten.
-        if shell.read(cx).modal.as_ref().is_some_and(|m| m.display == id) {
-            overlay::close_open(shell, false, cx);
+        // A modal shown there is dismissed properly (`on_close`), not just forgotten; a request or
+        // an alarm goes on where the focus is now.
+        if let Some(rank) = overlay::open_rank_on(shell, id, cx) {
+            overlay::close_open(shell, rank != crate::ModalRank::Popup, cx);
         }
         flush_leaving(Some(id), cx);
         overlay::flush_closing(Some(id), cx);

@@ -272,7 +272,7 @@ impl BatteryPanel {
 impl Panel for BatteryPanel {
     const ID: PanelId = PanelId("battery");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
-    /// Over a polkit request, which comes back afterwards.
+    /// Over a polkit request, which comes back afterwards; a popup only covers the card.
     const RANK: ModalRank = ModalRank::Alarm;
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
@@ -295,8 +295,15 @@ impl Panel for BatteryPanel {
         self.state.focus.focus(window, cx);
     }
 
+    /// The countdown may have ended, or a charger come, while something covered the card.
+    fn still_wanted(&self, _cx: &App) -> bool {
+        self.state.watch.visible()
+    }
+
     fn on_close(&mut self, _cx: &mut Context<Self>) {
-        // Escape / `ashd dismiss` / a popup the user opened: skip the automatic sleep this time.
+        // The card itself was dismissed (Escape, a click beside it, `ashd dismiss`): skip the
+        // automatic sleep this time. Covered by a popup or the overview it is only set aside and
+        // the countdown goes on.
         if self.state.watch.visible() {
             self.state.watch.dismiss();
         }

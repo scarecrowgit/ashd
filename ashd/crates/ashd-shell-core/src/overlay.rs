@@ -727,7 +727,7 @@ pub(crate) fn open_modal(
             });
             return;
         }
-        let entry = rank::entry(prev_rank, instance.rank);
+        let entry = rank::entry(prev_rank, instance.rank, &shell.read(cx).waiting);
         if entry == Entry::Wait {
             tracing::info!("{panel} waits for {}", prev.panel);
             shell.update(cx, |s, _| s.waiting.add(panel, instance.rank));
@@ -797,6 +797,13 @@ pub(crate) fn resume_waiting(shell: &Entity<Shell>, cx: &mut App) {
             return;
         }
     }
+}
+
+/// The rank of the open modal, if it is on `display`.
+pub(crate) fn open_rank_on(shell: &Entity<Shell>, display: gpui::DisplayId, cx: &App) -> Option<crate::ModalRank> {
+    let s = shell.read(cx);
+    let open = s.modal.as_ref().filter(|m| m.display == display)?;
+    Some(s.modal_panels.iter().find(|p| p.id == open.panel).map(|p| p.rank).unwrap_or_default())
 }
 
 /// Take the open modal off the screen, and nothing else. `aside`: it waits and comes back with

@@ -10,8 +10,11 @@
 //! - when the modal on screen closes, the highest one still waiting opens, if the panel still
 //!   wants to ([`Panel::still_wanted`](crate::Panel::still_wanted)).
 //!
-//! An ordinary popup never waits: the user asked for it now. It replaces whatever is up, and that
-//! is closed (`on_close`), as it always was; and it is replaced by a request or an alarm.
+//! An ordinary popup never waits: the user asked for it now (niri's overview with its search
+//! surface is one too). Over an alarm it only *covers* it: the alarm waits, its time goes on, and
+//! it comes back when the popup closes; it does not push the popup away meanwhile. Over a request
+//! or another popup it replaces what is up, which is closed (`on_close`). A request or an alarm
+//! that starts while a popup is open replaces the popup.
 
 use crate::PanelId;
 
@@ -38,13 +41,19 @@ pub(crate) enum Entry {
     Wait,
 }
 
-pub(crate) fn entry(open: ModalRank, new: ModalRank) -> Entry {
-    if new == ModalRank::Popup || open == ModalRank::Popup || open == new {
-        Entry::Replace
-    } else if new > open {
-        Entry::SetAside
-    } else {
-        Entry::Wait
+/// `new` is asked for while a modal of rank `open` is on screen and `waiting` wait.
+pub(crate) fn entry(open: ModalRank, new: ModalRank, waiting: &Waiting) -> Entry {
+    use ModalRank::{Alarm, Popup};
+    match (open, new) {
+        (Alarm, Popup) => Entry::SetAside,
+        (_, Popup) => Entry::Replace,
+        // The popup covers something as important: that is next anyway, and an alarm that asks
+        // again at every battery sample must not close what the user is doing.
+        (Popup, _) if waiting.top() >= Some(new) => Entry::Wait,
+        (Popup, _) => Entry::Replace,
+        _ if new > open => Entry::SetAside,
+        _ if new < open => Entry::Wait,
+        _ => Entry::Replace,
     }
 }
 
@@ -63,9 +72,14 @@ impl Waiting {
         self.0.retain(|(p, _)| *p != panel);
     }
 
+    /// The highest rank that waits.
+    fn top(&self) -> Option<ModalRank> {
+        self.0.iter().map(|(_, r)| *r).max()
+    }
+
     /// Take the next one: the highest rank, among equals the one that has waited longest.
     pub(crate) fn next(&mut self) -> Option<PanelId> {
-        let top = self.0.iter().map(|(_, r)| *r).max()?;
+        let top = self.top()?;
         let ix = self.0.iter().position(|(_, r)| *r == top)?;
         Some(self.0.remove(ix).0)
     }
@@ -76,19 +90,44 @@ mod tests {
     use super::*;
     use ModalRank::{Alarm, Popup, Request};
 
+    const BATTERY: PanelId = PanelId("battery");
+    const POLKIT: PanelId = PanelId("polkit-dialog");
+
     #[test]
     fn a_request_and_an_alarm_never_close_each_other() {
-        assert_eq!(entry(Request, Alarm), Entry::SetAside, "the polkit request comes back after the battery card");
-        assert_eq!(entry(Alarm, Request), Entry::Wait, "the battery card stays, its countdown goes on");
+        let none = Waiting::default();
+        assert_eq!(entry(Request, Alarm, &none), Entry::SetAside, "the polkit request comes back after the battery card");
+        assert_eq!(entry(Alarm, Request, &none), Entry::Wait, "the battery card stays, its countdown goes on");
     }
 
     #[test]
-    fn popups_replace_and_are_replaced() {
-        for other in [Popup, Request, Alarm] {
-            assert_eq!(entry(other, Popup), Entry::Replace, "{other:?}: the user asked for the popup now");
-            assert_eq!(entry(Popup, other), Entry::Replace, "a popup under {other:?} has nothing to come back to");
+    fn a_popup_only_covers_an_alarm() {
+        let mut w = Waiting::default();
+        // the launcher over the battery card
+        assert_eq!(entry(Alarm, Popup, &w), Entry::SetAside);
+        w.add(BATTERY, Alarm);
+        assert_eq!(entry(Popup, Alarm, &w), Entry::Wait, "the next battery sample leaves the launcher alone");
+        assert_eq!(entry(Popup, Request, &w), Entry::Wait, "a request comes after the card");
+        w.add(POLKIT, Request);
+        assert_eq!(entry(Popup, Popup, &w), Entry::Replace, "from one popup to another: both still wait");
+        // the launcher closes
+        assert_eq!(w.next(), Some(BATTERY));
+        assert_eq!(w.next(), Some(POLKIT));
+    }
+
+    #[test]
+    fn a_popup_replaces_the_rest_and_is_replaced() {
+        let none = Waiting::default();
+        for other in [Popup, Request] {
+            assert_eq!(entry(other, Popup, &none), Entry::Replace, "{other:?}: the user asked for the popup now");
         }
-        assert_eq!(entry(Request, Request), Entry::Replace);
+        for new in [Request, Alarm] {
+            assert_eq!(entry(Popup, new, &none), Entry::Replace, "a popup under a new {new:?} has nothing to come back to");
+        }
+        assert_eq!(entry(Request, Request, &none), Entry::Replace);
+        let mut w = Waiting::default();
+        w.add(POLKIT, Request);
+        assert_eq!(entry(Popup, Alarm, &w), Entry::Replace, "an alarm outranks what waits");
     }
 
     #[test]

@@ -268,9 +268,9 @@ fn between_crop(frames: &[RgbaImage], a: &RgbaImage, b: &RgbaImage) -> usize {
 }
 
 /// Like [`between`] for low-contrast changes (a hover fill is a handful of levels): a frame
-/// counts when 150 or more pixels differ from each end state at all.
+/// counts when 40 or more pixels differ from each end state at all (a thin 18 px glyph has about 100).
 fn between_fine(frames: &[RgbaImage], a: &RgbaImage, b: &RgbaImage) -> usize {
-    frames.iter().filter(|f| diff_px_tol(f, a, 0).0 >= 150 && diff_px_tol(f, b, 0).0 >= 150).count()
+    frames.iter().filter(|f| diff_px_tol(f, a, 0).0 >= 40 && diff_px_tol(f, b, 0).0 >= 40).count()
 }
 
 /// How many frames of the burst lie strictly between the two end states.

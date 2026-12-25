@@ -37,8 +37,6 @@ const TWO_SMALL: (usize, usize) = (2, 12);
 const STATUS: Rect = (80, 1036, 540, 44);
 /// The whole bar.
 const BAR: Rect = (80, 1034, 1840, 46);
-/// The lower part of the status block, below the shadow of a toast standing on the bar.
-const STATUS_LOW: Rect = (80, 1048, 540, 26);
 /// The launcher card.
 const LAUNCHER: Rect = (620, 212, 680, 480);
 /// The launcher's list (below the input row).
@@ -170,11 +168,14 @@ pub(super) fn bar_items(run: &Run<'_>, table: &mut Table, settle: Duration) -> R
 
     // The unread count (fixture `worst-read`: only real notifications set it).
     let mut id = String::new();
-    let (with, _) = step(run, table, settle, "bar", "the unread count comes in", STATUS_LOW, &before, SMALL, &mut |r| {
+    let (with, _) = step(run, table, settle, "bar", "the unread count comes in", STATUS, &before, SMALL, &mut |r| {
         id = notify(r, "Bell dot")?;
         Ok(())
     })?;
-    let (gone, _) = step(run, table, settle, "bar", "the unread count leaves", STATUS_LOW, &with, SMALL, &mut |r| close_notification(r, &id))?;
+    // (it leaves at once, like every value that is gone)
+    close_notification(run, &id)?;
+    let gone = run.settled(&run.path("bar", "count-gone", 0), settle)?;
+    table.add("bar: the unread count was there", same(&with, &gone, STATUS) >= 20, format!("{} px differ in the region", same(&with, &gone, STATUS)));
     restored(table, "bar: the count is gone again", &before, &gone, STATUS);
     Ok(())
 }

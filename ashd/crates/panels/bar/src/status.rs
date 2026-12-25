@@ -496,10 +496,13 @@ impl Render for BarPanel {
             .child({
                 let tt = t.clone();
                 lights(bell_open, t.fg_muted, &t, move |c| {
-                    stat(icon(if dnd { Icon::BellOff } else { Icon::Bell }, geom::ICON).text_color(c)).when(!bell_text.is_empty(), |d| {
-                        let color = tt.strong;
-                        d.child(ashd_ui::swap("bell-count", bell_text.clone(), move |p| num(bell_text, color, &tt).opacity(p)))
-                    })
+                    let count = !bell_text.is_empty();
+                    let color = tt.strong;
+                    let bell = icon(if dnd { Icon::BellOff } else { Icon::Bell }, geom::ICON).text_color(c);
+                    // Always there, also without a count: the first one then comes in like the next.
+                    div().flex().flex_none().items_center().child(bell).child(ashd_ui::swap("bell-count", bell_text.clone(), move |p| {
+                        num(bell_text, color, &tt).opacity(p).when(count, |d| d.ml(px(geom::ICON_GAP)))
+                    }))
                 })
             })
             .child(open_line(bell_open, cx))

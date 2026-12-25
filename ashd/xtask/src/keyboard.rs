@@ -105,6 +105,35 @@ impl Run {
         Ok(())
     }
 
+    /// A pick in a row of quick settings: with the keyboard on it Right or Left changes what `ashd ASK`
+    /// says, and the other arrow changes it back.
+    fn pick(&mut self, what: &str, ask: &[&str]) -> Result<()> {
+        let says = |r: &Self| r.hs.ashd(ask).map(|o| o.stdout.trim().to_string());
+        let before = says(self)?;
+        self.hs.ashd(&["quick-settings", "--open"])?;
+        util::sleep_ms(500);
+        let mut found = None;
+        'stops: for stop in 1..=16 {
+            self.kb.run("tab")?;
+            for (there, back) in [("right", "left"), ("left", "right")] {
+                self.kb.run(there)?;
+                util::sleep_ms(400);
+                let now = says(self)?;
+                if now != before {
+                    self.kb.run(back)?;
+                    util::sleep_ms(400);
+                    found = Some((stop, there, now, says(self)?));
+                    break 'stops;
+                }
+            }
+        }
+        let ok = found.as_ref().is_some_and(|f| f.3 == before);
+        self.check(what, ok, found.map_or("no stop of the Tab key changes it".into(), |(stop, there, now, after)| format!("stop {stop}, {there}: {before} -> {now} -> {after}")));
+        let took = self.escape(4)?;
+        self.check(&format!("{what}, then Escape"), took.is_some(), took.map_or("Escape is dead".into(), |n| format!("closed after {n} × Escape")));
+        Ok(())
+    }
+
     fn shell(&mut self, env: &[(&str, &str)]) -> Result<()> {
         self.hs.stop_shell();
         self.hs.start_shell_env(&[], env)?;
@@ -154,11 +183,16 @@ pub fn run(args: &KeyboardArgs) -> Result<bool> {
 fn panels(r: &mut Run) -> Result<()> {
     const QS: [&str; 2] = ["quick-settings", "--open"];
     println!("== quick settings ==");
-    for (view, controls) in [("main", 7), ("ethernet", 4), ("wifi", 5), ("bluetooth", 7), ("battery", 3), ("night", 5), ("sound", 3)] {
+    for (view, controls) in [("main", 12), ("ethernet", 4), ("wifi", 5), ("bluetooth", 7), ("battery", 3), ("night", 5), ("sound", 3)] {
         let net = if view == "wifi" { "wifi" } else { "nm" };
         r.shell(&[("ASHD_NET_MOCK", net), ("ASHD_BT_MOCK", "devices"), ("ASHD_QS_VIEW", view)])?;
         r.each(&format!("quick settings, {view}"), &QS, controls)?;
     }
+
+    println!("== picks in the rows ==");
+    r.shell(&[("ASHD_NET_MOCK", "nm"), ("ASHD_AWAKE_MOCK", "lid")])?;
+    r.pick("the Stay awake pick", &["caffeine", "status"])?;
+    r.pick("the theme pick", &["theme", "get"])?;
 
     println!("== the others ==");
     r.shell(&[("ASHD_NET_MOCK", "nm")])?;

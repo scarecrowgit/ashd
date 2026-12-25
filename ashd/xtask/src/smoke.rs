@@ -42,8 +42,8 @@ pub struct SmokeArgs {
     /// Keep the session root (logs) instead of removing it.
     #[arg(long)]
     pub keep: bool,
-    /// niri config replacing the built-in one; the `scratch hide|show` steps need the ashd
-    /// fork (`NIRI=`) and `workspace "scratch" { hidden }` in it.
+    /// niri config to use (default: the scratchpad's, for the ashd fork); the `scratch hide|show` steps
+    /// need `workspace "scratch" { hidden }` in it.
     #[arg(long)]
     pub niri_config: Option<std::path::PathBuf>,
 }
@@ -293,7 +293,9 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     if !args.no_build {
         harness::build_bins()?;
     }
-    let opts = StartOpts { size: (w, h), with_bus: true, theme: ThemeName::Ash, die_with_parent: true, niri_config: args.niri_config.clone() };
+    // The built-in config has no hidden scratch workspace: `scratch hide` and `show` need one.
+    let config = args.niri_config.clone().unwrap_or_else(|| util::workspace_root().join("crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl"));
+    let opts = StartOpts { size: (w, h), with_bus: true, theme: ThemeName::Ash, die_with_parent: true, niri_config: Some(config) };
     let mut hs = Harness::new(&opts, args.via)?;
     let notes = util::notes_dir();
     std::fs::create_dir_all(&notes)?;

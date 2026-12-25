@@ -16,7 +16,7 @@ use gpui::{
     StyledImage as _, Window, div, img, px,
 };
 use ashd_shell_core::{
-    edges,
+    edges, hand::{self, Hand},
     Panel, PanelContext, PanelId, Placement, Spot,
     corner::{self, Seat},
     frame::bar_fit,
@@ -58,7 +58,8 @@ pub struct Toast {
     pub stay: Stay,
 }
 
-/// How long a card still stays; the clock stands while the pointer is on it.
+/// How long a card still stays; the clock stands while the pointer is on it, once it has moved there
+/// ([`Hand`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stay {
     total: Duration,
@@ -152,6 +153,8 @@ pub struct ScreenshotHudPanel {
     /// What is drawn: each part fades in and out (the passive surface stays until the last
     /// one has left).
     items: PresenceList<&'static str, HudItem>,
+    /// The pointer, and the card (its id) it stands on.
+    hand: Hand<u64>,
     /// The surface was live at the last render (to tell the host when the exit is over).
     was_live: bool,
 }
@@ -178,7 +181,7 @@ impl Panel for ScreenshotHudPanel {
             Timing::new(motion::lumen::INSTANT, motion::EASE_MOVE),
         )
         .animate_first();
-        Self { ctx, hud, rec, items, was_live: false }
+        Self { ctx, hud, rec, items, hand: Hand::default(), was_live: false }
     }
 
     fn is_live(&self, cx: &App) -> bool {
@@ -218,7 +221,18 @@ impl Render for ScreenshotHudPanel {
         }
         self.was_live = live;
 
-        let mut root = div().size_full().relative().font_family(t.font_sans.clone()).text_color(t.fg);
+        let this = cx.entity();
+        let pointer = hand::sights(move |at, cx| {
+            this.update(cx, |this, cx| match at {
+                Some(at) => {
+                    if let Some(id) = this.hand.seen(at) {
+                        this.hold(id, true, cx);
+                    }
+                }
+                None => this.hand.left(),
+            })
+        });
+        let mut root = div().size_full().relative().child(pointer).font_family(t.font_sans.clone()).text_color(t.fg);
         for entry in shown {
             let (fade, travel) = (entry.presence.value(now), entry.presence.movement(now));
             let rise = move |el: Div| fade_slide(el, fade, travel, motion::lumen::POPUP_RISE);
@@ -353,19 +367,25 @@ impl ScreenshotHudPanel {
             .child(pill_button("countdown-cancel", "Cancel").on_click(self.emit(HudEvent::CancelCountdown)))
     }
 
-    fn toast_card(&self, toast: &Toast, now: Instant, cx: &App) -> kit::Toast {
-        let hud = self.hud.clone();
+    /// The clock of card `id` stands (`held`) or goes on.
+    fn hold(&self, id: u64, held: bool, cx: &mut Context<Self>) {
+        self.hud.update(cx, |h, cx| {
+            // (asked at every move)
+            let Some(x) = h.toast.as_mut().filter(|x| x.id == id && x.stay.runs() == held) else { return };
+            x.stay.hold(held, Instant::now());
+            cx.emit(HudEvent::ToastHeld);
+            cx.notify();
+        });
+    }
+
+    fn toast_card(&self, toast: &Toast, now: Instant, cx: &Context<Self>) -> kit::Toast {
         let id = SharedString::from(format!("shot-toast-{}", toast.id));
-        let held = move |over: &bool, _: &mut Window, cx: &mut App| {
-            let over = *over;
-            hud.update(cx, |h, cx| {
-                if let Some(x) = h.toast.as_mut() {
-                    x.stay.hold(over, Instant::now());
-                }
-                cx.emit(HudEvent::ToastHeld);
-                cx.notify();
-            })
-        };
+        let shot = toast.id;
+        let held = cx.listener(move |this, over: &bool, _, cx| {
+            if this.hand.over(shot, *over) {
+                this.hold(shot, false, cx);
+            }
+        });
         // With reduced motion the line does not run.
         let left = if anim::reduced_motion() { 1.0 } else { toast.stay.share(now) };
         match &toast.body {
@@ -441,6 +461,21 @@ mod tests {
         assert_eq!(s.left(at(61_000)), Duration::from_secs(3), "and goes on from there");
         assert_eq!(s.left(at(99_000)), Duration::ZERO);
         assert_eq!(s.share(at(99_000)), 0.0);
+    }
+
+    /// A card that comes up under a resting pointer goes on time; one the pointer moves on waits.
+    #[test]
+    fn only_a_moving_pointer_holds_the_card() {
+        let t0 = Instant::now();
+        let mut stay = Stay::new(Duration::from_secs(5), t0);
+        let mut hand = Hand::default();
+        assert!(!hand.over(1, true));
+        assert_eq!((hand.seen((200., 900.)), hand.seen((200., 900.))), (None, None), "it rests there");
+        assert_eq!(stay.left(t0 + Duration::from_secs(5)), Duration::ZERO);
+        assert_eq!(hand.seen((201., 900.)), Some(1));
+        stay.hold(true, t0 + Duration::from_secs(1));
+        assert_eq!(stay.left(t0 + Duration::from_secs(60)), Duration::from_secs(4));
+        assert!(hand.over(1, false), "going off lets it go");
     }
 
     #[test]

@@ -377,48 +377,6 @@ impl Queue {
     }
 }
 
-/// The pointer over the cards. A card is held by a pointer that *moves* on it, not by one that was
-/// resting where the card came up, nor by a place GPUI only remembers (a new surface starts with the
-/// pointer's place on the surface before it).
-#[derive(Debug)]
-pub struct Hand<T> {
-    /// Where it was last seen on this surface.
-    at: Option<(f32, f32)>,
-    /// What it stands on.
-    over: Option<T>,
-}
-
-impl<T> Default for Hand<T> {
-    fn default() -> Self {
-        Self { at: None, over: None }
-    }
-}
-
-impl<T: Copy + PartialEq> Hand<T> {
-    /// It is seen at `at`; what it now holds. Coming to the surface (the first sight) is no move:
-    /// the compositor also says so when a card appears under a resting pointer.
-    pub fn seen(&mut self, at: (f32, f32)) -> Option<T> {
-        let moved = self.at.is_some_and(|was| was != at);
-        self.at = Some(at);
-        self.over.filter(|_| moved)
-    }
-
-    pub fn left(&mut self) {
-        self.at = None;
-    }
-
-    /// `what` came under it or went from under it. Holding needs a move ([`Self::seen`]), letting
-    /// go does not: returns whether `what` is let go.
-    pub fn over(&mut self, what: T, on: bool) -> bool {
-        if on {
-            self.over = Some(what);
-        } else if self.over == Some(what) {
-            self.over = None;
-        }
-        !on
-    }
-}
-
 /// The time on a card: its age while it is passing by ("now"), the clock ("14:51") on one that
 /// stays until it is acted on.
 pub fn time_label(n: &Notification, timed: bool, now: chrono::DateTime<chrono::Local>) -> String {
@@ -433,6 +391,7 @@ mod tests {
     use ashd_svc_notifications::{Action, Notification, Urgency};
 
     use super::*;
+    use ashd_shell_core::hand::Hand;
 
     fn notif(id: u32, seq: u64, urgency: Urgency) -> Notification {
         Notification {

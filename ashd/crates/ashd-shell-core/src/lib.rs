@@ -19,6 +19,7 @@ pub mod corner;
 pub mod dock_pins;
 pub mod edges;
 pub mod frame;
+pub mod hand;
 mod keyboard;
 mod framelog;
 mod ipc;

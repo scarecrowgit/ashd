@@ -28,7 +28,7 @@ use std::{
 };
 
 use ashd_ipc::{PanelOp, Request};
-use ashd_shell_core::{
+use ashd_shell_core::{hand::{self, Hand}, 
     Panel, PanelContext, PanelId, Placement, Spot,
     apps::{app_for_app_id, dock_glyph},
     corner::{self, Seat},
@@ -43,12 +43,12 @@ use ashd_tokens::{
 };
 use ashd_ui::{Icon, anim, fx::{flip, follow}, icon, kit, light_line, presence::Timing, theme};
 use gpui::{
-    AnyElement, AnimationExt as _, App, DispatchPhase, MouseExitEvent, MouseMoveEvent, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
+    AnyElement, AnimationExt as _, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ObjectFit, ParentElement as _, Render, RenderImage, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Task, TruncateFrom, Window, div, font, img, px,
 };
 
-use model::{Hand, Queue, Tail, Toast, time_label};
+use model::{Queue, Tail, Toast, time_label};
 
 /// The ages ("now", "2 min") are refreshed at least this often while cards are up.
 const AGE_REFRESH: Duration = Duration::from_secs(15);
@@ -457,37 +457,6 @@ impl ToastsPanel {
     }
 }
 
-/// Tells the panel about the pointer. The move is taken after the cards had it (`on_hover`).
-fn pointer(panel: gpui::Entity<ToastsPanel>) -> impl IntoElement {
-    let left = panel.clone();
-    gpui::canvas(
-        |_, _, _| {},
-        move |_, _, window, _| {
-            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
-                if phase != DispatchPhase::Capture {
-                    return;
-                }
-                let at = (f32::from(ev.position.x), f32::from(ev.position.y));
-                let panel = panel.clone();
-                cx.defer(move |cx| {
-                    panel.update(cx, |this, cx| match at.0 < 0. {
-                        // The far-away move that the shell sends when the pointer is not here.
-                        true => this.state.hand.left(),
-                        false => this.on_move(at, cx),
-                    })
-                });
-            });
-            window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
-                if phase == DispatchPhase::Capture {
-                    left.update(cx, |this, _| this.state.hand.left());
-                }
-            });
-        },
-    )
-    .absolute()
-    .size_0()
-}
-
 fn card_id(id: u32) -> SharedString {
     format!("toast-card-{id}").into()
 }
@@ -533,7 +502,13 @@ impl Render for ToastsPanel {
         // Over a fullscreen window in the corner of the screen, next to the bar and the rail when
         // they come in: the stack moves as one, the cards keep their own glide in it.
         let this = cx.entity();
-        div().size_full().relative().child(pointer(this)).child(edges::glide(
+        let pointer = hand::sights(move |at, cx| {
+            this.update(cx, |this, cx| match at {
+                Some(at) => this.on_move(at, cx),
+                None => this.state.hand.left(),
+            })
+        });
+        div().size_full().relative().child(pointer).child(edges::glide(
             display,
             Spot::Left,
             place

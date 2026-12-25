@@ -864,7 +864,10 @@ impl Render for NotificationCenterPanel {
         // it back, or Escape would reach nobody.
         let (panel, this) = (self.state.focus.clone(), cx.entity());
         window.on_next_frame(move |window, cx| {
-            if this.read(cx).is_open(cx) && !panel.contains_focused(window, cx) {
+            let me = this.read(cx);
+            // A field that was just given the focus is not drawn yet.
+            let field = [&me.state.reply, &me.state.from, &me.state.to].into_iter().any(|i| i.read(cx).is_focused(window));
+            if me.is_open(cx) && !field && !panel.contains_focused(window, cx) {
                 panel.focus(window, cx);
             }
         });
@@ -886,6 +889,11 @@ impl Render for NotificationCenterPanel {
         self.state.typing = typing;
 
         let st = self.ctx.services.notifications.state.read(cx).clone();
+        // The note went (its app withdrew it) while a reply was being typed.
+        if self.state.reply_for.is_some_and(|id| !st.notifications.iter().any(|n| n.id == id)) {
+            self.state.reply_for = None;
+            self.state.focus.clone().focus(window, cx);
+        }
         let tick = Instant::now();
         self.state.items.sync(tick, st.notifications.iter().map(|n| (n.id, n.clone())));
         if self.state.items.is_animating(tick) || self.state.schedule_view.is_animating(tick) {

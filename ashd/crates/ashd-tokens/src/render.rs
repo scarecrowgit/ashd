@@ -487,12 +487,14 @@ pub fn niri_canvas_grid(t: &Tokens) -> (&'static str, f32, f32, Rgba) {
     ("dots", 24.0, 2.0, mix(t.colors.line, t.colors.frame, 1.0 / 6.0))
 }
 
-/// Whether [`niri_kdl`] writes the `focus-frame` and `focus-beam` blocks of the niri fork
-/// (branch `lumen-frame`, ASHD-FORK.md "Light on the focused window").
+/// Whether [`niri_kdl`] writes the blocks that the newer niri fork has for this design:
+/// `focus-frame` and `focus-beam` (branch `lumen-frame`, ASHD-FORK.md "Light on the focused
+/// window") and `recent-windows { band }` (branch `lumen-switcher`, "The switcher as a band").
 ///
 /// The one switch for them. It stays `false` until the `niri` input in `flake.lock` contains
-/// that branch: an older niri rejects the whole config over a block it does not know. Flip it in
-/// the same commit as the bump; both positions are tested below.
+/// both branches: an older niri rejects the whole config over a block it does not know. Flip it
+/// in the same commit as the bump; both positions are tested below. `cargo xtask mru` checks
+/// the band by itself once this is on.
 pub const NIRI_FOCUS_LIGHT: bool = false;
 
 /// Width of the frame around the focused window (`ashd.css`, `.is-lit::after`: `--edge` 1.5 px,
@@ -513,6 +515,18 @@ fn niri_frame_gradient(t: &Tokens, alpha: f32) -> String {
     };
     let hex = |c: Rgba| if alpha < 1.0 { c.with_alpha(alpha).hex_alpha() } else { c.hex() };
     format!("active-gradient from=\"{}\" to=\"{}\" angle={FRAME_ANGLE}{space}", hex(from), hex(to))
+}
+
+/// The colours of the fork's frame (`focus-frame`, and `frame` of the switcher's band), one node
+/// per entry. A prism: its five colours, fading downwards (`.is-lit::after`). Else the accent.
+fn niri_frame_colors(t: &Tokens) -> Vec<String> {
+    let Some(prism) = t.prism else {
+        return vec![format!("stop \"{}\"", t.colors.accent.hex())];
+    };
+    let mut nodes: Vec<String> =
+        prism.iter().zip(FRAME_STOPS).map(|(c, at)| format!("stop \"{}\" at={at}", c.hex())).collect();
+    nodes.push("fade top=0.8 bottom=0.28".into());
+    nodes
 }
 
 /// The `border` and `focus-ring` blocks, and with `light` the fork's `focus-frame` and
@@ -577,18 +591,17 @@ fn niri_window_frame(t: &Tokens, light: bool) -> String {
         angle {FRAME_ANGLE}
 "#
     );
-    let Some(prism) = t.prism else {
-        s.push_str(&format!("        stop \"{accent}\"\n    }}\n    focus-beam {{\n        off\n    }}\n"));
+    for node in niri_frame_colors(t) {
+        s.push_str(&format!("        {node}\n"));
+    }
+    if t.prism.is_none() {
+        s.push_str("    }\n    focus-beam {\n        off\n    }\n");
         return s;
-    };
-    for (color, at) in prism.iter().zip(FRAME_STOPS) {
-        s.push_str(&format!("        stop \"{}\" at={at}\n", color.hex()));
     }
     // `.is-lit::after`, `.is-lit::before` (s-spread, s-shine), `.s-ray` and `beam()` of `Main`. The
     // lane is y 6.5 of the screen: 5.5 above windows that stand at the gap of 12.
     s.push_str(&format!(
-        r#"        fade top=0.8 bottom=0.28
-        light-up {{
+        r#"        light-up {{
             duration-ms 520
             curve "cubic-bezier" 0.16 1 0.3 1
         }}
@@ -627,6 +640,129 @@ fn niri_window_frame(t: &Tokens, light: bool) -> String {
     s
 }
 
+/// An app glyph of the switcher: path data in a 24 x 24 box, drawn as a line, and the window app
+/// ids it stands for. niri compares them exactly, so the spellings that occur are all listed.
+struct SwitcherIcon {
+    path: &'static str,
+    ids: &'static [&'static str],
+}
+
+/// The mock's glyphs (`Main.dc.html`, `I.app_*`) for the apps of the shell's dock table
+/// (`ashd-shell-core`, `DOCK_GLYPHS`; there they are SVG files). An app without a row gets
+/// [`SWITCHER_ICON_OTHER`].
+const SWITCHER_ICONS: &[SwitcherIcon] = &[
+    SwitcherIcon {
+        path: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+        ids: &["ashd-fm", "ashd-fm-picker"],
+    },
+    SwitcherIcon {
+        path: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2zM7 9.5L10 12 7 14.5M12 15L16.5 15",
+        ids: &["kitty"],
+    },
+    SwitcherIcon {
+        path: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0zM8.2 12a3.8 9 0 1 0 7.6 0a3.8 9 0 1 0 -7.6 0zM3 12L21 12",
+        ids: &["zen", "zen-twilight", "zen-beta", "zen-browser", "app.zen_browser.zen"],
+    },
+    SwitcherIcon {
+        path: "M6 3h8l4 4v14H6zM14 3L14 7 18 7M8.2 11.5a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0zM13.2 14a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0zM8.2 17.5a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0zM10.7 12.1l2.6 1.3M9.5 12.8v3.4",
+        ids: &["obsidian", "md.obsidian.Obsidian"],
+    },
+    SwitcherIcon {
+        path: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM3.5 6.5L12 12.5 20.5 6.5",
+        ids: &["thunderbird", "org.mozilla.Thunderbird"],
+    },
+    SwitcherIcon {
+        path: "M15.5 6.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8.5l3-2.5h2M9.5 11a2 2 0 0 1 2-2H19a2 2 0 0 1 2 2v9.5l-3-2.5h-6.5a2 2 0 0 1-2-2z",
+        ids: &["discord", "com.discordapp.Discord", "vesktop", "dev.vencord.Vesktop"],
+    },
+    SwitcherIcon {
+        path: "M9 18V6l11-2.5v12M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0zM15 15.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0zM9 10L20 7.5",
+        ids: &["spotify", "Spotify", "com.spotify.Client"],
+    },
+    SwitcherIcon {
+        path: "M20.5 12a8.5 8.5 0 0 1-12.4 7.6L3.5 20.5l1-4.4A8.5 8.5 0 1 1 20.5 12zM12 7.6l1.15 3.25L16.4 12l-3.25 1.15L12 16.4l-1.15-3.25L7.6 12l3.25-1.15z",
+        ids: &["claude", "Claude", "claude-desktop", "com.anthropic.Claude"],
+    },
+    SwitcherIcon {
+        path: "M20.5 12a8.5 8.5 0 0 1-12.4 7.6L3.5 20.5l1-4.4A8.5 8.5 0 1 1 20.5 12zM7.5 12.2L9.7 14.4 13.2 10M12 14.2L12.2 14.4 15.8 10",
+        ids: &["ayugram-desktop", "com.ayugram.desktop", "telegram-desktop", "org.telegram.desktop"],
+    },
+    SwitcherIcon {
+        path: "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2zM10 8L15 10.5 10 13 10 8zM3 20.5L21 20.5",
+        ids: &["mpv", "io.mpv.Mpv", "vlc", "org.videolan.VLC"],
+    },
+    SwitcherIcon {
+        path: "M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2zM6 10h3l2-4 3 8 2-4h2M9 21h6m-3-4v4",
+        ids: &["ashd-am", "btop", "htop"],
+    },
+];
+
+/// The glyph of every other app: a window (the mock's `I.window`).
+const SWITCHER_ICON_OTHER: &str = "M3 4h18v16h-18zM3 9L21 9";
+
+/// The key hints of the switcher (`Switcher.dc.html`): text only. They follow the `bm` binds of
+/// modules/desktop/niri/binds.nix and what niri does in the open switcher (Del, Esc).
+const SWITCHER_KEYS: [(&str, &str); 5] = [
+    ("Tab", "Next"),
+    ("Shift+Tab", "Back"),
+    ("`", "This app only"),
+    ("Del", "Close it"),
+    ("Esc", "Stay here"),
+];
+
+/// The `recent-windows` section with the fork's `band`: the Super+Tab switcher of the boards
+/// `Switcher` and `DeskSwitch`, a band of 400 px across the middle of the screen with previews 236
+/// px high. The binds of the switcher are in the static config: a second `recent-windows` node
+/// is an error within one file, and merges from an included one.
+fn niri_switcher_band(t: &Tokens) -> String {
+    let c = &t.colors;
+    // ink-subtle and ink-strong of the mock; Ash has its own pair for quiet and loud text.
+    let (text, active) = if t.prism.is_some() { (c.syn_comment, c.accent) } else { (c.fg_muted, c.fg) };
+    let mut s = format!(
+        r#"
+recent-windows {{
+    previews {{
+        max-height 236
+        max-scale 1
+    }}
+    band {{
+        height 400
+        padding 40
+        gap 20
+        background-color "{bg}"
+        line-color "{line}"
+        line-width 1
+        scrim-color "{scrim}"
+        font "{sans}"
+        key-font "{mono}"
+        text-color "{text}"
+        active-text-color "{active}"
+"#,
+        bg = c.bg.hex(),
+        line = c.frame.hex(),
+        scrim = c.bg.with_alpha(0.66).hex_alpha(),
+        sans = t.fonts.sans,
+        mono = t.fonts.mono,
+        text = text.hex(),
+        active = active.hex(),
+    );
+    for icon in SWITCHER_ICONS {
+        for id in icon.ids {
+            s.push_str(&format!("        icon \"{}\" app-id=\"{id}\"\n", icon.path));
+        }
+    }
+    s.push_str(&format!("        icon \"{SWITCHER_ICON_OTHER}\"\n"));
+    for (key, what) in SWITCHER_KEYS {
+        s.push_str(&format!("        key \"{key}\" \"{what}\"\n"));
+    }
+    s.push_str(&format!("        frame {{\n            width {FRAME_W}\n            angle {FRAME_ANGLE}\n"));
+    for node in niri_frame_colors(t) {
+        s.push_str(&format!("            {node}\n"));
+    }
+    s.push_str("        }\n    }\n}\n");
+    s
+}
+
 /// niri's `default-workspace-mode` value for a theme.
 pub fn niri_default_mode(t: &Tokens) -> &'static str {
     match t.shape.default_mode {
@@ -650,7 +786,7 @@ pub fn niri_default_mode(t: &Tokens) -> &'static str {
 ///
 /// Contents: gaps, workspace background, default workspace mode, top strut, work-area outline
 /// and clip (floating themes), window border and the frame of the focused window
-/// ([`NIRI_FOCUS_LIGHT`]), canvas grid / plane background / region colours and font, insert
+/// and the switcher's band ([`NIRI_FOCUS_LIGHT`]), canvas grid / plane background / region colours and font, insert
 /// hint, the overview's backdrop (`line`: the workspaces have the `bg` colour and read as cards
 /// on it) and workspace labels (the block turns them on) and the window corner radius.
 /// `title-bar` is off, windows have no title strips; its font and colours are those of the
@@ -726,6 +862,9 @@ window-rule {{
         grid_color = grid_color.hex(),
         radius = t.radius.window,
     ));
+    if light {
+        s.push_str(&niri_switcher_band(t));
+    }
     s
 }
 
@@ -1198,7 +1337,9 @@ mod tests {
     fn niri_frame_without_the_fork_light() {
         for name in ThemeName::ALL {
             let out = niri_kdl_with(tokens(name), false);
-            assert!(!out.contains("focus-frame") && !out.contains("focus-beam"), "{name}: {out}");
+            for block in ["focus-frame", "focus-beam", "recent-windows", "band"] {
+                assert!(!out.contains(block), "{name}: {block} in\n{out}");
+            }
             assert!(out.contains("    focus-ring {\n        on\n        width 0.5\n"), "{name}");
         }
         let gradients = |name| -> Vec<String> {
@@ -1240,13 +1381,69 @@ mod tests {
         assert!(!ash.contains("glow") && !ash.contains("fade") && !ash.contains("gradient"));
     }
 
+    /// Boards `Switcher` and `DeskSwitch` (`Switcher.dc.html`, `.s-swap`).
+    #[test]
+    fn niri_switcher_band_per_theme() {
+        // (background, line, scrim, text, chosen, sans, mono, frame)
+        let rows = [
+            (
+                ThemeName::Lumen, "#0A0A0A", "#2E2E2E", "#0A0A0AA8", "#808080", "#FFFFFF", "Geist", "Geist Mono",
+                "stop \"#9B87F5\" at=0\n            stop \"#5B9DFF\" at=0.26\n            stop \"#4FD1B5\" at=0.5\n            \
+                 stop \"#F2C14E\" at=0.75\n            stop \"#FF6B5B\" at=1\n            fade top=0.8 bottom=0.28\n",
+            ),
+            (
+                ThemeName::Ash, "#111110", "#2A2A27", "#111110A8", "#96938B", "#DAD7CF", "Inter", "JetBrains Mono",
+                "stop \"#E0A458\"\n",
+            ),
+        ];
+        for (name, bg, line, scrim, text, active, sans, mono, frame) in rows {
+            let out = niri_kdl_with(tokens(name), true);
+            assert_eq!(out.matches("recent-windows").count(), 1, "{name}: niri takes one per file");
+            let (_, band) = out.split_once("\nrecent-windows {\n").unwrap();
+            for needle in [
+                "    previews {\n        max-height 236\n        max-scale 1\n    }\n".to_string(),
+                format!(
+                    "    band {{\n        height 400\n        padding 40\n        gap 20\n        background-color \"{bg}\"\n        \
+                     line-color \"{line}\"\n        line-width 1\n        scrim-color \"{scrim}\"\n        font \"{sans}\"\n        \
+                     key-font \"{mono}\"\n        text-color \"{text}\"\n        active-text-color \"{active}\"\n"
+                ),
+                format!("        frame {{\n            width 1.5\n            angle 100\n            {frame}        }}\n    }}\n}}\n"),
+                "        key \"Tab\" \"Next\"\n        key \"Shift+Tab\" \"Back\"\n        key \"`\" \"This app only\"\n        \
+                 key \"Del\" \"Close it\"\n        key \"Esc\" \"Stay here\"\n"
+                    .to_string(),
+                format!("        icon \"{SWITCHER_ICON_OTHER}\"\n"),
+            ] {
+                assert!(band.contains(&needle), "{name}: missing `{needle}` in\n{band}");
+            }
+            // the binds stay in the static config
+            assert!(!band.contains("binds"), "{name}");
+        }
+    }
+
+    #[test]
+    fn switcher_icons_are_paths_and_name_each_app_once() {
+        let mut seen = std::collections::HashSet::new();
+        for icon in SWITCHER_ICONS {
+            assert!(icon.path.starts_with('M'), "{}", icon.path);
+            assert!(icon.path.chars().all(|c| c.is_ascii_alphanumeric() || " .-".contains(c)), "{}", icon.path);
+            for id in icon.ids {
+                assert!(seen.insert(*id), "{id} twice");
+            }
+        }
+        for id in ["kitty", "zen-twilight", "ashd-fm", "ashd-am", "com.anthropic.Claude"] {
+            assert!(seen.contains(id), "{id}");
+        }
+    }
+
     /// The released fragment follows the switch (see [`NIRI_FOCUS_LIGHT`] for when to flip it).
     #[test]
     fn niri_kdl_follows_the_switch() {
         for name in ThemeName::ALL {
             let t = tokens(name);
             assert_eq!(niri_kdl(t), niri_kdl_with(t, NIRI_FOCUS_LIGHT), "{name}");
-            assert_eq!(niri_kdl(t).contains("focus-frame"), NIRI_FOCUS_LIGHT, "{name}");
+            for block in ["focus-frame {", "focus-beam {", "    band {"] {
+                assert_eq!(niri_kdl(t).contains(block), NIRI_FOCUS_LIGHT, "{name}: {block}");
+            }
         }
     }
 
@@ -1321,7 +1518,7 @@ mod tests {
 
     /// The same for the other position of [`NIRI_FOCUS_LIGHT`], with a niri that has the blocks.
     #[test]
-    #[ignore = "needs a niri with focus-frame and focus-beam in NIRI_LIGHT_BIN"]
+    #[ignore = "needs a niri with focus-frame, focus-beam and the band in NIRI_LIGHT_BIN"]
     fn niri_validate_accepts_the_light() {
         validate_with(&std::env::var("NIRI_LIGHT_BIN").expect("NIRI_LIGHT_BIN"), |t| niri_kdl_with(t, true));
     }

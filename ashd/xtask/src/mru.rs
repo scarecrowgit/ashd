@@ -16,6 +16,11 @@
 //!    plain one, one that re-activates itself (xdg-activation) when it gets the keyboard (what
 //!    Claude Desktop does: the switch bounced back) and one that does so when it loses it.
 //!
+//! The session gets the shell's theme fragment (`ashd-state/generated/niri.kdl`, Ash), like the
+//! desktop. When that has the switcher's band (`ashd_tokens::render::NIRI_FOCUS_LIGHT`, a niri
+//! fork that knows it), the held cases also look for the band in the picture, and
+//! 7. `Delete` closes the chosen window.
+//!
 //! Screenshots of the open switcher land in `target-notes/mru-<n>-<name>.png`.
 
 use std::{
@@ -26,6 +31,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use ashd_tokens::{ThemeName, render, tokens};
 use clap::Args;
 
 use crate::{
@@ -59,6 +65,9 @@ struct Run {
     children: Vec<Child>,
     rows: Vec<(String, bool)>,
 }
+
+/// Height of the switcher's band, `recent-windows { band { height } }` of the fragment.
+const BAND_H: u32 = 400;
 
 /// (focused window id, active workspace id, its fullscreen window id)
 type Focus = (Option<u64>, Option<u64>, Option<u64>);
@@ -157,7 +166,41 @@ impl Run {
         self.n += 1;
         let p = self.notes.join(format!("mru-{:02}-{shot}.png", self.n));
         shot::capture(&self.session, &p, self.via)?;
-        self.kb.run("-super")
+        self.kb.run("-super")?;
+        if render::NIRI_FOCUS_LIGHT {
+            self.check_band(shot, &shot::load(&p)?);
+        }
+        Ok(())
+    }
+
+    /// Board `Switcher`: a band [`BAND_H`] high in the middle of the screen, its edges in it. Read
+    /// in the first pixel column, left of the previews.
+    fn check_band(&mut self, name: &str, img: &image::RgbaImage) {
+        let c = &tokens(ThemeName::Ash).colors;
+        let top = (img.height() - BAND_H) / 2;
+        let at = |y: u32| img.get_pixel(0, y).0;
+        let rgb = |c: ashd_tokens::Rgba| [c.r, c.g, c.b, 255];
+        let (edges, fill) = ([at(top), at(top + BAND_H - 1)], [at(top + 1), at(top + BAND_H / 2), at(top + BAND_H - 2)]);
+        self.check(
+            &format!("{name}: the switcher is a band of {BAND_H} px across the screen"),
+            edges == [rgb(c.frame); 2] && fill == [rgb(c.bg); 3],
+            format!("edges {edges:?}, inside {fill:?}"),
+        );
+    }
+
+    /// Write the theme fragment that the config includes, and see that niri takes it: after an
+    /// error it would go on with the old config.
+    fn apply_fragment(&mut self) -> Result<()> {
+        let dir = self.session.root.join("ashd-state/generated");
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join("niri.kdl"), render::niri_kdl(tokens(ThemeName::Ash)))?;
+        let mut cmd = self.session.command(util::resolve_tool("NIRI", "niri", "niri")?);
+        cmd.args(["validate", "-c"]).arg(self.session.root.join("niri.kdl"));
+        let c = util::run_captured(cmd, Duration::from_secs(10))?;
+        self.check("niri takes the theme fragment", c.code == Some(0), c.stderr.lines().last().unwrap_or_default());
+        self.action(&["load-config-file"])?;
+        util::sleep_ms(500);
+        Ok(())
     }
 }
 
@@ -171,7 +214,7 @@ pub fn run(args: &MruArgs) -> Result<bool> {
     let notes = util::notes_dir();
     fs::create_dir_all(&notes)?;
     let mut r = Run { session, via: args.via, notes, n: 0, kb, children: Vec::new(), rows: Vec::new() };
-    let res = scenarios(&mut r);
+    let res = r.apply_fragment().and_then(|()| scenarios(&mut r));
     for c in &mut r.children {
         let _ = c.kill();
         let _ = c.wait();
@@ -274,6 +317,22 @@ fn scenarios(r: &mut Run) -> Result<()> {
     util::sleep_ms(800);
     r.hold("tab", "open-over-canvas")?;
     r.expect("held switcher from the canvas back to the fullscreen window", fs)?;
+
+    if render::NIRI_FOCUS_LIGHT {
+        println!("== Delete in the open switcher ==");
+        let gone = r.kitty("mru-gone")?;
+        r.focus_window(gone)?;
+        r.focus_window(a)?;
+        let before = r.windows()?.len();
+        r.kb.run("+super tab @700")?;
+        r.kb.run("delete @700")?;
+        let closed = r.id_of("mru-gone").is_err();
+        r.kb.run("-super")?;
+        util::sleep_ms(400);
+        let left = r.windows()?.len();
+        let got = r.focus()?;
+        r.check("Delete closes the chosen window, and only it", closed && left + 1 == before, format!("{before} windows before, {left} after, focus {got:?}"));
+    }
 
     if let Some(electron) = std::env::var_os("ELECTRON") {
         r.focus_window(a)?;

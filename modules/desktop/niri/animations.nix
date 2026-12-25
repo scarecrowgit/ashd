@@ -2,15 +2,19 @@
 #
 # What the design names (board Rules, "Movement"): windows and the light on them move in 420 ms
 # on the curve .22, 1, .36, 1, and so does the overview, in and out. One movement often takes
-# several of these animations at once (the view scrolls while a column changes its width), and
-# the fork's beam travels along, so all of them have the same time and curve.
+# several of these animations at once, so they have the same time and curve.
 #
-# A curve starts anew from rest, where a spring would carry on with the speed of a touch
-# gesture; it starts fast enough to hide that.
+# Two are springs: a swipe on the touchpad or the touchscreen ends in them, and only a spring
+# goes on with the speed of the fingers (a curve starts anew from rest). Critically damped, with
+# the stiffness that brings a key's move across a whole 1920 px screen to within one pixel in
+# 423 ms; niri ends it after ln(1/epsilon)/sqrt(stiffness) = 422 ms. Against the curve the
+# start is a little softer: half of the way after 72 ms instead of 56, nine tenths after 166
+# instead of 158.
 { ... }:
 
 let
   move = ''duration-ms 420; curve "cubic-bezier" 0.22 1 0.36 1;'';
+  swipe = "spring damping-ratio=1.0 stiffness=550 epsilon=0.00005;";
 in
 ''
   animations {
@@ -42,10 +46,10 @@ in
               }
           "
       }
-      horizontal-view-movement { ${move} }
+      horizontal-view-movement { ${swipe} }
       window-movement { ${move} }
       window-resize { ${move} }
-      workspace-switch { ${move} }
+      workspace-switch { ${swipe} }
       config-notification-open-close { spring damping-ratio=1.0 stiffness=1000 epsilon=0.001; }
       overview-open-close { ${move} }
       // Compositor dialogs follow the same rules (design: anything that appears is a short

@@ -292,6 +292,9 @@ pub enum Request {
     /// → [`Response::NotificationCount`]: how many notifications wait in the centre (the lock
     /// screen's "3 notifications"). Never their text.
     NotificationCount,
+    /// "Stay awake" (`ashd caffeine`) → [`Response::Caffeine`], or [`Response::Ok`] for
+    /// [`CaffeineOp::Show`].
+    Caffeine(CaffeineOp),
     /// Lock the session now (the shell spawns `ashd-lock`).
     Lock,
     /// Media popup (`ashd media [--open|--close]`).
@@ -355,6 +358,22 @@ pub enum RecordOp {
     Toggle,
 }
 
+/// [`Request::Caffeine`]. The login service answers a moment later: ask for the
+/// [`Status`](Self::Status) until its `answered` has moved.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum CaffeineOp {
+    /// Stay awake; with `lid` also when the lid is closed.
+    On { lid: bool },
+    /// Stop; with `lid` only the lid's part.
+    Off { lid: bool },
+    /// Off if it is on (`lid`: with the lid's part), else on.
+    Toggle { lid: bool },
+    Status,
+    /// Open quick settings on its page.
+    Show,
+}
+
 impl Request {
     /// Stable short name for logs and errors (`quick-settings`).
     pub fn name(&self) -> &'static str {
@@ -377,6 +396,7 @@ impl Request {
             Self::Canvas(_) => "canvas",
             Self::Theme(_) => "theme",
             Self::NotificationCount => "notification-count",
+            Self::Caffeine(_) => "caffeine",
             Self::Lock => "lock",
             Self::Media { .. } => "media",
             Self::MediaControl(_) => "media-control",
@@ -399,6 +419,15 @@ pub enum Response {
     Status(ShellStatus),
     /// Notifications in the centre, and whether "do not disturb" is on.
     NotificationCount { count: u32, dnd: bool },
+    /// "Stay awake" as it is now. `refused`: why the last wish was not granted; `answered` counts
+    /// the wishes that were answered.
+    Caffeine {
+        on: bool,
+        lid: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refused: Option<String>,
+        answered: u64,
+    },
     Error(String),
 }
 
@@ -488,6 +517,8 @@ mod tests {
                 r#"{"screenshot":{"record":true,"op":"open"}}"#,
             ),
             (Request::NotificationCount, r#""notification-count""#),
+            (Request::Caffeine(CaffeineOp::On { lid: true }), r#"{"caffeine":{"on":{"lid":true}}}"#),
+            (Request::Caffeine(CaffeineOp::Status), r#"{"caffeine":"status"}"#),
             (Request::Record(RecordOp::Stop), r#"{"record":"stop"}"#),
             (Request::Record(RecordOp::Toggle), r#"{"record":"toggle"}"#),
             (
@@ -517,6 +548,10 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&Response::NotificationCount { count: 3, dnd: false }).unwrap(),
             r#"{"notification-count":{"count":3,"dnd":false}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Response::Caffeine { on: true, lid: false, refused: None, answered: 2 }).unwrap(),
+            r#"{"caffeine":{"on":true,"lid":false,"answered":2}}"#
         );
         assert_eq!(serde_json::to_string(&Response::error("x")).unwrap(), r#"{"error":"x"}"#);
     }

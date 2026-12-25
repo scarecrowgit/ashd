@@ -7,14 +7,17 @@ use futures_lite::StreamExt as _;
 use smol::{LocalExecutor, future::or};
 use zbus::{Connection, zvariant::OwnedObjectPath};
 
-use crate::{Command, Inhibitor, LogindState, RETRY_MAX, RETRY_MIN};
+use crate::{
+    Command, Inhibitor, LogindState, RETRY_MAX, RETRY_MIN,
+    awake::{Giver, Keeper, LidSwitch},
+};
 
 #[zbus::proxy(
     interface = "org.freedesktop.login1.Manager",
     default_service = "org.freedesktop.login1",
     default_path = "/org/freedesktop/login1"
 )]
-trait Manager {
+pub(crate) trait Manager {
     fn can_suspend(&self) -> zbus::Result<String>;
     fn can_hibernate(&self) -> zbus::Result<String>;
     fn can_reboot(&self) -> zbus::Result<String>;
@@ -27,6 +30,13 @@ trait Manager {
     fn hibernate(&self, interactive: bool) -> zbus::Result<()>;
     fn reboot(&self, interactive: bool) -> zbus::Result<()>;
     fn power_off(&self, interactive: bool) -> zbus::Result<()>;
+    fn inhibit(&self, what: &str, who: &str, why: &str, mode: &str) -> zbus::Result<zbus::zvariant::OwnedFd>;
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn handle_lid_switch(&self) -> zbus::Result<String>;
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn handle_lid_switch_external_power(&self) -> zbus::Result<String>;
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn handle_lid_switch_docked(&self) -> zbus::Result<String>;
     #[zbus(signal)]
     fn prepare_for_sleep(&self, start: bool) -> zbus::Result<()>;
 }
@@ -49,6 +59,9 @@ trait Session {
 pub(crate) struct Config {
     pub session_id: Option<String>,
     pub fake_power: bool,
+    pub keeper: Keeper,
+    /// The kernel knows a lid switch.
+    pub lid: bool,
 }
 
 enum End {
@@ -56,17 +69,28 @@ enum End {
     Lost,
 }
 
-pub(crate) async fn run<F, Fut>(commands: Receiver<Command>, state: Sender<LogindState>, cfg: Config, mut connect: F)
+pub(crate) async fn run<F, Fut>(commands: Receiver<Command>, state: Sender<LogindState>, mut cfg: Config, mut connect: F)
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = zbus::Result<Connection>>,
 {
     let mut backoff = RETRY_MIN;
-    let _ = state.force_send(LogindState::default());
+    if cfg.fake_power {
+        // no logind needed for what is only logged
+        let lid = cfg.keeper.mock_lid();
+        cfg.keeper.set_lid(lid);
+        cfg.keeper.restore(&Giver::Fake).await;
+    }
+    let away = |k: &Keeper| LogindState { awake: k.state(), ..Default::default() };
+    let _ = state.force_send(away(&cfg.keeper));
     loop {
-        while commands.try_recv().is_ok() {}
+        while let Ok(cmd) = commands.try_recv() {
+            if let Command::SetAwake(want) = cmd {
+                cfg.keeper.waiting = Some(want);
+            }
+        }
         let end = match connect().await {
-            Ok(conn) => match session(&conn, &commands, &state, &cfg).await {
+            Ok(conn) => match session(&conn, &commands, &state, &mut cfg).await {
                 Ok(end) => {
                     backoff = RETRY_MIN;
                     end
@@ -81,7 +105,8 @@ where
                 End::Lost
             }
         };
-        let _ = state.force_send(LogindState::default());
+        cfg.keeper.catch_up(if cfg.fake_power { &Giver::Fake } else { &Giver::Nobody }).await;
+        let _ = state.force_send(away(&cfg.keeper));
         if matches!(end, End::Closed) {
             return;
         }
@@ -91,7 +116,11 @@ where
                 false
             },
             async {
-                while commands.recv().await.is_ok() {}
+                while let Ok(cmd) = commands.recv().await {
+                    if offline(cmd, &mut cfg).await {
+                        let _ = state.force_send(away(&cfg.keeper));
+                    }
+                }
                 true
             },
         )
@@ -100,6 +129,23 @@ where
             return;
         }
         backoff = (backoff * 2).min(RETRY_MAX);
+    }
+}
+
+/// Without logind only "stay awake" has an answer: in the test session, and to say why not.
+async fn offline(cmd: Command, cfg: &mut Config) -> bool {
+    let Command::SetAwake(want) = cmd else { return false };
+    let giver = if cfg.fake_power { Giver::Fake } else { Giver::Nobody };
+    cfg.keeper.set(want, &giver).await;
+    true
+}
+
+/// What logind does when the lid closes.
+async fn read_lid(mgr: &ManagerProxy<'_>) -> LidSwitch {
+    LidSwitch {
+        battery: mgr.handle_lid_switch().await.unwrap_or_default(),
+        charger: mgr.handle_lid_switch_external_power().await.unwrap_or_default(),
+        docked: mgr.handle_lid_switch_docked().await.unwrap_or_default(),
     }
 }
 
@@ -139,8 +185,16 @@ async fn read_inhibitors(mgr: &ManagerProxy<'_>) -> Vec<Inhibitor> {
     }
 }
 
-async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender<LogindState>, cfg: &Config) -> zbus::Result<End> {
+async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender<LogindState>, cfg: &mut Config) -> zbus::Result<End> {
     let mgr = ManagerProxy::new(conn).await?;
+    let fake = cfg.fake_power;
+    let giver = if fake { Giver::Fake } else { Giver::Logind(&mgr) };
+    if !fake {
+        // First of all: the machine may be about to sleep.
+        cfg.keeper.set_lid(if cfg.lid { Some(read_lid(&mgr).await) } else { None });
+        cfg.keeper.restore(&giver).await;
+    }
+    cfg.keeper.catch_up(&giver).await;
     let path = match &cfg.session_id {
         Some(id) => mgr.get_session(id).await?,
         None => mgr.get_session_by_pid(std::process::id()).await?,
@@ -152,6 +206,7 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
         session_id: cfg.session_id.clone(),
         locked: sess.locked_hint().await.unwrap_or(false),
         idle_hint: sess.idle_hint().await.unwrap_or(false),
+        awake: cfg.keeper.state(),
         ..Default::default()
     };
     read_caps(&mgr, &mut st).await;
@@ -244,15 +299,30 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
                 Ev::Sleep(start) => {
                     st.preparing_for_sleep = start;
                     if !start {
+                        cfg.keeper.resume(&giver).await;
+                        st.awake = cfg.keeper.state();
                         read_caps(&mgr, &mut st).await;
                     }
                 }
                 Ev::Locked(v) => st.locked = v,
                 Ev::Idle(v) => st.idle_hint = v,
                 Ev::Cmd(Command::RefreshInhibitors) => st.inhibitors = read_inhibitors(&mgr).await,
+                Ev::Cmd(Command::SetAwake(want)) => {
+                    cfg.keeper.set(want, &giver).await;
+                    st.awake = cfg.keeper.state();
+                }
                 Ev::Cmd(cmd) => {
-                    execute(cmd, &mgr, &sess, cfg.fake_power).await;
-                    continue;
+                    let sleep = matches!(cmd, Command::Suspend | Command::Hibernate);
+                    if sleep {
+                        cfg.keeper.release();
+                    }
+                    let done = execute(cmd, &mgr, &sess, fake).await;
+                    // A sleep that comes about ends with `PrepareForSleep(false)`.
+                    if !sleep || (done && !fake) {
+                        continue;
+                    }
+                    cfg.keeper.resume(&giver).await;
+                    st.awake = cfg.keeper.state();
                 }
             }
             let _ = state.force_send(st.clone());
@@ -261,11 +331,12 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
     Ok(ex.run(main).await)
 }
 
-async fn execute(cmd: Command, mgr: &ManagerProxy<'_>, sess: &SessionProxy<'_>, fake: bool) {
+/// `true`: logind took it (or it was only logged).
+async fn execute(cmd: Command, mgr: &ManagerProxy<'_>, sess: &SessionProxy<'_>, fake: bool) -> bool {
     // `SetLockedHint` is state bookkeeping for ashd-lock, not a power action.
     if fake && !matches!(cmd, Command::SetLockedHint(_)) {
         tracing::warn!(target: "ashd_svc_logind::fake", "ASHD_FAKE_POWER: would run {cmd:?}");
-        return;
+        return true;
     }
     let result = match cmd {
         Command::LockSession => sess.lock().await,
@@ -275,9 +346,11 @@ async fn execute(cmd: Command, mgr: &ManagerProxy<'_>, sess: &SessionProxy<'_>, 
         Command::Reboot => mgr.reboot(true).await,
         Command::PowerOff => mgr.power_off(true).await,
         Command::Logout => sess.terminate().await,
-        Command::RefreshInhibitors => Ok(()),
+        // answered in the loop
+        Command::RefreshInhibitors | Command::SetAwake(_) => Ok(()),
     };
-    if let Err(e) = result {
+    if let Err(e) = &result {
         tracing::warn!("logind: {cmd:?} failed: {e}");
     }
+    result.is_ok()
 }

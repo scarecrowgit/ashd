@@ -93,6 +93,8 @@ icons! {
     Contrast => "contrast",
     // Lumen: the overview's prism (rail), the scratchpad (bar), media modes
     Prism => "prism", Scratchpad => "scratchpad", Shuffle => "shuffle", Repeat => "repeat",
+    // "stay awake": a cup that steams; with a lid on it, for the laptop's lid
+    Awake => "awake", AwakeLid => "awake_lid",
     // app glyphs as the Lumen boards draw them (Bar.dc.html): line glyphs for the apps the mock
     // has, in the dock, the launcher and the notifications; every other app keeps its own icon
     AppKitty => "app_kitty", AppZen => "app_zen", AppObsidian => "app_obsidian", AppMail => "app_mail",

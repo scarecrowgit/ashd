@@ -12,6 +12,8 @@
 //! `Handle::refresh_inhibitors()` fills `LogindState::inhibitors` (`ListInhibitors`) so the
 //! countdown can name what blocks a shutdown.
 //!
+//! `Handle::set_awake` keeps the machine up with inhibitor locks of our own: see [`awake`].
+//!
 //! **`ASHD_FAKE_POWER=1`** (always compiled in): suspend / hibernate / reboot / power-off /
 //! logout / lock-session are *logged* (`tracing` warn, target `ashd_svc_logind::fake`)
 //! instead of being sent to logind; reading state is unaffected. Use [`fake_power`] in
@@ -22,11 +24,13 @@
 //! `tests/mock_login1.rs` serves a mock `org.freedesktop.login1` over a peer-to-peer
 //! connection.
 
+pub mod awake;
 mod service;
 
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
+pub use awake::{Awake, AwakeState, LidSwitch, Refused};
 
 /// An active inhibitor lock (`ListInhibitors`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -75,6 +79,9 @@ pub struct LogindState {
     pub can_power_off: bool,
     /// Result of the last `refresh_inhibitors()`.
     pub inhibitors: Vec<Inhibitor>,
+    /// "Stay awake" ([`Handle::set_awake`]); stays true to the locks also while `available` is
+    /// false.
+    pub awake: AwakeState,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +99,8 @@ pub enum Command {
     Logout,
     /// Re-read `ListInhibitors` into `LogindState::inhibitors`.
     RefreshInhibitors,
+    /// Take or give back the locks that keep the machine up.
+    SetAwake(Awake),
 }
 
 #[derive(Clone)]
@@ -124,6 +133,10 @@ impl Handle {
     pub fn refresh_inhibitors(&self) {
         self.send(Command::RefreshInhibitors);
     }
+    /// Keep the machine up, or not. The answer is `LogindState::awake`.
+    pub fn set_awake(&self, mode: Awake) {
+        self.send(Command::SetAwake(mode));
+    }
     pub fn disconnected() -> Self {
         Self { tx: async_channel::bounded(1).0 }
     }
@@ -140,13 +153,19 @@ pub fn start() -> (Handle, Receiver<LogindState>) {
     let (tx, rx) = async_channel::unbounded();
     let (state_tx, state_rx) = async_channel::bounded(1);
     let fake = fake_power();
+    let mock = std::env::var("ASHD_AWAKE_MOCK").ok().filter(|_| fake).map(|v| awake::Mock::parse(&v)).unwrap_or_default();
     std::thread::Builder::new()
         .name("ashd-svc-logind".into())
         .spawn(move || {
             smol::block_on(service::run(
                 rx,
                 state_tx,
-                service::Config { session_id: std::env::var("XDG_SESSION_ID").ok().filter(|s| !s.is_empty()), fake_power: fake },
+                service::Config {
+                    session_id: std::env::var("XDG_SESSION_ID").ok().filter(|s| !s.is_empty()),
+                    fake_power: fake,
+                    keeper: awake::Keeper::new(awake::Store::system(), mock),
+                    lid: awake::has_lid("/proc/acpi/button/lid".as_ref()),
+                },
                 || async { zbus::Connection::system().await },
             ))
         })
@@ -156,6 +175,7 @@ pub fn start() -> (Handle, Receiver<LogindState>) {
 
 /// Like [`start`] over an existing connection (a peer-to-peer one to a mock, in tests).
 /// No reconnection: when the connection drops, the state becomes unavailable for good.
+/// This one has a lid and remembers nothing.
 pub fn start_on(conn: zbus::Connection, session_id: Option<String>, fake_power: bool) -> (Handle, Receiver<LogindState>) {
     let (tx, rx) = async_channel::unbounded();
     let (state_tx, state_rx) = async_channel::bounded(1);
@@ -163,7 +183,7 @@ pub fn start_on(conn: zbus::Connection, session_id: Option<String>, fake_power: 
         .name("ashd-svc-logind".into())
         .spawn(move || {
             let mut once = Some(conn);
-            smol::block_on(service::run(rx, state_tx, service::Config { session_id, fake_power }, move || {
+            smol::block_on(service::run(rx, state_tx, service::Config { session_id, fake_power, keeper: awake::Keeper::default(), lid: true }, move || {
                 let c = once.take();
                 async move { c.ok_or_else(|| zbus::Error::Failure("no more connections".into())) }
             }))

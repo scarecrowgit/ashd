@@ -61,6 +61,8 @@ pub struct Widths {
     pub battery_low: bool,
     /// The devices kept in the bar, first the one that stays.
     pub devices: Vec<f32>,
+    /// "Stay awake" is on: the width of what stands beside its glyph.
+    pub awake: Option<f32>,
     pub layout: f32,
     /// The whole title; `None`: no player.
     pub title: Option<f32>,
@@ -113,6 +115,7 @@ pub fn width(w: &Widths, f: &Form) -> f32 {
         meter(w.cpu) + METERS_GAP + meter(w.mem),
         settings,
     ];
+    items.extend(w.awake.map(|text| stat(ICON, text)));
     if w.layout > 0.0 {
         items.push(w.layout);
     }
@@ -220,6 +223,15 @@ mod tests {
         ] {
             assert_eq!(fit(&w, DESKTOP), Form::FULL, "{w:?}");
         }
+    }
+
+    #[test]
+    fn staying_awake_has_a_place_of_its_own() {
+        let plain = width(&desktop(), &Form::FULL);
+        let on = |text| width(&Widths { awake: Some(text), ..desktop() }, &Form::FULL) - plain;
+        assert_eq!(on(0.0), ICON + bar::STATUS_GAP, "the cup");
+        assert!((on(ch(3)) - (ICON + ICON_GAP + ch(3) + bar::STATUS_GAP)).abs() < 0.01, "and \"lid\"");
+        assert!(fit(&Widths { awake: Some(ch(3)), ..desktop() }, DESKTOP).date, "the date still fits");
     }
 
     #[test]

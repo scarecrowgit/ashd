@@ -6,7 +6,9 @@
 //! requests have a shell-level fallback when no panel claims them (`scratch`).
 
 use gpui::{App, AppContext as _, WeakEntity};
-use ashd_ipc::{Incoming, Request, Response, ScratchOp, Server, ThemeRequest};
+use ashd_ipc::{CaffeineOp, Incoming, Request, Response, ScratchOp, Server, ThemeRequest};
+
+use ashd_svc_logind::Awake;
 
 use crate::Shell;
 
@@ -59,6 +61,15 @@ pub fn dispatch(shell: &WeakEntity<Shell>, request: &Request, cx: &mut App) -> R
             let n = s.read(cx).services.notifications.state.read(cx);
             Response::NotificationCount { count: n.notifications.len() as u32, dnd: n.dnd }
         }
+        Request::Caffeine(op) if *op != CaffeineOp::Show => {
+            let Some(s) = handle.entity() else { return Response::error("shell is shutting down") };
+            let logind = s.read(cx).services.logind.clone();
+            let now = logind.state.read(cx).awake.clone();
+            if let Some(mode) = awake_after(*op, now.mode) {
+                logind.handle.set_awake(mode);
+            }
+            Response::Caffeine { on: now.mode.on(), lid: now.mode == Awake::Lid, refused: now.refused.map(|r| r.why), answered: now.answered }
+        }
         Request::Lock => {
             handle.spawn(["ashd-lock"], cx);
             Response::Ok
@@ -67,6 +78,19 @@ pub fn dispatch(shell: &WeakEntity<Shell>, request: &Request, cx: &mut App) -> R
     };
     handle.refresh_overlays(cx);
     response
+}
+
+/// The mode a request asks for when the present one is `now`; `None`: it only asks.
+fn awake_after(op: CaffeineOp, now: Awake) -> Option<Awake> {
+    Some(match op {
+        // (what is more than was asked for stays)
+        CaffeineOp::On { lid } => now.max(if lid { Awake::Lid } else { Awake::Idle }),
+        CaffeineOp::Off { lid: false } => Awake::Off,
+        CaffeineOp::Off { lid: true } => now.min(Awake::Idle),
+        CaffeineOp::Toggle { lid: false } => if now.on() { Awake::Off } else { Awake::Idle },
+        CaffeineOp::Toggle { lid: true } => if now == Awake::Lid { Awake::Off } else { Awake::Lid },
+        CaffeineOp::Status | CaffeineOp::Show => return None,
+    })
 }
 
 fn offer_to_panels(shell: &gpui::Entity<Shell>, request: &Request, cx: &mut App) -> Option<Response> {
@@ -98,5 +122,23 @@ fn fallback(handle: &crate::ShellHandle, request: &Request, cx: &mut App) -> Res
             Response::Ok
         }
         other => Response::error(format!("no panel handles `{}` yet", other.name())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_ashd_caffeine_asks_for() {
+        use Awake::{Idle, Lid, Off};
+        let table = |op| [Off, Idle, Lid].map(|now| awake_after(op, now).unwrap());
+        assert_eq!(table(CaffeineOp::On { lid: false }), [Idle, Idle, Lid]);
+        assert_eq!(table(CaffeineOp::On { lid: true }), [Lid, Lid, Lid]);
+        assert_eq!(table(CaffeineOp::Off { lid: false }), [Off, Off, Off]);
+        assert_eq!(table(CaffeineOp::Off { lid: true }), [Off, Idle, Idle]);
+        assert_eq!(table(CaffeineOp::Toggle { lid: false }), [Idle, Off, Off]);
+        assert_eq!(table(CaffeineOp::Toggle { lid: true }), [Lid, Lid, Off]);
+        assert_eq!(awake_after(CaffeineOp::Status, Lid), None);
     }
 }

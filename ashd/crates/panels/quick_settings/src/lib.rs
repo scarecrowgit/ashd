@@ -4,7 +4,7 @@
 //! registered by `ashd-shell` with `reg.register::<QuickSettingsPanel>()`.
 //!
 //! A 400 px popup at the left, over the bar. Its first page is a list: Battery (laptops),
-//! Ethernet, Wi-Fi, Bluetooth, Night light, Do not disturb, Theme, then the volume, the
+//! Ethernet, Wi-Fi, Bluetooth, Night light, Stay awake, Do not disturb, Theme, then the volume, the
 //! microphone and the brightness as lines of light and "Sound goes to …". A row opens its
 //! [`Page`]; a page has a header with "‹" and its switch, which stays, and a body, which scrolls
 //! when the screen is too low for it. Escape and Backspace go one page back, Escape on the first
@@ -20,8 +20,9 @@
 //! Nested sessions only (screenshots): `ASHD_QS_VIEW` opens the panel at a page: `ethernet`,
 //! `ethernet-new` (the static profile editor), `wifi`, `wifi-end` (scrolled down),
 //! `wifi-password`, `wifi-hidden`, `bluetooth`, `bluetooth-open` (first device unfolded),
-//! `night`, `sound`, `battery`.
+//! `night`, `stay`, `sound`, `battery`.
 
+mod awake;
 mod battery;
 mod bluetooth;
 mod display;
@@ -43,7 +44,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Render,
     ScrollHandle, StatefulInteractiveElement as _, Styled as _, Window, div, point, px,
 };
-use ashd_ipc::{PanelOp, Request, Response};
+use ashd_ipc::{CaffeineOp, PanelOp, Request, Response};
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement, Spot};
 use ashd_tokens::metrics::popup;
 use ashd_ui::{TextInput, TextInputEvent, kit};
@@ -61,12 +62,13 @@ pub enum Page {
     Wifi,
     Bluetooth,
     Night,
+    Awake,
     Sound,
     Battery,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [Page::Main, Page::Ethernet, Page::Wifi, Page::Bluetooth, Page::Night, Page::Sound, Page::Battery];
+    pub const ALL: [Page; 8] = [Page::Main, Page::Ethernet, Page::Wifi, Page::Bluetooth, Page::Night, Page::Awake, Page::Sound, Page::Battery];
 
     /// The name in the page's header.
     pub fn title(self) -> &'static str {
@@ -76,6 +78,7 @@ impl Page {
             Page::Wifi => "Wi-Fi",
             Page::Bluetooth => "Bluetooth",
             Page::Night => "Night light",
+            Page::Awake => "Stay awake",
             Page::Sound => "Sound",
             Page::Battery => "Battery",
         }
@@ -118,6 +121,7 @@ impl Panel for QuickSettingsPanel {
         cx.observe(&ctx.services.audio.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.notifications.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();
+        cx.observe(&ctx.services.logind.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.nightlight.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.brightness.state, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.network.state, |_, _, cx| cx.notify()).detach();
@@ -165,6 +169,14 @@ impl Panel for QuickSettingsPanel {
                         self.ctx.shell.open_modal(Self::ID, None, cx);
                     }
                 }
+            }
+            return Some(Response::Ok);
+        }
+        if let Request::Caffeine(CaffeineOp::Show) = request {
+            // straight to its page (the bar's cup)
+            self.enter(Page::Awake, cx);
+            if !open {
+                self.ctx.shell.open_modal(Self::ID, None, cx);
             }
             return Some(Response::Ok);
         }
@@ -267,7 +279,7 @@ impl QuickSettingsPanel {
     pub(crate) fn shown(&self, cx: &App) -> Page {
         let s = &self.ctx.services;
         let there = match self.state.page {
-            Page::Main | Page::Sound => true,
+            Page::Main | Page::Sound | Page::Awake => true,
             Page::Ethernet => s.network.state.read(cx).available,
             Page::Wifi => {
                 let n = s.network.state.read(cx);
@@ -347,6 +359,7 @@ impl Render for QuickSettingsPanel {
             Page::Wifi => self.wifi_page(window, cx),
             Page::Bluetooth => self.bluetooth_page(window, cx),
             Page::Night => self.night_page(window, cx),
+            Page::Awake => self.awake_page(window, cx),
             Page::Sound => self.sound_page(window, cx),
             Page::Battery => self.battery_page(window, cx),
         };
@@ -411,6 +424,7 @@ mod tests {
         assert_eq!(view_of("wifi-end"), Some((Page::Wifi, "end")));
         assert_eq!(view_of("bluetooth-open"), Some((Page::Bluetooth, "open")));
         assert_eq!(view_of("night"), Some((Page::Night, "")));
+        assert_eq!(view_of("stay"), Some((Page::Awake, "")));
         assert_eq!(view_of("sound"), Some((Page::Sound, "")));
         assert_eq!(view_of("battery"), Some((Page::Battery, "")));
         assert_eq!((view_of(""), view_of("main"), view_of("nope")), (None, None, None));

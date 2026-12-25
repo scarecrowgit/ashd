@@ -15,9 +15,9 @@ Ash has the layout of Lumen with its own palette: its accent where Lumen has the
 - **Light**: one lit frame at a time (the focused window, or the popup or dialog over it; toasts and the
   hover card never). States are words, brightness or the white "needs you now" card; no red, green or
   amber (Ash's card is amber with dark text).
-- **The focused window** has a 1.5 px spectrum frame and a glow, and a white beam runs to it from the left edge
-  through the gutter; a popup dims the beam and takes the light. The switcher is a band across the middle, the
-  overview all strips in rows with captions. All drawn by niri (Ash: a plain amber frame, no beam, no glow).
+- **The focused window** has a 1.5 px spectrum frame and a glow; a popup takes the light. The white beam the
+  boards draw to it is not used (owner, 2026-12-25). The switcher is a band across the middle, the overview all
+  strips in rows with captions. All drawn by niri (Ash: a plain amber frame, no glow).
 - **Bar and rail**: no plates; controls turn white over 180 ms, an open popup puts a 1 px line on the bar's
   top edge. The rail has the prism, plain numbers and one 2×20 tick on the hairline. Headphones in the bar
   replace the rolling Bluetooth slot. The hover card is the popup box without the light, the rename card has it.

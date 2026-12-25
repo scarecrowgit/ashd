@@ -539,7 +539,10 @@ fn niri_frame_colors(t: &Tokens) -> Vec<String> {
 ///   them), the ring around it adds the outer half pixel as one physical pixel at half strength.
 /// - `light` on: the fork draws the frame over the border, so the border stays plain and the ring
 ///   is off (its colour is still that of the focused window's caption on a canvas). Lumen: the
-///   five colours, fading downwards, with glow and beam. Other themes: one colour, nothing else.
+///   five colours, fading downwards, with a glow. Other themes: one colour, nothing else.
+///
+/// No theme has the fork's `focus-beam` (owner, 2026-12-25: "Убрать совсем"). It is written `off`
+/// and not left out, so that nothing before the include can turn it on.
 fn niri_window_frame(t: &Tokens, light: bool) -> String {
     let c = &t.colors;
     let (line, accent) = (c.line.hex(), c.accent.hex());
@@ -593,49 +596,26 @@ fn niri_window_frame(t: &Tokens, light: bool) -> String {
     for node in niri_frame_colors(t) {
         s.push_str(&format!("        {node}\n"));
     }
-    if t.prism.is_none() {
-        s.push_str("    }\n    focus-beam {\n        off\n    }\n");
-        return s;
-    }
-    // `.is-lit::after`, `.is-lit::before` (s-spread, s-shine), `.s-ray` and `beam()` of `Main`. The
-    // lane is y 6.5 of the screen: 5.5 above windows that stand at the gap of 12.
-    s.push_str(&format!(
-        r#"        light-up {{
+    if t.prism.is_some() {
+        // `.is-lit::after`, `.is-lit::before` (s-spread, s-shine)
+        s.push_str(
+            r#"        light-up {
             duration-ms 520
             curve "cubic-bezier" 0.16 1 0.3 1
-        }}
-        glow {{
+        }
+        glow {
             blur 18
             spread 1
             opacity 0.3
-            light-up {{
+            light-up {
                 duration-ms 700
                 curve "cubic-bezier" 0.16 1 0.3 1
-            }}
-        }}
-    }}
-    focus-beam {{
-        color "{accent}"
-        width 1.25
-        opacity 0.75
-        glow width=5 blur=3 opacity=0.16
-        from "screen"
-        lane {lane}
-        bend 3
-        ramp 0.85
-        dim 0.25
-        travel {{
-            duration-ms 420
-            curve "cubic-bezier" 0.22 1 0.36 1
-        }}
-        fade {{
-            duration-ms 280
-            curve "cubic-bezier" 0.22 1 0.36 1
-        }}
-    }}
+            }
+        }
 "#,
-        lane = niri_gaps(t) - 6.5,
-    ));
+        );
+    }
+    s.push_str("    }\n    focus-beam {\n        off\n    }\n");
     s
 }
 
@@ -1395,7 +1375,7 @@ mod tests {
         ]);
     }
 
-    /// The numbers of `ashd.css` (`.is-lit`, `.s-ray`) and `Main.dc.html` (`beam()`).
+    /// The numbers of `ashd.css` (`.is-lit`); no beam in any theme.
     #[test]
     fn niri_frame_with_the_fork_light() {
         let lumen = niri_kdl_with(tokens(ThemeName::Lumen), true);
@@ -1406,12 +1386,12 @@ mod tests {
              stop \"#5B9DFF\" at=0.26\n        stop \"#4FD1B5\" at=0.5\n        stop \"#F2C14E\" at=0.75\n        \
              stop \"#FF6B5B\" at=1\n        fade top=0.8 bottom=0.28\n",
             "blur 18\n            spread 1\n            opacity 0.3\n",
-            "    focus-beam {\n        color \"#FFFFFF\"\n        width 1.25\n        opacity 0.75\n",
-            "        lane 5.5\n",
+            "    focus-beam {\n        off\n    }\n",
         ] {
             assert!(lumen.contains(needle), "missing `{needle}` in\n{lumen}");
         }
-        assert!(!lumen.contains("gradient"));
+        assert!(!lumen.contains("gradient") && !lumen.contains("lane"));
+        assert_eq!(lumen.matches("focus-beam").count(), 1, "in the overview neither");
 
         let ash = niri_kdl_with(tokens(ThemeName::Ash), true);
         let block = "    focus-frame {\n        width 1.5\n        angle 100\n        stop \"#E0A458\"\n    }\n    focus-beam {\n        off\n    }\n";

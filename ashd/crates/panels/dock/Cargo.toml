@@ -17,4 +17,7 @@ ashd-ipc.workspace = true
 ashd-tokens.workspace = true
 ashd-niri.workspace = true
 ashd-svc-apps.workspace = true
+chrono.workspace = true
 image.workspace = true
+serde.workspace = true
+serde_json.workspace = true

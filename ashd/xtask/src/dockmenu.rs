@@ -9,11 +9,13 @@
 //!
 //! Scenarios (each prints PASS / FAIL):
 //! 1. the dock shows the Nix list then the running apps; right click on `run-b` opens the menu
-//!    ("Pin to dock", above the button, the shared menu colours); a click pins it: the state file
+//!    ("New window", "Pin to the dock", "Close window", above the button); a click on the second row
+//!    pins it: the state file
 //!    holds the Nix list + `run-b`, the menu is gone, the button is a pinned one;
-//! 2. `run-b` closes: its button stays (pinned); right click on it shows "Unpin from dock", on
+//! 2. `run-b` closes: its button stays (pinned); right click on it shows "Unpin from the dock", on
 //!    `pinned-a` (not running) too; unpinning `pinned-a` removes its button;
-//! 3. a running app (`ghost`, no desktop entry) is pinned by its window app id;
+//! 3. a running app (`ghost`, no desktop entry, so no "New window") is pinned by its window app id,
+//!    with ↵ on the first row;
 //! 4. Escape and a click outside close the menu without changing anything; the launcher button
 //!    has no menu;
 //! 5. `ashd dock pin|unpin|reset` change the running shell's dock at once (no restart), a corrupt
@@ -230,15 +232,7 @@ impl Run {
     fn dock_centres(&self, img: &RgbaImage) -> Vec<i32> {
         let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
         let lay = layout_for(t, self.w, self.h);
-        let c = &t.colors;
-        let cy = lay.bar.y + lay.bar.h / 2;
-        // only the dock's own span of the bar, between the status block and the right end
-        let skip = [rgb(c.bg), rgb(c.surface), rgb(c.surface_2), rgb(c.line), rgb(c.frame)];
-        crate::dock::blobs(img, cy - 11, cy + 12, &skip)
-            .into_iter()
-            .filter(|b| b.0 > 600 && b.1 < 1100)
-            .map(|b| (b.0 + b.1) / 2)
-            .collect()
+        crate::dock::dock_centres(img, &lay, t)
     }
 
     /// Settle, then the app buttons' centres (the launcher excluded).
@@ -269,30 +263,40 @@ impl Run {
         Ok(last)
     }
 
-    /// The menu is the shared one: surface fill, 1 px line border, 240 wide, above the bar.
-    /// Returns the menu's output rectangle if the pixels agree.
-    fn menu_rect(&self, img: &RgbaImage, centre_x: i32) -> Option<(i32, i32, i32, i32)> {
+    /// The menu of `rows` rows (`DockPeek.dc.html`, view "menu"): 240 wide, rows of 40 with 6 px
+    /// around them inside a 1 px border, 12 above the bar, centred on the button; `surface` fill
+    /// and the first row on the `line` plate. Returns its output rectangle if the pixels agree.
+    /// (The outermost pixel is the lit frame's: not probed.)
+    fn menu_rect(&self, img: &RgbaImage, centre_x: i32, rows: i32) -> Option<(i32, i32, i32, i32)> {
         let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
-        let (surface, line) = (rgb(t.colors.surface), rgb(t.colors.line));
+        let (surface, plate) = (rgb(t.colors.surface), rgb(t.colors.line));
         let lay = layout_for(t, self.w, self.h);
-        // 4 + 30 + 4 padding and 2 border = 40 high, 8 above the bar (POPUP_GAP); centred on the
-        // button (its centre may sit between two pixels: the left edge is one of two columns)
-        let (mw, mh) = (240, 40);
-        let top = lay.bar.y - 8 - mh;
+        let (mw, mh) = (240, 40 * rows + 14);
+        let top = lay.bar.y - 12 - mh;
         let on = |left: i32| {
-            let border_ok = (left + 20..left + 200).step_by(20).all(|x| px(img, x, top) == Some(line))
-                && (top + 10..top + 30).step_by(5).all(|y| px(img, left, y) == Some(line))
-                && (top + 10..top + 30).step_by(5).all(|y| px(img, left + mw - 1, y) == Some(line));
-            let fill_ok = px(img, left + 6, top + 3) == Some(surface) && px(img, left + mw - 7, top + mh - 4) == Some(surface);
-            border_ok && fill_ok
+            // the padding all the way down on both sides, nothing of the menu outside of it
+            let sides = (top + 16..top + mh - 16).step_by(8);
+            let fill_ok = sides.clone().all(|y| px(img, left + 4, y) == Some(surface) && px(img, left + mw - 5, y) == Some(surface));
+            let end_ok = sides.clone().all(|y| px(img, left - 3, y) != Some(surface) && px(img, left + mw + 2, y) != Some(surface));
+            let edge_ok = px(img, left + mw / 2, top + 4) == Some(surface) && px(img, left + mw / 2, top - 3) != Some(surface);
+            // left of the first row's glyph, and of the second one's
+            let plate_ok = px(img, left + 12, top + 27) == Some(plate) && px(img, left + 12, top + 67) == Some(surface);
+            fill_ok && end_ok && edge_ok && plate_ok
         };
-        (centre_x - mw / 2 - 1..=centre_x - mw / 2 + 1).find(|l| on(*l)).map(|left| (left, top, mw, mh))
+        // (the button's centre may sit between two pixels, its glyph a little beside it)
+        (centre_x - mw / 2 - 2..=centre_x - mw / 2 + 2).find(|l| on(*l)).map(|left| (left, top, mw, mh))
+    }
+
+    /// Middle of row `row` (from 0) of a menu of `rows` rows.
+    fn menu_row_y(&self, rows: i32, row: i32) -> i32 {
+        let lay = layout_for(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash), self.w, self.h);
+        lay.bar.y - 12 - (40 * rows + 14) + 7 + 40 * row + 20
     }
 
     fn save_menu_crop(&self, img: &RgbaImage, name: &str, centre_x: i32) -> Result<()> {
         let lay = layout_for(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash), self.w, self.h);
-        let (x0, y0) = ((centre_x - 150).max(0), lay.bar.y - 8 - 40 - 16);
-        let crop = imageops::crop_imm(img, x0 as u32, y0 as u32, 300, (lay.h - y0).min(120) as u32).to_image();
+        let (x0, y0) = ((centre_x - 150).max(0), lay.bar.y - 12 - 134 - 16);
+        let crop = imageops::crop_imm(img, x0 as u32, y0 as u32, 300, (lay.h - y0) as u32).to_image();
         let big = imageops::resize(&crop, crop.width() * 4, crop.height() * 4, imageops::FilterType::Nearest);
         big.save(self.out.join(format!("dock-menu-{name}-4x.png")))?;
         Ok(())
@@ -330,11 +334,11 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.check("right click on a running, unpinned app opens the dock menu", r.wait_modal(Some("dock-menu")), format!("modal {:?}", r.modal()));
     util::sleep_ms(500);
     let img = r.shot("02-menu-pin")?;
-    let rect = r.menu_rect(&img, run_b);
-    r.check("the menu is the shared menu, 240 wide, centred above the button", rect.is_some(), format!("{rect:?}"));
+    let rect = r.menu_rect(&img, run_b, 3);
+    r.check("the menu has three rows, the first one chosen, centred above the button", rect.is_some(), format!("{rect:?}"));
     r.save_menu_crop(&img, "02-menu-pin", run_b)?;
-    // the entry is the single row, 30 high, 4 inside the menu's top edge
-    let entry_y = rect.map(|m| m.1 + 1 + 4 + 15).unwrap_or(cy - 80);
+    // "New window", "Pin to the dock", "Close window"
+    let entry_y = r.menu_row_y(3, 1);
     r.left_click_at(run_b, entry_y)?;
     r.check("choosing closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
     let want = names(&["pinned-a.desktop", "pinned-c.desktop", "run-b"]);
@@ -351,8 +355,8 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.check("right click on a pinned app opens the menu", r.wait_modal(Some("dock-menu")), format!("modal {:?}", r.modal()));
     util::sleep_ms(500);
     let img = r.shot("05-menu-unpin")?;
-    let rect = r.menu_rect(&img, c[2]);
-    r.check("the unpin menu is the same menu above its button", rect.is_some(), format!("{rect:?}"));
+    let rect = r.menu_rect(&img, c[2], 2);
+    r.check("without a window the menu has two rows", rect.is_some(), format!("{rect:?}"));
     r.save_menu_crop(&img, "05-menu-unpin", c[2])?;
     r.escape()?;
     r.check("Escape closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
@@ -364,7 +368,8 @@ fn scenarios(r: &mut Run) -> Result<()> {
     util::sleep_ms(500);
     let img = r.shot("06-menu-unpin-idle")?;
     r.save_menu_crop(&img, "06-menu-unpin-idle", c[0])?;
-    let entry_y = r.menu_rect(&img, c[0]).map(|m| m.1 + 20).unwrap_or(cy - 80);
+    // "New window", "Unpin from the dock"
+    let entry_y = r.menu_row_y(2, 1);
     r.left_click_at(c[0], entry_y)?;
     r.check("choosing closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
     let want = names(&["pinned-c.desktop", "run-b"]);
@@ -378,9 +383,14 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.right_click_at(c[2], cy)?;
     r.check("right click on ghost opens the menu", r.wait_modal(Some("dock-menu")), format!("modal {:?}", r.modal()));
     util::sleep_ms(500);
+    // "Pin to the dock", "Close window": nothing is known to open another window of it
     let img = r.shot("08-menu-pin-ghost")?;
-    let entry_y = r.menu_rect(&img, c[2]).map(|m| m.1 + 20).unwrap_or(cy - 80);
-    r.left_click_at(c[2], entry_y)?;
+    let rect = r.menu_rect(&img, c[2], 2);
+    r.check("its menu has no \"New window\"", rect.is_some(), format!("{rect:?}"));
+    // the pointer still rests on the button: the choice is the keyboard's
+    r.kb.run("down up return")?;
+    util::sleep_ms(300);
+    r.check("↵ takes the chosen row and closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
     let want = names(&["pinned-c.desktop", "run-b", "ghost"]);
     let got = util::wait_until(Duration::from_secs(3), Duration::from_millis(100), || (r.pins().as_ref() == Some(&want)).then_some(()));
     r.check("ghost is stored by its window app id", got.is_some(), format!("{:?}", r.pins()));
@@ -394,8 +404,8 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.left_click_at(900, 400)?;
     r.check("a click outside closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
     r.check("and changes nothing", r.pins().as_ref() == Some(&want), format!("{:?}", r.pins()));
-    // the launcher button (36 box, 10 + 1 + 10 left of the first app button)
-    let launcher_x = c[0] - 17 - 10 - 1 - 10 - 18;
+    // the launcher button: 42 wide like the apps, 9 + 1 + 9 left of the first one
+    let launcher_x = c[0] - 42 - 19;
     r.right_click_at(launcher_x, cy)?;
     util::sleep_ms(400);
     r.check("right click on the launcher button opens no menu", r.modal().is_none(), format!("modal {:?}", r.modal()));

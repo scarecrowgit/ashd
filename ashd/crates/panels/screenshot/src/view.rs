@@ -17,7 +17,7 @@ use ashd_ui::{
 
 use crate::{
     ScreenshotPanel, Session,
-    capture::{Delay, Handle, Kind, Rect, ScaleMap, Subject, mode_from_index, mode_index, size_label, tag_pos, tag_width},
+    capture::{CORNER_RIGHT, Delay, Handle, Kind, Rect, ScaleMap, Subject, mode_from_index, mode_index, size_label, tag_pos, tag_width, toolbar_fits_below},
 };
 
 /// Diameter of a handle.
@@ -25,6 +25,9 @@ const HANDLE: f32 = 8.0;
 /// Toolbar distance from the bottom edge.
 const TOOLBAR_BOTTOM: f32 = 64.0;
 const TOOLBAR_H: f32 = 60.0;
+/// About how wide the toolbar is, and with the sentence about the missing recorder.
+const TOOLBAR_W: f32 = 850.0;
+const TOOLBAR_LONG_W: f32 = 1080.0;
 /// A window's name in the tag has at least this much room, however narrow the window is.
 const TAG_NAME_MIN: f32 = 120.0;
 
@@ -136,8 +139,16 @@ impl ScreenshotPanel {
         let subject = self.subject(s);
         let (r, name, size) = match target {
             Some(r) => {
-                let p = ScaleMap { logical: s.bounds, image: s.still.size }.to_pixels(r);
-                let size = size_label(p.w, p.h);
+                let map = ScaleMap { logical: s.bounds, image: s.still.size };
+                // A window's picture is the whole window; a recording films what is seen of it.
+                let p = match s.picked_window().filter(|_| self.prefs.mode == CaptureMode::Window && self.prefs.kind == Kind::Shot) {
+                    Some(w) => map.size_pixels(w.size),
+                    None => {
+                        let p = map.to_pixels(r);
+                        (p.w, p.h)
+                    }
+                };
+                let size = size_label(p.0, p.1);
                 match subject.name().filter(|n| !n.is_empty()) {
                     Some(name) => (r, Some(name.to_string()), format!(", {size}")),
                     None => (r, None, size),
@@ -239,6 +250,18 @@ impl ScreenshotPanel {
             .when(blocked, |d| d.child(kit::small("No screen recorder installed", cx).whitespace_nowrap()))
             .child(cancel)
             .child(go);
-        div().absolute().left_0().right_0().bottom(px(TOOLBAR_BOTTOM)).flex().justify_center().child(toolbar)
+        // In the middle, or right of the toasts' corner when the middle reaches into it: the left
+        // spacer does not get narrower than that corner.
+        let output = self.session.as_ref().map_or(0.0, |s| s.bounds.w);
+        let below = toolbar_fits_below(if blocked { TOOLBAR_LONG_W } else { TOOLBAR_W }, output);
+        let row = div().absolute().left_0().right_0().flex();
+        if below {
+            row.bottom(px(TOOLBAR_BOTTOM))
+                .child(div().flex_1().min_w(px(CORNER_RIGHT)))
+                .child(toolbar)
+                .child(div().flex_1().min_w_0())
+        } else {
+            row.top(px(TOOLBAR_BOTTOM)).justify_center().child(toolbar)
+        }
     }
 }

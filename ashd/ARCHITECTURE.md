@@ -220,8 +220,8 @@ pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, I
 | `ashd status` / `ping` / `dismiss` / `quit-shell` / `completions <shell>` | introspection & control |
 | `ashd sys generate-hardware-config <host>` · `sys flclashx-sync` · `sys fm-pick …` · `ashd claude-rc` | NixOS helpers (fm-pick = xdg-desktop-portal-termfilechooser backend, themed like `ashd fm`) |
 
-**Stay awake** (quick settings, `ashd caffeine`): while it is on the shell holds logind's `sleep:idle`
-inhibitor and its own idle steps (dim, lock, sleep) stand still. "Also with the lid closed" holds
+**Stay awake** (the pick `Off | On | Lid` in its row of quick settings, `ashd caffeine`): while it is on the shell holds logind's `sleep:idle`
+inhibitor and its own idle steps (dim, lock, sleep) stand still. "Lid" holds
 `handle-lid-switch` besides, so closing the lid changes nothing, on battery and docked too. The user's own
 Suspend still works: the locks are let go for it and taken again after. The choice lasts until the next boot
 or login; a shell that starts again in the same boot takes all of it again or, refused, is off with the

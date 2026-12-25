@@ -23,12 +23,14 @@ Ash has the layout of Lumen with its own palette: its accent where Lumen has the
   replace the rolling Bluetooth slot. The hover card is the popup box without the light, the rename card has it.
 - **Dock**: the glyph's brightness is the state; one mark per window up to four, the focused one 16 px in the
   spectrum; from five one mark and the total. No launcher button. Zen, Obsidian, Spotify, Claude and AyuGram
-  have their own marks, the other apps the boards' line glyphs.
+  have their own marks, Discord too, the other apps the boards' line glyphs. A Wi-Fi that works is its glyph
+  alone in the bar; the network's name is in quick settings.
 - **Launcher**: 680 wide at y 212 over the scrim; a thread of light runs from the field to the selected row;
   the footer of modes is always there. **Clipboard**: a 332 px list and a preview, actions in the footer; with
   nothing listed only the header and a sentence. **Cheatsheet**: four columns filled in order, one keycap per
   combination without Super, opposite keys share a row; typing fades what does not match to 22 %.
-- **Quick settings** has no footer; Escape and Backspace go one page back, Escape on the first page closes.
+- **Quick settings** has no footer; a setting with two or three values (Stay awake, Theme) is picked in its row,
+  without a page; Escape and Backspace go one page back, Escape on the first page closes.
   In the session menu Log out, Reboot and Shut down count ten seconds in place of their row; another of the
   three takes the countdown over, a 600 ms hold skips it. No scrim, no red.
 - **Notifications**: the centre stands at x 76 with two notes per app and do-not-disturb at the bottom. Toasts

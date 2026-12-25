@@ -83,7 +83,9 @@ niri fork, not binds. Four fingers up and down open and close it too, and in the
 three do the same on the touchpad ([Gestures](#gestures)).
 
 So does the pointer in the top left corner of the screen, over a fullscreen window as well. The corner does
-nothing while a popup of the shell is open, a screen capture included.
+nothing while a popup of the shell is open, a screen capture included, and a click in it leaves the open
+overview alone. What it did, or why it did nothing, is in the log:
+`journalctl --user -u niri -b | grep "hot corner"`.
 
 | Keys | Action |
 | --- | --- |

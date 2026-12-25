@@ -2,8 +2,9 @@
 //! launcher and the notifications (`ashd_shell_core::apps::dock_glyph`) and for niri's switcher and
 //! overview (`render`, which writes [`AppGlyph::pattern`] and the drawing into `niri.kdl`).
 //!
-//! The glyphs are the Lumen boards' (`I.app_*`). An app without a row keeps its own icon in the shell
-//! and has a plain window in niri.
+//! The glyphs are the Lumen boards' (`I.app_*`), but for six apps: Zen, Obsidian, Discord, Spotify,
+//! Claude and AyuGram / Telegram have the marks of the owner's `rice-icons` pack, which he wanted
+//! back. An app without a row keeps its own icon in the shell and has a plain window in niri.
 
 /// One glyph and every app id it stands for: desktop-file ids and window app ids, lower case,
 /// compared without regard to case. An id belongs to one row.
@@ -32,7 +33,17 @@ pub const APP_GLYPHS: &[AppGlyph] = rows! {
     "app_zen": ["zen-browser", "zen", "app.zen_browser.zen", "zen-twilight", "zen-beta"],
     "app_obsidian": ["obsidian", "md.obsidian.obsidian"],
     "app_mail": ["mail", "thunderbird", "org.mozilla.thunderbird"],
-    "app_discord": ["discord", "com.discordapp.discord", "vesktop", "dev.vencord.vesktop"],
+    "app_discord": [
+        "discord", "com.discordapp.discord",
+        "discord-ptb", "discordptb", "com.discordapp.discordptb",
+        "discord-canary", "discordcanary", "com.discordapp.discordcanary",
+        "discord-development", "discorddevelopment",
+        // other clients
+        "vesktop", "dev.vencord.vesktop",
+        "equibop", "io.github.equicord.equibop",
+        "legcord", "app.legcord.legcord",
+        "webcord", "io.github.spacingbat3.webcord",
+    ],
     "app_spotify": ["spotify", "spotify-client", "com.spotify.client"],
     "app_claude": ["claude", "claude-desktop", "com.anthropic.claude"],
     "app_ayugram": [
@@ -80,6 +91,10 @@ mod tests {
             }
         }
         assert_eq!(AppGlyph::of("Com.Anthropic.Claude").map(|g| g.icon), Some("app_claude"));
+        // the mark does not depend on the client
+        for id in ["discord", "com.discordapp.Discord", "discord-canary", "vesktop", "dev.vencord.Vesktop", "equibop"] {
+            assert_eq!(AppGlyph::of(id).map(|g| g.icon), Some("app_discord"), "{id}");
+        }
         assert!(AppGlyph::of("gimp").is_none() && AppGlyph::of("").is_none());
     }
 

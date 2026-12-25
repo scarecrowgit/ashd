@@ -508,6 +508,21 @@ mod tests {
         assert!(!is_line(&note(Some("device.battery.critical"), "")) && !is_line(&note(None, "")));
     }
 
+    /// The low-battery notice of the battery panel: the white card with the battery glyph.
+    #[test]
+    fn a_low_battery_is_a_white_card() {
+        let n = Notification {
+            app_name: "Battery".into(),
+            summary: "10% left".into(),
+            urgency: Urgency::Critical,
+            image: Some(NotificationImage::Name("bat".into())),
+            sync_tag: Some("battery-low".into()),
+            ..note(Some("device.battery.critical"), "Plug it in.")
+        };
+        assert!(n.needs_you_now() && n.timeout().is_none() && !is_line(&n));
+        assert_eq!(named_icon("bat"), Some(Icon::Battery));
+    }
+
     /// Main: any popup hides the toasts, the overview does not. The time of a card stands still
     /// under a popup, but not under the centre, whose list shows it.
     #[test]

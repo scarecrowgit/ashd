@@ -171,7 +171,14 @@ impl BatteryPanel {
     fn sync(&mut self, cx: &mut Context<Self>) {
         let battery = self.ctx.services.sysinfo.state.read(cx).battery.clone();
         self.state.watch.update(battery.as_ref(), Instant::now());
-        if let (Some(level), Some(b)) = (self.state.notices.update(battery.as_ref(), self.state.watch.visible()), &battery) {
+        let change = self.state.notices.update(battery.as_ref(), self.state.watch.visible());
+        if change.withdraw {
+            for id in low::posted(&self.ctx.services.notifications.state.read(cx).notifications) {
+                tracing::info!("battery: the notice is out of date, withdrawn");
+                self.ctx.services.notifications.handle.dismiss(id);
+            }
+        }
+        if let (Some(level), Some(b)) = (change.post, &battery) {
             let saver = low::can_save(self.ctx.services.power_profiles.state.read(cx));
             tracing::info!("battery at {} %: {level:?} notice", b.percent);
             self.ctx.services.notifications.handle.post(low::notice(level, b, saver));
@@ -185,8 +192,7 @@ impl BatteryPanel {
             return;
         };
         self.state.handled = a.seq;
-        // The tag is the shell's own: an app that calls itself "Battery" has none.
-        if a.tag.as_deref() == Some(low::TAG) && a.key == low::SAVER_KEY {
+        if a.app_name == low::APP && a.tag.as_deref() == Some(low::TAG) && a.key == low::SAVER_KEY {
             self.ctx.services.power_profiles.handle.set(Profile::PowerSaver);
         }
     }

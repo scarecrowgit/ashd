@@ -352,7 +352,7 @@ impl Session {
         let config = root.join("niri.kdl");
         fs::write(&config, themed_niri_config(&base, opts.theme) + &overview_kdl(opts.theme))?;
         if !accepts_config(niri, &config)? {
-            // A niri without the fork's workspace labels, or a base with its own `overview`.
+            // A niri without the fork's overview in rows, or a base with its own `overview`.
             fs::write(&config, themed_niri_config(&base, opts.theme))?;
         }
 
@@ -507,7 +507,7 @@ pub fn themed_niri_config(base: &str, theme: ThemeName) -> String {
 /// First line of [`overview_kdl`], to find it again in a running session's config.
 const OVERVIEW_MARK: &str = "// `overview` of the shell's niri fragment";
 
-/// The `overview` section (backdrop, workspace labels) that `ashd theme apply` writes for `theme`.
+/// The `overview` section (backdrop, rows) that `ashd theme apply` writes for `theme`.
 /// Only this one: the rest of the fragment (gaps, struts, title strips) would move the windows of
 /// every harness command.
 fn overview_kdl(theme: ThemeName) -> String {
@@ -849,7 +849,7 @@ mod tests {
         for theme in ThemeName::ALL {
             let kdl = overview_kdl(theme);
             assert!(kdl.contains(OVERVIEW_MARK), "{theme}: no overview section in the fragment");
-            assert!(kdl.contains("workspace-label {") && kdl.contains("backdrop-color"), "{theme}: {kdl}");
+            assert!(kdl.contains("rows {") && kdl.contains("backdrop-color"), "{theme}: {kdl}");
             assert_eq!(kdl.matches('{').count(), kdl.matches('}').count(), "{theme}: {kdl}");
             assert!(!kdl.contains("window-rule") && !kdl.contains("layout"), "{theme}: {kdl}");
         }

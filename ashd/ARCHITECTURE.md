@@ -60,7 +60,7 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 
 | path | package | what |
 |---|---|---|
-| `crates/ashd-tokens` | ashd-tokens | tokens.json → `Tokens`; `metrics`, `motion`, `render` (generated theme files), `state` (theme persistence, `apply_selected`), `dock_pins` (the user's dock pins, `dock.json`), `canvas_views` (saved canvas views 1–5, `canvas-views.json`) |
+| `crates/ashd-tokens` | ashd-tokens | tokens.json → `Tokens`; `metrics`, `motion`, `render` (generated theme files), `state` (theme persistence, `apply_selected`), `dock_pins` (the user's dock pins, `dock.json`), `canvas_views` (saved canvas views 1–5, `canvas-views.json`), `app_glyphs` (which app ids get which line glyph: one table for the dock, the launcher, notifications, and niri's switcher and overview) |
 | `crates/ashd-ui` | ashd-ui | GPUI kit: `Theme` global + crossfade, components, `TextInput`, `icons`, `anim`, `Assets` |
 | `crates/ashd-ipc` | ashd-ipc | CLI ↔ shell protocol (§7), `Client`, `Server` |
 | `crates/ashd-niri` | ashd-niri | niri event-stream reducer `NiriState`, `NiriHandle`, strip / canvas helpers, live views, blocking helpers (§9) |
@@ -254,7 +254,7 @@ shell, `Request::Theme(Set)` from the CLI. `<state>` = `$ASHD_STATE_DIR`, else
 | `generated/starship.toml` | starship | `STARSHIP_CONFIG=~/.local/state/ashd/generated/starship.toml` (= `/etc/ashd/starship-base.toml` + `palette = "ashd"` + the table) |
 | `generated/nvim.lua` | nvim | nothing to wire: `modules/apps/neovim/config` (`lua/ashd`, `colors/ashd-*.lua`, `lua/lualine/themes/ashd.lua`) `dofile`s it. Data only: `return { current = "ash", themes = { ash = { bg = …, ansi = { … } }, … } }` with the palette of every theme; a running nvim watches the file and recolours itself (`require("ashd").watch()`) |
 | `generated/gtk.css` | GTK 3/4 | `@import url("file://…/generated/gtk.css");` in `gtk-3.0/gtk.css`, `gtk-4.0/gtk.css` |
-| `generated/niri.kdl` | niri | `include "~/.local/state/ashd/generated/niri.kdl"` (focus ring, gaps, radius, canvas look, overview backdrop and workspace labels, the cursor theme) |
+| `generated/niri.kdl` | niri | `include "~/.local/state/ashd/generated/niri.kdl"` (the light on the focused window: `focus-frame`, `focus-beam`; gaps, radius, canvas look, the switcher's `band`, `overview { rows }`, the cursor theme). `render::NIRI_FOCUS_LIGHT` is the switch for the blocks that only the fork's current niri knows: an older one rejects the whole file and keeps the config it has, so after an update that crosses this line log out and in |
 | `apply-to.json` | ashd-theme | — |
 | (fm) | fm | use **`ashd fm`** as the file-manager command (it passes `--theme`) |
 
@@ -545,7 +545,7 @@ keep their windows instead of hiding them "to the tray".
 - **Battery**: `low.rs` posts one notice at 10 % and one at 3 % per discharge; the countdown card opens
   at 5 % (rank `Alarm`, above).
 - **Empty desk**: the first `Placement::Desk` panel, live on an empty strip while the overview is closed.
-- **Switcher** (Super+Tab): niri's own. Its look, icons and key hints come from the generated `niri.kdl`,
+- **Switcher** (Super+Tab): niri's own, a band across the screen. Its look, icons and key hints come from the generated `niri.kdl`,
   its binds from `binds.nix`; the hints are text and must be changed together with the binds.
 
 ### Dock pins
@@ -583,14 +583,15 @@ resting pointer it does not reopen until the pointer leaves the button.
 
 ### Overview and canvas map
 
-The overview is **niri's own** (the fork's: live windows, swipe, drag and drop, workspace labels;
-`ASHD-FORK.md`, "Overview"). `ashd-panel-overview` puts a search surface over it and has the canvas
+The overview is **niri's own** (the fork's: live windows, swipe, drag and drop), drawn in rows: all strips
+of all workspaces at one scale on the plain background, with captions, numbers and the light on the aimed
+window (`ASHD-FORK.md`, "Overview in rows"; the generated `overview { rows { … } }`). `ashd-panel-overview` puts a search surface over it and has the canvas
 map; `follow`, `keys`, `search` and `model` are plain data, tested.
 
 **Search surface** (`OverviewPanel`, `Modal` with `ModalInput::Hits`, id `overview`): one search line
-along the top with the keyboard (`view::ask`, the map has the same), and under it up to six matches while
-searching. Everything outside
-it goes to niri. niri decides when it is there: `follow::Follow` is fed a snapshot (`overview_open`,
+along the top with the keyboard (`view::ask`, the map has the same), and the key hints above the bar, which
+step aside while a toast stands in their corner (`aside`). Everything outside it goes to niri. (Under a niri
+that does not draw rows, `NiriState::overview_rows` false, up to six matches are listed under the line.) niri decides when it is there: `follow::Follow` is fed a snapshot (`overview_open`,
 the focused display, the shell's modal, a pending polkit request or the lock screen) after every
 change and answers with one step.
 
@@ -606,7 +607,10 @@ change and answers with one step.
   leaves it (Enter, Escape, `ashd overview --close`, the map): `CloseOverview`, once per opening, and
   never as an answer to niri closing it.
 
-Keys are `keys::command`; they act on niri's active window, the surface has no selection of its own.
+Keys are `keys::command`, then `keys::in_rows`: niri keeps the choice, its **aim** (`NiriState::overview_aim`,
+event `OverviewAimChanged`): the first match in reading order while searching, moved by the arrows
+(`MoveOverviewAim`) and by the pointer. What is lit is what Enter goes to (`ConfirmOverview`) and Delete closes;
+with a query and no match there is no aim, and those keys do nothing.
 niri's built-in overview keys work only while no surface has the keyboard. Letters and digits go by
 `key_char`, so `x` closes a window and `ч` on the same key searches. Digits and `x` are commands only
 with an empty query. A held key repeats focus and column moves and typing, nothing that closes or sends
@@ -620,18 +624,19 @@ Backspace or Escape emptying the query. Plain digits stay commands and Delete al
 
 | key | does |
 |---|---|
-| ←→ ↑↓ | niri's focus: columns, windows and workspaces |
+| ←→ ↑↓ | the aim, with a query and without |
 | Shift+←→ · Shift+↑↓ | move the column · the window to the workspace above / below |
 | Ctrl+←→ | the window to the monitor on that side |
 | 1–9 · Shift+1–9 | focus workspace N · send the window there (not while fresh) |
 | `x` (not while fresh), Delete | close the window |
 | other characters, Backspace | the query: title, app or workspace name (`search::matches`) |
-| Enter, a click on a match | the first match, that match: `FocusWindow` (+ `CanvasFlyToWindow` on a canvas), then `CloseOverview` |
+| Enter | the aimed window: `ConfirmOverview` (+ `CanvasFlyToWindow` after a search); a click on a window is niri's |
 | Escape | clear the query, then close |
 | Tab | the canvas map |
 
 Each change of the matches (typing, or windows that come, go and change their title) sends
-`SetOverviewHighlight`, which dims the other windows. niri drops it when the overview closes.
+`SetOverviewHighlight` with the query, which dims the other windows and underlines the match in the captions;
+after a change that was not typed the aim is put back (`search::kept_aim`). niri drops it when the overview closes.
 
 `ashd overview` and `--find` send `ToggleOverview` / `OpenOverview` / `CloseOverview`; the surface follows.
 

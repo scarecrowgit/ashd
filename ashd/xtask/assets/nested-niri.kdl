@@ -2,8 +2,8 @@
 // Ash-like layout so screenshots resemble the real desktop; no spawn-at-startup. Stock niri takes this
 // file, so it does not include the shell's theme fragment, which has options of the fork; the
 // configs for the fork next to it do (and ../../crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl).
-// The harness adds the `overview` section of the shell's theme fragment (backdrop, workspace labels)
-// if the niri takes it: stock niri has no `workspace-label` (xtask/src/nested.rs, `overview_kdl`).
+// The harness adds the `overview` section of the shell's theme fragment (backdrop, rows)
+// if the niri takes it: stock niri has no `rows` (xtask/src/nested.rs, `overview_kdl`).
 input {
     keyboard {
         xkb {

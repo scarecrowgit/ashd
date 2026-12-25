@@ -1497,7 +1497,9 @@ mod tests {
             let t = tokens(name);
             let out = niri_kdl(t);
             assert_eq!(niri_work_area(t), "", "{name}");
-            assert!(!out.contains("work-area") && !out.contains("outline") && !out.contains("clip true"), "{name}");
+            // (the overview has an `outline-color` of its own)
+            let (layout, _) = out.split_once("\noverview {").unwrap();
+            assert!(!out.contains("work-area") && !layout.contains("outline") && !out.contains("clip true"), "{name}");
         }
         // floating: inside the single `layout` block, line colour and panel radius, clipped
         let t = floating();

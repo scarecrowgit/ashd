@@ -37,6 +37,8 @@ pub struct LinkFacts {
     pub value: Option<String>,
     /// A cable went and there is a Wi-Fi card that is switched on: it takes over by itself.
     pub wifi_next: bool,
+    /// The cable is in all the same: the connection was ended, by hand or by the network.
+    pub cable_in: bool,
 }
 
 impl LinkFacts {
@@ -53,6 +55,7 @@ impl LinkFacts {
                 None => iface.and_then(|i| i.speed_text()),
             },
             wifi_next: !wifi && s.wifi.as_ref().is_some_and(|w| w.enabled),
+            cable_in: !wifi && iface.is_some_and(|i| i.carrier == Some(true)),
         }
     }
 }
@@ -72,7 +75,8 @@ pub fn network_notice(ev: &LinkEvent, facts: &LinkFacts) -> LocalNotification {
         LinkEventKind::Unplugged if facts.wifi => ("Wi-Fi disconnected".to_string(), String::new(), down, "network.disconnected"),
         LinkEventKind::Unplugged => {
             let next = if facts.wifi_next { "Trying Wi-Fi" } else { "" };
-            ("The cable is out".to_string(), next.to_string(), down, "network.disconnected")
+            let what = if facts.cable_in { "Ethernet disconnected" } else { "The cable is out" };
+            (what.to_string(), next.to_string(), down, "network.disconnected")
         }
     };
     LocalNotification {
@@ -294,8 +298,10 @@ mod tests {
         let gone = network_notice(&ev(LinkEventKind::Unplugged, ""), &LinkFacts { wifi_next: true, ..cable.clone() });
         assert_eq!((gone.summary.as_str(), gone.body.as_str()), ("The cable is out", "Trying Wi-Fi"));
         assert_eq!(gone.icon.as_deref(), Some("ashd:ethernet_off"));
+        let ended = network_notice(&ev(LinkEventKind::Unplugged, ""), &LinkFacts { cable_in: true, ..cable.clone() });
+        assert_eq!(ended.summary, "Ethernet disconnected", "\"Disconnect\" with the cable in");
         assert_eq!(network_notice(&ev(LinkEventKind::Unplugged, ""), &cable).body, "", "nothing is tried without a Wi-Fi card");
-        let wifi = LinkFacts { wifi: true, name: Some("home".into()), value: Some("5 GHz".into()), wifi_next: false };
+        let wifi = LinkFacts { wifi: true, name: Some("home".into()), value: Some("5 GHz".into()), wifi_next: false, cable_in: false };
         let n = network_notice(&ev(LinkEventKind::Connected, ""), &wifi);
         assert_eq!((n.summary.as_str(), n.body.as_str(), n.icon.as_deref()), ("Connected to home", "5 GHz", Some("ashd:wifi")));
         assert_eq!(network_notice(&ev(LinkEventKind::Unplugged, ""), &wifi).summary, "Wi-Fi disconnected");

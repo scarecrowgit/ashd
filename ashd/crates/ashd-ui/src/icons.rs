@@ -137,6 +137,13 @@ impl Icon {
         }
     }
 
+    /// The speaker as `(all of it, what is lit)` for [`level_glyph`]: its waves are out from the outer
+    /// one inwards, under 50 % and at 0. Muted has a mark of its own.
+    pub fn volume_level(fraction: f32, muted: bool) -> (Icon, Icon) {
+        let lit = Icon::volume(fraction, muted);
+        (if muted { lit } else { Icon::Volume }, lit)
+    }
+
     /// Wifi glyph for a signal `strength` (0..=1); `None` = radio off / disconnected.
     pub fn wifi(strength: Option<f32>) -> Icon {
         match strength {
@@ -152,6 +159,19 @@ impl Icon {
 #[track_caller]
 pub fn icon(icon: Icon, size: f32) -> IconElement {
     IconElement { icon, interactivity: Interactivity::new(), rotation: None }.size(px(size)).flex_none()
+}
+
+/// Opacity of the part of a [`level_glyph`] that is above the present level.
+pub const LEVEL_OUT: f32 = 0.28;
+
+/// A glyph `size` px large, centred on a box of `room` px, of which `lit` is on. The rest of `full` is
+/// there at 28 %, as the mock draws the signal in the list of networks: a low value does not make a
+/// small glyph.
+pub fn level_glyph((full, lit): (Icon, Icon), size: f32, room: f32, color: gpui::Hsla) -> gpui::Div {
+    use gpui::{ParentElement as _, prelude::FluentBuilder as _};
+    let out = px((room - size) / 2.0);
+    let at = |ic: Icon| gpui::div().absolute().top(out).left(out).child(icon(ic, size).text_color(color));
+    gpui::div().relative().flex_none().size(px(room)).when(lit != full, |d| d.child(at(full).opacity(LEVEL_OUT))).child(at(lit))
 }
 
 /// A spinning [`Icon::Spinner`] (one turn per second, linear). Under reduced motion it
@@ -305,6 +325,16 @@ pub fn app_icon(path: Option<&Path>, size: f32, cx: &App) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_speaker_keeps_its_size() {
+        // Bar.png draws both waves at 62
+        let lit = [1.5, 0.62, 0.5, 0.49, 0.05, 0.].map(|v| Icon::volume_level(v, false).1);
+        assert_eq!(lit, [Icon::Volume, Icon::Volume, Icon::Volume, Icon::Volume1, Icon::Volume1, Icon::Volume0]);
+        // all of the speaker is there at every volume; muted is its own mark
+        assert!((0..=150).all(|v| Icon::volume_level(v as f32 / 100., false).0 == Icon::Volume));
+        assert_eq!(Icon::volume_level(0.62, true), (Icon::VolumeMute, Icon::VolumeMute));
+    }
 
     #[test]
     fn every_icon_has_an_asset() {

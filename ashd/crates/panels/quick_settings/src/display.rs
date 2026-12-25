@@ -182,7 +182,7 @@ impl QuickSettingsPanel {
                     this.pending_clear(cx);
                     cx.notify();
                 }));
-                let line = value_row(("brightness-icon", ix), Icon::Sun, None, slider, percent(v), cx);
+                let line = value_row(("brightness-icon", ix), (Icon::Sun, Icon::Sun), None, slider, percent(v), cx);
                 if several {
                     let name = kit::clip(kit::meta(d.name.clone(), cx)).pl(px(INDENT - 20.)).mt(px(6.)).mb(px(-6.));
                     div().flex().flex_col().child(name).child(line)

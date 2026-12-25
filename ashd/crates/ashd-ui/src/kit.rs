@@ -22,9 +22,9 @@
 use std::{ops::Range, rc::Rc};
 
 use gpui::{
-    AnyElement, AnyView, App, Bounds, ClickEvent, Context, Div, ElementId, FocusHandle, FontWeight,
+    AnyElement, App, Bounds, ClickEvent, Div, ElementId, FocusHandle, FontWeight,
     HighlightStyle, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, ParentElement, Pixels, Refineable as _, Render, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
+    MouseMoveEvent, ParentElement, Pixels, Refineable as _, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
     StyleRefinement, Styled, StyledText, UnderlineStyle, Window, canvas, div, fill, prelude::*, px, relative,
 };
 
@@ -1712,31 +1712,6 @@ pub fn tip(text: impl Into<SharedString>, key: Option<SharedString>, cx: &App) -
         .child(clip(div()).child(text.into()))
         .children(key.map(|k| keycap(k, KeyTone::Subtle, cx)))
 }
-
-struct TipView {
-    text: SharedString,
-    key: Option<SharedString>,
-}
-
-impl Render for TipView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        tip(self.text.clone(), self.key.clone(), cx)
-    }
-}
-
-/// `.kit_tip("Files", Some("Super+E"))` on an element with an id (GPUI's tooltip, inside the
-/// surface; for the bar, which is too low for one, use a passive panel with [`tip`]).
-pub trait TipExt: StatefulInteractiveElement + Sized {
-    fn kit_tip(self, text: impl Into<SharedString>, key: Option<&str>) -> Self {
-        let (text, key): (SharedString, _) = (text.into(), key.map(|k| SharedString::from(k.to_string())));
-        self.tooltip(move |_, cx| -> AnyView {
-            let (text, key) = (text.clone(), key.clone());
-            cx.new(|_| TipView { text, key }).into()
-        })
-    }
-}
-
-impl<T: StatefulInteractiveElement + Sized> TipExt for T {}
 
 // ── toasts ────────────────────────────────────────────────────────────────────
 

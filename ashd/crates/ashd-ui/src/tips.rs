@@ -3,6 +3,8 @@
 //! still waits its delay: in a scrolling list the tip of a row then stood over another one until
 //! the pointer moved. Here every element with a tip says in each frame where it is, and a tip
 //! draws nothing from the moment its element moved, went, or lost the pointer.
+//!
+//! (Inside a surface. The bar is too low for a tip: a passive panel with [`kit::tip`], as the dock's.)
 
 use std::{
     cell::{Cell, RefCell},
@@ -14,7 +16,8 @@ use gpui::{
     AnyView, AppContext as _, Bounds, Context, ElementId, IntoElement, ParentElement, Pixels, Point, Render, SharedString,
     StatefulInteractiveElement, Styled as _, Window, canvas, div, prelude::FluentBuilder as _,
 };
-use ashd_ui::kit;
+
+use crate::kit;
 
 /// Where the elements with a tip are in the frame being drawn. One per panel; `Tips::begin` at
 /// the start of its render.

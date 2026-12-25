@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use ashd_tokens::metrics::{control, popup, text as ts};
 use ashd_ui::{
+    icons::LEVEL_OUT,
     Icon, TextInput, anim, hovered, icon,
     kit::{self, focus_mark},
     mix, theme,
@@ -144,7 +145,7 @@ impl RenderOnce for Row {
 /// `.s-light` with its glyph as a button (mute): glyph, slider, number.
 pub fn value_row(
     id: impl Into<ElementId>,
-    ic: Icon,
+    (full, ic): (Icon, Icon),
     on_icon: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
     slider: kit::Slider,
     value: impl Into<SharedString>,
@@ -158,7 +159,17 @@ pub fn value_row(
         .gap(px(14.))
         .h(px(control::SLIDER_H))
         // 28 px to the pointer, 20 in the row
-        .child(kit::icon_button(id, ic).ghost().tiny().icon_size(20.).m(px(-4.)).on_click(f))
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .m(px(-4.))
+                .child(kit::icon_button(id, ic).ghost().tiny().icon_size(20.).on_click(f))
+                // the part above the level, over the button's plate; the pointer goes through it
+                .when(full != ic, |d| {
+                    d.child(div().absolute().top(px(4.)).left(px(4.)).opacity(LEVEL_OUT).child(icon(full, 20.).text_color(theme(cx).fg_muted)))
+                }),
+        )
         .child(slider)
         .child(kit::num(value, cx).w(px(28.)).text_color(theme(cx).strong).flex().justify_end())
 }

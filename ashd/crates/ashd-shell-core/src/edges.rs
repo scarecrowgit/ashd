@@ -326,6 +326,18 @@ mod tests {
         Duration::from_millis(v)
     }
 
+    /// One number in two places: the config niri runs with and the copy here. (Not in a checkout of
+    /// `ashd/` alone.)
+    #[test]
+    fn the_hide_delay_is_niris() {
+        for file in ["/../../../modules/desktop/niri/layout.nix", "/../../xtask/assets/nested-niri-fullscreen.kdl"] {
+            let Ok(text) = std::fs::read_to_string(format!("{}{file}", env!("CARGO_MANIFEST_DIR"))) else { continue };
+            let found: Vec<u64> =
+                text.lines().filter_map(|l| l.trim().strip_prefix("hide-delay-ms ")).map(|v| v.trim().parse().unwrap()).collect();
+            assert_eq!(found, [HIDE_DELAY.as_millis() as u64], "{file}");
+        }
+    }
+
     #[test]
     fn the_four_states() {
         let t = Instant::now();

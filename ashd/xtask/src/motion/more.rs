@@ -47,8 +47,8 @@ const HEAD: Rect = (621, 213, 678, 59);
 const OSD: Rect = (800, 950, 320, 80);
 /// The bar's mode buttons and what stands left of them (the column map, on a strip only).
 const MODES: Rect = (1600, 1030, 220, 50);
-/// The minimap (224×126) at the bottom right of the main area.
-const MINIMAP: Rect = (1670, 876, 250, 152);
+/// The minimap (224×126 and the line under it) at the bottom right of the main area.
+const MINIMAP: Rect = (1684, 868, 224, 148);
 
 fn crop(f: &RgbaImage, r: Rect) -> RgbaImage {
     image::imageops::crop_imm(f, r.0, r.1, r.2, r.3).to_image()

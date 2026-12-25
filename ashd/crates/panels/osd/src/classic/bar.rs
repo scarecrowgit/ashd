@@ -1,18 +1,4 @@
-//! What the OSD shows, as plain data (no GPUI): kinds and the volume bar maths.
-
-/// One OSD variant.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Kind {
-    /// Default sink: icon, bar, value (muted / boost variants).
-    Volume,
-    /// Default source: "Microphone muted" / "Microphone on".
-    Mic,
-    /// First display's brightness: sliders icon, bar, value (det-06 "brightness").
-    Brightness,
-    /// A Bluetooth audio device just connected: its glyph, name, "connected · audio output"
-    /// and its battery (board "Bluetooth and device batteries"), by address.
-    Bluetooth(String),
-}
+//! The volume and brightness bar of det-06 as plain data (no GPUI): a muted one keeps its level.
 
 /// The 150 % ceiling of the audio service (`ashd_svc_audio::MAX_VOLUME`).
 const SCALE_MAX: f32 = ashd_svc_audio::MAX_VOLUME;

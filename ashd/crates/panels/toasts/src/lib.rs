@@ -18,6 +18,7 @@
 //! There is no typing in a toast: the passive overlay has no keyboard. "Reply" opens the
 //! notification centre on that note (`ashd_shell_core::notes`).
 
+mod classic;
 mod model;
 
 use std::{
@@ -483,6 +484,15 @@ fn placed(key: &str, card: AnyElement, exiting: bool) -> AnyElement {
 
 impl Render for ToastsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl ToastsPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let Some(display) = self.ctx.display.as_ref().map(|d| d.id) else { return div() };
         if self.hidden(cx) != Hidden::No || self.state.queue.is_empty() {
             return div();

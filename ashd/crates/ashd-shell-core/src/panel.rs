@@ -17,6 +17,7 @@ use std::{any::Any, fmt, rc::Rc};
 
 use gpui::{AnyView, App, AppContext as _, Context, Entity, Render, Window};
 use ashd_ipc::{Request, Response};
+use ashd_ui::Design;
 
 use crate::{DisplayInfo, ModalRank, ShellHandle, shell::Services};
 
@@ -140,6 +141,22 @@ pub trait Panel: Render + Sized + 'static {
     /// see [`ModalRank`].
     const RANK: ModalRank = ModalRank::Popup;
 
+    /// The designs this panel exists in. One that exists in a single design is built when that
+    /// design comes on and dropped when it goes, so that it observes nothing in the other: it
+    /// must keep nothing worth saving. Two panels may share an [`ID`](Self::ID) when no design
+    /// has both.
+    const DESIGNS: &'static [Design] = &Design::ALL;
+
+    /// Modal panels: how the overlay shows this one in the Classic design, where that differs
+    /// from [`PLACEMENT`](Self::PLACEMENT).
+    const CLASSIC_STYLE: Option<ModalStyle> = None;
+
+    /// Modal panels: stays open when the design changes, in the design it was opened in (the
+    /// theme picker, which would otherwise turn into the other picker under the pointer).
+    /// [`on_design`](Self::on_design) comes when it has closed. Its listeners ask
+    /// [`ShellHandle::face`] which design they are in.
+    const KEEPS_DESIGN: bool = false;
+
     /// Build the panel. No `Window` here: modal panels are created at startup before any
     /// overlay window exists. Subscribe to what you render:
     /// `cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();`
@@ -166,6 +183,13 @@ pub trait Panel: Render + Sized + 'static {
     fn still_wanted(&self, _cx: &App) -> bool {
         true
     }
+
+    /// The shell is in another design now: put page, scroll and hover back to where the new face
+    /// starts. What the user has typed, picked or started stays. `window`: the surface the panel
+    /// is drawn in, if it has one now (to move the keyboard focus). Not called for a panel that
+    /// was built for the new design. A request or an alarm that stays open gets `on_open` after
+    /// it; an ordinary popup has been closed (`on_close`) before it.
+    fn on_design(&mut self, _design: Design, _window: Option<&mut Window>, _cx: &mut Context<Self>) {}
 
     /// Modal panels: Escape was pressed and nothing in the panel took it. Return `true` when it
     /// was used up here (one page back, a menu closed): the modal stays open. Default: the
@@ -202,6 +226,11 @@ pub struct PanelInstance {
     pub motion: PanelMotion,
     /// [`Panel::RANK`].
     pub rank: ModalRank,
+    /// [`Panel::DESIGNS`].
+    pub designs: &'static [Design],
+    /// [`Panel::KEEPS_DESIGN`].
+    pub keeps_design: bool,
+    pub(crate) classic_style: Option<ModalStyle>,
     pub view: AnyView,
     pub(crate) vtable: Rc<dyn PanelVTable>,
     pub(crate) entity: Rc<dyn Any>,
@@ -214,6 +243,7 @@ pub(crate) trait PanelVTable {
     fn on_open(&self, entity: &dyn Any, window: &mut Window, cx: &mut App);
     fn on_escape(&self, entity: &dyn Any, window: &mut Window, cx: &mut App) -> bool;
     fn on_close(&self, entity: &dyn Any, cx: &mut App);
+    fn on_design(&self, entity: &dyn Any, design: Design, window: Option<&mut Window>, cx: &mut App);
 }
 
 struct VTable<P>(std::marker::PhantomData<P>);
@@ -242,6 +272,11 @@ impl<P: Panel> PanelVTable for VTable<P> {
             e.update(cx, |p, cx| p.on_close(cx));
         }
     }
+    fn on_design(&self, entity: &dyn Any, design: Design, window: Option<&mut Window>, cx: &mut App) {
+        if let Some(e) = entity.downcast_ref::<Entity<P>>() {
+            e.update(cx, |p, cx| p.on_design(design, window, cx));
+        }
+    }
 }
 
 impl PanelInstance {
@@ -263,6 +298,20 @@ impl PanelInstance {
     pub fn on_close(&self, cx: &mut App) {
         self.vtable.on_close(self.entity.as_ref(), cx)
     }
+    pub fn on_design(&self, design: Design, window: Option<&mut Window>, cx: &mut App) {
+        self.vtable.on_design(self.entity.as_ref(), design, window, cx)
+    }
+    /// The same panel object, not only the same kind.
+    pub(crate) fn same(&self, other: &PanelInstance) -> bool {
+        self.view.entity_id() == other.view.entity_id()
+    }
+    /// How the overlay shows this modal panel in `design`.
+    pub fn style(&self, design: Design) -> ModalStyle {
+        match (self.placement, design, self.classic_style) {
+            (_, Design::Classic, Some(style)) | (Placement::Modal(style), _, _) => style,
+            _ => ModalStyle::default(),
+        }
+    }
     /// The concrete entity, if this instance is a `P`.
     pub fn downcast<P: Panel>(&self) -> Option<Entity<P>> {
         self.entity.downcast_ref::<Entity<P>>().cloned()
@@ -274,14 +323,29 @@ type Factory = Rc<dyn Fn(PanelContext, &mut App) -> PanelInstance>;
 /// Filled by `ashd-shell`'s `main` (the only place that knows every panel crate).
 #[derive(Clone, Default)]
 pub struct PanelRegistry {
-    pub(crate) entries: Vec<(PanelId, Placement, Factory)>,
+    pub(crate) entries: Vec<Entry>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Entry {
+    id: PanelId,
+    placement: Placement,
+    designs: &'static [Design],
+    factory: Factory,
+}
+
+impl Entry {
+    /// `instance` was built from this entry.
+    fn made(&self, instance: &PanelInstance) -> bool {
+        instance.id == self.id && instance.designs == self.designs
+    }
 }
 
 impl PanelRegistry {
     pub fn register<P: Panel>(&mut self) -> &mut Self {
         assert!(
-            !self.entries.iter().any(|(id, _, _)| *id == P::ID),
-            "panel id `{}` registered twice",
+            !self.entries.iter().any(|e| e.id == P::ID && e.designs.iter().any(|d| P::DESIGNS.contains(d))),
+            "panel id `{}` registered twice in one design",
             P::ID
         );
         let factory: Factory = Rc::new(|ctx, cx: &mut App| {
@@ -292,20 +356,83 @@ impl PanelRegistry {
                 anchors: P::ANCHORS,
                 motion: P::MOTION,
                 rank: P::RANK,
+                designs: P::DESIGNS,
+                keeps_design: P::KEEPS_DESIGN,
+                classic_style: P::CLASSIC_STYLE,
                 view: entity.clone().into(),
                 vtable: Rc::new(VTable::<P>(std::marker::PhantomData)),
                 entity: Rc::new(entity),
             }
         });
-        self.entries.push((P::ID, P::PLACEMENT, factory));
+        self.entries.push(Entry { id: P::ID, placement: P::PLACEMENT, designs: P::DESIGNS, factory });
         self
     }
 
-    pub fn ids(&self) -> impl Iterator<Item = (PanelId, Placement)> + '_ {
-        self.entries.iter().map(|(id, p, _)| (*id, *p))
+    /// Every registered panel; an id stands here twice when each design has a panel of its own.
+    pub fn ids(&self) -> impl Iterator<Item = (PanelId, Placement, &'static [Design])> + '_ {
+        self.entries.iter().map(|e| (e.id, e.placement, e.designs))
     }
 
-    pub(crate) fn build(&self, filter: impl Fn(Placement) -> bool, ctx: &PanelContext, cx: &mut App) -> Vec<PanelInstance> {
-        self.entries.iter().filter(|(_, p, _)| filter(*p)).map(|(_, _, f)| f(ctx.clone(), cx)).collect()
+    /// The panels of `design` whose placement passes `filter`, in registration order. An instance
+    /// in `have` is kept; the others are built. What is left in `have` is not of this design.
+    pub(crate) fn build(
+        &self,
+        design: Design,
+        filter: impl Fn(Placement) -> bool,
+        have: &mut Vec<PanelInstance>,
+        ctx: &PanelContext,
+        cx: &mut App,
+    ) -> Vec<PanelInstance> {
+        self.entries
+            .iter()
+            .filter(|e| filter(e.placement) && e.designs.contains(&design))
+            .map(|e| match have.iter().position(|p| e.made(p)) {
+                Some(ix) => have.remove(ix),
+                None => (e.factory)(ctx.clone(), cx),
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{IntoElement, div};
+
+    use super::*;
+
+    macro_rules! panel {
+        ($name:ident, $id:literal, $designs:expr) => {
+            struct $name;
+            impl Render for $name {
+                fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                    div()
+                }
+            }
+            impl Panel for $name {
+                const ID: PanelId = PanelId($id);
+                const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
+                const DESIGNS: &'static [Design] = $designs;
+                fn new(_: PanelContext, _: &mut Context<Self>) -> Self {
+                    Self
+                }
+            }
+        };
+    }
+    panel!(Old, "board", &[Design::Classic]);
+    panel!(New, "board", &[Design::Lumen]);
+    panel!(Both, "board", &Design::ALL);
+
+    #[test]
+    fn each_design_may_have_a_panel_of_its_own_under_one_id() {
+        let mut reg = PanelRegistry::default();
+        reg.register::<Old>().register::<New>();
+        let of = |d: Design| reg.ids().filter(|(_, _, ds)| ds.contains(&d)).count();
+        assert_eq!((of(Design::Classic), of(Design::Lumen)), (1, 1));
+    }
+
+    #[test]
+    #[should_panic(expected = "registered twice in one design")]
+    fn one_design_has_one_panel_of_an_id() {
+        PanelRegistry::default().register::<New>().register::<Both>();
     }
 }

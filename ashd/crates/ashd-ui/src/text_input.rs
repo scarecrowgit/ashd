@@ -726,7 +726,11 @@ impl Element for TextElement {
         let style = window.text_style();
 
         let t = theme(cx);
-        let (accent, quiet) = (t.accent, t.subtle);
+        let quiet = match crate::design(cx) {
+            crate::Design::Classic => t.fg_muted,
+            crate::Design::Lumen => t.subtle,
+        };
+        let accent = t.accent;
         let (display_text, text_color) = if content.is_empty() {
             (input.placeholder.clone(), quiet)
         } else {
@@ -857,7 +861,7 @@ impl Render for TextInput {
             .items_center()
             .overflow_hidden()
             // where a browser starts the text of an input
-            .pl(px(2.))
+            .when(crate::design(cx) == crate::Design::Lumen, |d| d.pl(px(2.)))
             .key_context("TextInput")
             .track_focus(&self.focus_handle(cx))
             .cursor(CursorStyle::IBeam)

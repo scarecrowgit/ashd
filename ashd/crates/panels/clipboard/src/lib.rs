@@ -12,6 +12,7 @@
 //! Owner: clipboard. State lives in the service (`ashd-svc-clipboard`); the panel keeps only
 //! the filter, query, selection and scroll. Layout: `view.rs`; pure helpers: `model.rs`.
 
+mod classic;
 mod model;
 mod view;
 

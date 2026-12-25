@@ -74,7 +74,16 @@ pub(crate) struct DragGhost {
 }
 
 impl Render for DragGhost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl DragGhost {
+    pub(crate) fn render_lumen(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx);
         div()
             .max_w(px(280.))
@@ -164,6 +173,15 @@ impl ScratchpadPanel {
 
 impl Render for ScratchpadPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl ScratchpadPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         self.ensure_open(window, cx);
         self.tips.begin();
         let t = theme(cx).clone();

@@ -25,6 +25,7 @@
 //! `view.rs` draws the surface, `map_panel.rs` / `map.rs` are the map's state and page, `nav.rs`
 //! the niri sequences of the canvas, `geom.rs` the geometry.
 
+mod classic;
 mod aside;
 pub mod follow;
 pub mod geom;

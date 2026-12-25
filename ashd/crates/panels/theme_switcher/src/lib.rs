@@ -2,8 +2,8 @@
 //! its colours, and which other programs change with the shell. A centred modal over a scrim.
 //! `ashd theme pick [--open|--close]`.
 //!
-//! Left / Right / 1, 2 or a click **try** a theme: the whole shell takes it at once, nothing is
-//! written. Enter or "Keep it" **keeps** it: `ashd_theme::apply` (persist, write the files of the
+//! Left / Right / 1, 2 or a click **try** a theme: the whole shell and niri take it at once, nothing
+//! is kept. Enter or "Keep it" **keeps** it: `ashd_theme::apply` (persist, write the files of the
 //! checked consumers, reload niri / kitty unless `ASHD_NO_RELOAD` / `ASHD_FAKE_POWER`), the
 //! sequence `ashd theme set` and the quick-settings theme row share. Anything else that closes the
 //! switcher (Escape, a click outside, `ashd dismiss`, another modal) **goes back** to the theme
@@ -12,6 +12,7 @@
 //! Owner: theme switcher. Consumers / persistence: `consumers.rs`; the small desktop:
 //! `picture.rs`; cards and layout: `view.rs`.
 
+mod classic;
 pub mod consumers;
 mod picture;
 mod view;
@@ -64,6 +65,7 @@ pub struct ThemeSwitcherPanel {
 impl Panel for ThemeSwitcherPanel {
     const ID: PanelId = PanelId("theme-switcher");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
+    const KEEPS_DESIGN: bool = true;
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let current = ashd_ui::current_theme_name(cx);
@@ -141,6 +143,14 @@ impl ThemeSwitcherPanel {
         self.fitting.worn = name;
         if ashd_ui::current_theme_name(cx) != name {
             ashd_ui::set_theme(name, true, cx);
+            // niri as well: the designs differ in what it draws around the windows.
+            let turn = ashd_theme::Turn::take();
+            cx.background_spawn(async move {
+                if let Err(e) = ashd_theme::preview(name, turn) {
+                    tracing::warn!("theme switcher: niri does not follow {name}: {e}");
+                }
+            })
+            .detach();
         }
     }
 

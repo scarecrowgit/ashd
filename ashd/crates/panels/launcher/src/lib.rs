@@ -13,6 +13,7 @@
 //! Owner: launcher. Layout: `view.rs`; result rows per mode: `rows.rs`; pure helpers:
 //! `model.rs`, `rank.rs`, `calc.rs`, `files.rs`, `emoji.rs`, `history.rs`, `runner.rs`.
 
+mod classic;
 mod calc;
 mod emoji;
 mod files;
@@ -126,6 +127,7 @@ pub struct LauncherPanel {
 impl Panel for LauncherPanel {
     const ID: PanelId = PanelId("launcher");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
+    const CLASSIC_STYLE: Option<ModalStyle> = Some(ModalStyle::PLAIN);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new(placeholder(None), cx));

@@ -20,6 +20,7 @@
 //! password was right is only ever the service's word: the dialog closes when the request is gone.
 //! Its buttons take no keyboard focus: Enter always answers the request, Escape always cancels.
 
+mod classic;
 mod view;
 
 use std::collections::HashSet;
@@ -322,6 +323,15 @@ impl<T: 'static> DeferInThis<T> for Context<'_, T> {
 
 impl Render for PolkitDialogPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl PolkitDialogPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let req = self.request(cx);
         if let Some(req) = &req {
             self.apply_focus(req, window, cx);

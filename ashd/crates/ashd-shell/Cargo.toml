@@ -29,6 +29,7 @@ ashd-panel-osd.workspace = true
 ashd-panel-quick-settings.workspace = true
 ashd-panel-session.workspace = true
 ashd-panel-scratchpad.workspace = true
+ashd-panel-strip-header.workspace = true
 ashd-panel-empty-desk.workspace = true
 ashd-panel-canvas-hud.workspace = true
 ashd-panel-minimap.workspace = true

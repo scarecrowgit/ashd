@@ -22,6 +22,7 @@
 //! `capture.rs`; disk and clipboard: `output.rs`; the recorder subprocess: `recorder.rs`;
 //! the passive half: `hud.rs`; the overlay's layout: `view.rs`.
 
+mod classic;
 mod capture;
 mod hud;
 mod kept;

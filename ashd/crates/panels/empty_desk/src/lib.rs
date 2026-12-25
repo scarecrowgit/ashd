@@ -184,6 +184,7 @@ impl EmptyDeskPanel {
 impl Panel for EmptyDeskPanel {
     const ID: PanelId = PanelId("empty-desk");
     const PLACEMENT: Placement = Placement::Desk;
+    const DESIGNS: &'static [ashd_ui::Design] = &[ashd_ui::Design::Lumen];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let binds = common::keybinds(cx);

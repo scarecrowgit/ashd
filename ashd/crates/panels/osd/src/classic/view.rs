@@ -1,243 +1,27 @@
-//! OSD (det-06): volume / mic / brightness, bottom-centre above the dock,
-//! `motion::timing::OSD_{IN,HOLD,OUT}` (100 / 1200 / 200 ms). Claims `Request::Osd`:
-//! performs the change through the audio service handle and then shows the service's new
-//! state. (There is no keyboard-layout popup: the bar's layout chip is the indicator.)
+//! The OSD before Lumen (det-06): volume / microphone / brightness, 260 × 48, bottom-centre 24 px
+//! above the bar, fading in 100 ms and out 200 ms without moving. State, requests and the hold
+//! are the panel's own (`crate::OsdPanel`).
 //!
-//! Owner: notifications. Not interactive, so nothing here needs `hit_area`: the passive
-//! overlay is click-through.
-//!
-//! Bluetooth: an audio device that connects shows its level for the same 1.2 s hold
-//! (`Kind::Bluetooth`, 300 × 52 card of the board), on the focused output only.
-//!
-//! Brightness: `Osd(Brightness(delta))` steps all displays through the brightness service and
-//! shows the first display's level (sliders icon, bar, value); with no controllable display
-//! it answers `Response::Error("brightness unavailable")` and shows nothing.
+//! Bluetooth: the 300 × 52 connect card of the board "Bluetooth and device batteries".
 
-mod model;
+use gpui::{Context, IntoElement, ParentElement as _, SharedString, Styled as _, Window, div, px, relative};
+use ashd_shell_core::Spot;
+use ashd_tokens::{metrics, motion::{EASE_STANDARD, timing}};
+use ashd_ui::{Icon, follow, icon, presence::Timing, swap, theme};
 
-use std::time::Duration;
-
-use gpui::{
-    Context, IntoElement, ParentElement as _, Render, SharedString, Styled as _, Task, Window, div, px, relative,
-};
-use ashd_ipc::{OsdRequest, Request, Response, VolumeChange};
-use ashd_shell_core::{Panel, PanelContext, PanelId, Placement};
-use ashd_svc_audio::{Device, Target};
-use ashd_tokens::{metrics, motion::timing};
-use ashd_ui::{
-    Icon, anim::duration_ms, follow, icon,
-    presence::{Presence, Timing},
-    swap, theme,
-};
-
-use model::{Bar, Kind, brightness_bar, volume_bar};
-
-/// If the service has not reported the change this soon, show the OSD anyway (the step may
-/// have been a no-op at a limit, or the service may not be running).
-const REVEAL_FALLBACK: Duration = Duration::from_millis(150);
-
-fn osd_in() -> Timing {
-    Timing::new(timing::OSD_IN, ashd_tokens::motion::EASE_STANDARD)
-}
-
-fn osd_out() -> Timing {
-    Timing::new(timing::OSD_OUT, ashd_tokens::motion::EASE_STANDARD)
-}
-
-/// A request that is waiting for the audio service to report its effect.
-struct Pending {
-    kind: Kind,
-    /// (volume, muted) of the device before the change.
-    baseline: Option<(f32, bool)>,
-    _fallback: Task<()>,
-}
+use super::bar::{Bar, brightness_bar, volume_bar};
+use crate::{OsdPanel, model::Kind};
 
 /// The connect card of the board: 300 × 52.
 const BT_W: f32 = 300.0;
 const BT_H: f32 = 52.0;
 
-#[derive(Default)]
-pub struct OsdState {
-    /// What is shown, `None` when hidden.
-    pub showing: Option<Kind>,
-    /// Fading out (the hold is over).
-    leaving: bool,
-    /// How far it has faded in (100 ms in, 200 ms out, standard curve). A reveal while it
-    /// leaves turns the fade around from where it is.
-    presence: Option<Presence>,
-    hide: Option<Task<()>>,
-    pending: Option<Pending>,
-    /// The Bluetooth devices of the last snapshot (`None` before the first one: devices
-    /// already connected at start show nothing).
-    bt_prev: Option<Vec<ashd_svc_bluetooth::Device>>,
-}
-
-pub struct OsdPanel {
-    pub ctx: PanelContext,
-    pub state: OsdState,
-}
-
-fn snapshot(d: Option<&Device>) -> Option<(f32, bool)> {
-    d.map(|d| (d.volume, d.muted))
-}
-
-impl OsdPanel {
-    fn device_snapshot(&self, kind: &Kind, cx: &gpui::App) -> Option<(f32, bool)> {
-        let audio = self.ctx.services.audio.state.read(cx);
-        match kind {
-            Kind::Volume => snapshot(audio.default_sink()),
-            Kind::Mic => snapshot(audio.default_source()),
-            Kind::Brightness => self.ctx.services.brightness.state.read(cx).primary().map(|d| (d.value, false)),
-            Kind::Bluetooth(_) => None,
-        }
-    }
-
-    /// A Bluetooth audio device connected: show its level, on the output the user is on.
-    fn on_bluetooth(&mut self, cx: &mut Context<Self>) {
-        let bt = self.ctx.services.bluetooth.state.read(cx);
-        let devices = bt.available.then(|| bt.devices.clone());
-        let prev = std::mem::replace(&mut self.state.bt_prev, devices.clone());
-        let (Some(prev), Some(cur)) = (prev, devices) else { return };
-        let connected = ashd_svc_bluetooth::battery::audio_transitions(&prev, &cur).into_iter().find_map(|t| match t {
-            ashd_svc_bluetooth::battery::Transition::Connected(d) => Some(d.address),
-            _ => None,
-        });
-        let focused = self.ctx.niri.read(cx).focused_output().map(str::to_string);
-        let here = self.ctx.display.as_ref().and_then(|d| d.output.clone());
-        let on_this_output = match (focused, here) {
-            (Some(f), Some(h)) => f == h,
-            _ => true,
-        };
-        match connected {
-            Some(address) if on_this_output => self.reveal(Kind::Bluetooth(address), cx),
-            _ if matches!(self.state.showing, Some(Kind::Bluetooth(_))) => cx.notify(),
-            _ => {}
-        }
-    }
-
-    /// Ask the service for the change, then show its result once it arrives.
-    fn request_change(&mut self, kind: Kind, cx: &mut Context<Self>) {
-        let baseline = self.device_snapshot(&kind, cx);
-        let fallback_kind = kind.clone();
-        let fallback = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(REVEAL_FALLBACK).await;
-            this.update(cx, |this, cx| {
-                if this.state.pending.is_some() {
-                    this.state.pending = None;
-                    this.reveal(fallback_kind, cx);
-                }
-            })
-            .ok();
-        });
-        self.state.pending = Some(Pending { kind, baseline, _fallback: fallback });
-    }
-
-    fn on_audio(&mut self, cx: &mut Context<Self>) {
-        if let Some(p) = &self.state.pending {
-            let now = self.device_snapshot(&p.kind, cx);
-            if now != p.baseline {
-                let kind = p.kind.clone();
-                self.state.pending = None;
-                self.reveal(kind, cx);
-                return;
-            }
-        }
-        if self.state.showing.is_some() {
-            cx.notify();
-        }
-    }
-
-    /// Show (or keep showing) the OSD: the first call fades it in, later calls only push the
-    /// end of the hold back.
-    fn reveal(&mut self, kind: Kind, cx: &mut Context<Self>) {
-        let was_visible = self.state.showing.is_some();
-        let now = std::time::Instant::now();
-        match self.state.presence.as_mut() {
-            Some(p) if was_visible => p.set_present(true, now),
-            _ => self.state.presence = Some(Presence::entering(osd_in(), osd_out(), now)),
-        }
-        self.state.leaving = false;
-        self.state.showing = Some(kind);
-        // Replacing the task cancels the previous hold.
-        self.state.hide = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(duration_ms(timing::OSD_IN) + timing::OSD_HOLD)).await;
-            if this.update(cx, |this, cx| {
-                this.state.leaving = true;
-                if let Some(p) = this.state.presence.as_mut() {
-                    p.set_present(false, std::time::Instant::now());
-                }
-                cx.notify();
-            })
-            .is_err()
-            {
-                return;
-            }
-            cx.background_executor().timer(Duration::from_millis(duration_ms(timing::OSD_OUT))).await;
-            this.update(cx, |this, cx| {
-                this.state.showing = None;
-                this.state.leaving = false;
-                this.ctx.shell.refresh_overlays(cx);
-                cx.notify();
-            })
-            .ok();
-        }));
-        if !was_visible {
-            self.ctx.shell.refresh_overlays(cx);
-        }
-        cx.notify();
-    }
-}
-
-impl Panel for OsdPanel {
-    const ID: PanelId = PanelId("osd");
-    const PLACEMENT: Placement = Placement::Passive;
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        cx.observe(&ctx.services.audio.state, |this, _, cx| this.on_audio(cx)).detach();
-        // Same "did the value move" logic as audio: a brightness change reveals the OSD.
-        cx.observe(&ctx.services.brightness.state, |this, _, cx| this.on_audio(cx)).detach();
-        cx.observe(&ctx.services.bluetooth.state, |this, _, cx| this.on_bluetooth(cx)).detach();
-        let mut state = OsdState::default();
-        let bt = ctx.services.bluetooth.state.read(cx);
-        state.bt_prev = bt.available.then(|| bt.devices.clone());
-        Self { ctx, state }
-    }
-
-    fn on_request(&mut self, request: &Request, cx: &mut Context<Self>) -> Option<Response> {
-        let Request::Osd(osd) = request else { return None };
-        let audio = self.ctx.services.audio.handle.clone();
-        match osd {
-            OsdRequest::Volume(VolumeChange::Step(d)) => {
-                self.request_change(Kind::Volume, cx);
-                audio.step_volume(Target::DefaultSink, *d);
-            }
-            OsdRequest::Volume(VolumeChange::Mute) => {
-                self.request_change(Kind::Volume, cx);
-                audio.toggle_mute(Target::DefaultSink);
-            }
-            OsdRequest::MicMute => {
-                self.request_change(Kind::Mic, cx);
-                audio.toggle_mute(Target::DefaultSource);
-            }
-            OsdRequest::Brightness(d) => {
-                if !self.ctx.services.brightness.state.read(cx).available {
-                    return Some(Response::Error("brightness unavailable".into()));
-                }
-                self.request_change(Kind::Brightness, cx);
-                self.ctx.services.brightness.handle.step(ashd_svc_brightness::Target::All, *d);
-            }
-        }
-        Some(Response::Ok)
-    }
-
-    fn is_live(&self, _cx: &gpui::App) -> bool {
-        self.state.showing.is_some()
-    }
-}
+/// How far the OSD stands above the bar.
+const ABOVE_BAR: f32 = metrics::classic::OSD_BOTTOM - metrics::BAR_H;
 
 impl OsdPanel {
     /// The card of one variant.
-    fn card(&mut self, kind: &Kind, cx: &mut Context<Self>) -> gpui::Div {
+    fn classic_card(&mut self, kind: &Kind, cx: &mut Context<Self>) -> gpui::Div {
         let t = theme(cx).clone();
         let base = div()
             .w(px(metrics::OSD_W))
@@ -332,7 +116,7 @@ impl OsdPanel {
         let fill = follow(
             "osd-fill",
             bar.fill,
-            Timing::new(timing::OSD_IN * 2, ashd_tokens::motion::EASE_STANDARD),
+            Timing::new(timing::OSD_IN * 2, EASE_STANDARD),
             move |v| div().absolute().left_0().top_0().bottom_0().w(relative(v)).bg(fill_color),
         );
         let track = div()
@@ -361,29 +145,23 @@ impl OsdPanel {
     }
 }
 
-impl Render for OsdPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = theme(cx).clone();
-        let Some(kind) = self.state.showing.clone() else { return div() };
-        let margin = match t.layout {
-            ashd_tokens::LayoutVariant::Floating => f32::from(t.gap),
-            ashd_tokens::LayoutVariant::Attached => 0.0,
+impl OsdPanel {
+    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (Some(kind), Some(display)) = (self.state.showing.clone(), self.ctx.display.as_ref().map(|d| d.id)) else {
+            return div();
         };
         let now = std::time::Instant::now();
         let fade = self.state.presence.map_or(1.0, |p| p.value(now));
         if self.state.presence.is_some_and(|p| p.is_animating(now)) {
             window.request_animation_frame();
         }
+        let width = if matches!(kind, Kind::Bluetooth(_)) { BT_W } else { metrics::OSD_W };
         // switching variant (volume -> mic -> brightness) while it is up: the card dips and returns
-        let card = self.card(&kind, cx);
+        let card = self.classic_card(&kind, cx);
         let shown = swap("osd-card", std::mem::discriminant(&kind), move |p| card.opacity(fade * p));
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_end()
-            .pb(px(f32::from(t.bar_h) + margin + (metrics::OSD_BOTTOM - metrics::BAR_H)))
-            .child(shown)
+        // 24 px above the bar; over a fullscreen window, where there is none, above the edge of the
+        // screen, as in the other design.
+        let place = self.ctx.shell.passive_place(display, Spot::Middle, width, cx).raised(px(ABOVE_BAR - metrics::popup::GAP));
+        div().size_full().relative().child(place.put(div()).child(shown))
     }
 }

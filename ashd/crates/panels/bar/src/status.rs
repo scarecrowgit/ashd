@@ -433,6 +433,15 @@ fn stat(ic: impl IntoElement) -> gpui::Div {
 
 impl Render for BarPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl BarPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let now = chrono::Local::now();
         let Look { cpu, mem, cpu_line, mem_line, mem_chars, net, volume: sink, battery, devices, layout, layouts, unread, dnd, .. } = self.look.clone();

@@ -92,7 +92,16 @@ impl Panel for RailRenamePanel {
 }
 
 impl Render for RailRenamePanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl RailRenamePanel {
+    pub(crate) fn render_lumen(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let beside_rail = point(t.rail_w + px(geom::FLYOUT_OFFSET_X), px(geom::CELLS_TOP));
         let origin = self.ctx.shell.modal_anchor(Self::ID, cx).map_or(beside_rail, |a| a.origin);

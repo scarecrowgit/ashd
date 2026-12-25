@@ -15,6 +15,7 @@
 //! service polls the playback position only while the card is open (see
 //! [`ashd_svc_mpris::Handle::set_position_polling`]).
 
+mod classic;
 mod format;
 
 use gpui::{
@@ -381,7 +382,16 @@ impl MediaPanel {
 }
 
 impl Render for MediaPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl MediaPanel {
+    pub(crate) fn render_lumen(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let state = self.ctx.services.mpris.state.read(cx).clone();
         let place = self.ctx.shell.popup_place(Spot::Left, popup::MEDIA_W, cx);
         let card = kit::focus_scope(kit::popup(cx))

@@ -2,7 +2,7 @@
 //! per-element state, so using them needs no field in a panel and no change in a signature:
 //!
 //! - [`hover_wash`]: an absolutely positioned layer that eases the hover / pressed fill of
-//!   its parent in and out (180 ms), instead of the instant `.hover(..)` style.
+//!   its parent in and out (180 ms; 80 ms in the Classic design), instead of the instant `.hover(..)` style.
 //! - [`flip`]: wraps an element so that when *layout* moves it (a sibling above was added or
 //!   removed, the list reflowed) it glides from the old position to the new one on the view
 //!   spring instead of jumping.
@@ -101,7 +101,13 @@ impl WashState {
     }
 }
 
-const WASH: Timing = Timing::new(motion::lumen::HOVER, motion::EASE_MOVE);
+/// How a fill under the pointer comes and goes.
+fn wash(cx: &App) -> Timing {
+    match crate::design(cx) {
+        crate::Design::Classic => Timing::new(motion::timing::HOVER, motion::EASE_STANDARD),
+        crate::Design::Lumen => Timing::new(motion::lumen::HOVER, motion::EASE_MOVE),
+    }
+}
 
 impl Element for HoverWash {
     type RequestLayoutState = ();
@@ -148,16 +154,16 @@ impl Element for HoverWash {
         _: &mut (),
         hitbox: &mut Hitbox,
         window: &mut Window,
-        _: &mut App,
+        cx: &mut App,
     ) {
         let Some(id) = id else { return };
-        let now = Instant::now();
+        let (now, wash) = (Instant::now(), wash(cx));
         let hovered = hitbox.is_hovered(window);
         let (hover_p, press_p, pressed_flag, animating) = window.with_element_state(id, |state: Option<WashState>, _| {
             let mut s = state.unwrap_or_else(|| WashState::new(now));
             let press_target = if hovered && s.pressed.get() { 1.0 } else { 0.0 };
-            s.hover.go(if hovered { 1.0 } else { 0.0 }, WASH, 1.0, now);
-            s.press.go(press_target, WASH, 1.0, now);
+            s.hover.go(if hovered { 1.0 } else { 0.0 }, wash, 1.0, now);
+            s.press.go(press_target, wash, 1.0, now);
             let animating = s.hover.is_animating(now) || s.press.is_animating(now);
             ((s.hover.value(now), s.press.value(now), s.pressed.clone(), animating), s)
         });
@@ -397,12 +403,12 @@ impl<E: IntoElement + 'static> Element for Hovered<E> {
     ) {
         el.paint(window, cx);
         let Some(id) = id else { return };
-        let (now, on) = (Instant::now(), hitbox.is_hovered(window));
+        let (now, on, wash) = (Instant::now(), hitbox.is_hovered(window), wash(cx));
         let started = window.with_element_state(id, |state: Option<Tween>, _| {
             let mut t = state.unwrap_or_else(|| Tween::new(0.0, now));
             let target = if on { 1.0 } else { 0.0 };
             let started = t.target() != target;
-            t.go(target, WASH, 1.0, now);
+            t.go(target, wash, 1.0, now);
             (started, t)
         });
         if started {

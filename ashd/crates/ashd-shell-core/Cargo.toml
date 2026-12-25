@@ -16,6 +16,7 @@ ashd-tokens.workspace = true
 ashd-ui.workspace = true
 ashd-ipc.workspace = true
 ashd-niri.workspace = true
+ashd-theme.workspace = true
 ashd-svc-apps.workspace = true
 ashd-svc-notifications.workspace = true
 ashd-svc-audio.workspace = true

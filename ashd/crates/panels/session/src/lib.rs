@@ -9,6 +9,8 @@
 //! (`ashd_panel_quick_settings::power`), another of them takes the countdown over; holding a row
 //! for 600 ms skips it. Under `ASHD_FAKE_POWER=1` nothing is performed, only logged.
 
+mod classic;
+
 use std::time::Duration;
 
 use gpui::{
@@ -239,6 +241,7 @@ impl SessionPanel {
 impl Panel for SessionPanel {
     const ID: PanelId = PanelId("session");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
+    const CLASSIC_STYLE: Option<ModalStyle> = Some(ModalStyle::SCRIM);
     const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::SESSION];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
@@ -300,6 +303,15 @@ impl Panel for SessionPanel {
 
 impl Render for SessionPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl SessionPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let sysinfo_uptime = self.ctx.services.sysinfo.state.read(cx).uptime;
         let up = if sysinfo_uptime > Duration::ZERO { Some(sysinfo_uptime) } else { self.state.uptime_fallback };

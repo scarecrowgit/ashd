@@ -22,6 +22,7 @@
 //! `wifi-password`, `wifi-hidden`, `bluetooth`, `bluetooth-open` (first device unfolded),
 //! `night`, `sound`, `battery`.
 
+mod classic;
 mod awake;
 mod battery;
 mod bluetooth;
@@ -354,6 +355,15 @@ impl QuickSettingsPanel {
 
 impl Render for QuickSettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl QuickSettingsPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let page = self.shown(cx);
         let card = self.check_card(page, window, cx);
         let blocks: Vec<AnyElement> = match page {

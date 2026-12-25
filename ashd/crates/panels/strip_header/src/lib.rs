@@ -27,10 +27,12 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use ashd_niri::{LiveViews, niri_ipc::Action};
-use ashd_panel_canvas_hud::common::{self, Hover, KeyBinds, ModeFade, SWAP_TRAVEL};
+use ashd_panel_canvas_hud::{classic::common as old, common::{self, KeyBinds, ModeFade, SWAP_TRAVEL}};
+use old::Hover;
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
 use ashd_tokens::metrics;
 use ashd_ui::{
+    Design,
     Icon,
     anim::{EASE_STANDARD, motion::timing},
     follow, mix,
@@ -40,8 +42,8 @@ use ashd_ui::{
 
 /// Row offset inside the main area (desk-05 `left 12px; top 10px`), height 24, gap 12.
 pub const HEADER_LEFT: f32 = 12.0;
-pub const HEADER_TOP: f32 = metrics::STRIP_HEADER_TOP;
-pub const HEADER_H: f32 = metrics::STRIP_HEADER_H;
+pub const HEADER_TOP: f32 = metrics::classic::STRIP_HEADER_TOP;
+pub const HEADER_H: f32 = metrics::classic::STRIP_HEADER_H;
 const ROW_GAP: f32 = 12.0;
 /// Column map: bar height 10, 3 apart (desk-05 l.349).
 const BAR_H: f32 = 10.0;
@@ -66,12 +68,12 @@ const FRAME_LINE: f32 = 1.0;
 /// exactly [`FRAME_PAD`] outside the bar, and is never drawn further out.
 pub const FRAME_PAD: f32 = MARKER_OUT + FRAME_LINE;
 /// What niri's top strut must reserve for this header in the attached layout: its top inset
-/// and height plus the focus ring's reach ([`metrics::STRIP_HEADER_STRUT`]). The mockup stops
+/// and height plus the focus ring's reach ([`metrics::classic::STRIP_HEADER_STRUT`]). The mockup stops
 /// 8 px under the row (desk-05: strip at `top 42`), which leaves 3 px between the key chips and
 /// the focused window's ring; the ring's 5 px are added so the chips clear it by the layout
 /// gap. Floating themes reserve `gap + header + gap` instead (`render::niri_top_strut`): the
 /// chips clear the work-area outline by one gap.
-pub const STRUT_NEEDED: f32 = HEADER_TOP + HEADER_H + metrics::WINDOW_RING_GAP + metrics::WINDOW_RING_W;
+pub const STRUT_NEEDED: f32 = HEADER_TOP + HEADER_H + metrics::classic::WINDOW_RING_GAP + metrics::classic::WINDOW_RING_W;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeaderColumn {
@@ -210,7 +212,7 @@ impl StripHeaderPanel {
         let t = theme(cx);
         let d = common::display_ctx(&self.ctx, t, cx)?;
         let niri = self.ctx.niri.read(cx);
-        if common::suppressed(niri, d.output.as_deref()) {
+        if common::suppressed(&self.ctx, d.output.as_deref(), self.model.is_none(), cx) {
             return None;
         }
         let ws = common::active_workspace(niri, d.output.as_deref())?;
@@ -236,9 +238,9 @@ impl StripHeaderPanel {
             .collect();
         Some(HeaderModel {
             workspace: ws.id,
-            label: common::workspace_label(niri, ws),
+            label: old::workspace_label(niri, ws),
             columns,
-            hint: self.binds.read(cx).pair("focus-column-left", "focus-column-right", false),
+            hint: old::pair(self.binds.read(cx), "focus-column-left", "focus-column-right", false),
             area_width: f64::from(f32::from(d.area.size.width)),
         })
     }
@@ -285,6 +287,7 @@ impl StripHeaderPanel {
 impl Panel for StripHeaderPanel {
     const ID: PanelId = PanelId("strip-header");
     const PLACEMENT: Placement = Placement::Passive;
+    const DESIGNS: &'static [Design] = &[Design::Classic];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let views = common::live_views(&ctx.niri_handle, cx);
@@ -407,15 +410,15 @@ impl Render for StripHeaderPanel {
             .child(div().flex().items_center().gap(px(BAR_GAP)).children(bar_els))
             .children(marker);
 
-        let prev = common::track_hover(
-            common::square_button("strip-header-prev", Icon::ChevronLeft, BUTTON, self.hover.is("prev"), &t),
+        let prev = old::track_hover(
+            old::square_button("strip-header-prev", Icon::ChevronLeft, BUTTON, self.hover.is("prev"), &t),
             "prev",
             hover_of,
             cx,
         )
         .on_click(cx.listener(|this, _, _, cx| this.column_action(Action::FocusColumnLeft {}, cx)));
-        let next = common::track_hover(
-            common::square_button("strip-header-next", Icon::ChevronRight, BUTTON, self.hover.is("next"), &t),
+        let next = old::track_hover(
+            old::square_button("strip-header-next", Icon::ChevronRight, BUTTON, self.hover.is("next"), &t),
             "next",
             hover_of,
             cx,
@@ -439,18 +442,18 @@ impl Render for StripHeaderPanel {
             // a changed workspace name or readout dips and comes back (120 ms)
             .child({
                 let (text, tt) = (m.label.clone(), t.clone());
-                swap("strip-header-label", text.clone(), move |p| common::label(&text, tt.fg_muted, &tt).opacity(p))
+                swap("strip-header-label", text.clone(), move |p| old::label(&text, tt.fg_muted, &tt).opacity(p))
             })
-            .child(common::label("scroll", t.fg, &t))
+            .child(old::label("scroll", t.fg, &t))
             .child(map)
             .child({
                 let tt = t.clone();
-                swap("strip-header-readout", readout.clone(), move |p| common::label(&readout, tt.fg_muted, &tt).opacity(p))
+                swap("strip-header-readout", readout.clone(), move |p| old::label(&readout, tt.fg_muted, &tt).opacity(p))
             })
             .child(div().flex_1())
             .child(buttons)
-            .children(m.hint.map(|h| common::label(h, t.fg_muted, &t)))
-            .child(common::hover_reset(hover_of, cx));
+            .children(m.hint.map(|h| old::label(h, t.fg_muted, &t)))
+            .child(old::hover_reset(hover_of, cx));
         root.child(row)
     }
 }
@@ -613,32 +616,20 @@ mod tests {
         assert_close(b, bars.iter().sum::<f32>() + BAR_GAP + FRAME_PAD, "narrow strip right");
     }
 
+    /// (That niri really leaves `STRIP_HEADER_STRUT` free in Classic is `render::niri_kdl`'s part.)
     #[test]
     fn strut_leaves_the_layout_gap_between_the_chips_and_the_nearest_edge_below() {
-        use ashd_tokens::{LayoutVariant, ThemeName, render::niri_gaps, render::niri_top_strut, tokens};
-        let ring = metrics::WINDOW_RING_GAP + metrics::WINDOW_RING_W;
-        assert_eq!(STRUT_NEEDED, 39.0);
-        // no built-in theme floats: Ash in the floating layout, gap 10
-        let mut floating = tokens(ThemeName::Ash).clone();
-        (floating.shape.layout, floating.shape.gap) = (LayoutVariant::Floating, 10.0);
-        for t in ThemeName::ALL.map(tokens).into_iter().chain([&floating]) {
-            let name = format!("{} {:?}", t.name, t.shape.layout);
+        use ashd_tokens::{ThemeName, render::niri_gaps, tokens};
+        let ring = metrics::classic::WINDOW_RING_GAP + metrics::classic::WINDOW_RING_W;
+        assert_eq!((STRUT_NEEDED, metrics::classic::STRIP_HEADER_STRUT), (39.0, 39.0));
+        for t in ThemeName::ALL.map(tokens).into_iter().filter(|t| t.shape.design == Design::Classic) {
             let gap = niri_gaps(t);
-            let strut = niri_top_strut(t);
-            // The row's bottom edge: the main area's inset (floating themes) + top + height.
-            let (inset, nearest) = match t.shape.layout {
-                // Attached: no outline; the topmost window's ring is the nearest edge.
-                LayoutVariant::Attached => {
-                    assert_eq!(strut, STRUT_NEEDED, "{name}");
-                    (0.0, strut + gap - ring)
-                }
-                // Floating: the work-area outline sits at the strut.
-                LayoutVariant::Floating => (t.shape.gap, strut),
-            };
-            let header_bottom = inset + HEADER_TOP + HEADER_H;
-            assert_eq!(nearest - header_bottom, gap, "{name}: chips to the nearest edge below");
-            // And the windows themselves are further away than before (the mockup: 8).
-            assert!(strut + gap - header_bottom > 8.0, "{name}");
+            // the topmost window's ring is the nearest edge
+            let nearest = STRUT_NEEDED + gap - ring;
+            let header_bottom = HEADER_TOP + HEADER_H;
+            assert_eq!(nearest - header_bottom, gap, "{}: chips to the nearest edge below", t.name);
+            // And the windows themselves are further away than in the mockup (8).
+            assert!(STRUT_NEEDED + gap - header_bottom > 8.0, "{}", t.name);
         }
     }
 }

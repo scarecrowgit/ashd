@@ -16,6 +16,7 @@
 //! or by the countdown, the card stays away until it has really slept or the level has fallen
 //! further ([`Watch::update`]). Hosts without a battery never see it.
 
+mod classic;
 pub mod low;
 
 use std::time::{Duration, Instant};
@@ -347,7 +348,16 @@ impl Panel for BatteryPanel {
 }
 
 impl Render for BatteryPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl BatteryPanel {
+    pub(crate) fn render_lumen(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let root = div().size_full().flex().items_center().justify_center();
         if !self.state.watch.visible() {
             return root;

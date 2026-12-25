@@ -13,7 +13,10 @@ use gpui::{
 use ashd_ipc::{PanelOp, Request};
 use ashd_niri::niri_ipc::{Action, LayoutSwitchTarget};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, frame};
-use ashd_svc_network::barview::{Glyph, bar_net};
+use ashd_svc_network::{
+    IfKind, LinkStatus,
+    barview::{Glyph, bar_net},
+};
 use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus, LinkKind, NetState, PowerSample, RaplPower, SysinfoState, power};
 use ashd_tokens::metrics::text;
 use ashd_ui::{Icon, Theme, icon, kit, light_line, open_line, theme};
@@ -156,6 +159,9 @@ fn net_of(svc: &ashd_svc_network::NetworkState, sum: &ashd_svc_sysinfo::NetworkS
         };
         return Net { icon, text: text.unwrap_or_default(), name: false, pulse: false, shield: false };
     }
+    if let Some(net) = other_link(svc) {
+        return net;
+    }
     let b = bar_net(svc);
     // (`warn_dot` is how the service says "connected, but no internet")
     let icon = match b.glyph {
@@ -175,6 +181,22 @@ fn net_of(svc: &ashd_svc_network::NetworkState, sum: &ashd_svc_sysinfo::NetworkS
         _ => (String::new(), false),
     };
     Net { icon, text, name, pulse: b.pulse, shield: b.vpn.is_some() }
+}
+
+/// The link in use when it is not the service's primary one: that one is down (its cable is out, it
+/// was switched off) and the machine is connected through another.
+fn other_link(svc: &ashd_svc_network::NetworkState) -> Option<Net> {
+    let down = |p: &ashd_svc_network::Primary| matches!(p.status, LinkStatus::Unplugged | LinkStatus::Disconnected | LinkStatus::Unknown);
+    if !svc.primary.as_ref().is_none_or(down) {
+        return None;
+    }
+    let shield = svc.vpns.iter().any(|v| v.connected);
+    if let Some(ap) = svc.wifi.as_ref().and_then(|w| w.active()) {
+        return Some(Net { icon: Icon::wifi(Some(f32::from(ap.strength) / 100.0)), text: ap.ssid.clone(), name: true, pulse: false, shield });
+    }
+    let primary = svc.primary.as_ref().map(|p| p.ifname.as_str());
+    let cable = svc.interfaces.iter().find(|i| i.kind == IfKind::Wired && Some(i.name.as_str()) != primary && i.has_carrier() && !i.ipv4.is_empty())?;
+    Some(Net { icon: Icon::Ethernet, text: cable.speed_short().unwrap_or_default(), name: false, pulse: false, shield })
 }
 
 fn volume_icon(percent: u32, muted: bool) -> Icon {
@@ -701,6 +723,27 @@ mod tests {
             }
         }
         assert_eq!((mem_chars(gib(7.6)), mem_chars(gib(15.5))), (4, 5));
+    }
+
+    #[test]
+    fn the_network_is_the_link_in_use() {
+        let sum = NetworkSummary::default();
+        // Ethernet switched off, Wi-Fi connected
+        let mut s = scenario("nm").unwrap();
+        s.wifi = scenario("wifi").unwrap().wifi;
+        assert_eq!(net_of(&s, &sum).text, "1G", "both up: the primary one");
+        s.primary.as_mut().unwrap().status = LinkStatus::Disconnected;
+        let n = net_of(&s, &sum);
+        assert_eq!((n.text.as_str(), n.name), (s.wifi.as_ref().unwrap().active().unwrap().ssid.as_str(), true));
+        assert!(![Icon::EthernetOff, Icon::WifiOff].contains(&n.icon));
+        // Wi-Fi off too: off
+        s.wifi = None;
+        assert_eq!((net_of(&s, &sum).icon, net_of(&s, &sum).text.as_str()), (Icon::EthernetOff, "off"));
+        // the other way round: Wi-Fi without a network, the cable in
+        let mut s = scenario("wifi-disconnected").unwrap();
+        s.interfaces.retain(|i| i.kind != IfKind::Wired);
+        s.interfaces.extend(scenario("connected").unwrap().interfaces);
+        assert_eq!((net_of(&s, &sum).icon, net_of(&s, &sum).text.as_str()), (Icon::Ethernet, "1G"));
     }
 
     #[test]

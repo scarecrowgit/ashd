@@ -343,6 +343,7 @@ dependencies = [
  "ashd-svc-mpris",
  "ashd-tokens",
  "calloop",
+ "niri-ipc",
  "nix",
  "pam-client",
  "rustix",

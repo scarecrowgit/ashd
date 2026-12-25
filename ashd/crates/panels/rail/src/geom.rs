@@ -118,7 +118,8 @@ mod tests {
     fn a_fullscreen_entry_is_compact_and_pushes_the_rest_by_its_height() {
         let boxes = entry_boxes([false, true, false]);
         assert_eq!(boxes, vec![(0.0, 44.0), (44.0, 34.0), (78.0, 44.0)]);
-        assert!(TICK_H < FS_H && FS_H < CELL_H * 0.8, "subordinate, and the tick fits");
+        // subordinate, and the tick fits
+        const { assert!(TICK_H < FS_H && FS_H < CELL_H * 0.8) };
     }
 
     #[test]

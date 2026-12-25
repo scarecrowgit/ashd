@@ -70,9 +70,6 @@ pub struct Rect {
     pub h: i32,
 }
 
-/// The scratchpad's surface is this much wider than the panel: room for its glow.
-const SCRATCH_GLOW: i32 = 56;
-
 /// Expected output-local rectangles of the three frame surfaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
@@ -194,7 +191,7 @@ pub fn check_status(st: &ShellStatus, lay: &Layout, theme: ThemeName, scratch: b
     r.eq("status: no modal open", "none".to_string(), st.modal.clone().unwrap_or_else(|| "none".into()));
     let mut kinds: Vec<(&str, Rect)> = vec![("rail", lay.rail), ("bar", lay.bar)];
     if scratch {
-        kinds.push(("scratchpad", Rect { w: lay.scratch.w + SCRATCH_GLOW, ..lay.scratch }));
+        kinds.push(("scratchpad", lay.scratch));
     }
     for (kind, rect) in kinds {
         let found: Vec<_> = st.surfaces.iter().filter(|s| s.kind == kind).collect();
@@ -275,8 +272,16 @@ pub fn check_image(img: &RgbaImage, lay: &Layout, t: &Tokens, scratch: bool) -> 
     // scratchpad
     if scratch {
         r.pixel("scratchpad fill = bg", img, sc.x + sc.w / 2, ys, &[("bg", bg)]);
-        r.pixel("scratchpad left border", img, sc.x, ys, &[("line-2", rgb(t.roles.line_2))]);
-        r.pixel("left of scratchpad = bg", img, sc.x - 1, ys, &[("bg", bg)]);
+        // Its left edge carries the hairline, or the lit frame while it has the keyboard (as here): in
+        // Lumen a colour of the spectrum, half a pixel outside and with a glow around it.
+        let mid = sc.x + sc.w / 2;
+        let mut edge = mid;
+        while px(img, edge, ys) == Some(bg) {
+            edge -= 1;
+        }
+        r.marks.push(Mark { x: edge, y: ys, ok: edge == sc.x });
+        r.push(format!("scratchpad left edge on row {ys}"), edge == sc.x, format!("bg up to x {}", sc.x), format!("something else at x {edge}"));
+        r.pixel("clear of the scratchpad's glow = bg", img, sc.x - metrics::light::GLOW_REACH as i32 - 6, ys, &[("bg", bg)]);
     } else {
         r.pixel("hidden scratchpad area = bg", img, sc.x + sc.w / 2, ys, &[("bg", bg)]);
         r.pixel("no scratchpad border while hidden", img, sc.x, ys, &[("bg", bg)]);
@@ -692,7 +697,7 @@ mod tests {
             theme: ThemeName::Ash,
             niri_connected: true,
             modal: None,
-            surfaces: vec![surf("bar", 1920., 52.), surf("rail", 64., 1028.), surf("scratchpad", 396., 1028.)],
+            surfaces: vec![surf("bar", 1920., 52.), surf("rail", 64., 1028.), surf("scratchpad", 340., 1028.)],
         };
         assert_eq!(check_status(&st, &lay, ThemeName::Ash, true).failures(), 0);
         assert!(check_status(&st, &lay, ThemeName::Ash, false).failures() > 0);

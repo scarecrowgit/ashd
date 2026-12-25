@@ -4,8 +4,9 @@
 //! the alternate action, Escape / outside click closes.
 //!
 //! Commands (the `>` mode, and a "Run …" row for a query that matches no application):
-//! Enter runs the line here and shows its stdout / stderr under the input (`runner.rs`,
-//! `sh -lc`, killed when the launcher closes); Ctrl+Enter runs it in the configured
+//! Enter runs the line here and shows the end of its output as the first block of the list
+//! (`runner.rs`, `sh -lc`; "Stop" ends it, so does closing the launcher; the wheel and PgUp /
+//! PgDn scroll it); Ctrl+Enter runs it in the configured
 //! terminal, which stays open (`kitty --hold sh -lc …`); Shift+Enter runs it detached and
 //! silent through niri.
 //!
@@ -37,10 +38,10 @@ use ashd_ui::{TextInput, TextInputEvent};
 
 use calc::{Calc, CalcOut};
 use files::FileResults;
-use model::{Act, MAX_VISIBLE, Row, mode_for_prefix, placeholder, plan_run, terminal_run_argv};
+use model::{Act, MAX_VISIBLE, Row, RowKind, mode_for_prefix, placeholder, plan_run, terminal_run_argv};
 use runner::{Exit, Msg, OutputBuf};
 
-actions!(launcher, [AltSubmit, CtrlSubmit, ExitMode, SelectNext, SelectPrev, CopyOutput]);
+actions!(launcher, [AltSubmit, CtrlSubmit, ExitMode, SelectNext, SelectPrev, CopyOutput, OutputUp, OutputDown]);
 
 const FILE_DEBOUNCE: Duration = Duration::from_millis(140);
 
@@ -68,6 +69,8 @@ pub(crate) struct RunView {
     pub command: String,
     pub buf: OutputBuf,
     pub status: RunStatus,
+    /// "Stop" was pressed.
+    pub stopped: bool,
     pub started: Instant,
     /// First visible output line; `follow` keeps it at the end while the output grows.
     pub scroll: usize,
@@ -101,8 +104,6 @@ pub struct LauncherPanel {
     /// First visible row (the list shows [`MAX_VISIBLE`] at a time).
     pub(crate) scroll: usize,
     pub(crate) open: bool,
-    /// Restarts the enter animation on every open.
-    pub(crate) open_seq: u64,
     pub(crate) calc: Calc,
     pub(crate) calc_out: CalcOut,
     pub(crate) files: FilesState,
@@ -118,8 +119,7 @@ pub struct LauncherPanel {
 
 impl Panel for LauncherPanel {
     const ID: PanelId = PanelId("launcher");
-    // The mockup shows no dim behind the launcher.
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
+    const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextInput::new(placeholder(None), cx));
@@ -147,6 +147,8 @@ impl Panel for LauncherPanel {
             KeyBinding::new("ctrl-p", SelectPrev, Some("Launcher")),
             KeyBinding::new("ctrl-k", SelectPrev, Some("Launcher")),
             KeyBinding::new("shift-tab", SelectPrev, Some("Launcher")),
+            KeyBinding::new("pageup", OutputUp, Some("Launcher")),
+            KeyBinding::new("pagedown", OutputDown, Some("Launcher")),
         ]);
         // Terminal prefix and plocate are looked up off the main thread.
         let probe = cx.background_spawn(async { (ashd_svc_apps::terminal_command(), files::find_plocate()) });
@@ -167,7 +169,6 @@ impl Panel for LauncherPanel {
             selected: 0,
             scroll: 0,
             open: false,
-            open_seq: 0,
             calc: Calc::new(),
             calc_out: CalcOut::Empty,
             files: FilesState::default(),
@@ -200,7 +201,6 @@ impl Panel for LauncherPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = true;
-        self.open_seq += 1;
         self.input.focus_handle(cx).focus(window, cx);
         self.recompute(cx);
         let task = cx.background_spawn(async { history::load() });
@@ -244,8 +244,6 @@ impl LauncherPanel {
             TextInputEvent::Changed => self.on_changed(cx),
             TextInputEvent::Submit => self.activate(Submit::Primary, cx),
             TextInputEvent::Cancel => self.ctx.shell.close_modal(cx),
-            TextInputEvent::Up if self.run.is_some() => self.scroll_output(-3, cx),
-            TextInputEvent::Down | TextInputEvent::Tab if self.run.is_some() => self.scroll_output(3, cx),
             TextInputEvent::Up => self.move_selection(-1, cx),
             TextInputEvent::Down | TextInputEvent::Tab => self.move_selection(1, cx),
             TextInputEvent::Blur => {}
@@ -294,7 +292,7 @@ impl LauncherPanel {
             None => self.app_rows(&q, cx),
             Some(LauncherMode::Calc) => {
                 self.calc_out = self.calc.eval(&q);
-                Vec::new()
+                self.calc_rows()
             }
             Some(LauncherMode::Files) => {
                 self.start_file_search(&q, cx);
@@ -365,6 +363,8 @@ impl LauncherPanel {
         let next = (self.scroll as isize + rows).clamp(0, max) as usize;
         if next != self.scroll {
             self.scroll = next;
+            // the selection stays on screen
+            self.selected = self.selected.clamp(next, next + MAX_VISIBLE - 1);
             cx.notify();
         }
     }
@@ -378,26 +378,16 @@ impl LauncherPanel {
             .unwrap_or_else(|| self.terminal.clone())
     }
 
-    /// Enter, Shift+Enter or Ctrl+Enter on the selected row (or, while a command's output
-    /// is shown, on that command).
+    /// Enter, Shift+Enter or Ctrl+Enter on the selected row (on an output: its command again).
     pub(crate) fn activate(&mut self, key: Submit, cx: &mut Context<Self>) {
-        if self.mode == Some(LauncherMode::Calc) {
+        let Some(row) = self.rows.get(self.selected) else { return };
+        if row.kind == RowKind::Answer {
             return self.activate_calc(key == Submit::Alt, cx);
         }
-        let act = if let Some(run) = &self.run {
-            let line = run.command.clone();
-            match key {
-                Submit::Primary => Act::Run(line),
-                Submit::Alt => Act::RunDetached(line),
-                Submit::Ctrl => Act::RunInTerminal(line),
-            }
-        } else {
-            let Some(row) = self.rows.get(self.selected) else { return };
-            match key {
-                Submit::Primary => row.primary.clone(),
-                Submit::Alt => row.alt.clone().unwrap_or_else(|| row.primary.clone()),
-                Submit::Ctrl => row.ctrl.clone().unwrap_or_else(|| row.primary.clone()),
-            }
+        let act = match key {
+            Submit::Primary => row.primary.clone(),
+            Submit::Alt => row.alt.clone().unwrap_or_else(|| row.primary.clone()),
+            Submit::Ctrl => row.ctrl.clone().unwrap_or_else(|| row.primary.clone()),
         };
         self.exec(act, cx);
     }
@@ -415,6 +405,11 @@ impl LauncherPanel {
         match act {
             Act::Mode(mode, q) => {
                 self.set_mode(Some(mode), q, cx);
+                return;
+            }
+            Act::Put(text) => {
+                self.input.update(cx, |i, cx| i.set_text(text, cx));
+                self.on_changed(cx);
                 return;
             }
             Act::LaunchApp(app) => {
@@ -457,8 +452,9 @@ impl LauncherPanel {
 
     /// Run `line` here: replaces the output on screen (and ends the command behind it).
     fn start_run(&mut self, line: String, cx: &mut Context<Self>) {
-        self.stop_run();
         let command = line.trim().to_string();
+        // the field holds the line the output belongs to
+        self.set_mode(Some(LauncherMode::Run), command.clone(), cx);
         self.remember_run(&command, cx);
         let run = runner::spawn(&command);
         let rx = run.rx;
@@ -495,6 +491,7 @@ impl LauncherPanel {
             command,
             buf: OutputBuf::new(),
             status: RunStatus::Running,
+            stopped: false,
             started: Instant::now(),
             scroll: 0,
             follow: true,
@@ -502,7 +499,7 @@ impl LauncherPanel {
             _reader: reader,
             _tick: tick,
         });
-        cx.notify();
+        self.recompute(cx);
     }
 
     fn on_run_msgs(&mut self, msgs: Vec<Msg>, cx: &mut Context<Self>) {
@@ -523,6 +520,15 @@ impl LauncherPanel {
             run.scroll = run.max_scroll();
         }
         cx.notify();
+    }
+
+    /// "Stop": end the command, its output stays.
+    pub(crate) fn interrupt_run(&mut self, cx: &mut Context<Self>) {
+        if let Some(run) = self.run.as_mut() {
+            run.stopped = true;
+            run.handle.kill();
+            cx.notify();
+        }
     }
 
     /// Forget the command on screen; a command still running is stopped.

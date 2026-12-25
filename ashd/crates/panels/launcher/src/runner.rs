@@ -216,11 +216,11 @@ pub enum Exit {
     Signal(i32),
 }
 
-/// `exit 3`, `killed (signal 9)`.
+/// `Exit 3`, `Killed by signal 9`.
 pub fn exit_label(exit: Exit) -> String {
     match exit {
-        Exit::Code(c) => format!("exit {c}"),
-        Exit::Signal(s) => format!("killed (signal {s})"),
+        Exit::Code(c) => format!("Exit {c}"),
+        Exit::Signal(s) => format!("Killed by signal {s}"),
     }
 }
 
@@ -307,7 +307,7 @@ fn supervise(line: &str, handle: &Handle, tx: Sender<Msg>) {
         Ok(c) => c,
         Err(e) => {
             handle.finished.store(true, Ordering::SeqCst);
-            let _ = tx.send_blocking(Msg::Done(Err(format!("cannot run sh: {e}"))));
+            let _ = tx.send_blocking(Msg::Done(Err(format!("Cannot run sh: {e}"))));
             return;
         }
     };
@@ -464,8 +464,8 @@ mod tests {
 
     #[test]
     fn labels() {
-        assert_eq!(exit_label(Exit::Code(3)), "exit 3");
-        assert_eq!(exit_label(Exit::Signal(9)), "killed (signal 9)");
+        assert_eq!(exit_label(Exit::Code(3)), "Exit 3");
+        assert_eq!(exit_label(Exit::Signal(9)), "Killed by signal 9");
         assert_eq!(duration_label(Duration::from_millis(420)), "0.4 s");
         assert_eq!(duration_label(Duration::from_secs(12)), "12 s");
         assert_eq!(duration_label(Duration::from_secs(185)), "3 min 05 s");

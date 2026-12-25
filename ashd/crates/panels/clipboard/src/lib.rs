@@ -1,9 +1,9 @@
-//! Clipboard manager (det-10): a modal, 860 px wide, centred, over a scrim. Search field,
-//! filter chips with counts, the history list and a preview pane for the selected entry.
+//! Clipboard manager (boards Clipboard, SystemPanels): a modal, 860 px wide, centred, over a
+//! scrim. Search field, tabs, the history list and a preview of the selected entry.
 //!
 //! Keys (all in the panel; the mockup's own bindings are not reused):
 //! `↑`/`↓` select, `PgUp`/`PgDn` page, `Tab`/`Shift+Tab` cycle the filter, `Enter` (or a
-//! double click, or the Paste button) makes the entry the clipboard and closes — the user
+//! double click, or the Copy button) makes the entry the clipboard and closes — the user
 //! then pastes with their normal shortcut, nothing here synthesises key presses —
 //! `1`–`9` pick a visible row while the search is empty, `Alt+1`–`Alt+9` always,
 //! `Alt+P` pin, `Alt+D` remove, `Alt+S` save into `~/Pictures` / `~/Downloads`,
@@ -72,7 +72,7 @@ impl Panel for ClipboardPanel {
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("search history", cx));
+        let input = cx.new(|cx| TextInput::new("What did you copy?", cx));
         cx.subscribe(&input, |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_input_event(ev, cx)).detach();
         cx.observe(&ctx.services.clipboard.state, |this, _, cx| {
             if this.open {
@@ -252,7 +252,8 @@ impl ClipboardPanel {
         let next = (self.scroll as isize + rows).clamp(0, max) as usize;
         if next != self.scroll {
             self.scroll = next;
-            cx.notify();
+            // the selection stays on screen
+            self.select(self.selected.clamp(next, next + MAX_VISIBLE - 1), cx);
         }
     }
 
@@ -265,7 +266,7 @@ impl ClipboardPanel {
         }
     }
 
-    /// Enter / Paste: become the clipboard owner with the selected entry and close.
+    /// Enter / Copy: become the clipboard owner with the selected entry and close.
     pub(crate) fn activate_selected(&mut self, cx: &mut Context<Self>) {
         if let Some(e) = self.selected_entry(cx) {
             self.ctx.services.clipboard.handle.activate(e.id);

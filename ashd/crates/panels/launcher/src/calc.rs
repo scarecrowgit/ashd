@@ -38,6 +38,8 @@ impl Calc {
         let deadline = Deadline(Instant::now() + Duration::from_millis(150));
         fend_core::evaluate_with_interrupt(expr, ctx, &deadline)
             .map(|r| r.get_main_result().to_string())
+            // the sign of a rounded result is a word in fend's answer: it would be copied too
+            .map(|t| t.strip_prefix("approx. ").map(str::to_string).unwrap_or(t))
             .map(|t| decimal_of(&t).unwrap_or(t))
     }
 
@@ -82,6 +84,21 @@ fn decimal_of(text: &str) -> Option<String> {
     u128::from_str_radix(&digits.replace('_', ""), radix).ok().map(|v| v.to_string())
 }
 
+/// The result as the big answer shows it: a plain number is rounded to four decimals
+/// (`606.6666666667` → `606.6667`), anything else is left alone. What is copied is the full text.
+pub fn shown(text: &str) -> String {
+    let t = text.trim();
+    let plain = !t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '-'));
+    let long = t.split_once('.').is_some_and(|(_, decimals)| decimals.len() > 4);
+    match t.parse::<f64>() {
+        // a value the four decimals would turn into nothing stays as it is
+        Ok(v) if plain && long && v.abs() >= 0.0001 => {
+            format!("{v:.4}").trim_end_matches('0').trim_end_matches('.').to_string()
+        }
+        _ => t.to_string(),
+    }
+}
+
 /// `966.68` → `967`; `None` for integers, units and anything that is not a plain number.
 fn int_of(text: &str) -> Option<String> {
     let t = text.trim().replace([',', '\u{202f}', ' '], "");
@@ -121,6 +138,20 @@ mod tests {
         let c = Calc::new();
         assert_eq!(c.eval("0.66667 * 1468 - 12"), CalcOut::Value { text: "966.67156".into(), int: Some("967".into()) });
         assert_eq!(c.eval("2+2"), CalcOut::Value { text: "4".into(), int: None });
+    }
+
+    /// Board LauncherStates, "Sums".
+    #[test]
+    fn the_big_answer_has_four_decimals() {
+        let c = Calc::new();
+        let CalcOut::Value { text, int } = c.eval("1856 / 3 - 12") else { panic!("no value") };
+        assert_eq!(shown(&text), "606.6667");
+        assert_eq!(int.as_deref(), Some("607"));
+        assert!(!text.contains("approx"), "{text}");
+        assert_eq!(shown("0.00001234"), "0.00001234");
+        assert_eq!(shown("2.50000"), "2.5");
+        assert_eq!(shown("5000 m"), "5000 m");
+        assert_eq!(shown("12"), "12");
     }
 
     #[test]

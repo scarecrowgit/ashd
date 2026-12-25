@@ -11,8 +11,6 @@ pub const MAX_RESULTS: usize = 60;
 pub struct EmojiHit {
     pub glyph: &'static str,
     pub name: String,
-    pub shortcode: Option<&'static str>,
-    pub group: String,
     pub indices: Vec<u32>,
 }
 
@@ -26,26 +24,10 @@ fn capitalise(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
-/// `TravelAndPlaces` → `Travel and places`.
-fn humanize(debug_name: &str) -> String {
-    let mut out = String::new();
-    for (i, c) in debug_name.chars().enumerate() {
-        if c.is_uppercase() && i > 0 {
-            out.push(' ');
-            out.extend(c.to_lowercase());
-        } else {
-            out.push(c);
-        }
-    }
-    out.replace(" and ", " & ")
-}
-
 fn hit(e: &'static emojis::Emoji, indices: Vec<u32>) -> EmojiHit {
     EmojiHit {
         glyph: e.as_str(),
         name: capitalise(e.name()),
-        shortcode: e.shortcode(),
-        group: humanize(&format!("{:?}", e.group())),
         indices,
     }
 }
@@ -114,7 +96,6 @@ mod tests {
         let hits = search("rocket", &mut m, &[]);
         assert_eq!(hits[0].glyph, "🚀");
         assert_eq!(hits[0].name, "Rocket");
-        assert_eq!(hits[0].group, "Travel & places");
         assert!(hits.len() < 12, "loose matches are dropped: {}", hits.len());
         assert_eq!(hits[0].indices, [0, 1, 2, 3, 4, 5]);
         let hits = search("thumbsup", &mut m, &[]);

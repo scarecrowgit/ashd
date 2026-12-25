@@ -1,11 +1,14 @@
-//! The data side of the cheatsheet: `keybinds.json` → sections of rows, key chips, the
-//! instant filter and the column distribution. No GPUI.
+//! The data side of the cheatsheet: `keybinds.json` → sections of rows, keycaps, the instant
+//! filter and the column distribution. No GPUI.
 //!
 //! The file is what `modules/desktop/niri/binds.nix` renders to `/etc/ashd/keybinds.json`:
 //! a list of `{keys, niri, title, group, action}`. `keys` is already in display form
 //! (`Super+Shift+3`); `Mod` is mapped to `Super` anyway for hand-written files.
 
-use std::path::{Path, PathBuf};
+use std::{
+    ops::Range,
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 
@@ -52,9 +55,9 @@ pub fn load(path: &Path) -> Result<Vec<Bind>, LoadError> {
     }
 }
 
-// ── key chips ─────────────────────────────────────────────────────────────────
+// ── keycaps ─────────────────────────────────────────────────────────────────
 
-/// The chip text of one key name of a niri bind (`Left` → `←`, `Mod` → `Super`).
+/// The keycap text of one key name of a niri bind (`Left` → `←`, `Mod` → `Super`).
 pub fn key_label(key: &str) -> String {
     let lower = key.to_ascii_lowercase();
     let fixed = match lower.as_str() {
@@ -67,8 +70,8 @@ pub fn key_label(key: &str) -> String {
         "right" => "→",
         "up" => "↑",
         "down" => "↓",
-        "return" | "enter" => "↵",
-        "escape" | "esc" => "Esc",
+        "return" | "enter" => "Return",
+        "escape" | "esc" => "Escape",
         "space" => "Space",
         "tab" => "Tab",
         "backspace" => "⌫",
@@ -82,8 +85,9 @@ pub fn key_label(key: &str) -> String {
         "backslash" => "\\",
         "comma" => ",",
         "period" => ".",
-        "minus" => "-",
-        "equal" => "=",
+        "minus" => "−",
+        // Super+= is the "+" of a zoom: nobody holds Shift for it
+        "equal" => "+",
         "plus" => "+",
         "semicolon" => ";",
         "apostrophe" => "'",
@@ -118,9 +122,67 @@ pub fn key_label(key: &str) -> String {
     }
 }
 
-/// `Super+Shift+3` → `["Super", "Shift", "3"]`.
-pub fn chips(keys: &str) -> Vec<String> {
-    keys.split('+').map(str::trim).filter(|k| !k.is_empty()).map(key_label).collect()
+/// One key combination, drawn as one keycap. `Super` is not in it: the header says that it goes
+/// with every key of the sheet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cap {
+    pub text: String,
+    /// Works without Super and could be mistaken for one that needs it (`Ctrl+Space`). Keys of
+    /// their own (`Vol +`, `Print`) speak for themselves.
+    pub alone: bool,
+}
+
+/// `Super+Shift+3` → `Shift+3`.
+pub fn cap(keys: &str) -> Cap {
+    let parts: Vec<&str> = keys.split('+').map(str::trim).filter(|k| !k.is_empty()).collect();
+    let labels: Vec<String> = parts.iter().map(|k| key_label(k)).collect();
+    let held = labels.iter().any(|l| l == "Super");
+    let own_key = parts.len() == 1 && {
+        let key = parts[0].to_ascii_lowercase();
+        key.starts_with("xf86") || key == "print"
+    };
+    let rest: Vec<&str> = labels.iter().map(String::as_str).filter(|l| *l != "Super").collect();
+    Cap {
+        // Super by itself
+        text: if rest.is_empty() { labels.join("+") } else { rest.join("+") },
+        alone: !held && !own_key && !labels.is_empty(),
+    }
+}
+
+/// Two keys that undo each other and what they are called together.
+const PAIRS: [(&str, &str, &str); 7] = [
+    ("left", "right", "← →"),
+    ("up", "down", "↑ ↓"),
+    ("bracketleft", "bracketright", "[ ]"),
+    ("equal", "minus", "+ −"),
+    ("wheelscrollup", "wheelscrolldown", "Wheel ↑ ↓"),
+    ("xf86audioraisevolume", "xf86audiolowervolume", "Vol + −"),
+    ("xf86monbrightnessup", "xf86monbrightnessdown", "Bright + −"),
+];
+
+/// The keycap for two binds with the same modifiers and opposite keys: `Shift+← →`.
+fn pair_cap(a: &str, b: &str) -> Option<Cap> {
+    let split = |k: &str| k.rsplit_once('+').map_or((String::new(), k.to_lowercase()), |(m, k)| (format!("{m}+"), k.to_lowercase()));
+    let ((mods_a, key_a), (mods_b, key_b)) = (split(a), split(b));
+    let (_, _, text) = PAIRS.iter().find(|(x, y, _)| *x == key_a && *y == key_b)?;
+    (mods_a == mods_b).then(|| {
+        let one = cap(a);
+        let label = key_label(&key_a);
+        Cap { text: format!("{}{text}", one.text.strip_suffix(label.as_str()).unwrap_or_default()), ..one }
+    })
+}
+
+/// `Focus column left` + `Focus column right` → `Focus column left or right`: what differs is
+/// one word. `Next track` + `Previous track` → `Next or previous track`.
+fn pair_title(a: &str, b: &str) -> Option<String> {
+    let (x, y): (Vec<&str>, Vec<&str>) = (a.split_whitespace().collect(), b.split_whitespace().collect());
+    let differ: Vec<usize> = (0..x.len()).filter(|&i| y.get(i) != Some(&x[i])).collect();
+    let &[at] = differ.as_slice() else { return None };
+    (x.len() == y.len()).then(|| {
+        let mut words: Vec<String> = x.iter().map(|w| w.to_string()).collect();
+        words[at] = format!("{} or {}", x[at], y[at].to_lowercase());
+        words.join(" ")
+    })
 }
 
 // ── sections ──────────────────────────────────────────────────────────────────
@@ -143,33 +205,56 @@ pub enum Modes {
 pub struct Row {
     /// The label; for [`Modes::Split`] rows the canvas half of it.
     pub title: String,
-    pub combos: Vec<Vec<String>>,
+    pub caps: Vec<Cap>,
     pub modes: Modes,
-    /// Lower-case text the filter matches: the full title, the raw key names and the chip text.
+    /// Lower-case text the filter matches: the full title, the group, the raw key names and the
+    /// keycaps.
     haystack: String,
 }
 
 impl Row {
-    fn new(title: String, raw_keys: &[String], combos: Vec<Vec<String>>, action: &str) -> Self {
-        let mut haystack = title.to_lowercase();
-        for raw in raw_keys {
+    fn new(title: String, group: &str, raw_keys: &[String], caps: Vec<Cap>, action: &str) -> Self {
+        let mut haystack = format!("{} {}", title.to_lowercase(), group.to_lowercase());
+        let raw = raw_keys.iter().map(|k| k.to_lowercase().replace("mod+", "super+"));
+        for text in raw.chain(caps.iter().map(|c| c.text.to_lowercase())) {
             haystack.push(' ');
-            haystack.push_str(&raw.to_lowercase().replace("mod+", "super+"));
-        }
-        for chip in combos.iter().flatten() {
-            haystack.push(' ');
-            haystack.push_str(&chip.to_lowercase());
+            haystack.push_str(&text);
         }
         let (title, modes) = classify(&title, action);
-        Row { title, combos, modes, haystack }
+        Row { title, caps, modes, haystack }
     }
 
-    /// Display height: split rows carry two lines.
-    pub fn height(&self) -> f32 {
-        match self.modes {
-            Modes::Split { .. } => SPLIT_ROW_H,
-            _ => ROW_H,
-        }
+    /// This row and the one of the opposite key as one: `← →`, "Focus column left or right".
+    fn paired(&self, raw: &[String], other: &Row, other_raw: &[String]) -> Option<Row> {
+        let ([a], [b]) = (raw, other_raw) else { return None };
+        let cap = pair_cap(a, b)?;
+        let (title, modes) = match (&self.modes, &other.modes) {
+            (Modes::Split { canvas, strip }, Modes::Split { canvas: canvas2, strip: strip2 }) => {
+                let canvas = pair_title(canvas, canvas2)?;
+                (canvas.clone(), Modes::Split { canvas, strip: pair_title(strip, strip2)? })
+            }
+            (x, y) if x == y => (pair_title(&self.title, &other.title)?, x.clone()),
+            _ => return None,
+        };
+        let haystack = format!("{} {} {}", self.haystack, other.haystack, cap.text.to_lowercase());
+        Some(Row { title, caps: vec![cap], modes, haystack })
+    }
+
+    /// About how high the row is in a column of `width`, for balancing the columns (the text
+    /// wraps, the caps do not).
+    pub fn height(&self, width: f32) -> f32 {
+        let caps: f32 = self.caps.iter().map(|c| c.text.chars().count() as f32 * MONO_CHAR + 14.0 + CAP_GAP).sum();
+        let lines = |text: &str, tag: f32| (text.chars().count() as f32 * SANS_CHAR / (width - caps - ROW_GAP - tag).max(40.0)).ceil().max(1.0);
+        let text = match &self.modes {
+            Modes::Split { canvas, strip } => (lines(canvas, TAG_W) + lines(strip, TAG_W)) * TEXT_LINE + SPLIT_GAP,
+            _ => lines(&self.title, 0.0) * TEXT_LINE,
+        };
+        (text + 2.0 * ROW_PAD).max(ROW_H)
+    }
+
+    /// Does every word of the query occur in the title, the group or the keys?
+    pub fn matches(&self, words: &[String]) -> bool {
+        words.iter().all(|w| self.haystack.contains(w.as_str()))
     }
 }
 
@@ -257,7 +342,7 @@ fn title_template(title: &str, digit: u32) -> Option<String> {
     (title.matches(d).count() == 1).then(|| title.replace(d, "N"))
 }
 
-fn group_rows(binds: &[&Bind]) -> Vec<Row> {
+fn group_rows(group: &str, binds: &[&Bind]) -> Vec<Row> {
     // Pass 1: numbered series (three or more members with one digit title/keys template).
     let mut series: Vec<Series> = Vec::new();
     let mut slot: Vec<Option<usize>> = vec![None; binds.len()];
@@ -304,26 +389,46 @@ fn group_rows(binds: &[&Bind]) -> Vec<Row> {
     let action_of = |raw: &[String]| {
         raw.first().and_then(|k| binds.iter().find(|b| &b.keys == k)).map_or("", |b| b.action.as_str()).to_string()
     };
-    rows.into_iter()
+    let rows: Vec<(Row, Vec<String>)> = rows
+        .into_iter()
         .enumerate()
         .map(|(ix, (title, raw))| match series_rows.iter().find(|(r, _)| *r == ix) {
             Some(&(_, at)) => {
                 let s = &series[at];
                 let (lo, hi) = (s.digits.iter().min().copied().unwrap_or(1), s.digits.iter().max().copied().unwrap_or(9));
-                let mut combo = chips(s.key_prefix.trim_end_matches('+'));
-                combo.push(format!("{lo}…{hi}"));
-                Row::new(title, &s.raw, vec![combo], &action_of(&s.raw))
+                let first = cap(&s.raw[0]);
+                let held = first.text.trim_end_matches(|c: char| c.is_ascii_digit());
+                let series_cap = Cap { text: format!("{held}{lo}–{hi}"), ..first };
+                (Row::new(title, group, &s.raw, vec![series_cap], &action_of(&s.raw)), s.raw.clone())
             }
             None => {
-                let combos = raw.iter().map(|k| chips(k)).collect();
-                Row::new(title, &raw, combos, &action_of(&raw))
+                let caps = raw.iter().map(|k| cap(k)).collect();
+                (Row::new(title, group, &raw, caps, &action_of(&raw)), raw)
             }
         })
-        .collect()
+        .collect();
+
+    // Pass 3: two keys that undo each other share a row.
+    let mut out: Vec<Row> = Vec::new();
+    let mut taken = vec![false; rows.len()];
+    for (ix, (row, raw)) in rows.iter().enumerate() {
+        if taken[ix] {
+            continue;
+        }
+        let pair = (ix + 1..rows.len()).filter(|&j| !taken[j]).find_map(|j| Some((j, row.paired(raw, &rows[j].0, &rows[j].1)?)));
+        out.push(match pair {
+            Some((j, pair)) => {
+                taken[j] = true;
+                pair
+            }
+            None => row.clone(),
+        });
+    }
+    out
 }
 
-/// Group `binds` by `group` (first-appearance order), collapse digit series and same-title
-/// binds.
+/// Group `binds` by `group` (first-appearance order), collapse digit series, same-title binds
+/// and opposite keys.
 pub fn sections(binds: &[Bind]) -> Vec<Section> {
     let mut names: Vec<&str> = Vec::new();
     for b in binds {
@@ -335,15 +440,15 @@ pub fn sections(binds: &[Bind]) -> Vec<Section> {
         .into_iter()
         .map(|name| {
             let members: Vec<&Bind> = binds.iter().filter(|b| b.group == name).collect();
-            Section { name: name.to_string(), rows: group_rows(&members) }
+            Section { name: name.to_string(), rows: group_rows(name, &members) }
         })
         .collect()
 }
 
 // ── filter ────────────────────────────────────────────────────────────────────
 
-/// Query tokens: lower-case words; `mod` is spelled `super` in the haystack.
-fn tokens(query: &str) -> Vec<String> {
+/// The words of a query, lower-case; `mod` is spelled `super` in the haystack.
+pub fn words(query: &str) -> Vec<String> {
     query
         .split_whitespace()
         .map(|w| {
@@ -353,43 +458,73 @@ fn tokens(query: &str) -> Vec<String> {
         .collect()
 }
 
-/// The sections to draw: rows narrowed by `query` (every word must occur in the title or
-/// the keys), empty sections dropped.
-pub fn visible<'a>(sections: &'a [Section], query: &str) -> Vec<(&'a Section, Vec<&'a Row>)> {
-    let words = tokens(query);
-    sections
-        .iter()
-        .filter_map(|s| {
-            let rows: Vec<&Row> = s.rows.iter().filter(|r| words.iter().all(|w| r.haystack.contains(w.as_str()))).collect();
-            (!rows.is_empty()).then_some((s, rows))
-        })
-        .collect()
+/// Where the first word that occurs in `text` does (a byte range), to be underlined.
+pub fn hit(text: &str, words: &[String]) -> Option<Range<usize>> {
+    let lower = text.to_lowercase();
+    // positions carry over only while lower-casing keeps the lengths
+    (lower.len() == text.len()).then_some(())?;
+    let range = words.iter().find_map(|w| lower.find(w.as_str()).map(|at| at..at + w.len()))?;
+    (text.is_char_boundary(range.start) && text.is_char_boundary(range.end)).then_some(range)
 }
 
 // ── layout ────────────────────────────────────────────────────────────────────
 
-pub const ROW_H: f32 = 26.0;
-/// A row with a canvas line and a strip line.
-pub const SPLIT_ROW_H: f32 = 40.0;
-/// Section title (mono 10 caps, line 14) + the 6 px gap below it.
-pub const SECTION_HEAD_H: f32 = 20.0;
+/// A row is 30 px high at least (`.s-cheat .row`).
+pub const ROW_H: f32 = 30.0;
+/// Above and below the text of a row that wraps.
+pub const ROW_PAD: f32 = 4.0;
+/// Between the text and the keys; between two keycaps.
+pub const ROW_GAP: f32 = 12.0;
+pub const CAP_GAP: f32 = 4.0;
+/// Text 13/18.
+const TEXT_LINE: f32 = 18.0;
+/// The tag of a mode with its gap; between the two lines of a split row.
+pub const TAG_W: f32 = 62.0;
+pub const SPLIT_GAP: f32 = 4.0;
+/// Space above a group; its name (15.5) and the 6 px under it.
+pub const GROUP_TOP: f32 = 20.0;
+const GROUP_NAME_H: f32 = 21.5;
+/// Average advance of a character: sans 13, mono 11.
+const SANS_CHAR: f32 = 6.6;
+const MONO_CHAR: f32 = 6.6;
 
-/// Approximate height of a section with these rows.
-pub fn section_height(rows: &[&Row]) -> f32 {
-    SECTION_HEAD_H + rows.iter().map(|r| r.height()).sum::<f32>()
+/// Approximate height of a section in a column of `width`.
+pub fn section_height(section: &Section, width: f32) -> f32 {
+    GROUP_TOP + GROUP_NAME_H + section.rows.iter().map(|r| r.height(width)).sum::<f32>()
 }
 
-/// Masonry: each section, in order, goes to the currently shortest column (ties: the
-/// leftmost). Returns the section indices of every column.
-pub fn masonry(heights: &[f32], columns: usize) -> Vec<Vec<usize>> {
+/// Groups in their order, top to bottom and then the next column, none of them torn apart: the
+/// columns as even as that allows (CSS `columns` with `break-inside: avoid`). Returns the
+/// section indices of every column.
+pub fn columns_in_order(heights: &[f32], columns: usize) -> Vec<Vec<usize>> {
     let columns = columns.max(1);
-    let mut cols: Vec<Vec<usize>> = vec![Vec::new(); columns];
-    let mut used = vec![0.0f32; columns];
-    for (ix, h) in heights.iter().enumerate() {
-        let target = (0..columns).fold(0, |best, c| if used[c] < used[best] { c } else { best });
-        cols[target].push(ix);
-        used[target] += h;
-    }
+    let fill = |limit: f32| {
+        let mut cols: Vec<Vec<usize>> = vec![Vec::new()];
+        let mut used = 0.0;
+        for (ix, &h) in heights.iter().enumerate() {
+            if used + h > limit + 0.01 && cols.last().is_some_and(|c| !c.is_empty()) {
+                cols.push(Vec::new());
+                used = 0.0;
+            }
+            used += h;
+            cols.last_mut().expect("one column at least").push(ix);
+        }
+        cols
+    };
+    // The best height is the height of some run of groups.
+    let mut limits: Vec<f32> = (0..heights.len())
+        .flat_map(|from| {
+            heights[from..].iter().scan(0.0, |sum, h| {
+                *sum += h;
+                Some(*sum)
+            })
+        })
+        .collect();
+    limits.sort_by(f32::total_cmp);
+    let tallest = heights.iter().copied().fold(0.0, f32::max);
+    let best = limits.into_iter().filter(|&l| l >= tallest).map(fill).find(|cols| cols.len() <= columns);
+    let mut cols = best.unwrap_or_default();
+    cols.resize(columns, Vec::new());
     cols
 }
 
@@ -401,20 +536,60 @@ mod tests {
         Bind { keys: keys.into(), title: title.into(), group: group.into(), niri: String::new(), action: String::new() }
     }
 
+    /// Board Cheatsheet: one keycap per combination, Super left out.
     #[test]
-    fn chips_split_and_use_glyphs() {
-        assert_eq!(chips("Super+Shift+3"), ["Super", "Shift", "3"]);
-        assert_eq!(chips("Mod+Ctrl+Up"), ["Super", "Ctrl", "↑"]);
-        assert_eq!(chips("Super+Return"), ["Super", "↵"]);
-        assert_eq!(chips("Super+Slash"), ["Super", "/"]);
-        assert_eq!(chips("Super+BracketLeft"), ["Super", "["]);
-        assert_eq!(chips("Super+Alt+Escape"), ["Super", "Alt", "Esc"]);
-        assert_eq!(chips("Super+q"), ["Super", "Q"]);
-        assert_eq!(chips("XF86AudioRaiseVolume"), ["Vol +"]);
-        assert_eq!(chips("XF86AudioStop"), ["Stop"]);
-        assert_eq!(chips("XF86Sleep"), ["sleep"]);
-        assert_eq!(chips("Super+F11"), ["Super", "F11"]);
-        assert!(chips("").is_empty());
+    fn a_combination_is_one_keycap() {
+        let text = |k: &str| cap(k).text;
+        assert_eq!(text("Super+Shift+3"), "Shift+3");
+        assert_eq!(text("Mod+Ctrl+Up"), "Ctrl+↑");
+        assert_eq!(text("Super+Return"), "Return");
+        assert_eq!(text("Super+Slash"), "/");
+        assert_eq!(text("Super+BracketLeft"), "[");
+        assert_eq!(text("Super+Alt+Escape"), "Alt+Escape");
+        assert_eq!(text("Super+Equal"), "+");
+        assert_eq!(text("Super+q"), "Q");
+        assert_eq!(text("XF86AudioRaiseVolume"), "Vol +");
+        assert_eq!(text("XF86AudioStop"), "Stop");
+        assert_eq!(text("XF86Sleep"), "sleep");
+        assert_eq!(text("Super+F11"), "F11");
+        assert_eq!(text("Super"), "Super");
+        assert_eq!(text(""), "");
+    }
+
+    #[test]
+    fn keys_that_do_without_super_are_told_apart() {
+        assert!(cap("Ctrl+Space").alone, "in the sheet Ctrl+Space would read as Super+Ctrl+Space");
+        assert!(!cap("Super+Ctrl+Space").alone);
+        assert!(!cap("Print").alone && !cap("XF86AudioMute").alone, "a key of its own");
+    }
+
+    #[test]
+    fn opposite_keys_share_a_row() {
+        let rows = |binds: &[Bind]| sections(binds).remove(0).rows;
+        let r = rows(&[
+            bind("Columns", "Super+Shift+Left", "Move column left"),
+            bind("Columns", "Super+R", "Cycle column width"),
+            bind("Columns", "Super+Shift+Right", "Move column right"),
+        ]);
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[0].title.as_str(), r[0].caps[0].text.as_str()), ("Move column left or right", "Shift+← →"));
+        assert!(r[0].matches(&words("shift right")) && r[0].matches(&words("move left")));
+        let r = rows(&[
+            bind("Media", "XF86AudioRaiseVolume", "Volume up"),
+            bind("Media", "XF86AudioLowerVolume", "Volume down"),
+        ]);
+        assert_eq!((r[0].title.as_str(), r[0].caps[0].text.as_str()), ("Volume up or down", "Vol + −"));
+        // both halves of a split row
+        let zoom = |keys, title, by| with_action("Canvas", keys, title, by);
+        let r = rows(&[
+            zoom("Super+Equal", "Zoom in (strip: wider column)", "if-canvas { canvas-zoom-in; set-column-width \"+10%\"; }"),
+            zoom("Super+Minus", "Zoom out (strip: narrower column)", "if-canvas { canvas-zoom-out; set-column-width \"-10%\"; }"),
+        ]);
+        assert_eq!(r[0].modes, Modes::Split { canvas: "Zoom in or out".into(), strip: "Wider or narrower column".into() });
+        assert_eq!(r[0].caps[0].text, "+ −");
+        // other modifiers, or titles that differ in more than a word: two rows
+        assert_eq!(rows(&[bind("W", "Super+Up", "Go up"), bind("W", "Super+Ctrl+Down", "Go down")]).len(), 2);
+        assert_eq!(rows(&[bind("W", "Super+Up", "Open it"), bind("W", "Super+Down", "Close them all")]).len(), 2);
     }
 
     #[test]
@@ -432,10 +607,11 @@ mod tests {
         assert_eq!(s[0].rows.len(), 2);
         let ws = &s[1].rows;
         assert_eq!(ws.len(), 3, "up + two series");
+        let one = |text: &str| vec![Cap { text: text.into(), alone: false }];
         assert_eq!(ws[1].title, "Workspace N");
-        assert_eq!(ws[1].combos, vec![vec!["Super".to_string(), "1…9".to_string()]]);
+        assert_eq!(ws[1].caps, one("1–9"));
         assert_eq!(ws[2].title, "Move column to workspace N");
-        assert_eq!(ws[2].combos[0], ["Super", "Ctrl", "1…9"]);
+        assert_eq!(ws[2].caps, one("Ctrl+1–9"));
     }
 
     #[test]
@@ -453,22 +629,27 @@ mod tests {
         ];
         let rows = &sections(&binds)[0].rows;
         assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].combos, vec![vec!["Super".to_string(), "H".to_string()], vec!["Super".to_string(), "M".to_string()]]);
+        assert_eq!(rows[0].caps.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["H", "M"]);
     }
 
     #[test]
-    fn filter_matches_title_and_keys_and_drops_empty_sections() {
+    fn filter_matches_title_group_and_keys() {
         let binds = vec![
             bind("Apps", "Super+Space", "Launcher"),
             bind("Layout", "Super+Minus", "Narrower column"),
             bind("Screenshots", "Super+Shift+3", "Screenshot screen"),
         ];
         let s = sections(&binds);
-        let names = |q: &str| visible(&s, q).iter().map(|(s, r)| (s.name.clone(), r.len())).collect::<Vec<_>>();
+        let names = |q: &str| {
+            let words = words(q);
+            let count = |s: &Section| (s.name.clone(), s.rows.iter().filter(|r| r.matches(&words)).count());
+            s.iter().map(count).filter(|(_, n)| *n > 0).collect::<Vec<_>>()
+        };
         assert_eq!(names("").len(), 3);
         assert_eq!(names("launch"), [("Apps".to_string(), 1)]);
         assert_eq!(names("NARROW"), [("Layout".to_string(), 1)]);
-        // by keys: raw spelling, chip glyph, `mod` as an alias of Super
+        // by group; by keys: raw spelling, keycap, `mod` as an alias of Super
+        assert_eq!(names("layout"), [("Layout".to_string(), 1)]);
         assert_eq!(names("shift 3"), [("Screenshots".to_string(), 1)]);
         assert_eq!(names("super+shift+3"), [("Screenshots".to_string(), 1)]);
         assert_eq!(names("mod+space"), [("Apps".to_string(), 1)]);
@@ -483,11 +664,13 @@ mod tests {
     }
 
     #[test]
-    fn every_group_shows_without_a_mode() {
-        let binds = vec![bind("Layout", "Super+C", "Center column"), bind("Canvas", "Super+0", "Fit all windows")];
-        let s = sections(&binds);
-        assert_eq!(visible(&s, "").len(), 2);
-        assert_eq!(visible(&s, "fit").len(), 1);
+    fn the_first_word_found_is_underlined() {
+        let at = |text: &str, q: &str| hit(text, &words(q)).map(|r| text[r].to_string());
+        assert_eq!(at("Screenshot screen", "shot"), Some("shot".into()));
+        assert_eq!(at("Move column left", "shift col"), Some("col".into()));
+        assert_eq!(at("Launcher", "zoom"), None);
+        assert_eq!(at("Launcher", ""), None);
+        assert_eq!(at("İstanbul", "stan"), None, "a letter that changes its length is not worth a panic");
     }
 
     #[test]
@@ -502,7 +685,7 @@ mod tests {
         )])[0];
         assert_eq!(r.title, "Zoom in");
         assert_eq!(r.modes, Modes::Split { canvas: "Zoom in".into(), strip: "Wider column".into() });
-        assert_eq!(r.height(), SPLIT_ROW_H);
+        assert!(r.height(265.) > ROW_H, "two lines");
         // the strip side of a title without the "(strip: …)" spelling comes from the action
         let r = &rows(vec![with_action(
             "Columns",
@@ -518,32 +701,33 @@ mod tests {
         // everything else (including the mode toggle itself) is the same in both
         for action in ["toggle-workspace-mode", "focus-column-left", "spawn \"ashd\" \"launcher\"", ""] {
             let r = &rows(vec![with_action("C", "Super+A", "Do it", action)])[0];
-            assert_eq!((r.modes.clone(), r.height()), (Modes::Both, ROW_H), "{action}");
+            assert_eq!((r.modes.clone(), r.height(265.)), (Modes::Both, ROW_H), "{action}");
         }
         // the filter still sees the whole title (both halves)
         let s = sections(&[with_action("Canvas", "Super+Equal", "Zoom in (strip: wider column)", "if-canvas { canvas-zoom-in; set-column-width \"+10%\"; }")]);
-        assert_eq!(visible(&s, "wider").len(), 1);
-        assert_eq!(visible(&s, "zoom").len(), 1);
+        assert!(s[0].rows[0].matches(&words("wider")) && s[0].rows[0].matches(&words("zoom")));
     }
 
     #[test]
-    fn section_height_counts_split_rows_double() {
-        let binds = vec![
+    fn long_titles_count_as_two_lines() {
+        let s = sections(&[
             bind("A", "Super+A", "One"),
-            with_action("A", "Super+B", "Two (strip: three)", "if-canvas { canvas-fit; center-column; }"),
-        ];
-        let s = sections(&binds);
-        let rows: Vec<&Row> = s[0].rows.iter().collect();
-        assert_eq!(section_height(&rows), SECTION_HEAD_H + ROW_H + SPLIT_ROW_H);
+            bind("A", "Super+Ctrl+Shift+Up", "Move column to workspace up and over there"),
+        ]);
+        let two = 2.0 * TEXT_LINE + 2.0 * ROW_PAD;
+        assert_eq!(section_height(&s[0], 265.5), GROUP_TOP + GROUP_NAME_H + ROW_H + two);
     }
 
+    /// Board Cheatsheet: Apps and Windows, Columns and Workspaces, Canvas and Scratchpad, then
+    /// the rest; the numbers are the rows of its groups.
     #[test]
-    fn masonry_balances_columns() {
-        let h = [5.0, 1.0, 1.0, 1.0, 4.0, 1.0];
-        let cols = masonry(&h, 3);
-        assert_eq!(cols, vec![vec![0], vec![1, 3, 5], vec![2, 4]]);
-        assert_eq!(masonry(&[], 3), vec![Vec::<usize>::new(); 3]);
-        assert_eq!(masonry(&[1.0, 1.0], 0).len(), 1, "at least one column");
+    fn columns_fill_in_order() {
+        let rows = [5, 6, 6, 4, 7, 3, 7, 5, 2];
+        let h: Vec<f32> = rows.iter().map(|n| 41.5 + 30.0 * *n as f32).collect();
+        assert_eq!(columns_in_order(&h, 4), [vec![0, 1], vec![2, 3], vec![4, 5], vec![6, 7, 8]]);
+        assert_eq!(columns_in_order(&[5.0, 1.0, 1.0], 3), [vec![0], vec![1, 2], vec![]]);
+        assert_eq!(columns_in_order(&[], 3), vec![Vec::<usize>::new(); 3]);
+        assert_eq!(columns_in_order(&[1.0, 1.0], 0), [vec![0, 1]], "at least one column");
     }
 
     #[test]
@@ -571,6 +755,16 @@ mod tests {
         for want in ["Apps", "Windows", "Columns", "Workspaces", "Canvas", "Scratchpad", "Shell", "Media", "Screenshots", "Session"] {
             assert!(names.contains(&want), "{want} missing from {names:?}");
         }
+        // the real keys, where the mock's sheet differs
+        let keys = |title: &str| {
+            let row = s.iter().flat_map(|s| &s.rows).find(|r| r.title == title).unwrap_or_else(|| panic!("no {title}"));
+            row.caps.iter().map(|c| c.text.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(keys("Fullscreen"), ["F"]);
+        assert_eq!(keys("Maximize column"), ["Ctrl+F"]);
+        assert_eq!(keys("Toggle strip / canvas"), ["G", "Ctrl+C"]);
+        assert_eq!(keys("Screenshot toolbar"), ["Shift+5", "Print"]);
+        assert_eq!(keys("Focus column left or right"), ["← →"]);
         // the numbered workspaces collapse
         let ws = s.iter().find(|s| s.name == "Workspaces").unwrap();
         assert!(ws.rows.len() <= 8, "{} workspace rows", ws.rows.len());
@@ -579,7 +773,7 @@ mod tests {
             let row = s
                 .iter()
                 .flat_map(|s| &s.rows)
-                .find(|r| r.combos.iter().any(|c| *c == chips(&b.keys)))
+                .find(|r| r.matches(&[b.keys.to_lowercase()]))
                 .unwrap_or_else(|| panic!("{} has no row", b.keys));
             assert_ne!(row.modes, Modes::Both, "{}: {}", b.keys, b.title);
             if let Modes::Split { canvas, strip } = &row.modes {

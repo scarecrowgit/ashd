@@ -1,53 +1,67 @@
-//! Rendering (docs/design/pages/det-04-launcher.html): input row 52, result rows 44,
-//! calc block, status lines, empty state, footer chips, and the output of a command.
+//! Rendering (boards Launcher, LauncherStates, DeskLauncher): the field, the list with the
+//! thread of light that runs from the field to the selected row, and the footer of modes.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnimationExt as _, AnyElement, Context, Div, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
+    AnimationExt as _, AnyElement, App, Context, Div, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
     MouseButton, ParentElement as _, Render, ScrollDelta, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledText, Window, div, hsla, px,
+    StyledText, Window, div, linear_color_stop, linear_gradient, px,
 };
 use ashd_ipc::LauncherMode;
-use ashd_tokens::{metrics, motion::timing};
-use ashd_ui::{Icon, Theme, anim, app_icon, empty_state, icon, label, overlay_panel, theme};
-
-use crate::{
-    AltSubmit, CopyOutput, CtrlSubmit, ExitMode, LauncherPanel, RunStatus, SelectNext, SelectPrev, Submit,
-    calc::CalcOut,
-    model::{Act, MAX_VISIBLE, Row, RowIcon, highlight_ranges, mode_label},
-    runner::{Stream, duration_label, exit_label, Exit},
+use ashd_ui::{
+    Icon, Theme, anim, app_icon, follow, hovered, icon,
+    kit::{self, KeyTone},
+    metrics::{popup, radius, text as ts},
+    mix,
+    presence::Timing,
+    alpha, theme,
 };
 
-const ROW_H: f32 = 44.0;
-const INPUT_H: f32 = 52.0;
-const TILE: f32 = 28.0;
-const EMPTY_H: f32 = 200.0;
+use crate::{
+    AltSubmit, CopyOutput, CtrlSubmit, ExitMode, LauncherPanel, OutputDown, OutputUp, RunStatus, RunView, SelectNext,
+    SelectPrev, Submit,
+    calc::{self, CalcOut},
+    model::{Act, CAPTION_H, LIST_TOP, MAX_VISIBLE, Row, RowIcon, RowKind, highlight_ranges, mode_label, thread_to},
+    runner::{Exit, Stream, duration_label, exit_label},
+};
+
+/// Sizes only the launcher uses (`.s-launch` of the mock).
+const FIELD_H: f32 = 60.0;
+/// Column of the prefix and of the row glyphs.
+const GLYPH: f32 = 18.0;
+const LIST_PAD: f32 = 8.0;
+const LIST_BOTTOM: f32 = 10.0;
+/// Where the text of a row begins, inside the row.
+const ROW_TEXT: f32 = 52.0;
+/// The thread: 1 px, its lit part 2 px, both centred on x 29 of the list.
+const THREAD_X: f32 = 28.5;
+const LIT_X: f32 = 28.0;
+/// The thread ends on the middle of the last row.
+const THREAD_BOTTOM: f32 = 32.0;
+const NODE: f32 = 8.0;
+const NODE_HALO: f32 = 4.0;
+const DOT: f32 = 5.0;
+const DOT_HALO: f32 = 3.0;
+const FOOT_H: f32 = 44.0;
 /// Output lines shown at once (the output scrolls past that), and their height.
-pub const OUT_LINES: usize = 14;
-const OUT_LINE_H: f32 = 17.0;
+pub const OUT_LINES: usize = 5;
+const OUT_LINE_H: f32 = ts::MONO.1;
+/// One sweep of the light over "Running, 3.2 s".
+const SWEEP_MS: u64 = 1800;
 
-/// The keys of a command row (the output area shows the same, plus its own).
-const COMMAND_HINTS: &str = "↵ run here · ⌃↵ in a terminal · ⇧↵ in the background";
+const SELECT: Timing = Timing::new(anim::motion::lumen::INSTANT, anim::motion::EASE_MOVE);
+const THREAD: Timing = Timing::new(anim::motion::lumen::BASE, anim::motion::EASE_MOVE);
 
-/// The chips of the footer, in mockup order.
-const CHIPS: [LauncherMode; 5] =
+/// The modes of the footer, in the order of the board.
+const MODES: [LauncherMode; 5] =
     [LauncherMode::Calc, LauncherMode::Files, LauncherMode::Run, LauncherMode::Emoji, LauncherMode::Web];
 
 impl Render for LauncherPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let q = self.query(cx);
-        let body: AnyElement = match self.mode {
-            Some(LauncherMode::Calc) => self.render_calc(&q, &t, cx),
-            _ if self.run.is_some() => self.render_output(&t, cx),
-            _ => self.render_list(&q, &t, cx),
-        };
-        let footer = (self.mode.is_none() && self.run.is_none()).then(|| self.render_footer(&t, cx));
-        let seq = self.open_seq;
         div().size_full().flex().justify_center().items_start().child(
-            overlay_panel(cx)
-                .id("launcher-panel")
-                .occlude()
+            kit::popup(cx)
                 .key_context("Launcher")
                 .on_action(cx.listener(|this, _: &AltSubmit, _, cx| this.activate(Submit::Alt, cx)))
                 .on_action(cx.listener(|this, _: &CtrlSubmit, _, cx| this.activate(Submit::Ctrl, cx)))
@@ -55,6 +69,8 @@ impl Render for LauncherPanel {
                 .on_action(cx.listener(|this, _: &ExitMode, _, cx| this.exit_mode(cx)))
                 .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
                 .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_selection(-1, cx)))
+                .on_action(cx.listener(|this, _: &OutputUp, _, cx| this.scroll_output(-(OUT_LINES as isize), cx)))
+                .on_action(cx.listener(|this, _: &OutputDown, _, cx| this.scroll_output(OUT_LINES as isize, cx)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
@@ -62,464 +78,498 @@ impl Render for LauncherPanel {
                         this.input.focus_handle(cx).focus(window, cx)
                     }),
                 )
-                .mt(px(metrics::LAUNCHER_TOP))
-                .w(px(metrics::LAUNCHER_W))
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .font_family(t.font_sans.clone())
-                .text_color(t.fg)
-                .child(self.render_input_row(&t, cx))
-                .child(body)
-                .children(footer)
-                // 140 ms out-expo, .98 → 1. GPUI cannot scale a div, so the panel grows from
-                // 98 % of its width while it fades in.
-                .with_animation(
-                    ("launcher-in", seq),
-                    anim::tween(timing::LAUNCHER_IN, anim::EASE_OUT_EXPO),
-                    |el, p| {
-                        let s = timing::LAUNCHER_SCALE_FROM + (1.0 - timing::LAUNCHER_SCALE_FROM) * p;
-                        el.opacity(p).w(px(metrics::LAUNCHER_W * s))
-                    },
-                ),
+                .mt(px(popup::LAUNCHER_TOP))
+                .w(px(popup::LAUNCHER_W))
+                .child(self.render_field(&t, cx))
+                .children(self.render_list(&t, cx))
+                .children(self.render_empty(&q, cx))
+                .child(self.render_footer(&q, &t, cx)),
         )
     }
 }
 
 impl LauncherPanel {
-    fn render_input_row(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn render_field(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let lead: AnyElement = match self.mode {
-            None => icon(Icon::Search, metrics::icon_size::STATUS).text_color(t.fg_muted).into_any_element(),
+            None => icon(Icon::Search, GLYPH).text_color(t.fg).into_any_element(),
             Some(m) => div()
-                .id("mode-chip")
-                .h(px(22.))
-                .px(px(7.))
+                .id("mode-key")
+                .w(px(GLYPH))
                 .flex()
-                .flex_none()
-                .items_center()
-                .rounded(t.radius_control)
-                .bg(t.accent)
-                .text_color(t.on_accent)
+                .justify_center()
                 .font_family(t.font_mono.clone())
-                .text_size(px(11.))
                 .font_weight(FontWeight::MEDIUM)
+                .text_size(px(17.))
+                .line_height(px(24.))
+                .text_color(t.strong)
                 .cursor_pointer()
                 .child(SharedString::from(m.prefix().to_string()))
                 .on_click(cx.listener(|this, _, _, cx| this.exit_mode(cx)))
                 .into_any_element(),
         };
-        // search glyph <-> mode chip: the lead dips and comes back when the mode changes
+        // magnifier <-> prefix: the lead dips and comes back when the mode changes
         let lead = ashd_ui::swap("launcher-lead", self.mode.map(|m| m.prefix().to_string()), move |p| {
-            div().flex().flex_none().items_center().opacity(p).child(lead)
+            div().flex().flex_none().w(px(GLYPH)).items_center().opacity(p).child(lead)
         });
-        let empty = self.input.read(cx).text().is_empty();
-        let in_mode = self.mode.is_some();
+        let context = if self.run.is_some() {
+            // Ctrl+C copies the output (see CopyOutput)
+            Some("LauncherOutput")
+        } else if self.mode.is_some() && self.input.read(cx).text().is_empty() {
+            // Backspace in an empty prefix mode leaves the mode (see ExitMode)
+            Some("LauncherEmpty")
+        } else {
+            None
+        };
         div()
-            .h(px(INPUT_H))
-            .px(px(16.))
+            .h(px(FIELD_H))
+            .px(px(popup::PAD))
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(10.))
+            .gap(px(22.))
             .border_b_1()
             .border_color(t.line)
             .child(lead)
-            .child({
-                let d = div()
+            .child(
+                div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .items_center()
-                    .font_family(t.font_mono.clone())
-                    .text_size(px(15.))
-                    .line_height(px(20.))
-                    .text_color(t.fg)
-                    .child(self.input.clone());
-                // Backspace in an empty prefix mode leaves the mode (see ExitMode binding).
-                if self.run.is_some() {
-                    // Ctrl+C copies the output (see CopyOutput)
-                    d.key_context("LauncherOutput")
-                } else if in_mode && empty {
-                    d.key_context("LauncherEmpty")
-                } else {
-                    d
-                }
-            })
-            .child(label("esc", cx))
+                    .text_size(px(17.))
+                    .line_height(px(24.))
+                    .text_color(t.strong)
+                    .child(self.input.clone())
+                    .when_some(context, |d, c| d.key_context(c)),
+            )
+            .child(
+                kit::keycap("Esc", KeyTone::Subtle, cx)
+                    .id("launcher-esc")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| this.ctx.shell.close_modal(cx))),
+            )
     }
 
-    fn render_list(&self, q: &str, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let visible: Vec<AnyElement> = self
-            .rows
-            .iter()
-            .enumerate()
-            .skip(self.scroll)
-            .take(MAX_VISIBLE)
-            .flat_map(|(ix, row)| {
-                let mut els = Vec::with_capacity(2);
-                if let Some(section) = row.section {
-                    els.push(div().px(px(16.)).pt(px(10.)).pb(px(4.)).child(label(section, cx)).into_any_element());
-                }
-                els.push(self.render_row(ix, row, ix == self.selected, t, cx));
-                els
-            })
-            .collect();
-
-        let mut col = div().flex().flex_col().flex_none();
-        if !visible.is_empty() {
-            col = col
-                .py(px(6.))
-                .children(visible)
+    /// The rows on screen on their thread; nothing at all when there are none.
+    fn render_list(&self, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        let shown = self.rows.iter().enumerate().skip(self.scroll).take(MAX_VISIBLE);
+        let to = thread_to(shown.clone().map(|(_, r)| (r.kind, r.section.is_some())), self.selected.wrapping_sub(self.scroll));
+        let mut els: Vec<AnyElement> = Vec::new();
+        for (ix, row) in shown {
+            if let Some(caption) = row.section {
+                els.push(
+                    div()
+                        .h(px(CAPTION_H))
+                        .flex_none()
+                        .pt(px(9.))
+                        .pl(px(ROW_TEXT))
+                        .child(kit::label(caption, cx))
+                        .into_any_element(),
+                );
+            }
+            els.push(match (row.kind, &self.run) {
+                (RowKind::Line, _) => self.render_row(ix, row, t, cx),
+                (RowKind::Answer, _) => self.render_answer(ix, t, cx),
+                (RowKind::Output, Some(run)) => self.render_output(ix, run, t, cx),
+                (RowKind::Output, None) => div().h(px(row.kind.height())).into_any_element(),
+            });
+        }
+        Some(
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .pt(px(LIST_TOP))
+                .px(px(LIST_PAD))
+                .pb(px(LIST_BOTTOM))
+                .child(div().absolute().left(px(THREAD_X)).top_0().bottom(px(THREAD_BOTTOM)).w(px(1.)).bg(t.line_2))
+                .children(els)
+                .child(lit_thread(to, t))
                 .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
-                    let dy = match ev.delta {
-                        ScrollDelta::Lines(p) => p.y,
-                        ScrollDelta::Pixels(p) => f32::from(p.y) / ROW_H,
-                    };
-                    // wheel up (positive) scrolls towards the top
-                    let rows = (-dy).round() as isize;
+                    let rows = scroll_steps(&ev.delta, RowKind::Line.height(), 1.0);
                     if rows != 0 {
                         this.scroll_by(rows, cx);
                     }
-                }));
-        }
-        let status = self.status_line(q);
-        let empty = self.empty_state(q, cx);
-        div().flex().flex_col().child(col).children(empty).children(status.map(|s| {
-            div()
-                .px(px(16.))
-                .py(px(8.))
-                .text_size(px(metrics::type_scale::UI.0 - 1.0))
-                .text_color(t.fg_muted)
-                .child(SharedString::from(s))
-        })).into_any_element()
+                })),
+        )
     }
 
-    fn render_row(&self, ix: usize, row: &Row, selected: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// What every kind of row does under the pointer: it takes the selection.
+    fn select_on_move(&self, ix: usize, cx: &Context<Self>) -> Box<dyn Fn(&gpui::MouseMoveEvent, &mut Window, &mut App)> {
+        Box::new(cx.listener(move |this, _, _, cx| {
+            if this.selected != ix {
+                this.selected = ix;
+                cx.notify();
+            }
+        }))
+    }
+
+    fn render_row(&self, ix: usize, row: &Row, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let on = ix == self.selected;
         let glyph: AnyElement = match &row.icon {
-            RowIcon::App(path) => app_icon(path.as_deref(), 20., cx),
-            RowIcon::Glyph(ic) => icon(*ic, 15.).text_color(t.fg).into_any_element(),
-            RowIcon::Text(s) => div().text_size(px(16.)).line_height(px(20.)).child(SharedString::from(s.clone())).into_any_element(),
+            RowIcon::App(path) => app_icon(path.as_deref(), GLYPH, cx),
+            RowIcon::Glyph(ic) => icon(*ic, GLYPH).text_color(if on { t.strong } else { t.fg_muted }).into_any_element(),
+            RowIcon::Text(s) => div()
+                .text_size(px(17.))
+                .line_height(px(20.))
+                .whitespace_nowrap()
+                .child(SharedString::from(s.clone()))
+                .into_any_element(),
         };
-        let hl = HighlightStyle { color: Some(t.accent), font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
-        let title = StyledText::new(SharedString::from(row.title.clone()))
-            .with_highlights(highlight_ranges(&row.title, &row.matched).into_iter().map(|r| (r, hl)));
-        let hint = if selected { Some("↵".to_string()) } else { row.hint.clone() };
-        let (accent, s2) = (t.accent, t.surface_2);
+        let title = kit::matched(row.title.clone(), &highlight_ranges(&row.title, &row.matched), cx);
+        let (plate, dot, halo) = (t.line, t.line_3, t.surface);
         div()
             .id(("launcher-row", ix as u32))
-            .h(px(ROW_H))
-            .px(px(14.))
+            .relative()
+            .h(px(row.kind.height()))
+            .pl(px(ROW_TEXT))
+            .pr(px(12.))
             .flex()
             .flex_none()
             .items_center()
             .gap(px(12.))
-            .border_l_2()
-            .border_color(hsla(0., 0., 0., 0.))
-            // the selection (keys or pointer) moves from row to row by fading (120 ms)
-            .child(ashd_ui::select_plate(("launcher-plate", ix as u32), selected, s2, Some(accent)))
+            .text_color(if on { t.strong } else { t.fg })
             .cursor_pointer()
-            .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                if this.selected != ix {
-                    this.selected = ix;
-                    cx.notify();
-                }
-            }))
+            // the plate and the dot of the thread trade places
+            .child(
+                follow("plate", if on { 1. } else { 0. }, SELECT, move |p| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .rounded(px(radius::ROW))
+                        .bg(alpha(plate, p))
+                        .child(dot_on_thread(alpha(dot, 1. - p), alpha(halo, 1. - p)))
+                })
+                .fade(),
+            )
+            .on_mouse_move(self.select_on_move(ix, cx))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.selected = ix;
                 this.activate(Submit::Primary, cx);
             }))
+            .child(div().w(px(GLYPH)).flex().flex_none().justify_center().child(glyph))
             .child(
-                div()
-                    .size(px(TILE))
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .border_1()
-                    .border_color(t.line)
-                    .rounded(t.radius_control)
-                    .text_color(t.fg)
-                    .child(glyph),
+                kit::clip(div())
+                    .map(|d| if row.mono { d.font_family(t.font_mono.clone()).text_size(px(14.)).line_height(px(20.)) } else { d.text_size(px(15.)).line_height(px(22.)) })
+                    .child(title),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(div().text_size(px(13.5)).line_height(px(17.)).text_color(t.fg).truncate().child(title))
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .line_height(px(14.))
-                            .text_color(t.fg_muted)
-                            .truncate()
-                            .child(SharedString::from(row.subtitle.clone())),
-                    ),
-            )
-            .children(hint.map(|h| {
-                div()
-                    .flex_none()
-                    .font_family(t.font_mono.clone())
-                    .text_size(px(10.))
-                    .text_color(t.fg_muted)
-                    .child(SharedString::from(h.to_uppercase()))
-            }))
+            .child(kit::clip(kit::meta(row.subtitle.clone(), cx)).flex_1())
+            .children(row.place.clone().map(|p| kit::small(p, cx).flex_none().whitespace_nowrap()))
+            .children(row.hint.clone().map(|h| kit::keycap(h, KeyTone::Subtle, cx)))
             .into_any_element()
     }
 
-    /// The muted line under the rows (files status, key hints).
-    fn status_line(&self, q: &str) -> Option<String> {
-        let typed = !q.trim().is_empty();
-        let on_command = matches!(self.rows.get(self.selected).map(|r| &r.primary), Some(Act::Run(_)));
-        match self.mode {
-            None if on_command => Some(COMMAND_HINTS.into()),
-            None | Some(LauncherMode::Calc) => None,
-            Some(LauncherMode::Files) => match (&self.files.results, typed) {
-                (_, false) => Some("Type to search files · ⇧↵ opens the containing folder".into()),
-                (Some(r), _) if self.rows.is_empty() && !self.files.searching => {
-                    let _ = r;
-                    None
-                }
-                (Some(r), _) => {
-                    let n = if r.found > r.hits.len() { r.hits.len() } else { r.found };
-                    let more = if self.files.searching { " · searching…" } else { "" };
-                    Some(format!("{} · {} of {} · ⇧↵ open folder{more}", r.source, n, r.found))
-                }
-                (None, true) => Some("searching…".into()),
-            },
-            Some(LauncherMode::Run) => Some(if self.rows.is_empty() {
-                "No history yet · type a command and press ↵".into()
-            } else {
-                COMMAND_HINTS.into()
-            }),
-            Some(LauncherMode::Emoji) => Some("↵ copy to the clipboard".into()),
-            Some(LauncherMode::Web) => Some(if typed {
-                "↵ open in your browser".into()
-            } else {
-                "Type to search the web · start with gh, yt, w, g, cr or nix to pick an engine".into()
-            }),
-        }
-    }
-
-    fn empty_state(&self, q: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.rows.is_empty() {
-            return None;
-        }
-        let q = q.trim();
-        let (title, hint) = match self.mode {
-            Some(LauncherMode::Files) if !q.is_empty() && !self.files.searching && self.files.results.is_some() => {
-                ("No files".to_string(), format!("Nothing in your files matches “{q}”."))
-            }
-            Some(LauncherMode::Emoji) if !self.rows.is_empty() || !q.is_empty() => {
-                ("No emoji".to_string(), format!("Nothing is called “{q}”."))
-            }
-            _ => return None,
-        };
-        Some(div().h(px(EMPTY_H)).child(empty_state(Icon::Search, title, hint, Vec::new(), cx)).into_any_element())
-    }
-
-    fn render_footer(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
-        div().flex().flex_none().gap(px(14.)).px(px(16.)).py(px(10.)).border_t_1().border_color(t.line).children(
-            CHIPS.into_iter().map(|m| {
-                div()
-                    .id(("launcher-chip", m.prefix() as u32))
-                    .flex()
-                    .gap(px(6.))
-                    .items_center()
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_mode(Some(m), String::new(), cx)))
-                    .child(
-                        div()
-                            .h(px(20.))
-                            .min_w(px(20.))
-                            .px(px(6.))
-                            .flex()
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .border_1()
-                            .border_b_2()
-                            .border_color(t.line)
-                            .rounded(t.radius_control)
-                            .font_family(t.font_mono.clone())
-                            .text_size(px(10.5))
-                            .text_color(t.fg)
-                            .child(SharedString::from(m.prefix().to_string())),
-                    )
-                    .child(div().text_size(px(11.5)).text_color(t.fg_muted).child(mode_label(m)))
-            }),
-        )
-    }
-
-    /// The output of the command that was run: header, the lines (the newest, following
-    /// the output while it grows), and a status row with the result and the keys.
-    fn render_output(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let Some(run) = &self.run else { return div().into_any_element() };
-        let lines = run.buf.window(run.scroll, OUT_LINES);
-        let empty_note = lines.is_empty().then_some(match run.status {
-            RunStatus::Running => "no output yet",
-            _ => "no output",
-        });
-        let (status, status_color) = match &run.status {
-            RunStatus::Running => (format!("running · {}", duration_label(run.started.elapsed())), t.fg_muted),
-            RunStatus::Done { exit: Exit::Code(0), took } => (format!("exit 0 · {}", duration_label(*took)), t.ok),
-            RunStatus::Done { exit, took } => (format!("{} · {}", exit_label(*exit), duration_label(*took)), t.err),
-            RunStatus::Failed(e) => (e.clone(), t.err),
-        };
-        let more = run.buf.visible_len().saturating_sub(run.scroll + OUT_LINES);
-        let mut note = String::new();
-        if run.buf.dropped > 0 {
-            note.push_str(&format!("first {} lines dropped · ", run.buf.dropped));
-        }
-        if more > 0 {
-            note.push_str(&format!("{more} more below · "));
-        }
-        // The output area fades in when a command starts (140 ms; a run again restarts it).
-        let run_key = {
-            use std::hash::{Hash as _, Hasher as _};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            run.started.hash(&mut h);
-            h.finish()
+    /// The answer of the calculator: the sum and, big, what it makes.
+    fn render_answer(&self, ix: usize, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let (sum, answer) = match &self.calc_out {
+            CalcOut::Value { text, .. } => (format!("{} =", self.query(cx).trim()), calc::shown(text)),
+            CalcOut::Error(why) => (why.clone(), "…".to_string()),
+            CalcOut::Empty => ("15% of 80, 0xFF, 2 ^ 10".to_string(), "0".to_string()),
         };
         div()
+            .id("launcher-answer")
+            .h(px(RowKind::Answer.height()))
+            .flex_none()
             .flex()
             .flex_col()
+            .justify_center()
+            .pt(px(14.))
+            .pl(px(ROW_TEXT))
+            .pr(px(12.))
+            .cursor_pointer()
+            .on_mouse_move(self.select_on_move(ix, cx))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected = ix;
+                this.activate(Submit::Primary, cx);
+            }))
+            .child(kit::clip(kit::mono(sum, cx).text_color(t.subtle)))
+            .child(kit::clip(kit::display(answer, cx).line_height(px(48.))))
+            .into_any_element()
+    }
+
+    /// The end of the output of the command that was run, and how it goes with it.
+    fn render_output(&self, ix: usize, run: &RunView, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let lines = run.buf.window(run.scroll, OUT_LINES);
+        let running = matches!(run.status, RunStatus::Running);
+        let empty_note = lines.is_empty().then_some(if running { "No output yet" } else { "No output" });
+        let (status, failed) = status_text(run);
+        let status: AnyElement = if running {
+            sweeping(status, t)
+        } else {
+            div().text_color(if failed { t.strong } else { t.fg_muted }).child(SharedString::from(status)).into_any_element()
+        };
+        let link = if running {
+            kit::link("launcher-stop", "Stop").on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.interrupt_run(cx);
+            }))
+        } else {
+            let line = run.command.clone();
+            kit::link("launcher-again", "Run again").on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.exec(Act::Run(line.clone()), cx);
+            }))
+        };
+        div()
+            .id("launcher-output")
+            .h(px(RowKind::Output.height()))
+            .flex_none()
+            .pt(px(14.))
+            .pl(px(ROW_TEXT))
+            .pr(px(12.))
+            .on_mouse_move(self.select_on_move(ix, cx))
+            .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
+                cx.stop_propagation();
+                let lines = scroll_steps(&ev.delta, OUT_LINE_H, 3.0);
+                if lines != 0 {
+                    this.scroll_output(lines, cx);
+                }
+            }))
             .child(
                 div()
-                    .px(px(16.))
-                    .pt(px(10.))
-                    .pb(px(6.))
-                    .font_family(t.font_mono.clone())
-                    .text_size(px(11.5))
-                    .text_color(t.fg_muted)
-                    .truncate()
-                    .child(SharedString::from(format!("$ {}", run.command))),
-            )
-            .child(
-                div()
-                    .id("launcher-output")
                     .h(px(OUT_LINES as f32 * OUT_LINE_H))
-                    .px(px(16.))
-                    .flex()
-                    .flex_col()
                     .overflow_hidden()
-                    .font_family(t.font_mono.clone())
-                    .text_size(px(12.))
-                    .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
-                        let dy = match ev.delta {
-                            ScrollDelta::Lines(p) => p.y,
-                            ScrollDelta::Pixels(p) => f32::from(p.y) / OUT_LINE_H,
-                        };
-                        let lines = (-dy * 3.0).round() as isize;
-                        if lines != 0 {
-                            this.scroll_output(lines, cx);
-                        }
-                    }))
                     .children(lines.into_iter().map(|l| {
-                        let color = if l.stream == Stream::Err { t.err } else { t.fg };
-                        div()
-                            .flex_none()
-                            .h(px(OUT_LINE_H))
-                            .line_height(px(OUT_LINE_H))
-                            .text_color(color)
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(SharedString::from(l.text))
+                        // stderr is brighter, not red
+                        let color = if l.stream == Stream::Err { t.strong } else { t.fg_muted };
+                        kit::clip(kit::mono(l.text, cx)).h(px(OUT_LINE_H)).text_color(color)
                     }))
-                    .children(empty_note.map(|n| div().text_color(t.fg_muted).child(n))),
+                    .children(empty_note.map(|n| kit::meta(n, cx).line_height(px(OUT_LINE_H)))),
             )
             .child(
                 div()
+                    .mt(px(8.))
                     .flex()
-                    .flex_none()
                     .items_center()
                     .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(8.))
-                    .border_t_1()
-                    .border_color(t.line)
-                    .text_size(px(11.5))
-                    .child(div().flex_none().font_family(t.font_mono.clone()).text_color(status_color).child(SharedString::from(status)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_right()
-                            .text_color(t.fg_muted)
-                            .child(SharedString::from(format!("{note}↵ again · ⌃↵ terminal · ⇧↵ background · ⌃C copy"))),
-                    ),
-            )
-            .with_animation(
-                gpui::ElementId::NamedInteger("launcher-output-in".into(), run_key),
-                anim::tween(timing::PAGE, anim::EASE_STANDARD),
-                |el, p| el.opacity(p),
+                    .text_size(px(ts::SMALL.0))
+                    .line_height(px(ts::SMALL.1))
+                    .child(div().flex_none().whitespace_nowrap().child(status))
+                    .child(kit::clip(kit::meta(hidden_lines(run), cx)).flex_1())
+                    .child(link.focusable(false)),
             )
             .into_any_element()
     }
 
-    fn render_calc(&self, q: &str, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let mono = t.font_mono.clone();
-        let (result, result_color, hint): (String, _, String) = match &self.calc_out {
-            CalcOut::Value { text, int } => {
-                let int = int.as_ref().map(|i| format!(" · ⇧↵ copy as int ({i})")).unwrap_or_default();
-                (text.clone(), t.fg, format!("↵ copy{int}"))
+    /// Files and emoji nobody is called: a title and a sentence in place of the list.
+    fn render_empty(&self, q: &str, cx: &App) -> Option<Div> {
+        let q = q.trim();
+        if !self.rows.is_empty() || q.is_empty() {
+            return None;
+        }
+        let (title, hint) = match self.mode {
+            Some(LauncherMode::Files) if !self.files.searching && self.files.results.is_some() => {
+                ("No files", format!("Nothing in your files matches “{q}”."))
             }
-            CalcOut::Error(e) if !q.trim().is_empty() => ("…".to_string(), t.fg_muted, e.clone()),
-            _ => ("0".to_string(), t.fg_muted, "type an expression · hex, %, units".to_string()),
+            Some(LauncherMode::Emoji) => ("No emoji", format!("Nothing is called “{q}”.")),
+            _ => return None,
         };
-        let history = self.calc.history.iter().enumerate().take(5).map(|(i, (expr, res))| {
-            let copy = res.clone();
-            div()
-                .id(("calc-history", i as u32))
-                .flex()
-                .justify_between()
-                .gap(px(12.))
-                .cursor_pointer()
-                .font_family(mono.clone())
-                .text_size(px(12.))
-                .on_click(cx.listener(move |this, _, _, cx| this.exec(crate::model::Act::Copy(copy.clone()), cx)))
-                .child(div().min_w_0().truncate().text_color(t.fg_muted).child(SharedString::from(expr.clone())))
-                .child(div().flex_none().child(SharedString::from(res.clone())))
-        });
-        let has_history = !self.calc.history.is_empty();
+        Some(kit::empty(title, hint, cx).px(px(popup::PAD)).pt(px(48.)).pb(px(56.)))
+    }
+
+    /// The sentence at the right end of the footer.
+    fn hint_text(&self, q: &str) -> String {
+        let typed = !q.trim().is_empty();
+        match self.mode {
+            None => String::new(),
+            Some(LauncherMode::Calc) => match (self.rows.get(self.selected), &self.calc_out) {
+                (Some(Row { kind: RowKind::Line, place: Some(result), .. }), _) => {
+                    format!("Enter puts it back, Shift+Enter copies {result}")
+                }
+                (_, CalcOut::Value { int: Some(int), .. }) => format!("Enter copies, Shift+Enter copies {int}"),
+                _ => "Enter copies".into(),
+            },
+            Some(LauncherMode::Files) => match &self.files.results {
+                _ if self.files.searching => "Searching…".into(),
+                Some(r) if typed && !self.rows.is_empty() => {
+                    format!("{} of {}, Shift+Enter opens the folder", r.hits.len().min(r.found), r.found)
+                }
+                _ => "Shift+Enter opens the folder".into(),
+            },
+            Some(LauncherMode::Run) if self.rows.is_empty() => "No history yet, type a command".into(),
+            Some(LauncherMode::Run) => "Ctrl+Enter in a terminal, Ctrl+C copies".into(),
+            Some(LauncherMode::Emoji) => "Enter copies".into(),
+            Some(LauncherMode::Web) => "Enter opens your browser".into(),
+        }
+    }
+
+    fn render_footer(&self, q: &str, t: &Theme, cx: &mut Context<Self>) -> Div {
         div()
+            .h(px(FOOT_H))
+            .px(px(14.))
             .flex()
-            .flex_col()
-            .child(
+            .flex_none()
+            .items_center()
+            .gap(px(4.))
+            .border_t_1()
+            .border_color(t.line)
+            .children(MODES.into_iter().map(|m| {
+                let on = self.mode == Some(m);
+                let (ink, subtle, strong, plate) = (t.fg, t.subtle, t.strong, t.surface_2);
+                let mono = t.font_mono.clone();
                 div()
-                    .px(px(16.))
-                    .py(px(20.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(
+                    .id(("launcher-mode", m.prefix() as u32))
+                    .flex_none()
+                    .cursor_pointer()
+                    // a second click leaves the mode
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_mode(if this.mode == Some(m) { None } else { Some(m) }, String::new(), cx)
+                    }))
+                    .child(hovered("mode", move |p| {
+                        let p = if on { 1. } else { p };
                         div()
-                            .font_family(mono.clone())
-                            .text_size(px(34.))
-                            .line_height(px(40.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(result_color)
-                            .truncate()
-                            .child(SharedString::from(result)),
-                    )
-                    .child(label(hint, cx).truncate()),
-            )
-            .when(has_history, |d| {
-                d.child(
-                    div()
-                        .px(px(16.))
-                        .pb(px(14.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .child(label("history", cx))
-                        .children(history),
-                )
-            })
-            .into_any_element()
+                            .h(px(28.))
+                            .px(px(8.))
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .rounded(px(radius::KEY))
+                            .bg(alpha(plate, p))
+                            .child(
+                                div()
+                                    .font_family(mono)
+                                    .text_size(px(13.))
+                                    .line_height(px(16.))
+                                    .text_color(ink)
+                                    .child(SharedString::from(m.prefix().to_string())),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(ts::SMALL.0))
+                                    .line_height(px(ts::SMALL.1))
+                                    .text_color(mix(subtle, strong, p))
+                                    .child(mode_label(m)),
+                            )
+                    }))
+            }))
+            .child(kit::clip(kit::meta(self.hint_text(q), cx)).flex_1().pr(px(6.)).text_right())
+    }
+}
+
+/// Wheel up (positive) scrolls towards the top.
+fn scroll_steps(delta: &ScrollDelta, step: f32, factor: f32) -> isize {
+    let dy = match delta {
+        ScrollDelta::Lines(p) => p.y,
+        ScrollDelta::Pixels(p) => f32::from(p.y) / step,
+    };
+    (-dy * factor).round() as isize
+}
+
+/// The light that runs from the field down to the selected row and ends in a node. It covers
+/// the hairline under the field.
+fn lit_thread(to: f32, t: &Theme) -> impl IntoElement + use<> {
+    let (light, halo) = (t.light(), t.line);
+    follow("launcher-thread", to, THREAD, move |to| {
+        div()
+            .absolute()
+            .left(px(LIT_X))
+            .top(px(-1.))
+            .w(px(2.))
+            .h(px(to))
+            .bg(linear_gradient(180., linear_color_stop(alpha(light, 0.15), 0.), linear_color_stop(light, 1.)))
+            .child(disc(NODE + 2. * NODE_HALO, halo).left(px(1. - NODE / 2. - NODE_HALO)).bottom(px(-NODE / 2. - NODE_HALO)))
+            .child(disc(NODE, light).left(px(1. - NODE / 2.)).bottom(px(-NODE / 2.)))
+    })
+}
+
+/// A row's own mark on the thread, with a gap around it.
+fn dot_on_thread(dot: gpui::Hsla, halo: gpui::Hsla) -> Div {
+    disc(DOT + 2. * DOT_HALO, halo)
+        .left(px(THREAD_X + 0.5 - LIST_PAD - DOT / 2. - DOT_HALO))
+        .top(px(RowKind::Line.mid() - DOT / 2. - DOT_HALO))
+        .child(disc(DOT, dot).left(px(DOT_HALO)).top(px(DOT_HALO)))
+}
+
+fn disc(d: f32, color: gpui::Hsla) -> Div {
+    div().absolute().size(px(d)).rounded_full().bg(color)
+}
+
+/// "Running, 3.2 s", "Exit 3, 0.4 s", "Stopped, 12 s"; whether it went wrong.
+fn status_text(run: &RunView) -> (String, bool) {
+    match &run.status {
+        RunStatus::Running => (format!("Running, {}", duration_label(run.started.elapsed())), false),
+        RunStatus::Done { took, .. } if run.stopped => (format!("Stopped, {}", duration_label(*took)), false),
+        RunStatus::Done { exit, took } => {
+            (format!("{}, {}", exit_label(*exit), duration_label(*took)), *exit != Exit::Code(0))
+        }
+        RunStatus::Failed(why) => (why.clone(), true),
+    }
+}
+
+/// What of the output is not on screen.
+fn hidden_lines(run: &RunView) -> String {
+    hidden_text(run.scroll, run.buf.visible_len().saturating_sub(run.scroll + OUT_LINES), run.buf.dropped)
+}
+
+fn hidden_text(above: usize, below: usize, dropped: usize) -> String {
+    let more = |n: usize, place: &str| match n {
+        0 => None,
+        1 => Some(format!("1 more line {place}")),
+        n => Some(format!("{n} more lines {place}")),
+    };
+    let dropped = (dropped > 0).then(|| format!("the first {dropped} are gone"));
+    [more(above, "above"), more(below, "below"), dropped].into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
+/// Text with a light that wanders through it (`.lm-thinking`), for as long as it is on screen.
+/// Plain and muted under reduced motion.
+fn sweeping(text: String, t: &Theme) -> AnyElement {
+    if anim::reduced_motion() {
+        return div().text_color(t.fg_muted).child(SharedString::from(text)).into_any_element();
+    }
+    let (dim, bright) = (t.subtle, t.strong);
+    let sweep = gpui::Animation::new(std::time::Duration::from_millis(anim::duration_ms(SWEEP_MS))).repeat();
+    div()
+        .with_animation("launcher-sweep", sweep, move |el, p| {
+            let n = text.chars().count().max(1) as f32;
+            let runs: Vec<_> = text
+                .char_indices()
+                .enumerate()
+                .map(|(i, (at, c))| {
+                    let color = mix(dim, bright, sweep_light((i as f32 + 0.5) / n, p));
+                    (at..at + c.len_utf8(), HighlightStyle { color: Some(color), ..Default::default() })
+                })
+                .collect();
+            el.child(StyledText::new(text.clone()).with_highlights(runs))
+        })
+        .into_any_element()
+}
+
+/// Brightness at `x` (0..=1 of the text) at the moment `p` of a sweep: a gradient twice as wide
+/// as the text, its peak in the middle and gone 20 % to either side, that moves by its own width.
+fn sweep_light(x: f32, p: f32) -> f32 {
+    let at = ((x + 1.0 - 2.0 * p) / 2.0).rem_euclid(1.0);
+    (1.0 - (at - 0.5).abs() / 0.2).max(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_output_is_counted_in_words() {
+        assert_eq!(hidden_text(4, 0, 0), "4 more lines above");
+        assert_eq!(hidden_text(1, 2, 0), "1 more line above, 2 more lines below");
+        assert_eq!(hidden_text(1995, 0, 300), "1995 more lines above, the first 300 are gone");
+        assert_eq!(hidden_text(0, 0, 0), "");
+    }
+
+    #[test]
+    fn the_sweep_crosses_the_text_once_a_loop() {
+        assert!(sweep_light(0.5, 0.25) > 0.7);
+        assert_eq!(sweep_light(0.5, 0.75), 0.0);
+        assert!((sweep_light(0.3, 0.0) - sweep_light(0.3, 1.0)).abs() < 1e-4, "no jump where the loop closes");
+    }
+
+    /// Board LauncherStates, "Commands": five lines and the status row fit the block.
+    #[test]
+    fn the_output_fits_its_block() {
+        assert!(14.0 + OUT_LINES as f32 * OUT_LINE_H + 8.0 + ts::SMALL.1 + 1.0 <= RowKind::Output.height());
     }
 }

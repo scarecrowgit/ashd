@@ -81,7 +81,6 @@ fn main() -> anyhow::Result<()> {
             .register::<ashd_panel_minimap::MinimapPanel>()
             .register::<ashd_panel_screenshot::ScreenshotHudPanel>()
             .register::<ashd_panel_dock::DockTooltipPanel>()
-            .register::<ashd_panel_bar::BarTipPanel>()
             .register::<ashd_panel_overview::EdgeHintsPanel>()
             // under the windows (per display)
             .register::<ashd_panel_empty_desk::EmptyDeskPanel>()

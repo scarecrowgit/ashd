@@ -79,7 +79,11 @@ or zooms to 100% / fits all windows (canvas). Touchpad and touchscreen gestures 
 ## Overview
 
 Inside the open overview; built into the shell (`ashd/crates/panels/overview/src/keys.rs`) and the
-niri fork, not binds. Four fingers up and down open and close it too ([Gestures](#gestures)).
+niri fork, not binds. Four fingers up and down open and close it too, and in the open overview
+three do the same on the touchpad ([Gestures](#gestures)).
+
+So does the pointer in the top left corner of the screen, over a fullscreen window as well. The corner does
+nothing while a popup of the shell is open, a screen capture included.
 
 | Keys | Action |
 | --- | --- |

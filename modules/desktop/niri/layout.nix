@@ -165,4 +165,12 @@ in
       hide-delay-ms 400
       namespace "^ashd-(rail|bar)$"
   }
+
+  // Fork options for the hot corner (top left, opens and closes the overview): it works over a
+  // fullscreen window too, and it holds still while a surface of the shell has the keyboard for
+  // itself. Else a screen capture was lost when the pointer came into the corner.
+  gestures {
+      hot-corners-over-fullscreen
+      hot-corners-off-under-overlay
+  }
 ''

@@ -37,7 +37,7 @@ use crate::{
 
 /// Approximate advance of the chip's fonts (sans 13 medium, mono 12), for placing the chip
 /// before it is laid out.
-const NAME_PX_PER_CHAR: f32 = 7.5;
+const NAME_PX_PER_CHAR: f32 = 6.6;
 const MONO_PX_PER_CHAR: f32 = 7.3;
 const GLYPH: f32 = 14.0;
 const MAX_GLYPHS: usize = 4;
@@ -331,13 +331,12 @@ impl Render for EdgeHintsPanel {
             let flight = Flight { ws, center: h.center, zoom: h.zoom };
             let chip = div()
                 .id(("edge-hint", i))
-                .w(px(h.w))
+                .flex_none()
                 .h(px(geom::HINT_H))
                 .px(px(10.))
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .overflow_hidden()
                 // like the small button of the design: solid, no shadow
                 .bg(t.surface)
                 .border_1()
@@ -354,8 +353,12 @@ impl Render for EdgeHintsPanel {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     nav::fly(&this.ctx.niri_handle, !focused, flight, cx);
                 }));
+            // as wide as its text, in the middle of the place its estimated width got
             let at = div()
                 .absolute()
+                .flex()
+                .justify_center()
+                .w(px(h.w))
                 .left(px(h.x - h.w / 2.0))
                 .top(px(h.y - geom::HINT_H / 2.0 + SWAP_TRAVEL * (1.0 - travel)))
                 .opacity(fade * idle.opacity);

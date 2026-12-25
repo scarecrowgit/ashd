@@ -311,8 +311,7 @@ impl CanvasMapPanel {
                     .items_center()
                     .gap(px(8.))
                     .child(ic)
-                    .child(title)
-                    .when(pinned, |d| d.child(icon(Icon::Pin, 12.).flex_none().text_color(t.subtle))),
+                    .child(title),
             )
         } else if fits(geom::TILE_GLYPH) {
             Some(div().size_full().flex().items_center().justify_center().child(ic))
@@ -329,6 +328,9 @@ impl CanvasMapPanel {
             .cursor_pointer()
             .child(hover_wash(t.surface_2, None, px(0.)))
             .children(inside)
+            .when(pinned && fits(geom::TILE_PIN), |d| {
+                d.child(icon(Icon::Pin, 12.).absolute().right(px(9.)).bottom(px(9.)).text_color(t.subtle))
+            })
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 if ev.click_count() >= 2 { this.focus_window(id, cx) } else { this.select(id, cx) }
             }));
@@ -399,14 +401,21 @@ fn view_row(key: String, name: String, detail: String, here: bool, cx: &App) -> 
         .flex_none()
         .items_center()
         .gap(px(12.))
-        .border_t_1()
-        .border_color(t.line)
+        .pt(px(1.))
         .cursor_pointer()
-        .child(hover_wash(t.surface_2, None, px(0.)))
+        // plate and tick stand outside the text, which has no padding of its own
+        .child(
+            hover_wash(t.surface_2, None, px(radius::ROW))
+                .left(px(-geom::PLATE_OUT))
+                .w(px(geom::VIEWS_W + 2.0 * geom::PLATE_OUT))
+                .top(px(1.))
+                .h(px(geom::VIEW_ROW_H - 1.0)),
+        )
+        .child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(t.line))
         .child(kit::keycap(key, KeyTone::Subtle, cx))
         .child(if here { text.font_weight(FontWeight::MEDIUM).text_color(t.strong) } else { text })
         .child(kit::meta(detail, cx).flex_none())
-        .child(row_tick(here, 20., cx))
+        .child(div().absolute().top_0().h_full().w_0().right(px(-geom::PLATE_OUT)).child(row_tick(here, 20., cx)))
 }
 
 #[cfg(test)]

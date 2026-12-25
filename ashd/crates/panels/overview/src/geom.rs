@@ -32,12 +32,16 @@ pub const VIEWS_W: f32 = 264.0;
 pub const VIEWS_RIGHT: f32 = 256.0;
 pub const VIEWS_RIGHT_MIN: f32 = 32.0;
 pub const VIEW_ROW_H: f32 = 44.0;
+/// The plate of a row under the pointer reaches this far out of it on both sides.
+pub const PLATE_OUT: f32 = 12.0;
 /// The dots of the plane.
 pub const DOT_STEP: f32 = 16.0;
 pub const DOT: f32 = 2.0;
 /// A tile shows its glyph and title from this size, the glyph alone from that.
 pub const TILE_TITLE: (f32, f32) = (64.0, 34.0);
 pub const TILE_GLYPH: (f32, f32) = (22.0, 22.0);
+/// The mark of a pinned window stands in the lower corner of a tile from this size.
+pub const TILE_PIN: (f32, f32) = (40.0, 56.0);
 /// The jump trail shows the last N jumps.
 pub const TRAIL_LEN: usize = 8;
 /// Toast lifetime.

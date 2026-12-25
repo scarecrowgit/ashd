@@ -14,8 +14,9 @@ use crate::{OverviewPanel, geom, glyph, search};
 /// "Where is it?": the search line, `width` wide. The text is `query`; the keyboard is the panel's.
 pub(crate) fn ask(query: &str, count: String, width: f32, cx: &App) -> Div {
     let t = theme(cx);
-    let caret = div().w(px(1.)).h(px(geom::CARET_H)).flex_none().bg(t.light());
-    let text = div().flex().flex_none().items_center().gap(px(1.));
+    // it takes no room: the first letter stands where the line begins
+    let caret = div().relative().w_0().h(px(geom::CARET_H)).flex_none().child(div().absolute().top_0().left_0().w(px(1.)).h_full().bg(t.light()));
+    let text = div().flex().flex_none().items_center().pr(px(1.));
     let text = if query.is_empty() {
         text.child(caret).child(kit::title("Where is it?", cx).text_color(t.subtle).whitespace_nowrap())
     } else {

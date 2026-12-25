@@ -68,7 +68,7 @@ fn rows(apps: &AppsConfig) -> Vec<Row> {
     };
     [
         Some(Row { name: "Launcher", icon: Icon::Search, bind: "Launcher", way: Way::Launcher }),
-        app("Terminal", Icon::Terminal, "Terminal", &apps.terminal),
+        app("Terminal", Icon::AppKitty, "Terminal", &apps.terminal),
         app("Files", Icon::Folder, "File manager", &apps.file_manager),
         app("Browser", Icon::Globe, "Browser", &apps.browser),
         Some(Row { name: "Bring a window here", icon: Icon::Prism, bind: "Overview", way: Way::Bring }),
@@ -164,6 +164,8 @@ impl EmptyDeskPanel {
             .h(px(ROW_H))
             .flex()
             .flex_none()
+            // the hairline at its top counts
+            .pt(px(1.))
             .items_center()
             .gap(px(ROW_GAP))
             .cursor_pointer()

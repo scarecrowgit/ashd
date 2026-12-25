@@ -27,8 +27,8 @@ mod flow;
 mod keyboard;
 mod logind;
 mod media;
+mod notes;
 mod pam;
-mod settings;
 
 use std::{
     process::ExitCode,
@@ -54,6 +54,7 @@ enum Msg {
     Auth(pam::AuthEvent),
     CanSuspend(bool),
     Media(Option<ashd_lockui::Media>),
+    Notifications(Option<u32>),
 }
 
 fn nested() -> bool {
@@ -136,10 +137,8 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
     let user = current_user()?;
     let theme = theme.unwrap_or_else(ashd_tokens::state::current_theme);
     let mut ui = LockUi::new(theme, user.clone());
-    ui.set_reduce_motion(settings::reduce_motion());
+    ui.set_reduce_motion(ashd_tokens::settings::reduce_motion());
     ui.battery = ashd_lockui::battery::read();
-    // `ui.notifications` ("3 notifications") stays unknown until `ashd-ipc` can ask the shell
-    // for the count: set it here, and where a change is reported.
 
     let conn = Connection::connect_to_env().context("connect to the Wayland display")?;
     let (globals, event_queue) = registry_queue_init(&conn).context("Wayland registry")?;
@@ -159,6 +158,10 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
                 app.ui.media = m;
                 app.mark_all_dirty();
             }
+            calloop::channel::Event::Msg(Msg::Notifications(n)) => {
+                app.ui.notifications = n;
+                app.mark_all_dirty();
+            }
             calloop::channel::Event::Closed => {}
         })
         .map_err(|e| anyhow::anyhow!("channel source: {e}"))?;
@@ -169,6 +172,10 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
     let media_reply = msg_tx.clone();
     let media = media::spawn(move |m| {
         let _ = media_reply.send(Msg::Media(m));
+    });
+    let notes_reply = msg_tx.clone();
+    notes::spawn(move |n| {
+        let _ = notes_reply.send(Msg::Notifications(n));
     });
     let suspend_reply = msg_tx;
     let (logind, logind_thread) = logind::start(nested(), move |v| {

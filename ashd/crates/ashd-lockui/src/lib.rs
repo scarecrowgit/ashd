@@ -50,7 +50,6 @@ mod greeter_face;
 pub mod layout;
 mod media;
 mod motion;
-mod roles;
 
 pub use media::Media;
 

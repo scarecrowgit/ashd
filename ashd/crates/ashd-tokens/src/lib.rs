@@ -20,6 +20,7 @@ pub mod metrics;
 pub mod motion;
 mod parse;
 pub mod render;
+pub mod settings;
 pub mod state;
 
 use std::{fmt, str::FromStr, sync::OnceLock};

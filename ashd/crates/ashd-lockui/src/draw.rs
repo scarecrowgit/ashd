@@ -19,7 +19,6 @@ use crate::{
     gate::{Gate, Say, Typed},
     layout as L,
     motion::mix,
-    roles::roles,
 };
 
 /// Offsets of the five colours of the rainbow (`--spectrum`).
@@ -49,7 +48,7 @@ impl Palette {
     pub fn of(theme: ThemeName) -> Self {
         let t = tokens(theme);
         let c = &t.colors;
-        let r = roles(theme);
+        let r = &t.roles;
         Self {
             bg: c.bg,
             strong: r.strong,

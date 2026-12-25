@@ -9,6 +9,7 @@
 //! - `fullscreen`: fullscreen workspaces and edge reveal against the ashd niri fork
 //! - `mru`: the recent-windows switcher (Super+Tab) against the ashd niri fork, keys through a virtual keyboard
 //! - `keys`: press / release keys in a nested session
+//! - `keyboard`: Escape works in every popup after each of its controls was pressed, real keys
 //! - `dock-menu`: pin / unpin dock apps by right click and by `ashd dock`, real pointer events
 //! - `dock-preview`: the dock's window groups (indicator, hover preview, cards, list), real pointer and keys
 //! - `scratch-dnd`: drag and drop into and out of the scratchpad panel (ashd niri fork, dragon-drop)
@@ -21,6 +22,7 @@ mod dockmenu;
 mod dockpreview;
 mod fullscreen;
 mod harness;
+mod keyboard;
 mod keys;
 mod motion;
 mod mru;
@@ -65,6 +67,8 @@ enum Task {
     Keys(keys::KeysArgs),
     /// Pin and unpin dock apps: the right-click menu (real pointer events) and `ashd dock`.
     DockMenu(dockmenu::DockMenuArgs),
+    /// Escape works in every popup after each of its controls was pressed.
+    Keyboard(keyboard::KeyboardArgs),
     /// The dock's window groups: indicator, hover preview (cards, list), cycling, real pointer and keys.
     DockPreview(dockpreview::DockPreviewArgs),
     /// Drag and drop into and out of the scratchpad (real pointer, dragon-drop, ashd niri fork).
@@ -84,6 +88,7 @@ fn main() -> ExitCode {
         Task::Mru(a) => mru::dispatch(a),
         Task::Keys(a) => keys::dispatch(a),
         Task::DockMenu(a) => dockmenu::dispatch(a),
+        Task::Keyboard(a) => keyboard::dispatch(a),
         Task::DockPreview(a) => dockpreview::dispatch(a),
         Task::ScratchDnd(a) => scratchdnd::dispatch(a),
         Task::Ci(a) => ci::dispatch(a),

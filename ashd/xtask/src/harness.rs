@@ -130,6 +130,7 @@ impl Harness {
         let log = File::create(&self.shell_log)?;
         let mut cmd = self.session.command(&self.bins.shell);
         cmd.args(extra)
+            .current_dir(self.session.root.join("home"))
             .envs(env.iter().copied())
             .env("RUST_BACKTRACE", "1")
             .stdin(Stdio::null())

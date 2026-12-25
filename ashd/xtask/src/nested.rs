@@ -385,6 +385,8 @@ impl Session {
         // niri (winit backend) inside sway.
         let mut cmd = Command::new(niri);
         cmd.arg("-c").arg(root.join("niri.kdl"));
+        // What niri starts inherits its folder: the session's home, never the caller's.
+        cmd.current_dir(root.join("home"));
         scrub(&mut cmd);
         for (k, v) in base_env(&root) {
             cmd.env(k, v);

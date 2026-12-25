@@ -718,6 +718,7 @@ niri on `Request::Lock` and on the power bridge's lock events.
   calendar, media, theme pick, screenshot, record toggle, overview / canvas map / canvas-view,
   scratch hide/show on a client window; asserts no panic in the shell log), `ci [--fast] [--niri-config F]` (check, clippy
   -D warnings, test, build, shot-check all themes, smoke; summary table).
+- `keyboard`: Escape works in every popup after each of its controls was pressed, real keys.
 - `dock-menu [--evidence DIR]`: right-click pin / unpin menu and `ashd dock` against a running shell, real pointer (virtual pointer on the parent) and keys, own state dir (`xtask/README.md`).
 - `dock-preview [--evidence DIR]`: the dock's window groups (indicator, hover preview cards and list, cycling) with real pointer and keys (`xtask/README.md`).
 - `motion [--scale 10] [--only NAME] [--reduce-motion]`: slow-motion burst screenshots of every

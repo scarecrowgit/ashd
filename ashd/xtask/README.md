@@ -109,6 +109,15 @@ own environment), and shell-core-guaranteed state is verified (modal open/closed
 scratchpad surface, theme; the `overview` steps compare it with `niri msg overview-state`). Screenshot per step: `target-notes/smoke-<step>.png`. Prints a
 table; exit 1 on any FAIL, dead shell or panic.
 
+## keyboard
+
+`cargo xtask keyboard [--no-build] [--niri-config F]`
+
+Opens every popup, presses Tab up to its n-th control and Return on it, then Escape until the popup
+is closed: a control that takes itself off the screen must not take the keyboard with it. The session
+menu's "Now" is never pressed; programs a panel may start are empty stand-ins. Needs `notify-send`
+and `wl-copy` (dev shell).
+
 ## dock-menu
 
 `cargo xtask dock-menu [--evidence DIR] [--no-build] [--niri-config F]`

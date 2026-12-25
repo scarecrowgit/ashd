@@ -392,9 +392,27 @@ fn refresh_on_demand(shell: &Entity<Shell>, placement: Placement, kind: SurfaceK
                 tracing::error!("cannot open {}: {e:#}", kind.name());
             }
         } else if !live && open {
-            surfaces::close_surface(shell, id, kind, cx);
+            close_after_frame(shell, id, placement, kind, cx);
         }
     }
+}
+
+/// Close a surface nothing is live on any more, once the frame being drawn is over: a panel notices
+/// in its own last frame that it has faded out, and GPUI still looks for the window at the end of
+/// that frame ("scheduling follow-up frame for window …: window not found").
+fn close_after_frame(shell: &Entity<Shell>, id: gpui::DisplayId, placement: Placement, kind: SurfaceKind, cx: &mut App) {
+    let shell = shell.downgrade();
+    cx.spawn(async move |cx| {
+        cx.update(|cx| {
+            let Some(shell) = shell.upgrade() else { return };
+            // Something may have come up on it in the meantime.
+            let live = shell.read(cx).displays.get(&id).is_some_and(|d| d.panels.iter().any(|p| p.placement == placement && p.is_live(cx)));
+            if !live {
+                surfaces::close_surface(&shell, id, kind, cx);
+            }
+        });
+    })
+    .detach();
 }
 
 // ── modal ─────────────────────────────────────────────────────────────────────

@@ -1,4 +1,4 @@
-//! Pure panel logic: filters, counts, search, and the text of rows and meta lines.
+//! Pure panel logic: filters, search, and the text of rows and meta lines.
 
 use nucleo_matcher::{
     Config, Matcher, Utf32Str,
@@ -6,10 +6,10 @@ use nucleo_matcher::{
 };
 use ashd_svc_clipboard::{Entry, Kind};
 
-/// Rows the list shows at once (380 px body − 12 px padding at 36 px per row).
-pub const MAX_VISIBLE: usize = 10;
+/// Rows the list shows at once (board Clipboard: 366 px body, 8 px padding, rows of 40).
+pub const MAX_VISIBLE: usize = 8;
 
-/// The header chips.
+/// The tabs of the header.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Filter {
     #[default]
@@ -54,39 +54,6 @@ impl Filter {
     }
 }
 
-/// Chip counts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Counts {
-    pub all: usize,
-    pub text: usize,
-    pub images: usize,
-    pub pinned: usize,
-}
-
-impl Counts {
-    pub fn of(&self, f: Filter) -> usize {
-        match f {
-            Filter::All => self.all,
-            Filter::Text => self.text,
-            Filter::Images => self.images,
-            Filter::Pinned => self.pinned,
-        }
-    }
-}
-
-pub fn counts(entries: &[Entry]) -> Counts {
-    let mut c = Counts { all: entries.len(), ..Counts::default() };
-    for e in entries {
-        if e.kind == Kind::Image {
-            c.images += 1;
-        } else {
-            c.text += 1;
-        }
-        c.pinned += usize::from(e.pinned);
-    }
-    c
-}
-
 /// What the search matches against: the text preview (first 1 KB), or a descriptive line
 /// for images (so "png" or "1920" find screenshots).
 fn haystack(e: &Entry) -> String {
@@ -122,53 +89,89 @@ pub fn visible(entries: &[Entry], filter: Filter, query: &str, matcher: &mut Mat
     scored.into_iter().map(|(i, _)| i).collect()
 }
 
-/// `now` / `5m` / `3h` / `2d` / `6w` (the row's age column).
+/// `now`, `5 min`, `3 h`, `2 d`, `6 w` (the row's age).
 pub fn age_label(now_ms: u64, then_ms: u64) -> String {
     let s = now_ms.saturating_sub(then_ms) / 1000;
     match s {
         0..=59 => "now".into(),
-        60..=3599 => format!("{}m", s / 60),
-        3600..=86_399 => format!("{}h", s / 3600),
-        86_400..=604_799 => format!("{}d", s / 86_400),
-        _ => format!("{}w", s / 604_800),
+        60..=3599 => format!("{} min", s / 60),
+        3600..=86_399 => format!("{} h", s / 3600),
+        86_400..=604_799 => format!("{} d", s / 86_400),
+        _ => format!("{} w", s / 604_800),
     }
 }
 
-/// `412 KB`, `1.4 MB`, `38 B`.
+/// `38B`, `412K`, `1.4M`: sizes as the boards write them.
 pub fn human_size(bytes: u64) -> String {
-    const KB: f64 = 1024.0;
+    const K: f64 = 1024.0;
     let b = bytes as f64;
     if bytes < 1024 {
-        format!("{bytes} B")
-    } else if b < KB * KB {
-        format!("{:.0} KB", b / KB)
+        format!("{bytes}B")
+    } else if b < K * K {
+        format!("{:.0}K", b / K)
     } else {
-        format!("{:.1} MB", b / (KB * KB))
+        format!("{:.1}M", b / (K * K))
     }
 }
 
-/// The meta line above the preview: `image/png · 1920×1080 · 412 KB`.
+/// The sentence under the preview: what is recorded about the entry and nothing more (the
+/// program it came from is not). `Text, 36 characters`, `Text, 5 lines`, `Link`, `PNG, 214K`,
+/// `Colour, rgb 91 157 255, hsl 216 100% 68%`.
 pub fn meta_line(e: &Entry) -> String {
-    let mut parts = vec![e.mime.clone()];
-    if let Some(img) = &e.image
-        && img.width > 0
-    {
-        parts.push(format!("{}×{}", img.width, img.height));
+    match (e.kind, e.colour) {
+        (Kind::Colour, Some(c)) => {
+            let alpha = if c.a == 255 { String::new() } else { format!(", {:.0}% opaque", f32::from(c.a) / 2.55) };
+            let hsl: String = c.hsl().chars().filter(|c| !matches!(c, '(' | ')' | ',')).collect();
+            format!("Colour, rgb {} {} {}, hsl {}{alpha}", c.r, c.g, c.b, hsl.trim_start_matches("hsl"))
+        }
+        (Kind::Image, _) => {
+            let format = e.mime.rsplit('/').next().unwrap_or("image");
+            let format = format.split('+').next().unwrap_or(format).trim_start_matches("x-").to_uppercase();
+            format!("{format}, {}", human_size(e.size))
+        }
+        (Kind::Link, _) => "Link".into(),
+        (Kind::Path, _) if e.lines <= 1 => "Path".into(),
+        (Kind::Path, _) => format!("Paths, {} lines", e.lines),
+        _ if e.lines > 1 => format!("Text, {} lines", e.lines),
+        _ if e.truncated => format!("Text, {}", human_size(e.size)),
+        _ => match e.preview.chars().count() {
+            1 => "Text, 1 character".into(),
+            n => format!("Text, {n} characters"),
+        },
     }
-    parts.push(human_size(e.size));
-    if e.kind != Kind::Image && e.lines > 1 {
-        parts.push(format!("{} lines", e.lines));
-    }
-    parts.join(" · ")
 }
 
-/// The row text: the first line of text, or the meta line for images.
+/// The row text: the first line of text, or the size of an image.
 pub fn row_text(e: &Entry) -> String {
-    if e.kind == Kind::Image {
-        return meta_line(e);
+    match (&e.image, e.kind) {
+        (Some(i), _) if i.width > 0 => format!("Image, {} × {}", i.width, i.height),
+        (_, Kind::Image) => "Image".into(),
+        _ => {
+            let line = e.first_line();
+            if line.is_empty() { "(blank)".into() } else { line }
+        }
     }
-    let line = e.first_line();
-    if line.is_empty() { "(blank)".into() } else { line }
+}
+
+/// Prose is set in sans, everything a machine reads in mono.
+pub fn is_mono(kind: Kind) -> bool {
+    !matches!(kind, Kind::Text | Kind::Image)
+}
+
+/// Title and sentence in place of the list.
+pub fn empty_text(filter: Filter, query: &str, nothing_at_all: bool) -> (&'static str, String) {
+    let query = query.trim();
+    if nothing_at_all {
+        return ("Nothing copied yet", "Text, links, colours and images you copy show up here.".into());
+    }
+    if !query.is_empty() {
+        return ("No match", format!("Nothing you copied contains “{query}”."));
+    }
+    match filter {
+        Filter::Pinned => ("Nothing is pinned", "Pin an entry with Alt+P and it stays here.".into()),
+        Filter::Images => ("No images", "Images you copy show up here.".into()),
+        Filter::All | Filter::Text => ("No text", "Text, links and colours you copy show up here.".into()),
+    }
 }
 
 /// 1–9 → row offset in the visible window; anything else `None`.
@@ -233,9 +236,8 @@ mod tests {
     }
 
     #[test]
-    fn filters_and_counts() {
+    fn filters() {
         let e = sample();
-        assert_eq!(counts(&e), Counts { all: 4, text: 3, images: 1, pinned: 1 });
         let mut m = matcher();
         assert_eq!(visible(&e, Filter::All, "", &mut m), [0, 1, 2, 3]);
         assert_eq!(visible(&e, Filter::Text, "", &mut m), [0, 1, 2]);
@@ -244,7 +246,6 @@ mod tests {
         assert_eq!(Filter::All.next(), Filter::Text);
         assert_eq!(Filter::All.prev(), Filter::Pinned);
         assert_eq!(Filter::Pinned.next(), Filter::All);
-        assert_eq!(Counts { all: 9, text: 3, images: 4, pinned: 2 }.of(Filter::Images), 4);
     }
 
     #[test]
@@ -267,25 +268,44 @@ mod tests {
     #[test]
     fn labels() {
         assert_eq!(age_label(1_000_000, 1_000_000 - 30_000), "now");
-        assert_eq!(age_label(1_000_000, 1_000_000 - 120_000), "2m");
-        assert_eq!(age_label(10_000_000, 10_000_000 - 3_600_000 * 2), "2h");
-        assert_eq!(age_label(1_000_000_000, 1_000_000_000 - 86_400_000 * 3), "3d");
-        assert_eq!(age_label(10_000_000_000, 10_000_000_000 - 604_800_000 * 2), "2w");
+        assert_eq!(age_label(1_000_000, 1_000_000 - 120_000), "2 min");
+        assert_eq!(age_label(10_000_000, 10_000_000 - 3_600_000 * 2), "2 h");
+        assert_eq!(age_label(1_000_000_000, 1_000_000_000 - 86_400_000 * 3), "3 d");
+        assert_eq!(age_label(10_000_000_000, 10_000_000_000 - 604_800_000 * 2), "2 w");
         assert_eq!(age_label(5, 10), "now");
-        assert_eq!(human_size(38), "38 B");
-        assert_eq!(human_size(412 * 1024), "412 KB");
-        assert_eq!(human_size(1_468_006), "1.4 MB");
+        assert_eq!(human_size(38), "38B");
+        assert_eq!(human_size(412 * 1024), "412K");
+        assert_eq!(human_size(1_468_006), "1.4M");
     }
 
+    /// Boards Clipboard and SystemPanels, without what is not recorded ("from kitty").
     #[test]
     fn meta_and_rows() {
         let e = sample();
-        assert_eq!(meta_line(&e[3]), "image/png · 1920×1080 · 412 KB");
-        assert_eq!(row_text(&e[3]), "image/png · 1920×1080 · 412 KB");
+        assert_eq!(meta_line(&e[3]), "PNG, 412K");
+        assert_eq!(row_text(&e[3]), "Image, 1920 × 1080");
         assert_eq!(row_text(&e[0]), "niri msg action focus-column-right");
-        assert_eq!(meta_line(&entry(9, Kind::Code, "a\nb\nc")), "text/plain · 5 B · 3 lines");
+        assert_eq!(meta_line(&e[0]), "Text, 34 characters");
+        assert_eq!(meta_line(&e[2]), "Link");
+        assert_eq!(meta_line(&entry(9, Kind::Code, "a\nb\nc")), "Text, 3 lines");
+        assert_eq!(meta_line(&entry(9, Kind::Text, "é")), "Text, 1 character");
+        let long = Entry { truncated: true, size: 100 * 1024, ..entry(9, Kind::Text, "aaaa") };
+        assert_eq!(meta_line(&long), "Text, 100K", "the characters of a cut preview are not all of them");
+        let svg = Entry { mime: "image/svg+xml".into(), ..entry(9, Kind::Image, "") };
+        assert_eq!(meta_line(&svg), "SVG, 0B");
+        let blue = Entry { colour: Some(Colour { r: 0x5b, g: 0x9d, b: 0xff, a: 255 }), ..entry(9, Kind::Colour, "#5B9DFF") };
+        assert_eq!(meta_line(&blue), "Colour, rgb 91 157 255, hsl 216 100% 68%");
         assert_eq!(row_text(&entry(9, Kind::Text, "  \n  ")), "(blank)");
         assert_eq!(row_text(&entry(9, Kind::Text, "\n  two   words \nnext")), "two words");
+        assert!(is_mono(Kind::Link) && is_mono(Kind::Colour) && !is_mono(Kind::Text));
+    }
+
+    #[test]
+    fn an_empty_list_says_why() {
+        assert_eq!(empty_text(Filter::Pinned, "", false).0, "Nothing is pinned");
+        assert_eq!(empty_text(Filter::Images, "", false).0, "No images");
+        assert_eq!(empty_text(Filter::Pinned, "", true).0, "Nothing copied yet");
+        assert_eq!(empty_text(Filter::All, " q ", false).1, "Nothing you copied contains “q”.");
     }
 
     #[test]
@@ -297,9 +317,9 @@ mod tests {
         assert_eq!(quick_pick("a"), None);
         assert_eq!(quick_pick(""), None);
         assert_eq!(scroll_into_view(0, 3, 50), 0);
-        assert_eq!(scroll_into_view(0, 10, 50), 1);
+        assert_eq!(scroll_into_view(0, 8, 50), 1);
         assert_eq!(scroll_into_view(20, 5, 50), 5);
-        assert_eq!(scroll_into_view(40, 49, 50), 40);
+        assert_eq!(scroll_into_view(40, 49, 50), 42);
         assert_eq!(scroll_into_view(9, 0, 5), 0);
     }
 

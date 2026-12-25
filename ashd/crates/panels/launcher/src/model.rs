@@ -39,16 +39,74 @@ pub enum Act {
     Copy(String),
     /// Switch to a prefix mode with this query.
     Mode(LauncherMode, String),
+    /// Put this text into the field and stay (an earlier sum, the key of a search engine).
+    Put(String),
+}
+
+/// What a row of the list looks like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum RowKind {
+    /// 44 px: glyph, title, sub, place, hint.
+    #[default]
+    Line,
+    /// The answer of the calculator.
+    Answer,
+    /// The output of the command that was run here.
+    Output,
+}
+
+impl RowKind {
+    pub const fn height(self) -> f32 {
+        match self {
+            Self::Line => 44.0,
+            Self::Answer => 96.0,
+            Self::Output => 158.0,
+        }
+    }
+
+    /// Where the node of the thread stands in the row.
+    pub const fn mid(self) -> f32 {
+        match self {
+            Self::Line => 22.0,
+            Self::Answer => 66.0,
+            Self::Output => 24.0,
+        }
+    }
+}
+
+/// Padding above the first row; height of a group's caption.
+pub const LIST_TOP: f32 = 8.0;
+pub const CAPTION_H: f32 = 30.0;
+
+/// How far the lit thread reaches from the top of the list: the node of row `at` of the rows
+/// on screen (`shown`: kind, has a caption).
+pub fn thread_to(shown: impl IntoIterator<Item = (RowKind, bool)>, at: usize) -> f32 {
+    let mut y = LIST_TOP;
+    for (i, (kind, caption)) in shown.into_iter().enumerate() {
+        if caption {
+            y += CAPTION_H;
+        }
+        if i == at {
+            return y + kind.mid();
+        }
+        y += kind.height();
+    }
+    0.0
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
+    pub kind: RowKind,
     pub icon: RowIcon,
     pub title: String,
-    /// Matched char indices in `title` (drawn in accent, weight 600).
+    /// Matched char indices in `title` (strong and underlined).
     pub matched: Vec<u32>,
+    /// The title is a command or a sum: mono.
+    pub mono: bool,
     pub subtitle: String,
-    /// Right-hand hint of unselected rows (the selected row shows `↵`).
+    /// Right end: "4 open", "2 min ago", "6.8K, 2 min".
+    pub place: Option<String>,
+    /// Right end, a keycap: "run", "/", "gh".
     pub hint: Option<String>,
     /// Section label drawn above this row.
     pub section: Option<&'static str>,
@@ -62,10 +120,13 @@ pub struct Row {
 impl Row {
     pub fn new(icon: RowIcon, title: impl Into<String>, subtitle: impl Into<String>, primary: Act) -> Self {
         Self {
+            kind: RowKind::Line,
             icon,
             title: title.into(),
             matched: Vec::new(),
+            mono: false,
             subtitle: subtitle.into(),
+            place: None,
             hint: None,
             section: None,
             primary,
@@ -75,6 +136,15 @@ impl Row {
     }
     pub fn matched(mut self, m: Vec<u32>) -> Self {
         self.matched = m;
+        self
+    }
+    pub fn mono(mut self) -> Self {
+        self.mono = true;
+        self
+    }
+    /// An empty text leaves the place empty.
+    pub fn place(mut self, p: impl Into<String>) -> Self {
+        self.place = Some(p.into()).filter(|p| !p.is_empty());
         self
     }
     pub fn hint(mut self, h: impl Into<String>) -> Self {
@@ -94,6 +164,14 @@ impl Row {
         Self::new(icon, title, subtitle, Act::Run(line.to_string()))
             .alt(Act::RunDetached(line.to_string()))
             .ctrl(Act::RunInTerminal(line.to_string()))
+    }
+    /// The block of the calculator: its text is drawn from the panel's `calc_out`.
+    pub fn answer() -> Self {
+        Self { kind: RowKind::Answer, ..Self::new(RowIcon::Glyph(Icon::Calc), "", "", Act::Put(String::new())) }
+    }
+    /// The block of the command that was run: Enter runs it again.
+    pub fn output(line: &str) -> Self {
+        Self { kind: RowKind::Output, ..Self::command(RowIcon::Glyph(Icon::Terminal), line, "", line) }
     }
     pub fn section(mut self, s: &'static str) -> Self {
         self.section = Some(s);
@@ -120,8 +198,8 @@ pub fn mode_label(m: LauncherMode) -> &'static str {
 pub fn placeholder(m: Option<LauncherMode>) -> &'static str {
     match m {
         None => "Search apps and windows",
-        Some(LauncherMode::Calc) => "2 * (3 + 4), 0xFF, 15% of 80",
-        Some(LauncherMode::Files) => "Search files",
+        Some(LauncherMode::Calc) => "Type a sum",
+        Some(LauncherMode::Files) => "Search your files",
         Some(LauncherMode::Run) => "Run a command",
         Some(LauncherMode::Emoji) => "Search emoji",
         Some(LauncherMode::Web) => "Search the web",
@@ -186,8 +264,8 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
-/// `now`, `15 min`, `1 h`, `4 d`, `3 mo`, `2 y`. `tight` drops the space (`2d`).
-pub fn human_age(secs: u64, tight: bool) -> String {
+/// `now`, `15 min`, `1 h`, `4 d`, `3 mo`, `2 y`.
+pub fn human_age(secs: u64) -> String {
     let (n, unit) = match secs {
         0..=59 => return "now".to_string(),
         60..=3599 => (secs / 60, "min"),
@@ -196,7 +274,13 @@ pub fn human_age(secs: u64, tight: bool) -> String {
         2_592_000..=31_535_999 => (secs / 2_592_000, "mo"),
         _ => (secs / 31_536_000, "y"),
     };
-    if tight && unit != "min" { format!("{n}{unit}") } else { format!("{n} {unit}") }
+    format!("{n} {unit}")
+}
+
+/// `now`, `2 h ago`.
+pub fn ago(secs: u64) -> String {
+    let age = human_age(secs);
+    if age == "now" { age } else { format!("{age} ago") }
 }
 
 /// Does this command line need a shell (pipes, globs, expansion, `VAR=x cmd`, …)?
@@ -265,36 +349,51 @@ pub struct Engine {
 
 pub const ENGINES: [Engine; 7] = [
     Engine { name: "DuckDuckGo", url: "https://duckduckgo.com/?q={}", key: "ddg" },
-    Engine { name: "Google", url: "https://www.google.com/search?q={}", key: "g" },
-    Engine { name: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search={}", key: "w" },
     Engine { name: "GitHub", url: "https://github.com/search?q={}", key: "gh" },
     Engine { name: "YouTube", url: "https://www.youtube.com/results?search_query={}", key: "yt" },
+    Engine { name: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search={}", key: "w" },
     Engine { name: "crates.io", url: "https://crates.io/search?q={}", key: "cr" },
     Engine { name: "NixOS packages", url: "https://search.nixos.org/packages?query={}", key: "nix" },
+    Engine { name: "Google", url: "https://www.google.com/search?q={}", key: "g" },
 ];
+
+/// Where a web query can go.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WebTarget {
+    pub name: String,
+    /// The key that picks the engine; none for the extra one of `$ASHD_SEARCH_URL`.
+    pub key: Option<&'static str>,
+    pub url: String,
+    /// What is searched for: the query without the engine key.
+    pub query: String,
+}
 
 /// Engines for a web query, with a leading engine key (`gh rust async`) moving that engine
 /// to the front and stripped from the query. `custom` is an extra URL template (`$ASHD_SEARCH_URL`).
-pub fn web_targets(query: &str, custom: Option<&str>) -> Vec<(String, String, String)> {
-    let query = query.trim();
+/// A key and a space with nothing after them (`gh `) name the engine for a query to come.
+pub fn web_targets(query: &str, custom: Option<&str>) -> Vec<WebTarget> {
+    let query = query.trim_start();
     let (key, rest) = match query.split_once(char::is_whitespace) {
         Some((k, r)) => (Some(k), r.trim()),
         None => (None, query),
     };
-    let keyed = key.and_then(|k| ENGINES.iter().position(|e| e.key == k)).filter(|_| !rest.is_empty());
+    let keyed = key.and_then(|k| ENGINES.iter().position(|e| e.key == k));
     let (q, first) = match keyed {
         Some(ix) => (rest, Some(ix)),
-        None => (query, None),
+        None => (query.trim_end(), None),
     };
-    let mut out: Vec<(String, String, String)> = Vec::new();
-    if let Some(tpl) = custom.filter(|t| t.contains("{}")) {
-        out.push(("Default search".to_string(), tpl.replace("{}", &url_encode(q)), q.to_string()));
-    }
-    let order = first.into_iter().chain((0..ENGINES.len()).filter(|i| Some(*i) != first));
-    for ix in order {
-        let e = &ENGINES[ix];
-        out.push((e.name.to_string(), e.url.replace("{}", &url_encode(q)), q.to_string()));
-    }
+    let target = |name: &str, key, url: &str| WebTarget {
+        name: name.to_string(),
+        key,
+        url: url.replace("{}", &url_encode(q)),
+        query: q.to_string(),
+    };
+    let engine = |ix: usize| target(ENGINES[ix].name, Some(ENGINES[ix].key), ENGINES[ix].url);
+    let mut out = Vec::with_capacity(ENGINES.len() + 1);
+    // an engine named in the query comes before everything
+    out.extend(first.map(engine));
+    out.extend(custom.filter(|t| t.contains("{}")).map(|tpl| target("the web", None, tpl)));
+    out.extend((0..ENGINES.len()).filter(|i| Some(*i) != first).map(engine));
     out
 }
 
@@ -333,12 +432,13 @@ mod tests {
         assert_eq!(human_size(6_963), "6.8K");
         assert_eq!(human_size(1_468_006), "1.4M");
         assert_eq!(human_size(52_428_800), "50M");
-        assert_eq!(human_age(5, false), "now");
-        assert_eq!(human_age(900, false), "15 min");
-        assert_eq!(human_age(3_700, false), "1 h");
-        assert_eq!(human_age(4 * 86_400, false), "4 d");
-        assert_eq!(human_age(2 * 86_400, true), "2d");
-        assert_eq!(human_age(40 * 86_400, false), "1 mo");
+        assert_eq!(human_age(5), "now");
+        assert_eq!(human_age(900), "15 min");
+        assert_eq!(human_age(3_700), "1 h");
+        assert_eq!(human_age(4 * 86_400), "4 d");
+        assert_eq!(ago(2 * 3_600), "2 h ago");
+        assert_eq!(ago(3), "now");
+        assert_eq!(human_age(40 * 86_400), "1 mo");
     }
 
     #[test]
@@ -384,15 +484,42 @@ mod tests {
     #[test]
     fn web_targets_encode_and_honour_engine_keys() {
         let t = web_targets("rust async & await", None);
-        assert_eq!(t[0].0, "DuckDuckGo");
-        assert_eq!(t[0].1, "https://duckduckgo.com/?q=rust+async+%26+await");
+        assert_eq!(t[0].name, "DuckDuckGo");
+        assert_eq!(t[0].url, "https://duckduckgo.com/?q=rust+async+%26+await");
         let t = web_targets("gh niri ipc", None);
-        assert_eq!(t[0].0, "GitHub");
-        assert_eq!(t[0].2, "niri ipc");
+        assert_eq!((t[0].name.as_str(), t[0].key, t[0].query.as_str()), ("GitHub", Some("gh"), "niri ipc"));
         assert_eq!(t.len(), ENGINES.len());
         // a lone word that happens to be a key is a query
-        assert_eq!(web_targets("g", None)[0].0, "DuckDuckGo");
+        assert_eq!(web_targets("g", None)[0].name, "DuckDuckGo");
         let t = web_targets("x", Some("https://s.example/?q={}"));
-        assert_eq!(t[0].1, "https://s.example/?q=x");
+        assert_eq!((t[0].url.as_str(), t[0].key), ("https://s.example/?q=x", None));
+        // a key and a space: that engine, waiting for the query
+        let t = web_targets("gh ", None);
+        assert_eq!((t[0].name.as_str(), t[0].query.as_str()), ("GitHub", ""));
+        assert_eq!(web_targets("rust ", None)[0].query, "rust");
+        // a named engine wins over the custom one
+        assert_eq!(web_targets("w prism", Some("https://s.example/?q={}"))[0].name, "Wikipedia");
+    }
+
+    /// Board LauncherStates: the order of the engines, with the real default first.
+    #[test]
+    fn engines_stand_in_the_order_of_the_board() {
+        let keys: Vec<_> = ENGINES.iter().map(|e| e.key).collect();
+        assert_eq!(keys, ["ddg", "gh", "yt", "w", "cr", "nix", "g"]);
+    }
+
+    /// Boards Launcher and LauncherStates: where the node stands under the field.
+    #[test]
+    fn the_thread_ends_on_the_selected_row() {
+        use RowKind::*;
+        let start: Vec<_> = (0..8).map(|i| (Line, i == 0 || i == 5)).collect();
+        assert_eq!(thread_to(start.clone(), 0), 60.0);
+        assert_eq!(thread_to(start.clone(), 4), 60.0 + 4.0 * 44.0);
+        assert_eq!(thread_to(start.clone(), 5), 60.0 + 5.0 * 44.0 + 30.0, "under the second caption");
+        assert_eq!(thread_to([(Line, false), (Line, false)], 0), 30.0);
+        assert_eq!(thread_to([(Answer, false), (Line, true)], 0), 74.0);
+        assert_eq!(thread_to([(Answer, false), (Line, true)], 1), 8.0 + 96.0 + 30.0 + 22.0);
+        assert_eq!(thread_to([(Output, false), (Line, true)], 0), 32.0);
+        assert_eq!(thread_to(start, 8), 0.0, "nothing selected on screen, no light");
     }
 }

@@ -1,51 +1,50 @@
-//! Layout of the cheatsheet (docs/design/pages/det-11-calendar-media-alt-tab-cheatsheet.html):
-//! padding 20, gap 16; header = "Keys" 15/600, filter 240×30 (the mockup's Scroll/Canvas
-//! control is gone: the sheet shows both modes, split rows carry a line per mode);
-//! grid = 3 columns (gap 32 between, 20 between sections); section title mono 10 CAPS in
-//! the accent; rows 26 high, label sans 12.5 muted, key chips gap 3.
+//! Rendering (board Cheatsheet): header 72 with the question at 26 px, then the groups in four
+//! columns (three, two or one on a narrow output).
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, size,
+    AnyElement, App, Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    Render, StatefulInteractiveElement as _, Styled as _, Window, div, px, size,
 };
-use ashd_ui::{Icon, Theme, empty_state, icon, keycap, overlay_panel, theme};
+use ashd_ui::{
+    Theme,
+    kit::{self, KeyTone},
+    metrics::{popup, radius, text as ts},
+    theme,
+};
 
 use crate::{
     CheatsheetPanel, Load,
     keys::{self, Modes, Row, Section},
 };
 
-/// Panel width. The mock's panel is 724 wide for its short labels; the project's real binds
-/// ("Move column to workspace down" + four chips) need three columns of ~365.
-pub const PANEL_W: f32 = 1200.0;
 /// Space kept free around the panel on every side.
 const MARGIN: f32 = 32.0;
-const PAD: f32 = 20.0;
+const HEAD_H: f32 = 72.0;
+const PAD: f32 = 28.0;
+const COLUMN_GAP: f32 = 40.0;
+/// A row that does not match.
+const FADED: f32 = 0.22;
+
+/// Columns for a panel of this width: the board's four, fewer where they would be too narrow
+/// for the longest names.
+fn column_count(width: f32) -> usize {
+    match width {
+        w if w >= 1100.0 => 4,
+        w if w >= 900.0 => 3,
+        w if w >= 600.0 => 2,
+        _ => 1,
+    }
+}
 
 impl Render for CheatsheetPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let out = self.ctx.shell.modal_display(cx).map(|d| d.size()).unwrap_or_else(|| size(px(1920.), px(1080.)));
         let (out_w, out_h): (f32, f32) = (out.width.into(), out.height.into());
-        let width = PANEL_W.min((out_w - 2.0 * MARGIN).max(320.0));
-        let max_h = (out_h - 2.0 * MARGIN).max(240.0);
-        let columns = if width >= 900.0 {
-            3
-        } else if width >= 600.0 {
-            2
-        } else {
-            1
-        };
-        let body = self.body(&t, columns, cx);
-        // Keep the height of the unfiltered content while filtering, so the centred panel
-        // does not jump with every keystroke (never more than fits on the output).
-        let head = 30.0 + 16.0 + 2.0 * PAD + 2.0;
-        let stable_h = self.unfiltered_height(columns).min(max_h - head).max(0.0);
+        let width = popup::CHEATSHEET_W.min((out_w - 2.0 * MARGIN).max(320.0));
 
         div().size_full().flex().items_center().justify_center().child(
-            overlay_panel(cx)
-                .id("cheatsheet-panel")
-                .occlude()
+            kit::popup(cx)
                 .key_context("Cheatsheet")
                 // A click inside keeps the typing target.
                 .on_mouse_down(
@@ -56,117 +55,93 @@ impl Render for CheatsheetPanel {
                     }),
                 )
                 .w(px(width))
-                .max_h(px(max_h))
-                .p(px(PAD))
-                .flex()
-                .flex_col()
-                .gap(px(16.))
-                .font_family(t.font_sans.clone())
-                .text_color(t.fg)
-                .child(self.header(&t))
+                .max_h(px((out_h - 2.0 * MARGIN).max(240.0)))
+                .child(self.header(&t, cx))
                 .child(
                     div()
                         .id("cheatsheet-body")
                         .flex_1()
-                        .min_h(px(stable_h))
+                        .min_h_0()
                         .overflow_y_scroll()
                         .track_scroll(&self.scroll)
-                        .child(body),
+                        .child(self.body(width, &t, cx)),
                 ),
         )
     }
 }
 
 impl CheatsheetPanel {
-    fn header(&self, t: &Theme) -> Div {
-        let field = div()
-            .h(px(30.))
-            .w(px(240.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .px(px(10.))
-            .border_1()
-            .border_color(t.line)
-            .rounded(t.radius_control)
-            .font_family(t.font_mono.clone())
-            .text_size(px(12.))
-            .text_color(t.fg)
-            .child(icon(Icon::Search, 13.).text_color(t.fg_muted).flex_none())
-            .child(self.input.clone());
+    fn header(&self, t: &Theme, cx: &App) -> Div {
         div()
+            .h(px(HEAD_H))
+            .px(px(PAD))
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(12.))
+            .gap(px(16.))
+            .border_b_1()
+            .border_color(t.line)
             .child(
                 div()
-                    .text_size(px(ashd_tokens::metrics::type_scale::TITLE.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Keys"),
+                    .flex_1()
+                    .min_w_0()
+                    // where a browser starts the text of an input
+                    .pl(px(2.))
+                    .text_size(px(ts::TITLE.0))
+                    .line_height(px(ts::TITLE.1))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.strong)
+                    .child(self.input.clone()),
             )
-            .child(div().flex_1())
-            .child(field)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(kit::keycap("Super", KeyTone::Strong, cx))
+                    .child(kit::small("goes with every key below", cx).whitespace_nowrap()),
+            )
     }
 
-    /// Height of the tallest column with no filter applied.
-    fn unfiltered_height(&self, columns: usize) -> f32 {
-        let Load::Ready(sections) = &self.load else { return 0.0 };
-        let all = keys::visible(sections, "");
-        let heights: Vec<f32> = all.iter().map(|(_, rows)| keys::section_height(rows)).collect();
-        keys::masonry(&heights, columns)
-            .iter()
-            .map(|col| col.iter().map(|&i| heights[i]).sum::<f32>() + 20.0 * col.len().saturating_sub(1) as f32)
-            .fold(0.0, f32::max)
-    }
-
-    fn body(&self, t: &Theme, columns: usize, cx: &mut Context<Self>) -> AnyElement {
-        let empty = |ic: Icon, title: &str, hint: String, cx: &mut Context<Self>| {
-            div().h(px(220.)).child(empty_state(ic, title.to_string(), hint, Vec::new(), cx)).into_any_element()
-        };
+    fn body(&self, width: f32, t: &Theme, cx: &App) -> AnyElement {
+        let empty = |title: &'static str, hint: String| kit::empty(title, hint, cx).px(px(PAD)).pt(px(48.)).pb(px(56.));
         match &self.load {
+            // a few ms: the sheet comes with its first frame or right after it
             Load::Loading => div().h(px(220.)).into_any_element(),
             Load::Missing => empty(
-                Icon::Keyboard,
                 "No keybinds file",
                 format!(
                     "{} does not exist. The NixOS module writes it when ashd.shell.enable is on.",
                     self.path.display()
                 ),
-                cx,
-            ),
+            )
+            .into_any_element(),
             Load::Invalid(why) => {
-                empty(Icon::AlertCircle, "Cannot read the keybinds", format!("{}: {why}", self.path.display()), cx)
+                empty("Cannot read the keybinds", format!("{}: {why}", self.path.display())).into_any_element()
+            }
+            Load::Ready(sections) if sections.is_empty() => {
+                empty("No keybinds", format!("{} has no entries.", self.path.display())).into_any_element()
             }
             Load::Ready(sections) => {
-                let query = self.query(cx);
-                let visible = keys::visible(sections, &query);
-                if visible.is_empty() {
-                    let (title, hint) = if query.trim().is_empty() {
-                        ("No keybinds".to_string(), format!("{} has no entries.", self.path.display()))
-                    } else {
-                        (format!("No keys match “{}”", query.trim()), "Try a title or a key, e.g. “workspace” or “shift 3”.".to_string())
-                    };
-                    return empty(Icon::Search, &title, hint, cx);
-                }
-                let heights: Vec<f32> = visible.iter().map(|(_, rows)| keys::section_height(rows)).collect();
-                let cols = keys::masonry(&heights, columns);
+                let words = keys::words(&self.query(cx));
+                let columns = column_count(width);
+                let column_w = (width - 2.0 - 2.0 * PAD - COLUMN_GAP * (columns - 1) as f32) / columns as f32;
+                let heights: Vec<f32> = sections.iter().map(|s| keys::section_height(s, column_w)).collect();
                 div()
+                    .pt(px(8.))
+                    .px(px(PAD))
+                    .pb(px(PAD))
                     .flex()
                     .items_start()
-                    .gap(px(32.))
-                    .children(cols.into_iter().map(|members| {
+                    .gap(px(COLUMN_GAP))
+                    .children(keys::columns_in_order(&heights, columns).into_iter().map(|members| {
                         div()
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(20.))
-                            .children(members.into_iter().map(|ix| {
-                                let (section, rows) = &visible[ix];
-                                section_view(section, rows, t, cx)
-                            }))
+                            .children(members.into_iter().map(|ix| section_view(&sections[ix], &words, t, cx)))
                     }))
                     .into_any_element()
             }
@@ -174,83 +149,80 @@ impl CheatsheetPanel {
     }
 }
 
-fn section_view(section: &Section, rows: &[&Row], t: &Theme, cx: &gpui::App) -> Div {
+fn section_view(section: &Section, words: &[String], t: &Theme, cx: &App) -> Div {
+    // in the group called Canvas a "canvas" on every row says nothing
+    let tagged = !section.name.eq_ignore_ascii_case("canvas");
     div()
         .flex()
         .flex_col()
-        .gap(px(6.))
-        .child(
-            div()
-                .h(px(14.))
-                .font_family(t.font_mono.clone())
-                .text_size(px(10.))
-                .text_color(t.accent)
-                .child(SharedString::from(section.name.to_uppercase())),
-        )
-        .children(rows.iter().map(|row| row_view(row, t, cx)))
+        .flex_none()
+        .pt(px(keys::GROUP_TOP))
+        .child(kit::label(section.name.clone(), cx).mb(px(6.)))
+        .children(section.rows.iter().map(|row| row_view(row, words, tagged, t, cx)))
 }
 
-/// The mode tag in front of a line of a mode-dependent row: `CANVAS` / `STRIP`, mono 8.5
-/// caps in a fixed slot so the labels of both lines start at the same x.
-fn mode_tag(text: &'static str, t: &Theme) -> Div {
-    div()
-        .flex_none()
-        .w(px(MODE_TAG_W))
-        .h(px(14.))
+/// The mode in front of a line of a mode-dependent row, in a fixed slot so that the texts of
+/// both lines start at the same x.
+fn mode_tag(text: &'static str, t: &Theme, cx: &App) -> Div {
+    kit::label(text, cx)
+        .w(px(keys::TAG_W - 8.))
         .flex()
-        .items_center()
         .justify_center()
         .border_1()
-        .border_color(t.line)
-        .rounded(t.radius_control)
-        .font_family(t.font_mono.clone())
-        .text_size(px(8.5))
-        .text_color(t.fg_muted)
-        .child(text)
+        .border_color(t.line_2)
+        .rounded(px(radius::KEY))
 }
 
-/// Width of the mode tag slot.
-const MODE_TAG_W: f32 = 44.0;
-
-fn row_view(row: &Row, t: &Theme, cx: &gpui::App) -> Div {
-    let mut chips = div().flex().flex_none().items_center().gap(px(3.));
-    for (ix, combo) in row.combos.iter().enumerate() {
-        if ix > 0 {
-            chips = chips.child(
-                div()
-                    .px(px(3.))
-                    .font_family(t.font_mono.clone())
-                    .text_size(px(10.5))
-                    .text_color(t.fg_muted)
-                    .child("/"),
-            );
-        }
-        chips = chips.children(combo.iter().map(|key| keycap(SharedString::from(key.clone()), cx)));
-    }
-    let line = |tag: Option<&'static str>, text: &str, color| {
+fn row_view(row: &Row, words: &[String], tagged: bool, t: &Theme, cx: &App) -> Div {
+    let line = |tag: Option<&'static str>, text: &str| {
+        let hit: Vec<_> = keys::hit(text, words).into_iter().collect();
         div()
             .flex()
             .items_center()
             .gap(px(8.))
-            .children(tag.map(|tag| mode_tag(tag, t)))
-            .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(color).child(SharedString::from(text.to_string())))
+            .children(tag.map(|tag| mode_tag(tag, t, cx)))
+            .child(div().flex_1().min_w_0().child(kit::matched(text.to_string(), &hit, cx)))
     };
     let label = match &row.modes {
-        Modes::Both => line(None, &row.title, t.fg_muted),
-        Modes::Canvas => line(Some("CANVAS"), &row.title, t.fg_muted),
+        Modes::Canvas if tagged => line(Some("canvas"), &row.title),
+        Modes::Both | Modes::Canvas => line(None, &row.title),
         Modes::Split { canvas, strip } => div()
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .child(line(Some("CANVAS"), canvas, t.fg_muted))
-            .child(line(Some("STRIP"), strip, t.fg_muted)),
+            .gap(px(keys::SPLIT_GAP))
+            .child(line(Some("canvas"), canvas))
+            .child(line(Some("strip"), strip)),
     };
+    let alone = row.caps.iter().any(|c| c.alone);
     div()
-        .min_h(px(row.height()))
+        .min_h(px(keys::ROW_H))
+        .py(px(keys::ROW_PAD))
         .flex()
+        .flex_none()
         .items_center()
-        .justify_between()
-        .gap(px(12.))
+        .gap(px(keys::ROW_GAP))
+        .text_size(px(ts::SMALL.0))
+        .line_height(px(ts::SMALL.1))
+        .text_color(t.fg_muted)
+        .opacity(if row.matches(words) { 1.0 } else { FADED })
         .child(label.flex_1().min_w_0())
-        .child(chips)
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(keys::CAP_GAP))
+                .children(alone.then(|| kit::meta("no Super", cx).mr(px(4.))))
+                .children(row.caps.iter().map(|c| kit::keycap(c.text.clone(), KeyTone::Ink, cx))),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn narrow_outputs_get_fewer_columns() {
+        assert_eq!([popup::CHEATSHEET_W, 1000., 700., 400.].map(column_count), [4, 3, 2, 1]);
+    }
 }

@@ -1,12 +1,12 @@
-//! Keybinding cheatsheet (det-11): a centred modal over a scrim. Header "Keys" and a filter
-//! field; below, the binds of `/etc/ashd/keybinds.json` (override: `$ASHD_KEYBINDS`) as
-//! sections in three columns. There is one sheet for both workspace modes: a bind whose
-//! action differs between strip and canvas has a row with one line per mode.
+//! Keybinding cheatsheet (board Cheatsheet): a centred modal over a scrim. The header is the
+//! question "Which key?"; below, the binds of `/etc/ashd/keybinds.json` (override:
+//! `$ASHD_KEYBINDS`) as groups in four columns. There is one sheet for both workspace modes: a
+//! bind whose action differs between strip and canvas has a row with one line per mode.
 //!
-//! Typing filters the rows instantly (never animated), Up / Down scroll when the content is
+//! Typing fades what does not match, nothing moves; Up / Down scroll when the content is
 //! taller than the output, Escape closes. `ashd cheatsheet [--open|--close]` toggles it.
 //!
-//! Owner: cheatsheet. Data (loading, chips, filter, masonry): `keys.rs`; layout: `view.rs`.
+//! Owner: cheatsheet. Data (loading, keycaps, filter, columns): `keys.rs`; layout: `view.rs`.
 
 pub mod keys;
 mod view;
@@ -44,7 +44,7 @@ impl Panel for CheatsheetPanel {
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("filter", cx));
+        let input = cx.new(|cx| TextInput::new("Which key?", cx));
         cx.subscribe(&input, |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_input_event(ev, cx)).detach();
         Self {
             ctx,
@@ -107,10 +107,7 @@ impl CheatsheetPanel {
     fn on_input_event(&mut self, ev: &TextInputEvent, cx: &mut Context<Self>) {
         match ev {
             // Filtering is instant: the next render reads the text.
-            TextInputEvent::Changed => {
-                self.scroll.set_offset(point(px(0.), px(0.)));
-                cx.notify();
-            }
+            TextInputEvent::Changed => cx.notify(),
             TextInputEvent::Cancel => self.ctx.shell.close_modal(cx),
             TextInputEvent::Up => self.scroll_by(-2.0 * keys::ROW_H, cx),
             TextInputEvent::Down => self.scroll_by(2.0 * keys::ROW_H, cx),

@@ -83,8 +83,7 @@ niri fork, not binds. Four fingers up and down open and close it too ([Gestures]
 
 | Keys | Action |
 | --- | --- |
-| Left, Right | focus the column to the left, right |
-| Up, Down | focus the window above, below, then the workspace |
+| Left, Right, Up, Down | choose a window, with a search and without; the chosen one is lit, and every key below is about it |
 | Shift+Left, Shift+Right | move the column |
 | Shift+Up, Shift+Down | move the window to the workspace above, below |
 | Ctrl+Left, Ctrl+Right | move the window to the monitor on that side |
@@ -92,8 +91,8 @@ niri fork, not binds. Four fingers up and down open and close it too ([Gestures]
 | Shift+1 ... Shift+9 | move the window to workspace N (only while the search is empty, and not in its first moment, see below) |
 | Delete | close the window |
 | x | the same, only while the search is empty and only the Latin letter, and not in its first moment |
-| other characters, Backspace | search by title, app or workspace name: windows that do not match dim, up to six matches are listed under the field |
-| Enter | go to the first match; without a search close the overview |
+| other characters, Backspace | search by title, app or workspace name: the first match is chosen, windows that do not match dim |
+| Enter | go to the chosen window; nothing when the search has no match |
 | Escape | clear the search; without one close the overview |
 | Tab | the canvas map |
 
@@ -101,12 +100,12 @@ For the first 300 ms after the search field got the keyboard (when the overview 
 moves to another monitor), and after Backspace or Escape emptied the search, x and Shift+digit are
 typed into the search: a word typed at once never closes or moves a window. Delete closes at any time.
 
-A canvas shows only its current view, so a match on it can be out of sight. It is listed under the
-field all the same, and Enter or a click flies to it.
+While there is a search, Shift and Ctrl with an arrow do nothing: no window moves. A canvas shows only
+its current view, so a match on it can be out of sight; Enter flies to it.
 
 | Pointer, touchscreen | Action |
 | --- | --- |
-| click or tap on a window or a match | go to it |
+| click or tap on a window | go to it |
 | click or tap on an empty part of a workspace | go to it and close the overview |
 | left-drag a window; on the touchscreen long press, then drag | move it to another place, workspace or monitor; between two workspaces it gets a new one |
 | right-drag | scrolls the strip |

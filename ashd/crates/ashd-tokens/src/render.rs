@@ -29,7 +29,7 @@ pub enum Target {
     Nvim,
     /// GTK 3/4 + libadwaita `@define-color`s and radius rules.
     Gtk,
-    /// niri KDL fragment (layout colours, gaps, title strips, canvas grid, corner radius, backdrop) for `include`.
+    /// niri KDL fragment (layout colours, gaps, window frame, canvas grid and captions, corner radius, backdrop) for `include`.
     Niri,
 }
 
@@ -451,22 +451,15 @@ pub fn niri_gaps(t: &Tokens) -> f32 {
     }
 }
 
-/// Top strut of the working area, under the strip header the shell draws over the top of the
-/// main area in every theme. The key chips of that header clear the nearest visible edge below
-/// them by the theme's layout gap:
-///
-/// - attached (Ash): the topmost window's focus ring, [`metrics::STRIP_HEADER_STRUT`] (the
-///   header's bottom edge plus the ring's reach, so ring and chips are `gap` apart);
-/// - floating: the work-area outline, which sits exactly at the strut. The main area starts
-///   one `gap` below the screen edge (no top panel reserves that with an exclusive zone, so the
-///   gap is part of the strut), the header ends `STRIP_HEADER_TOP + STRIP_HEADER_H` below that,
-///   and one more `gap` separates it from the outline.
+/// Top strut of the working area. Attached (both built-in themes): 0, the topmost windows
+/// stand one layout gap (12 px) under the screen edge, as on the board `Main`. Floating: the
+/// theme gap, because the work-area outline sits exactly at the strut and nothing else
+/// reserves the room between it and the screen edge. The fragment always writes the value, so
+/// a switch from a floating theme takes the strut away again.
 pub fn niri_top_strut(t: &Tokens) -> f32 {
     match t.shape.layout {
-        LayoutVariant::Attached => metrics::STRIP_HEADER_STRUT,
-        LayoutVariant::Floating => {
-            t.shape.gap + metrics::STRIP_HEADER_TOP + metrics::STRIP_HEADER_H + t.shape.gap
-        }
+        LayoutVariant::Attached => 0.0,
+        LayoutVariant::Floating => t.shape.gap,
     }
 }
 
@@ -486,32 +479,152 @@ pub fn niri_work_area(t: &Tokens) -> String {
     }
 }
 
-/// Canvas grid of a theme: (`lines`|`dots`, spacing in plane px, line width / dot
-/// diameter, colour). TOKENS.md §6 / design: themes whose default mode is the strip get
-/// an 80 px line grid in the `surface` colour; canvas-default themes get a
-/// 40 px dot grid in the `line` colour (2 px dots).
+/// Canvas grid of every theme: (kind, spacing in plane px, dot diameter, colour). Boards
+/// `DeskCanvas` and `Rules` (`.s-stage.is-canvas`): dots of 1 px radius in `#242424`, 24 px
+/// apart. That grey is no token; it lies a sixth of the way from `line` to `frame` in Lumen
+/// (in Ash the two are one colour).
 pub fn niri_canvas_grid(t: &Tokens) -> (&'static str, f32, f32, Rgba) {
-    match t.shape.default_mode {
-        WindowMode::Scroll => ("lines", 80.0, 1.0, t.colors.surface),
-        WindowMode::Canvas => ("dots", 40.0, 2.0, t.colors.line),
-    }
+    ("dots", 24.0, 2.0, mix(t.colors.line, t.colors.frame, 1.0 / 6.0))
 }
 
-/// The focus ring's `active-gradient` line of a theme with a prism (Lumen): left to right
-/// from its first to its last colour the long way round the OKLCH hue circle, which passes
-/// the colours in between (violet, blue, teal, amber, red). desk-10 draws that spectrum as a
-/// 1 px line along the top of a grey ring; niri can only colour the whole ring, so the ring
-/// carries it. On canvases the window border takes it (`canvas-style "border"`). Empty for
-/// the other themes.
-pub fn niri_ring_gradient(t: &Tokens) -> String {
-    match t.prism {
-        Some(p) => format!(
-            "        active-gradient from=\"{}\" to=\"{}\" angle=90 in=\"oklch longer hue\"\n",
-            p[0].hex(),
-            p[4].hex()
-        ),
-        None => String::new(),
+/// Whether [`niri_kdl`] writes the `focus-frame` and `focus-beam` blocks of the niri fork
+/// (branch `lumen-frame`, ASHD-FORK.md "Light on the focused window").
+///
+/// The one switch for them. It stays `false` until the `niri` input in `flake.lock` contains
+/// that branch: an older niri rejects the whole config over a block it does not know. Flip it in the same
+/// commit as the bump; both positions are tested below.
+pub const NIRI_FOCUS_LIGHT: bool = false;
+
+/// Width of the frame around the focused window (`ashd.css`, `.is-lit::after`: `--edge` 1.5 px,
+/// measured from the inside of the 1 px window border, so half a pixel stands outside it).
+const FRAME_W: f32 = 1.5;
+/// Direction of the spectrum (`ashd.css`, `--spectrum`: `linear-gradient(100deg, ...)`).
+const FRAME_ANGLE: i32 = 100;
+/// Where the five colours of the spectrum stand on it.
+const FRAME_STOPS: [f32; 5] = [0.0, 0.26, 0.5, 0.75, 1.0];
+
+/// First and last colour of the focused window's frame as a niri gradient. Lumen: the prism from
+/// violet to red the long way round the OKLCH hue circle, which passes the colours in between.
+/// Other themes: the accent, plain.
+fn niri_frame_gradient(t: &Tokens, alpha: f32) -> String {
+    let (from, to, space) = match t.prism {
+        Some(p) => (p[0], p[4], " in=\"oklch longer hue\""),
+        None => (t.colors.accent, t.colors.accent, ""),
+    };
+    let hex = |c: Rgba| if alpha < 1.0 { c.with_alpha(alpha).hex_alpha() } else { c.hex() };
+    format!("active-gradient from=\"{}\" to=\"{}\" angle={FRAME_ANGLE}{space}", hex(from), hex(to))
+}
+
+/// The `border` and `focus-ring` blocks, and with `light` the fork's `focus-frame` and
+/// `focus-beam`: how a window and the focused window are framed.
+///
+/// Every window has a 1 px `line` border; the frame of the focused one lies on it, without a
+/// gap, and reaches half a pixel further out ([`FRAME_W`]). While a panel of the shell has the
+/// keyboard the window is not lit: plain border, no ring.
+///
+/// - `light` off: niri's own means. The border of the focused window takes the colours (two of
+///   them), the ring around it adds the outer half pixel as one physical pixel at half strength.
+/// - `light` on: the fork draws the frame over the border, so the border stays plain and the ring
+///   is off (its colour is still that of the focused window's caption on a canvas). Lumen: the
+///   five colours, fading downwards, with glow and beam. Other themes: one colour, nothing else.
+fn niri_window_frame(t: &Tokens, light: bool) -> String {
+    let c = &t.colors;
+    let (line, accent) = (c.line.hex(), c.accent.hex());
+    // No red as a state in Lumen (board `Rules`); the design leaves Ash its own colour.
+    let urgent = if t.prism.is_some() { c.accent } else { c.err }.hex();
+    if !light {
+        return format!(
+            r#"    border {{
+        on
+        width 1
+        active-color "{accent}"
+        {border}
+        inactive-color "{line}"
+        urgent-color "{urgent}"
+    }}
+    focus-ring {{
+        on
+        width 0.5
+        gap 0
+        active-color "{accent}"
+        {ring}
+        inactive-color "{none}"
+        urgent-color "{none}"
+        canvas-style "ring"
+    }}
+"#,
+            border = niri_frame_gradient(t, 1.0),
+            ring = niri_frame_gradient(t, 0.5),
+            none = "#00000000",
+        );
     }
+    let mut s = format!(
+        r#"    border {{
+        on
+        width 1
+        active-color "{line}"
+        inactive-color "{line}"
+        urgent-color "{urgent}"
+    }}
+    focus-ring {{
+        off
+        gap 0
+        active-color "{accent}"
+        canvas-style "ring"
+    }}
+    focus-frame {{
+        width {FRAME_W}
+        angle {FRAME_ANGLE}
+"#
+    );
+    let Some(prism) = t.prism else {
+        s.push_str(&format!("        stop \"{accent}\"\n    }}\n    focus-beam {{\n        off\n    }}\n"));
+        return s;
+    };
+    for (color, at) in prism.iter().zip(FRAME_STOPS) {
+        s.push_str(&format!("        stop \"{}\" at={at}\n", color.hex()));
+    }
+    // `.is-lit::after`, `.is-lit::before` (s-spread, s-shine), `.s-ray` and `beam()` of `Main`. The
+    // lane is y 6.5 of the screen: 5.5 above windows that stand at the gap of 12.
+    s.push_str(&format!(
+        r#"        fade top=0.8 bottom=0.28
+        light-up {{
+            duration-ms 520
+            curve "cubic-bezier" 0.16 1 0.3 1
+        }}
+        glow {{
+            blur 18
+            spread 1
+            opacity 0.3
+            light-up {{
+                duration-ms 700
+                curve "cubic-bezier" 0.16 1 0.3 1
+            }}
+        }}
+    }}
+    focus-beam {{
+        color "{accent}"
+        width 1.25
+        opacity 0.75
+        glow width=5 blur=3 opacity=0.16
+        from "screen"
+        lane {lane}
+        bend 3
+        ramp 0.85
+        dim 0.25
+        travel {{
+            duration-ms 420
+            curve "cubic-bezier" 0.22 1 0.36 1
+        }}
+        fade {{
+            duration-ms 280
+            curve "cubic-bezier" 0.22 1 0.36 1
+        }}
+    }}
+"#,
+        lane = niri_gaps(t) - 6.5,
+    ));
+    s
 }
 
 /// niri's `default-workspace-mode` value for a theme.
@@ -525,24 +638,30 @@ pub fn niri_default_mode(t: &Tokens) -> &'static str {
 /// niri fragment, `include`d at the END of the NixOS-generated config. It carries every
 /// theme-dependent value of the fork's compositor-side decorations; the static config
 /// (modules/desktop/niri/layout.nix) carries the Ash values as the fallback and the
-/// theme-independent settings (title-bar height/padding, ring gap, canvas zoom, presets).
+/// theme-independent settings (canvas zoom, size of the captions, presets).
 ///
 /// Merging: niri applies an included file's sections to the same config in order, and
 /// `layout` / `window-rule` / `animations` sections MERGE field by field with what came
 /// before (niri-config `Layout::merge_with`); only fields that are written here change.
 /// Pitfalls honoured below: `border`/`focus-ring` carry `on` explicitly (an earlier `off`
-/// is sticky unless `on` is given), `struts` merges per side but the same side written
-/// twice takes the later value (so the fragment owns the top strut for every theme and the
-/// static `ashd.layout.topStrut` only applies before the first fragment exists), and
+/// is sticky unless `on` is given), a colour written here also drops an earlier gradient,
+/// `struts` merges per side (the fragment owns the top one for every theme), and
 /// `window-rule`s accumulate, the later one winning.
 ///
-/// Contents: gaps, workspace background, default workspace mode, top strut (strip header,
-/// plus the theme gap when floating), work-area outline and clip (floating themes), 1 px `frame` window border plus 1 px accent focus ring 4 px outside it (on
-/// canvases the window border takes the ring colour, `canvas-style "border"`), title-strip
-/// colours and the theme's mono font, canvas grid / plane background / region colours and
-/// font, insert hint, the overview's backdrop (`line`: the workspaces have the `bg` colour and read as
-/// cards on it) and workspace labels (the block turns them on) and the window corner radius.
+/// Contents: gaps, workspace background, default workspace mode, top strut, work-area outline
+/// and clip (floating themes), window border and the frame of the focused window
+/// ([`NIRI_FOCUS_LIGHT`]), canvas grid / plane background / region colours and font, insert
+/// hint, the overview's backdrop (`line`: the workspaces have the `bg` colour and read as cards
+/// on it) and workspace labels (the block turns them on) and the window corner radius.
+/// `title-bar` is off, windows have no title strips; its font and colours are those of the
+/// captions above canvas windows (`canvas { title-labels }`), the focused one's in the ring's
+/// `active-color`.
 pub fn niri_kdl(t: &Tokens) -> String {
+    niri_kdl_with(t, NIRI_FOCUS_LIGHT)
+}
+
+/// [`niri_kdl`] with the switch [`NIRI_FOCUS_LIGHT`] in either position.
+fn niri_kdl_with(t: &Tokens, light: bool) -> String {
     let c = &t.colors;
     let (grid, grid_spacing, grid_width, grid_color) = niri_canvas_grid(t);
     let top = niri_top_strut(t);
@@ -554,34 +673,17 @@ pub fn niri_kdl(t: &Tokens) -> String {
     gaps {gaps}
     default-workspace-mode "{mode}"
     background-color "{bg}"
-{struts}{work_area}    focus-ring {{
-        on
-        width 1
-        gap 4
-        active-color "{accent}"
-{gradient}        inactive-color "{frame}"
-        urgent-color "{err}"
-        canvas-style "border"
-    }}
-    border {{
-        on
-        width 1
-        active-color "{frame}"
-        inactive-color "{frame}"
-        urgent-color "{err}"
-    }}
-    shadow {{
+{struts}{work_area}{window_frame}    shadow {{
         off
     }}
     insert-hint {{
         color "{accent}40"
     }}
     title-bar {{
-        font "{mono} 11"
-        background-color "{surface2}"
-        text-color "{fg}"
-        muted-color "{muted}"
-        line-color "{line}"
+        off
+        font "{sans} 13"
+        background-color "{bg}"
+        text-color "{subtle}"
     }}
     canvas {{
         grid "{grid}"
@@ -613,16 +715,16 @@ window-rule {{
         mode = niri_default_mode(t),
         bg = c.bg.hex(),
         accent = c.accent.hex(),
-        frame = c.frame.hex(),
-        err = c.err.hex(),
-        surface2 = c.surface_2.hex(),
+        window_frame = niri_window_frame(t, light),
+        // the mock's ink-subtle
+        subtle = c.syn_comment.hex(),
+        sans = t.fonts.sans,
         fg = c.fg.hex(),
         muted = c.fg_muted.hex(),
         line = c.line.hex(),
         mono = t.fonts.mono,
         grid_color = grid_color.hex(),
         radius = t.radius.window,
-        gradient = niri_ring_gradient(t),
     ));
     s
 }
@@ -1045,76 +1147,106 @@ mod tests {
         }
     }
 
+    /// Boards `Main` (windows, gap, frame), `DeskCanvas` (grid, captions), `Rules` ("Sizes").
     #[test]
     fn niri_values_per_theme() {
-        let ash = niri_kdl(tokens(ThemeName::Ash));
-        assert!(ash.contains("gaps 12"));
-        assert!(ash.contains("geometry-corner-radius 0"));
-        assert!(ash.contains("active-color \"#E0A458\""));
-        assert!(ash.contains("backdrop-color \"#2A2A27\""));
-        assert!(ash.contains("default-workspace-mode \"strip\""));
-        // Attached layout: the strip header only; the fragment owns the top strut.
-        assert!(ash.contains("struts {\n        top 39\n    }"));
-        assert_eq!(metrics::STRIP_HEADER_STRUT, 39.0);
-        assert!(ash.contains(&format!("gap {}\n", metrics::WINDOW_RING_GAP)), "the ring gap the strut accounts for");
-        assert!(ash.contains(&format!("focus-ring {{\n        on\n        width {}\n", metrics::WINDOW_RING_W)));
-        assert_eq!(niri_top_strut(tokens(ThemeName::Ash)), metrics::STRIP_HEADER_STRUT);
-        let lumen = niri_kdl(tokens(ThemeName::Lumen));
-        assert!(lumen.contains("gaps 12") && lumen.contains("geometry-corner-radius 0"));
-        assert!(lumen.contains("active-color \"#FFFFFF\"") && lumen.contains("top 39"));
-        assert!(lumen.contains(
-            "        active-color \"#FFFFFF\"\n        active-gradient from=\"#9B87F5\" to=\"#FF6B5B\" angle=90 in=\"oklch longer hue\"\n        inactive-color"
-        ));
-        assert!(!ash.contains("gradient"));
-        let floating = niri_kdl(&floating());
-        assert!(floating.contains("gaps 10") && floating.contains("top 54") && floating.contains("geometry-corner-radius 6"));
-        for out in [ash, lumen, floating] {
-            assert_eq!(out.matches('{').count(), out.matches('}').count());
+        // (tokens, gap, top strut, default mode, window radius, grid colour, sans, mono)
+        let rows = [
+            (tokens(ThemeName::Ash), 12, 0, "strip", 0, "#2A2A27", "Inter", "JetBrains Mono"),
+            (tokens(ThemeName::Lumen), 12, 0, "strip", 0, "#242424", "Geist", "Geist Mono"),
+            (&floating(), 10, 10, "canvas", 6, "#2A2A27", "Inter", "JetBrains Mono"),
+        ];
+        for (t, gap, strut, mode, radius, grid, sans, mono) in rows {
+            let name = format!("{} {:?}", t.name, t.shape.layout);
+            let c = &t.colors;
+            for light in [false, true] {
+                let out = niri_kdl_with(t, light);
+                assert_eq!(out.matches('{').count(), out.matches('}').count(), "{name}");
+                assert_eq!(out.matches("struts").count(), 1, "{name}");
+                for needle in [
+                    format!("    gaps {gap}\n"),
+                    format!("    struts {{\n        top {strut}\n    }}\n"),
+                    format!("default-workspace-mode \"{mode}\""),
+                    format!("geometry-corner-radius {radius}\n"),
+                    // no title strips; the block carries the look of the canvas captions
+                    format!(
+                        "    title-bar {{\n        off\n        font \"{sans} 13\"\n        background-color \"{}\"\n        text-color \"{}\"\n    }}\n",
+                        c.bg.hex(),
+                        c.syn_comment.hex()
+                    ),
+                    format!(
+                        "        grid \"dots\"\n        grid-spacing 24\n        grid-color \"{grid}\"\n        grid-line-width 2\n        background-color \"{}\"\n",
+                        c.bg.hex()
+                    ),
+                    format!("region-color \"{}\"", c.line.hex()),
+                    format!("region-label-color \"{}\"", c.fg_muted.hex()),
+                    format!("region-font \"{mono} 16\""),
+                    // explicitly `on`: an earlier `off` in the static config is sticky
+                    "    border {\n        on\n        width 1\n".to_string(),
+                    format!("        inactive-color \"{}\"\n", c.line.hex()),
+                    // the frame touches the window, on a canvas too
+                    "        gap 0\n".to_string(),
+                    "        canvas-style \"ring\"\n".to_string(),
+                ] {
+                    assert!(out.contains(&needle), "{name}, light {light}: missing `{needle}` in\n{out}");
+                }
+            }
         }
     }
 
     #[test]
-    fn niri_decorations_per_theme() {
-        // (tokens, grid, spacing, grid colour, mono font, default mode, top strut)
-        // strut = 39 (strip header + focus ring reach) attached; floating: 34 (header bottom) + 2 x theme gap
-        let rows = [
-            (tokens(ThemeName::Ash), "lines", "80", "#161615", "JetBrains Mono", "strip", "39"),
-            (tokens(ThemeName::Lumen), "lines", "80", "#111111", "Geist Mono", "strip", "39"),
-            (&floating(), "dots", "40", "#2A2A27", "JetBrains Mono", "canvas", "54"),
-        ];
-        for (t, grid, spacing, grid_color, mono, mode, strut) in rows {
-            let name = format!("{} {:?}", t.name, t.shape.layout);
-            let out = niri_kdl(t);
-            let c = &t.colors;
-            for needle in [
-                format!("grid \"{grid}\""),
-                format!("grid-spacing {spacing}"),
-                format!("grid-color \"{grid_color}\""),
-                format!("grid-line-width {}", if grid == "dots" { 2 } else { 1 }),
-                format!("font \"{mono} 11\""),
-                format!("region-font \"{mono} 16\""),
-                format!("default-workspace-mode \"{mode}\""),
-                "canvas-style \"border\"".to_string(),
-                // title strip colours: surface-2 background, fg / fg-muted text, line rule
-                format!("background-color \"{}\"", c.surface_2.hex()),
-                format!("text-color \"{}\"", c.fg.hex()),
-                format!("muted-color \"{}\"", c.fg_muted.hex()),
-                format!("line-color \"{}\"", c.line.hex()),
-                // canvas plane = workspace background; regions in the line colour
-                format!("region-color \"{}\"", c.line.hex()),
-                format!("region-label-color \"{}\"", c.fg_muted.hex()),
-                // window border and focus ring colours
-                format!("active-color \"{}\"", c.accent.hex()),
-                format!("inactive-color \"{}\"", c.frame.hex()),
-                format!("geometry-corner-radius {}", t.radius.window),
-            ] {
-                assert!(out.contains(&needle), "{name}: missing `{needle}` in\n{out}");
-            }
-            assert_eq!(out.matches("struts").count(), 1, "{name}");
-            assert!(out.contains(&format!("struts {{\n        top {strut}\n    }}")), "{name}");
-            // the border is explicitly `on`: an earlier `off` in the static config is sticky
-            assert!(out.contains("border {\n        on\n"), "{name}");
-            assert!(out.contains("focus-ring {\n        on\n"), "{name}");
+    fn niri_frame_without_the_fork_light() {
+        for name in ThemeName::ALL {
+            let out = niri_kdl_with(tokens(name), false);
+            assert!(!out.contains("focus-frame") && !out.contains("focus-beam"), "{name}: {out}");
+            assert!(out.contains("    focus-ring {\n        on\n        width 0.5\n"), "{name}");
+        }
+        let gradients = |name| -> Vec<String> {
+            let out = niri_kdl_with(tokens(name), false);
+            out.lines().filter_map(|l| l.trim().strip_prefix("active-gradient ").map(String::from)).collect()
+        };
+        assert_eq!(gradients(ThemeName::Lumen), [
+            "from=\"#9B87F5\" to=\"#FF6B5B\" angle=100 in=\"oklch longer hue\"",
+            "from=\"#9B87F580\" to=\"#FF6B5B80\" angle=100 in=\"oklch longer hue\"",
+        ]);
+        // one plain colour
+        assert_eq!(gradients(ThemeName::Ash), [
+            "from=\"#E0A458\" to=\"#E0A458\" angle=100",
+            "from=\"#E0A45880\" to=\"#E0A45880\" angle=100",
+        ]);
+    }
+
+    /// The numbers of `ashd.css` (`.is-lit`, `.s-ray`) and `Main.dc.html` (`beam()`).
+    #[test]
+    fn niri_frame_with_the_fork_light() {
+        let lumen = niri_kdl_with(tokens(ThemeName::Lumen), true);
+        for needle in [
+            "    focus-ring {\n        off\n",
+            "    border {\n        on\n        width 1\n        active-color \"#222222\"\n",
+            "    focus-frame {\n        width 1.5\n        angle 100\n        stop \"#9B87F5\" at=0\n        \
+             stop \"#5B9DFF\" at=0.26\n        stop \"#4FD1B5\" at=0.5\n        stop \"#F2C14E\" at=0.75\n        \
+             stop \"#FF6B5B\" at=1\n        fade top=0.8 bottom=0.28\n",
+            "blur 18\n            spread 1\n            opacity 0.3\n",
+            "    focus-beam {\n        color \"#FFFFFF\"\n        width 1.25\n        opacity 0.75\n",
+            "        lane 5.5\n",
+        ] {
+            assert!(lumen.contains(needle), "missing `{needle}` in\n{lumen}");
+        }
+        assert!(!lumen.contains("gradient"));
+
+        let ash = niri_kdl_with(tokens(ThemeName::Ash), true);
+        let block = "    focus-frame {\n        width 1.5\n        angle 100\n        stop \"#E0A458\"\n    }\n    focus-beam {\n        off\n    }\n";
+        assert!(ash.contains(block), "missing\n{block}in\n{ash}");
+        assert!(!ash.contains("glow") && !ash.contains("fade") && !ash.contains("gradient"));
+    }
+
+    /// The released fragment follows the switch (see [`NIRI_FOCUS_LIGHT`] for when to flip it).
+    #[test]
+    fn niri_kdl_follows_the_switch() {
+        for name in ThemeName::ALL {
+            let t = tokens(name);
+            assert_eq!(niri_kdl(t), niri_kdl_with(t, NIRI_FOCUS_LIGHT), "{name}");
+            assert_eq!(niri_kdl(t).contains("focus-frame"), NIRI_FOCUS_LIGHT, "{name}");
         }
     }
 
@@ -1159,7 +1291,6 @@ mod tests {
                 crate::color::Rgba::parse(rest.split_once('"').unwrap().0).unwrap()
             };
             let backdrop = color("backdrop-color");
-            // the title strip's colours, but on the backdrop
             for text in [color("inactive-color"), color("active-color")] {
                 assert!(text.contrast(backdrop) >= 4.5, "{name}: {} on {}", text.hex(), backdrop.hex());
             }
@@ -1185,12 +1316,22 @@ mod tests {
     #[test]
     #[ignore = "needs the fork's niri binary in NIRI_BIN"]
     fn niri_validate_accepts_the_fragment() {
-        let bin = std::env::var("NIRI_BIN").expect("NIRI_BIN");
+        validate_with(&std::env::var("NIRI_BIN").expect("NIRI_BIN"), niri_kdl);
+    }
+
+    /// The same for the other position of [`NIRI_FOCUS_LIGHT`], with a niri that has the blocks.
+    #[test]
+    #[ignore = "needs a niri with focus-frame and focus-beam in NIRI_LIGHT_BIN"]
+    fn niri_validate_accepts_the_light() {
+        validate_with(&std::env::var("NIRI_LIGHT_BIN").expect("NIRI_LIGHT_BIN"), |t| niri_kdl_with(t, true));
+    }
+
+    fn validate_with(bin: &str, fragment: impl Fn(&Tokens) -> String) {
         let dir = tempfile::tempdir().unwrap();
         for name in ThemeName::ALL {
             let path = dir.path().join(format!("{name}.kdl"));
-            std::fs::write(&path, niri_kdl(tokens(name)) + &niri_cursor_kdl(name)).unwrap();
-            let out = std::process::Command::new(&bin)
+            std::fs::write(&path, fragment(tokens(name)) + &niri_cursor_kdl(name)).unwrap();
+            let out = std::process::Command::new(bin)
                 .args(["validate", "-c"])
                 .arg(&path)
                 .output()

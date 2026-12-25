@@ -1,6 +1,17 @@
-# Short and critically damped: nothing bounces.
+# Nothing bounces: fixed curves that slow down, or critically damped springs.
+#
+# What the design names (board Rules, "Movement"): windows and the light on them move in 420 ms
+# on the curve .22, 1, .36, 1, and so does the overview, in and out. One movement often takes several of
+# these animations at once (the view scrolls while a column changes its width), and the fork's
+# beam travels along, so all of them have the same time and curve.
+#
+# A curve starts anew from rest, where a spring would carry on with the speed of a touch
+# gesture; it starts fast enough to hide that.
 { ... }:
 
+let
+  move = ''duration-ms 420; curve "cubic-bezier" 0.22 1 0.36 1;'';
+in
 ''
   animations {
       // Windows open scaling .95 -> 1 while fading in, and close the reverse (design
@@ -31,12 +42,12 @@
               }
           "
       }
-      horizontal-view-movement { spring damping-ratio=1.0 stiffness=800 epsilon=0.0001; }
-      window-movement { spring damping-ratio=1.0 stiffness=800 epsilon=0.0001; }
-      window-resize { spring damping-ratio=1.0 stiffness=800 epsilon=0.0001; }
-      workspace-switch { spring damping-ratio=1.0 stiffness=1000 epsilon=0.0001; }
+      horizontal-view-movement { ${move} }
+      window-movement { ${move} }
+      window-resize { ${move} }
+      workspace-switch { ${move} }
       config-notification-open-close { spring damping-ratio=1.0 stiffness=1000 epsilon=0.001; }
-      overview-open-close { spring damping-ratio=1.0 stiffness=800 epsilon=0.0001; }
+      overview-open-close { ${move} }
       // Compositor dialogs follow the same rules (design: anything that appears is a short
       // tween, exits a third faster, springs are critically damped) instead of niri's defaults.
       exit-confirmation-open-close { spring damping-ratio=1.0 stiffness=1000 epsilon=0.001; }
@@ -56,10 +67,7 @@
       // snappier (keep damping-ratio >= 1.0: no overshoot past the zoom limits).
       canvas-wheel-zoom { spring damping-ratio=1.0 stiffness=1200 epsilon=0.0001; }
       // Strip <-> canvas switch: one transition, windows travel while the zoom changes along.
-      canvas-mode-switch {
-          duration-ms 280
-          curve "ease-out-cubic"
-      }
+      canvas-mode-switch { ${move} }
       // Edge panels sliding over fullscreen windows (edge-reveal, layout.nix).
       edge-reveal { spring damping-ratio=1.0 stiffness=800 epsilon=0.0001; }
   }

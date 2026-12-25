@@ -10,6 +10,9 @@
 //! ("15 more": what the two-card limit pushed off), enter and exit, hover-to-pause, click
 //! handling, and the timer task that wakes the queue when something is due.
 //!
+//! They stand 12 px over the bar and right of the rail; over a fullscreen window, where both are
+//! hidden, in the corner of the screen (`ashd_shell_core::edges`).
+//!
 //! Toasts never take the lit frame, and hide while a popup is open ([`Hidden`]).
 //!
 //! There is no typing in a toast: the passive overlay has no keyboard. "Reply" opens the
@@ -29,6 +32,7 @@ use ashd_shell_core::{
     Panel, PanelContext, PanelId, Placement, Spot,
     apps::{app_for_app_id, dock_glyph},
     corner::{self, Seat},
+    edges,
     hit_area,
     notes::{self, NoteTarget},
 };
@@ -454,8 +458,12 @@ impl Render for ToastsPanel {
 
         // Over the capture's "saved" card when that one is up.
         let up = corner::lift(display, Seat::Toasts, cx);
-        let place = self.ctx.shell.passive_place(display, Spot::Left, popup::TOAST_W, cx).raised(up);
-        div().size_full().relative().child(
+        let place = self.ctx.shell.rest_place(display, Spot::Left, popup::TOAST_W, cx).raised(up);
+        // Over a fullscreen window in the corner of the screen, next to the bar and the rail when
+        // they come in: the stack moves as one, the cards keep their own glide in it.
+        div().size_full().relative().child(edges::glide(
+            display,
+            Spot::Left,
             place
                 .put(div())
                 .flex()
@@ -465,7 +473,7 @@ impl Render for ToastsPanel {
                 .children(tail)
                 .children(cards)
                 .child(corner::seat(display, Seat::Toasts)),
-        )
+        ))
     }
 }
 

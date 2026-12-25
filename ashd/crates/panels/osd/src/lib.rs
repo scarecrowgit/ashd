@@ -1,5 +1,6 @@
 //! OSD (board `Osd`): volume / microphone / brightness, 300×56 in the middle of the output,
-//! 12 px above the bar; in 180 ms and 8 px up, `OSD_HOLD` 1200, out by fading, 200 ms. Claims
+//! 12 px above the bar (over a fullscreen window above the edge of the screen, until the bar comes
+//! in); in 180 ms and 8 px up, `OSD_HOLD` 1200, out by fading, 200 ms. Claims
 //! `Request::Osd`: performs the change through the audio service handle and then shows the
 //! service's new state. (There is no keyboard-layout popup: the bar's layout chip is the
 //! indicator.)

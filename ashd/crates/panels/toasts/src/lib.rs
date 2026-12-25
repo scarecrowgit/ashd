@@ -43,12 +43,12 @@ use ashd_tokens::{
 };
 use ashd_ui::{Icon, anim, fx::{flip, follow}, icon, kit, light_line, presence::Timing, theme};
 use gpui::{
-    AnyElement, AnimationExt as _, App, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
+    AnyElement, AnimationExt as _, App, DispatchPhase, MouseExitEvent, MouseMoveEvent, ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement,
     ObjectFit, ParentElement as _, Render, RenderImage, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, Task, TruncateFrom, Window, div, font, img, px,
 };
 
-use model::{Queue, Tail, Toast, time_label};
+use model::{Hand, Queue, Tail, Toast, time_label};
 
 /// The ages ("now", "2 min") are refreshed at least this often while cards are up.
 const AGE_REFRESH: Duration = Duration::from_secs(15);
@@ -63,6 +63,17 @@ pub struct ToastsPanelState {
     /// Decoded `image-data` pictures, by (id, seq).
     images: HashMap<(u32, u64), Arc<RenderImage>>,
     timer: Option<Task<()>>,
+    /// The pointer, and the card it stands on.
+    hand: Hand<Target>,
+    /// What the log said last about the clocks.
+    logged: Vec<(u32, Option<&'static str>)>,
+}
+
+/// What the pointer can hold.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Target {
+    Card(u32),
+    Tail,
 }
 
 pub struct ToastsPanel {
@@ -120,18 +131,44 @@ impl ToastsPanel {
         self.after_change(was_live, cx);
     }
 
-    fn set_hover(&mut self, id: u32, hovered: bool, cx: &mut Context<Self>) {
-        if self.state.queue.is_hovered(id) == hovered {
-            return;
+    /// `target` came under the pointer or went from under it. Its clock stops only once the pointer
+    /// moves there ([`Self::on_move`]).
+    fn on_over(&mut self, target: Target, on: bool, cx: &mut Context<Self>) {
+        if self.state.hand.over(target, on) {
+            self.hold(target, false, cx);
         }
-        self.state.queue.set_hover(id, hovered, Instant::now());
-        self.after_change(true, cx);
     }
 
-    fn set_tail_hover(&mut self, hovered: bool, cx: &mut Context<Self>) {
-        if self.state.queue.set_tail_hover(hovered, Instant::now()) {
+    fn on_move(&mut self, at: (f32, f32), cx: &mut Context<Self>) {
+        if let Some(target) = self.state.hand.seen(at) {
+            self.hold(target, true, cx);
+        }
+    }
+
+    fn hold(&mut self, target: Target, on: bool, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let changed = match target {
+            Target::Card(id) => self.state.queue.set_hover(id, on, now),
+            Target::Tail => self.state.queue.set_tail_hover(on, now),
+        };
+        if changed {
             self.after_change(true, cx);
         }
+    }
+
+    /// One debug line per card whose clock starts, stops or goes on, and why.
+    fn log_clocks(&mut self, now: Instant) {
+        let clocks = self.state.queue.clocks(now);
+        for (id, why, left) in &clocks {
+            if self.state.logged.contains(&(*id, *why)) {
+                continue;
+            }
+            match why {
+                None => tracing::debug!("toast {id}: the clock runs, {:.1} s left", left.as_secs_f32()),
+                Some(why) => tracing::debug!("toast {id}: the clock stands, {why}, {:.1} s left", left.as_secs_f32()),
+            }
+        }
+        self.state.logged = clocks.into_iter().map(|(id, why, _)| (id, why)).collect();
     }
 
     /// Close the tail; what it summed up is expired like timed-out cards (it stays in the
@@ -186,6 +223,8 @@ impl ToastsPanel {
         let queue = &self.state.queue;
         self.state.images.retain(|(id, seq), _| queue.toasts.iter().any(|t| t.n.id == *id && t.n.seq == *seq));
         let now = Instant::now();
+        self.log_clocks(now);
+        let queue = &self.state.queue;
         self.state.timer = None;
         if live {
             let due = queue.next_deadline(now).unwrap_or(now + AGE_REFRESH).min(now + AGE_REFRESH);
@@ -219,6 +258,7 @@ impl Panel for ToastsPanel {
                     let live = !this.state.queue.is_empty();
                     // A card that is gone from under the pointer does not say so.
                     this.state.queue.clear_hover(Instant::now());
+                    this.state.hand = Hand::default();
                     this.state.queue.set_paused(hidden == Hidden::ByPopup, Instant::now());
                     this.after_change(live, cx);
                     this.ctx.shell.refresh_overlays(cx);
@@ -228,7 +268,7 @@ impl Panel for ToastsPanel {
         }
         Self {
             ctx,
-            state: ToastsPanelState { queue: Queue::new(seen), images: HashMap::new(), timer: None },
+            state: ToastsPanelState { queue: Queue::new(seen), images: HashMap::new(), timer: None, hand: Hand::default(), logged: Vec::new() },
         }
     }
 
@@ -329,7 +369,7 @@ impl ToastsPanel {
         let has_default = toast.n.has_default_action();
         kit::toast_line(card_id(id), glyph, toast.n.summary.clone(), toast.n.body.clone(), left, cx)
             .cursor_pointer()
-            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(id, *on, cx)))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.on_over(Target::Card(id), *on, cx)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(id, has_default, cx)))
             .into_any_element()
     }
@@ -349,7 +389,7 @@ impl ToastsPanel {
             .from(self.sender_icon(n, 18., cx), app.to_string())
             .time(time_label(n, toast.total.is_some(), chrono::Local::now()))
             .now(white)
-            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.set_hover(id, *on, cx)))
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.on_over(Target::Card(id), *on, cx)))
             .on_close(cx.listener(move |this, _: &ClickEvent, _, cx| this.close(id, cx)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.activate(id, has_default, cx)));
         if let Some(left) = left {
@@ -410,11 +450,42 @@ impl ToastsPanel {
         kit::toast_tail(format!("{} more", tail.len()), cx)
             .id("toast-tail")
             .cursor_pointer()
-            .on_hover(cx.listener(|this, on: &bool, _, cx| this.set_tail_hover(*on, cx)))
+            .on_hover(cx.listener(|this, on: &bool, _, cx| this.on_over(Target::Tail, *on, cx)))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_tail(true, cx)))
             .child(div().flex().items_center().gap(px(8.)).child(close).child(all))
             .into_any_element()
     }
+}
+
+/// Tells the panel about the pointer. The move is taken after the cards had it (`on_hover`).
+fn pointer(panel: gpui::Entity<ToastsPanel>) -> impl IntoElement {
+    let left = panel.clone();
+    gpui::canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let at = (f32::from(ev.position.x), f32::from(ev.position.y));
+                let panel = panel.clone();
+                cx.defer(move |cx| {
+                    panel.update(cx, |this, cx| match at.0 < 0. {
+                        // The far-away move that the shell sends when the pointer is not here.
+                        true => this.state.hand.left(),
+                        false => this.on_move(at, cx),
+                    })
+                });
+            });
+            window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture {
+                    left.update(cx, |this, _| this.state.hand.left());
+                }
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 
 fn card_id(id: u32) -> SharedString {
@@ -461,7 +532,8 @@ impl Render for ToastsPanel {
         let place = self.ctx.shell.rest_place(display, Spot::Left, popup::TOAST_W, cx).raised(up);
         // Over a fullscreen window in the corner of the screen, next to the bar and the rail when
         // they come in: the stack moves as one, the cards keep their own glide in it.
-        div().size_full().relative().child(edges::glide(
+        let this = cx.entity();
+        div().size_full().relative().child(pointer(this)).child(edges::glide(
             display,
             Spot::Left,
             place

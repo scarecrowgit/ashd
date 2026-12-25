@@ -182,19 +182,19 @@ impl Queue {
         expired
     }
 
-    /// Hover pauses the timer; leaving resumes it with the time that was left.
-    pub fn set_hover(&mut self, id: u32, hovered: bool, now: Instant) {
-        if let Some(t) = self.toasts.iter_mut().find(|t| t.n.id == id && !t.exiting()) {
-            if t.hovered == hovered {
-                return;
-            }
-            t.hovered = hovered;
-            if hovered {
-                t.remaining = t.remaining_at(now);
-                t.running_since = None;
-            }
+    /// Hover pauses the timer; leaving resumes it with the time that was left. Returns whether
+    /// that changed.
+    pub fn set_hover(&mut self, id: u32, hovered: bool, now: Instant) -> bool {
+        let Some(t) = self.toasts.iter_mut().find(|t| t.n.id == id && !t.exiting() && t.hovered != hovered) else {
+            return false;
+        };
+        t.hovered = hovered;
+        if hovered {
+            t.remaining = t.remaining_at(now);
+            t.running_since = None;
         }
         self.settle(now);
+        true
     }
 
     /// Stop every timer while the cards are hidden, so that none runs out unseen. Returns
@@ -208,11 +208,30 @@ impl Queue {
         true
     }
 
+    /// What the clocks do, for the log: (id, why it stands still or `None`, time left).
+    pub fn clocks(&self, now: Instant) -> Vec<(u32, Option<&'static str>, Duration)> {
+        self.toasts
+            .iter()
+            .filter(|t| !t.exiting())
+            .map(|t| {
+                let why = match t {
+                    _ if t.running_since.is_some() => None,
+                    _ if t.total.is_none() => Some("it has none"),
+                    _ if t.hovered => Some("the pointer is on it"),
+                    _ if self.paused => Some("a popup hides it"),
+                    _ => Some("unknown"),
+                };
+                (t.n.id, why, t.remaining_at(now).unwrap_or_default())
+            })
+            .collect()
+    }
+
     /// A card's time line is moving.
     pub fn is_running(&self) -> bool {
         self.toasts.iter().any(|t| t.running_since.is_some())
     }
 
+    #[cfg(test)]
     pub fn is_hovered(&self, id: u32) -> bool {
         self.toasts.iter().any(|t| t.n.id == id && t.hovered)
     }
@@ -355,6 +374,48 @@ impl Queue {
             })
             .chain(tail)
             .min()
+    }
+}
+
+/// The pointer over the cards. A card is held by a pointer that *moves* on it, not by one that was
+/// resting where the card came up, nor by a place GPUI only remembers (a new surface starts with the
+/// pointer's place on the surface before it).
+#[derive(Debug)]
+pub struct Hand<T> {
+    /// Where it was last seen on this surface.
+    at: Option<(f32, f32)>,
+    /// What it stands on.
+    over: Option<T>,
+}
+
+impl<T> Default for Hand<T> {
+    fn default() -> Self {
+        Self { at: None, over: None }
+    }
+}
+
+impl<T: Copy + PartialEq> Hand<T> {
+    /// It is seen at `at`; what it now holds. Coming to the surface (the first sight) is no move:
+    /// the compositor also says so when a card appears under a resting pointer.
+    pub fn seen(&mut self, at: (f32, f32)) -> Option<T> {
+        let moved = self.at.is_some_and(|was| was != at);
+        self.at = Some(at);
+        self.over.filter(|_| moved)
+    }
+
+    pub fn left(&mut self) {
+        self.at = None;
+    }
+
+    /// `what` came under it or went from under it. Holding needs a move ([`Self::seen`]), letting
+    /// go does not: returns whether `what` is let go.
+    pub fn over(&mut self, what: T, on: bool) -> bool {
+        if on {
+            self.over = Some(what);
+        } else if self.over == Some(what) {
+            self.over = None;
+        }
+        !on
     }
 }
 
@@ -638,6 +699,39 @@ mod tests {
         assert!(q.is_empty());
         q.sync(&state(vec![notif(1, 1, Urgency::Normal)], false), t0);
         assert!(q.is_empty());
+    }
+
+    /// "Notifications do not start to go until I point at them": a card that came up under the
+    /// pointer, or where a new surface thought the pointer was, was held until a real visit.
+    #[test]
+    fn only_a_moving_pointer_holds_a_card() {
+        let t0 = Instant::now();
+        let mut q = Queue::new(0);
+        q.sync(&state(vec![notif(1, 1, Urgency::Normal)], false), t0);
+        let mut hand = Hand::default();
+        // painted under a place the surface only remembers: no sight of the pointer at all
+        assert!(!hand.over(1, true));
+        // it appears under a resting pointer: the compositor tells its place, again and again
+        assert_eq!(hand.seen((200., 1000.)), None);
+        assert_eq!(hand.seen((200., 1000.)), None);
+        assert!(q.is_running());
+        assert_eq!(q.tick(t0 + Duration::from_secs(5)), [1]);
+
+        // moved on the card: held, until it leaves
+        q.sync(&state(vec![notif(2, 2, Urgency::Normal)], false), t0);
+        hand.over(1, false);
+        hand.over(2, true);
+        let held = hand.seen((201., 1000.));
+        assert_eq!(held, Some(2));
+        q.set_hover(2, true, t0);
+        assert!(q.tick(t0 + Duration::from_secs(60)).is_empty());
+        assert!(hand.over(2, false), "going off always lets go");
+        assert_eq!(hand.seen((900., 100.)), None);
+        // gone from the surface and back: the first sight is no move
+        hand.over(2, true);
+        hand.left();
+        assert_eq!(hand.seen((300., 1000.)), None);
+        assert_eq!(hand.seen((301., 1000.)), Some(2));
     }
 
     /// Board Toasts: "now" on the cards that pass, "14:51" on the one that needs you.

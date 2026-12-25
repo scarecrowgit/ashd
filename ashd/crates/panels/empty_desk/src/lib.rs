@@ -2,7 +2,7 @@
 //! windows and under every popup ([`Placement::Desk`]: a surface of its own on the Bottom layer,
 //! created while [`Panel::is_live`]).
 //!
-//! Per display, while its active workspace (strip or canvas) has no window and niri's overview is
+//! Per display, while its active workspace is a strip without a window and niri's overview is
 //! closed. The keys shown are the real binds (`keybinds.json`); a bind that is missing has no
 //! keycap, an app that is not configured no row. The keyboard way is those binds: the block only
 //! takes the pointer, inside its rows.
@@ -78,13 +78,14 @@ fn rows(apps: &AppsConfig) -> Vec<Row> {
     .collect()
 }
 
-/// The workspace `output` shows, when it has no window and is in sight.
+/// The workspace `output` shows, when it is a strip without a window and in sight. Not a canvas:
+/// niri paints its plane over the Bottom layer, and rows nobody sees must not take clicks.
 fn empty_workspace(niri: &NiriState, output: Option<&str>) -> Option<u64> {
     if !niri.connected || niri.overview_open {
         return None;
     }
     let ws = common::active_workspace(niri, output)?;
-    niri.windows_on(ws.id).is_empty().then_some(ws.id)
+    (!niri.is_canvas(ws.id) && niri.windows_on(ws.id).is_empty()).then_some(ws.id)
 }
 
 /// Left and top of the block on an output of `w × h` with a bar `bar_h` high.
@@ -229,7 +230,7 @@ impl Render for EmptyDeskPanel {
 
 #[cfg(test)]
 mod tests {
-    use ashd_niri::niri_ipc::{Event, Window, WindowLayout, Workspace};
+    use ashd_niri::niri_ipc::{Event, Window, WindowLayout, Workspace, WorkspaceMode};
 
     use super::*;
 
@@ -291,6 +292,13 @@ mod tests {
         s.overview_open = true;
         assert_eq!(empty_workspace(&s, Some("B")), None, "not in the overview");
         s.overview_open = false;
+        if let Some(w) = s.workspaces.get_mut(&3) {
+            w.mode = WorkspaceMode::Canvas;
+        }
+        assert_eq!(empty_workspace(&s, Some("B")), None, "niri paints a canvas over the block");
+        if let Some(w) = s.workspaces.get_mut(&3) {
+            w.mode = WorkspaceMode::default();
+        }
         s.connected = false;
         assert_eq!(empty_workspace(&s, Some("B")), None, "nothing is known");
     }

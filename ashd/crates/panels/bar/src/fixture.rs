@@ -1,8 +1,9 @@
 //! Worst-case values for the status block, for screenshots and layout checks in the nested
 //! session: `ASHD_BAR_FIXTURE=worst` (honoured only with `ASHD_NESTED=1`, never on a real
 //! desktop; `worst-desktop` is the same without a battery; `volume[:N]` forces only a sink, at 62 % or N %). CPU 100 %, memory at its widest label, battery 100 % charging at `100W`, volume 150 %,
-//! an unread notification. The network readout comes from `ASHD_NET_MOCK` (`vpn` shows the
-//! widest one: wired speed plus a VPN name), the layout chip from the nested niri config.
+//! unread notifications. `board`, `board-laptop`, `board-low` are the figures of Bar.png and
+//! BarStates.png. The network readout comes from `ASHD_NET_MOCK`, the devices from
+//! `ASHD_BT_MOCK`, a recording from `ASHD_RECORDING_FIXTURE`, the layout from the nested niri config.
 
 use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus, RaplPower, SysinfoState};
 
@@ -13,8 +14,8 @@ pub enum Fixture {
     Worst,
     /// The same on a machine without a battery.
     WorstDesktop,
-    /// [`Fixture::Worst`] without the forced unread dot: a real notification flips it (the
-    /// motion harness watches the dot pop in).
+    /// [`Fixture::Worst`] without the forced unread count: a real notification brings it (the
+    /// motion harness watches the count come in).
     WorstRead,
     /// The opposite: the narrowest readouts (`0%`, `1.2G`, volume 50, no battery, nothing
     /// unread), so the status block has room for the now-playing control and the motion harness
@@ -24,21 +25,12 @@ pub enum Fixture {
     /// session has no audio): every other readout is real, so the battery's states
     /// (`ASHD_POWER_SUPPLY_ROOT`) show next to the volume group.
     Volume(u32),
-}
-
-/// `ASHD_BAR_FLIP=bluetooth|system` (nested session only): the flip slot shows that face and
-/// stays there (screenshots of the Bluetooth face; with `ASHD_BT_MOCK=batteries`).
-pub fn forced_face() -> Option<crate::flip::Face> {
-    let nested = std::env::var_os("ASHD_NESTED").is_some_and(|v| v == "1");
-    parse_face(nested, std::env::var("ASHD_BAR_FLIP").ok().as_deref())
-}
-
-fn parse_face(nested: bool, value: Option<&str>) -> Option<crate::flip::Face> {
-    match (nested, value) {
-        (true, Some("bluetooth")) => Some(crate::flip::Face::Bluetooth),
-        (true, Some("system")) => Some(crate::flip::Face::System),
-        _ => None,
-    }
+    /// Bar.png: 12 %, 6.7G, volume 62, 3 unread.
+    Board,
+    /// BarStates.png "Laptop": the same with 86 %, 6.2W.
+    BoardLaptop,
+    /// BarStates.png "Laptop, 38 minutes left": 9 %.
+    BoardLow,
 }
 
 /// The fixture requested by the environment, if any.
@@ -53,6 +45,9 @@ fn parse(nested: bool, value: Option<&str>) -> Option<Fixture> {
         (true, Some("worst-desktop")) => Some(Fixture::WorstDesktop),
         (true, Some("worst-read")) => Some(Fixture::WorstRead),
         (true, Some("calm")) => Some(Fixture::Calm),
+        (true, Some("board")) => Some(Fixture::Board),
+        (true, Some("board-laptop")) => Some(Fixture::BoardLaptop),
+        (true, Some("board-low")) => Some(Fixture::BoardLow),
         (true, Some("volume")) => Some(Fixture::Volume(62)),
         (true, Some(v)) if v.starts_with("volume:") => v["volume:".len()..].parse::<u32>().ok().map(|p| Fixture::Volume(p.min(150))),
         _ => None,
@@ -63,20 +58,39 @@ fn parse(nested: bool, value: Option<&str>) -> Option<Fixture> {
 pub struct Forced {
     /// Volume percent and muted flag of the default sink.
     pub volume: (u32, bool),
-    pub unread: bool,
+    /// Unread notifications at least.
+    pub unread: usize,
 }
 
 impl Fixture {
     pub fn apply(self, sys: &mut SysinfoState) -> Forced {
         match self {
-            Fixture::Volume(percent) => Forced { volume: (percent, false), unread: false },
+            Fixture::Volume(percent) => Forced { volume: (percent, false), unread: 0 },
             Fixture::Calm => {
                 sys.ready = true;
                 sys.cpu = 0.0;
                 sys.mem_total = 16 << 30;
                 sys.mem_used = (1.2 * (1u64 << 30) as f64) as u64;
                 sys.battery = None;
-                Forced { volume: (50, false), unread: false }
+                Forced { volume: (50, false), unread: 0 }
+            }
+            Fixture::Board | Fixture::BoardLaptop | Fixture::BoardLow => {
+                let gib = |g: f64| (g * (1u64 << 30) as f64) as u64;
+                sys.ready = true;
+                sys.cpu = 0.12;
+                sys.mem_total = gib(if self == Fixture::Board { 32.0 } else { 15.6 });
+                sys.mem_used = gib(6.7);
+                sys.rapl = None;
+                sys.power_history.clear();
+                let (percent, energy) = if self == Fixture::BoardLow { (9, 3.93) } else { (86, 40.4) };
+                sys.battery = (self != Fixture::Board).then_some(BatteryInfo {
+                    percent,
+                    status: BatteryStatus::Discharging,
+                    power_w: Some(6.2),
+                    energy_wh: Some(energy),
+                    ..Default::default()
+                });
+                Forced { volume: (62, false), unread: 3 }
             }
             Fixture::Worst | Fixture::WorstDesktop | Fixture::WorstRead => {
                 sys.ready = true;
@@ -87,7 +101,7 @@ impl Fixture {
                 sys.battery = (self != Fixture::WorstDesktop).then_some(BatteryInfo { percent: 100, status: BatteryStatus::Charging, ..Default::default() });
                 // the widest draw readout (`100W`, the platform counter on the charger)
                 sys.rapl = sys.battery.is_some().then_some(RaplPower { t_ms: 0, package_w: 40.0, cores_w: 30.0, gpu_w: 5.0, psys_w: Some(99.9) });
-                Forced { volume: (150, false), unread: self != Fixture::WorstRead }
+                Forced { volume: (150, false), unread: if self == Fixture::WorstRead { 0 } else { 120 } }
             }
         }
     }
@@ -103,6 +117,7 @@ mod tests {
         assert_eq!(parse(true, Some("worst-desktop")), Some(Fixture::WorstDesktop));
         assert_eq!(parse(true, Some("worst-read")), Some(Fixture::WorstRead));
         assert_eq!(parse(true, Some("calm")), Some(Fixture::Calm));
+        assert_eq!(parse(true, Some("board-low")), Some(Fixture::BoardLow));
         assert_eq!(parse(true, Some("volume")), Some(Fixture::Volume(62)));
         assert_eq!(parse(true, Some("volume:5")), Some(Fixture::Volume(5)));
         assert_eq!(parse(true, Some("volume:400")), Some(Fixture::Volume(150)));
@@ -111,14 +126,6 @@ mod tests {
         assert_eq!(parse(false, Some("worst")), None);
         assert_eq!(parse(true, Some("nope")), None);
         assert_eq!(parse(true, None), None);
-    }
-
-    #[test]
-    fn the_flip_face_is_forced_only_in_the_nested_session() {
-        assert_eq!(parse_face(true, Some("bluetooth")), Some(crate::flip::Face::Bluetooth));
-        assert_eq!(parse_face(true, Some("system")), Some(crate::flip::Face::System));
-        assert_eq!(parse_face(false, Some("bluetooth")), None);
-        assert_eq!(parse_face(true, Some("x")), None);
     }
 
     #[test]
@@ -132,17 +139,17 @@ mod tests {
         let mut desktop = SysinfoState::default();
         Fixture::WorstDesktop.apply(&mut desktop);
         assert!(desktop.battery.is_none());
-        assert!(forced.unread);
-        assert!(!Fixture::WorstRead.apply(&mut SysinfoState::default()).unread);
+        assert!(forced.unread > 99);
+        assert_eq!(Fixture::WorstRead.apply(&mut SysinfoState::default()).unread, 0);
         let mut calm = SysinfoState::default();
         let forced = Fixture::Calm.apply(&mut calm);
-        assert!(calm.battery.is_none() && !forced.unread);
+        assert!(calm.battery.is_none() && forced.unread == 0);
         assert_eq!(calm.mem_used_label(), "1.2G");
         // the volume fixture leaves the machine's own readouts alone
         let mut real = SysinfoState { cpu: 0.25, ..Default::default() };
         let before = real.clone();
         let forced = Fixture::Volume(62).apply(&mut real);
-        assert_eq!((forced.volume, forced.unread), ((62, false), false));
+        assert_eq!((forced.volume, forced.unread), ((62, false), 0));
         assert_eq!(real, before);
     }
 }

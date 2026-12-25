@@ -2,7 +2,7 @@
 //! display. The two are separate panels on separate surfaces; they meet in this entity,
 //! found through a per-display registry global (weak, so it dies with the panels).
 //!
-//! Timing (sys-06 "Rail submenu": 120 in · 100 out): entering a button shows the flyout at
+//! Timing (120 in · 100 out): entering a button shows the flyout at
 //! once (the passive overlay is created on demand); leaving the rail *and* the flyout
 //! starts a short grace period, then the 100 ms exit, then the overlay goes away.
 
@@ -20,7 +20,10 @@ pub struct RailHover {
     /// Workspace the flyout shows, and the rail-local top of its entry.
     pub shown: Option<(u64, f32)>,
     pub in_rail: bool,
-    pub in_flyout: bool,
+    /// In the card, on the strip between rail and card (two hit boxes: the card hides what is
+    /// under it from the pointer).
+    in_card: bool,
+    in_bridge: bool,
     /// Exit animation running.
     pub closing: bool,
     /// Bumped on every show/close transition: animation ids and stale timers.
@@ -52,8 +55,17 @@ impl RailHover {
         self.schedule_check(cx);
     }
 
-    pub fn set_in_flyout(&mut self, inside: bool, cx: &mut Context<Self>) {
-        self.in_flyout = inside;
+    pub fn set_in_card(&mut self, inside: bool, cx: &mut Context<Self>) {
+        self.in_card = inside;
+        self.moved(inside, cx);
+    }
+
+    pub fn set_in_bridge(&mut self, inside: bool, cx: &mut Context<Self>) {
+        self.in_bridge = inside;
+        self.moved(inside, cx);
+    }
+
+    fn moved(&mut self, inside: bool, cx: &mut Context<Self>) {
         if inside {
             if self.closing {
                 self.closing = false;
@@ -69,7 +81,7 @@ impl RailHover {
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
         if self.shown.take().is_some() {
             self.closing = false;
-            self.in_flyout = false;
+            (self.in_card, self.in_bridge) = (false, false);
             self.generation += 1;
             cx.notify();
             self.shell.refresh_overlays(cx);
@@ -82,7 +94,7 @@ impl RailHover {
             cx.background_executor().timer(GRACE).await;
             let closing = this
                 .update(cx, |h, cx| {
-                    if h.generation != generation || h.in_rail || h.in_flyout || h.shown.is_none() || h.closing {
+                    if h.generation != generation || h.in_rail || h.in_card || h.in_bridge || h.shown.is_none() || h.closing {
                         return None;
                     }
                     h.closing = true;
@@ -121,7 +133,8 @@ pub fn for_display(display: Option<DisplayId>, shell: &ShellHandle, cx: &mut App
             shell: shell.clone(),
             shown: None,
             in_rail: false,
-            in_flyout: false,
+            in_card: false,
+            in_bridge: false,
             closing: false,
             generation: 0,
         })

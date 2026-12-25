@@ -39,6 +39,12 @@ pub fn from_env() -> Option<Fixture> {
     parse(nested, std::env::var("ASHD_BAR_FIXTURE").ok().as_deref())
 }
 
+/// `ASHD_BAR_WIFI=0..100` (nested session only): the signal strength of a connected Wi-Fi.
+pub fn wifi_strength() -> Option<u8> {
+    let nested = std::env::var_os("ASHD_NESTED").is_some_and(|v| v == "1");
+    std::env::var("ASHD_BAR_WIFI").ok().filter(|_| nested)?.parse::<u8>().ok().map(|s| s.min(100))
+}
+
 fn parse(nested: bool, value: Option<&str>) -> Option<Fixture> {
     match (nested, value) {
         (true, Some("worst")) => Some(Fixture::Worst),

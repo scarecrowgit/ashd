@@ -139,7 +139,7 @@ fn main() -> anyhow::Result<()> {
     for (name, setup, ms) in STATES {
         let mut ui = login(ThemeName::Lumen, &["niri"]);
         setup(&mut ui, t0);
-        shoot(format!("{name}"), &mut ui, FULL, 1.0, ms)?;
+        shoot(name.into(), &mut ui, FULL, 1.0, ms)?;
     }
 
     let mut ui = login(ThemeName::Lumen, &["niri", "sway"]);

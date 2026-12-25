@@ -127,7 +127,7 @@ fn main() -> anyhow::Result<()> {
     for (name, setup, ms) in STATES {
         let mut ui = lock(ThemeName::Lumen);
         setup(&mut ui, t0);
-        shoot(format!("{name}"), &mut ui, FULL, 1.0, ms)?;
+        shoot(name.into(), &mut ui, FULL, 1.0, ms)?;
     }
 
     // Under the pointer, and a power button that waits for its second press.

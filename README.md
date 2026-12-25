@@ -126,8 +126,7 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
   `docs/KEYBINDS.md`. A build assertion rejects a key combination bound twice.
 - **Options worth knowing** (`modules/desktop/default.nix`): `ashd.apps.*`, `ashd.dock.pinned` (the default
   dock; right-click an app or `ashd dock pin|unpin|list|reset` changes it at runtime),
-  `ashd.outputs`, `ashd.layout.topStrut`, `ashd.scratchpad.{enable,name}`,
-  `ashd.windowRules.noTitleBar` (app-id regexes that get no compositor title strip).
+  `ashd.outputs`, `ashd.scratchpad.{enable,name}`.
 
 ## Fallbacks
 

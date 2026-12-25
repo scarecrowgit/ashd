@@ -3,8 +3,9 @@
 ashd is a Linux desktop shell in Rust on [GPUI](https://github.com/zed-industries/zed)
 (git, pinned), drawn as **wlr-layer-shell surfaces** on the ashd fork of niri (branch
 `ashd`), deployed by the NixOS flake (`../flake.nix`, `../packages/ashd`). Visual reference:
-the design mockups (`docs/design`, not part of the public repository; their values live in
-`tokens/tokens.json` and `ashd-tokens`' `metrics`/`motion`; Ash is the reference theme). GPUI specifics, the pinned rev and the gotchas that cost time (G1–G8):
+the Lumen boards (their values live in `tokens/tokens.json` and `ashd-tokens`' `metrics`/`motion`;
+Ash has the same layout with its own palette, its accent where Lumen has the spectrum, no glow).
+The older mockups in `docs/design` (not part of the public repository) are history for the shell. GPUI specifics, the pinned rev and the gotchas that cost time (G1–G8):
 `../docs/GPUI-NOTES.md` — read it before writing GPUI code.
 
 This file describes the system as it is. Signatures quoted here are the public API other
@@ -68,7 +69,7 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 | `crates/ashd-shell` | ashd-shell | `main.rs` registers 31 panels; `examples/spike.rs` (M0 gate) |
 | `crates/ashd-cli` | ashd-cli (bin `ashd`) | clap CLI (§7) |
 | `crates/services/<x>` | ashd-svc-<x> | §10 |
-| `crates/panels/<x>` | ashd-panel-<x> | rail, bar (+ now-playing), dock, launcher, toasts, osd, quick_settings, session, scratchpad, strip_header, canvas_hud, minimap, calendar, media, clipboard, cheatsheet, notification_center, screenshot, polkit_dialog, battery, theme_switcher, overview (+ canvas edge hints) |
+| `crates/panels/<x>` | ashd-panel-<x> | rail, bar (+ now-playing), dock, launcher, toasts, osd, quick_settings, session, scratchpad, canvas_hud, empty_desk, minimap, calendar, media, clipboard, cheatsheet, notification_center, screenshot, polkit_dialog, battery, theme_switcher, overview (+ canvas edge hints) |
 | `crates/ashd-gfx`, `ashd-lockui`, `ashd-lock`, `ashd-greeter` | | lock screen and greetd greeter (no GPUI: ext-session-lock surfaces cannot be GPUI windows) |
 | `vendor/niri-ipc` | niri-ipc | vendored copy of the fork's IPC crate (§9) |
 | `xtask` | xtask | the test harness (§13) |
@@ -107,20 +108,16 @@ pub enum ThemeName { Ash, Lumen }   // serde/FromStr/Display "ash" …; ALL, lab
 pub struct Rgba { r, g, b, a: u8 }                      // hex(), alpha(), with_alpha(), contrast() …
 pub struct Colors { bg, surface, surface_2, line, frame, fg, fg_muted, accent, on_accent, ok, warn, err, info,
                     syn_keyword, syn_string, syn_number, syn_comment: Rgba }
-pub struct Tokens { name, colors, fonts: Fonts { sans, mono }, radius: Radii { panel, window, control }, shape: Shape }
+pub struct Roles { strong, subtle, line_2, line_3, code, control_off, control_knob, now_muted: Rgba }
+pub struct Tokens { name, colors, roles, fonts: Fonts { sans, mono }, radius: Radii { panel, window, control }, shape: Shape }
 pub struct Shape { layout: LayoutVariant /* Attached|Floating */, gap, rail: RailVariant /* Num|Thumb|Pill */, rail_width,
-                   dock: DockVariant /* Bar|Split|Pill */, dock_height, scratchpad: ScratchpadVariant /* Stack|Tabs */,
-                   default_mode: WindowMode /* Scroll|Canvas */ }
+                   dock_height, default_mode: WindowMode /* Scroll|Canvas */ }
 pub fn tokens(ThemeName) -> &'static Tokens;  pub fn shared() -> &'static Shared;  pub const TOKENS_JSON: &str;
 ```
 
-- `metrics` (Ash reference px): `RAIL_W 64`, `RAIL_HEADER_H 52`, `RAIL_BUTTON 56`,
-  `RAIL_FLYOUT_W 268`, `BAR_H 46`, `STATUS_W 560`, `DOCK_CENTER_X 822`, `DOCK_BUTTON 36`,
-  `SCRATCH_W 340`, `STRIP_GAP 12`, `POPUP_GAP 8`, `QUICK_SETTINGS_W 400`,
-  `NOTIFICATION_CENTER_W 400`, `CALENDAR_W 340`, `MEDIA_W 340` (det-11), `LAUNCHER_W 620`,
-  `TOAST_W 380`, `TOAST_COMPACT_W 340` (det-12 network toasts), `OSD_W/H 260/48`,
-  `CLIPBOARD_W/H 860/466` (det-10 panel, not the 980×620 board), `SESSION_BUTTON 40`,
-  `type_scale::*`, `icon_size::*`, …
+- `metrics`: px of the boards, by what they measure: `radius`, `text`, `popup` (`LEFT 76`, `GAP 12`,
+  `LAUNCHER_W 680`, `OSD_W/H 300/56`, …), `bar` (`DOCK_BUTTON_W 42`, `WORKSPACE_H 44`, …), `control`,
+  `light`; plus `RAIL_W 64`, `BAR_H 52`, `SCRATCH_W 340`, `STRIP_GAP 12` and the sizes of the older kit.
 - `motion`: durations, `timing::*`, Bézier curves, springs (TOKENS.md §9).
 - `render::Target { Kitty, Starship, StarshipConfig, Nvim, Gtk, Niri }` with `ALL`,
   `file_name()`, `render(&Tokens)`.
@@ -160,7 +157,7 @@ asks for frames only while something moves (a settled desktop draws **nothing**;
 | hover / pressed fill (80 ms standard) | `fx::hover_wash(color, press, radius)` as the *first child* of an element that has an id (instead of `.hover(|s| s.bg(..))`); `hover_ring` for a border that lights up |
 | a value that changes (`fill_bar` = meter / progress fill, needs no id; slider / toggle / indicator / a selected row) | `fx::follow(id, target, timing, \|v\| el)` (first frame = target, later changes ease; `.fade()` for opacity/colour values, `.immediate(drag)`), `fx::state_layer`, `fx::select_plate` |
 | content that changes under a fixed id (a label, a glyph, a mode chip) | `fx::swap(id, key, \|p\| el)`: the old content fades out and the new one in over the same slot (`p` is the opacity, 4 px of travel instead of a scale: GPUI cannot scale a div); keyed by `key` (equal key = no motion) |
-| a surface that is shown in one mode and not in the other (strip header, canvas chip, minimap) | `canvas_hud::common::ModeFade<T>`: 280 ms out-cubic; keeps the last model so the leaving surface draws from a snapshot and tells the host to drop the passive overlay when the exit is over |
+| a surface that is shown in one mode and not in the other (the minimap, edge hints) | `canvas_hud::common::ModeFade<T>`: 280 ms out-cubic; keeps the last model so the leaving surface draws from a snapshot and tells the host to drop the passive overlay when the exit is over |
 | a frame surface (bar, rail, scratchpad) appears: a theme shape change recreates it | `Surface::appear` (a `Presence`): the surface fades in over the theme crossfade after a recreate (`sync_shape`). Never tied to fullscreen: see below |
 | a block that expands / collapses | `fx::reveal(id, p, \|p\| el)` with `p` from the caller's `Presence` (the caller keeps building it until the presence is gone) |
 
@@ -181,7 +178,8 @@ pub enum Request {
     Ping, Status, Dismiss, Quit, Lock,
     Launcher { op: PanelOp, mode: Option<LauncherMode /* Calc|Files|Run|Emoji|Web */> },
     Clipboard { op }, Notifications { op }, QuickSettings { op }, Calendar { op }, Session { op },
-    Cheatsheet { op }, ThemeSwitcher { op }, Media { op },
+    Bluetooth { op } /* quick settings on its Bluetooth page */, Cheatsheet { op }, ThemeSwitcher { op }, Media { op },
+    NotificationCount,
     MediaControl(MediaControl /* PlayPause|Next|Previous|Stop */),
     Osd(OsdRequest /* Volume(Step(i32)|Mute) | MicMute | Brightness(i32) */),
     Scratch(ScratchOp /* Hide|Show|Toggle|Open|Close|HideWindow(u64)|ShowWindow(u64) */),
@@ -193,7 +191,7 @@ pub enum Request {
     CanvasView(CanvasViewOp /* Go(u8)|Save(u8), 1..=5 */),
 }
 pub enum PanelOp { Toggle /* default */, Open, Close }
-pub enum Response { Ok, Pong { version, protocol, pid }, Theme(ThemeName), Status(ShellStatus), Error(String) }
+pub enum Response { Ok, Pong { version, protocol, pid }, Theme(ThemeName), Status(ShellStatus), NotificationCount { count, dnd }, Error(String) }
 pub struct ShellStatus { version, theme, niri_connected, modal: Option<String>, surfaces: Vec<SurfaceStatus { kind, output, width, height }> }
 pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, IpcError>;  Client, Server, Incoming
 ```
@@ -203,7 +201,7 @@ pub fn socket_path() -> PathBuf;  pub fn request(&Request) -> Result<Response, I
 | command | does |
 |---|---|
 | `ashd launcher [--mode calc\|files\|run\|emoji\|web] [--open\|--close]` | `Launcher` |
-| `ashd clipboard \| notifications \| quick-settings \| calendar \| session \| cheatsheet [--open\|--close]` | the panel's toggle |
+| `ashd clipboard \| notifications \| quick-settings \| bluetooth \| calendar \| session \| cheatsheet [--open\|--close]` | the panel's toggle |
 | `ashd media [--open\|--close]` · `ashd media play-pause\|next\|previous\|stop` | `Media` · `MediaControl` |
 | `ashd screenshot [--region\|--window\|--output] [--record]` · `ashd record stop\|toggle` | `Screenshot` · `Record` |
 | `ashd osd volume <+N\|-N\|mute>` · `osd mic-mute` · `osd brightness <±N>` | `Osd` (wpctl fallback without a shell) |
@@ -305,8 +303,8 @@ fullscreen_origin_id}` (additive, `serde(default)`) mark it, its `idx` is 0 and 
 model: `NiriState::workspaces_on` / `workspaces_sorted` return the **on-screen order** (numbered
 desks by `idx`; a fullscreen workspace right after its origin, the newest nearest; hidden last),
 `visible_number` counts desks only (a fullscreen workspace has none, so no other desk's number
-moves), `desk(id)` / `desk_number(id)` give a fullscreen workspace's origin (what the bar label,
-dock pill, canvas HUD and launcher rows show), `fullscreen_window(id)`, `is_fullscreen_workspace`.
+moves), `desk(id)` / `desk_number(id)` give a fullscreen workspace's origin (what the bar and
+the launcher rows show), `fullscreen_window(id)`, `is_fullscreen_workspace`.
 Empty workspaces in the middle of the list (`create-workspaces-by-index`) are ordinary desks.
 The rail draws a fullscreen workspace as a compact **app entry** under its origin desk
 (`RailKind::Fullscreen`, `geom::FS_H`: the window's app icon, a 1 px elbow to the desk above,
@@ -314,8 +312,8 @@ the active marker shorter), never as a numbered desk; its flyout shows the windo
 *Leave fullscreen*. **The shell never reacts to fullscreen with the bar or the rail**: they are
 Top-layer surfaces, the compositor covers them over a fullscreen window and slides them in on an
 edge dwell (`edge-reveal`), so they always render their real content. Only the passive overlay
-chrome that lives on the *overlay* layer and would sit on top of the window (strip header, canvas
-chip, minimap: `canvas_hud::common::suppressed`, via `frame::is_fullscreen`) steps aside, with
+chrome that lives on the *overlay* layer and would sit on top of the window (minimap,
+edge hints: `canvas_hud::common::suppressed`, via `frame::is_fullscreen`) steps aside, with
 the usual `ModeFade`; the OSD and toasts stay (an OSD over a video is wanted). The same
 chrome is away while niri's overview is open, and does not come back over a modal opened from there
 (the canvas map, the launcher): its new surface would lie on top of the modal's.
@@ -365,6 +363,7 @@ store, toast path and history as D-Bus ones, without a bus (works with none at a
 | scratchpad (attached) | `ashd-scratchpad` | **Overlay** (above a fullscreen window) | T\|B\|R, w = `SCRATCH_W` | `SCRATCH_W` | — | OnDemand | while `scratch_visible` |
 | scratchpad (floating) | `ashd-scratchpad` | **Overlay** | T\|B\|R | **-1** (full height, ignores the bar) | gap t/r/b | OnDemand | while `scratch_visible` |
 | scratchpad-zone (floating) | `ashd-scratchpad-zone` | Top | T\|B\|R, 1 px, empty input region | `SCRATCH_W + 2·gap` | — | None | with the floating scratchpad |
+| desk | `ashd-desk` | **Bottom** (under the windows) | all | -1 | — | None | while a `Placement::Desk` panel `is_live` |
 | overlay-passive | `ashd-overlay-passive` | Overlay | all | -1 | — | None | while a passive panel `is_live` |
 | overlay-modal | `ashd-overlay-modal` | Overlay | all | -1 | — | Exclusive | while a modal is open (+ linger, below) |
 
@@ -372,12 +371,11 @@ Zones as niri applies them: the reserved strip is `exclusive_zone + margin` on t
 edge; surfaces created later lay out inside what is left, hence the creation order. Attached
 themes (Ash, Lumen: the same shape) have no margins. A theme switch that changes the frame
 `ShapeKey` (layout, gap, rail width, bar height; not between the built-in themes) recreates
-bar/rail/scratchpad; everything else is a re-render (300 ms crossfade). The bar draws per `DockVariant`: `Bar` (Ash: one bar, status block with a
-border, dock centred on `DOCK_CENTER_X`), `Split` (desk-06: status pill + three pills),
-`Pill` (desk-07: status pill + one centred pill). The status block hugs its content, at
-most `STATUS_W` (560): shell-core puts it in a fixed `STATUS_W` wrapper, so the dock and the
-other pills never move when the set of indicators changes. In floating layouts the row ends at
-the main area's right edge while the scratchpad is shown. Every surface root also carries
+bar/rail/scratchpad; everything else is a re-render (300 ms crossfade). The bar
+(`frame::bar_row`) has three groups at their natural width: the status block at the left edge, the dock in
+the middle of the output, the end group at the right edge. Where the centred dock would reach into the
+status block it starts 24 px after it (`frame::dock_left`); `frame::bar_fit(display).room()` tells the
+status block how wide it may be before that happens. Every surface root also carries
 `pointer_exit_reset()` (sticky-hover fix, GPUI-NOTES G8). `layer_options(kind, &DisplayInfo,
 &Theme)` is public. Displays map to niri outputs by `output_uuid(name)` (GPUI's v5 uuid).
 
@@ -386,7 +384,7 @@ the main area's right edge while the scratchpad is shown. Every surface root als
 ```rust
 pub struct PanelId(pub &'static str);
 pub enum Slot { Rail, BarStart, BarCenter, BarEnd, Scratchpad }
-pub enum Placement { Frame(Slot), Passive, Modal(ModalStyle) }
+pub enum Placement { Frame(Slot), Passive, Desk /* under the windows */, Modal(ModalStyle) }
 pub struct ModalStyle { scrim: bool, input: ModalInput }                 // consts SCRIM, PLAIN: input Full
 pub enum ModalInput { Full, Hits }                                       // Hits: input only inside hit_area(..)
 pub type ModalAnchor = Bounds<Pixels>;                                   // output-local px
@@ -399,6 +397,7 @@ pub trait Panel: Render + Sized + 'static {
     fn is_live(&self, &App) -> bool { false }                            // passive panels
     fn on_open(&mut self, &mut Window, &mut Context<Self>) {}            // modal: focus inputs
     fn still_wanted(&self, &App) -> bool { true }                        // ranked modals: asked before it comes back
+    fn on_escape(&mut self, &mut Window, &mut Context<Self>) -> bool { false }   // modal: true = used up, stay open
     fn on_close(&mut self, &mut Context<Self>) {}
 }
 pub struct PanelContext { shell: ShellHandle, services: Services, niri: Entity<NiriState>, niri_handle, display: Option<DisplayInfo> }
@@ -439,8 +438,7 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
 ### Overlay host behaviour
 
 - **Motion of modals** (`overlay.rs`; panels get it without code). A modal surface fades in with
-  its scrim (dialogs / launcher class: 140 ms out-expo in, 100 ms out-quad out; popups growing out
-  of the bar: 120 / 100 ms and a 4 px rise) and **stays alive while it leaves**: dismissing it
+  its scrim (180 ms and an 8 px rise for every popup and dialog; it leaves by fading, 120 ms) and **stays alive while it leaves**: dismissing it
   (Escape, outside click, `--close`, another modal) removes it from `Shell::modal` at once
   (`ShellHandle::modal()` is `None`, toggles and bar highlights see it closed) but the surface
   keeps drawing the panel from the state it had, click-through, with the keyboard focus on the
@@ -455,20 +453,21 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   (1.0 / 700); on hide it keeps the surface until the spring is done, with no exclusive zone (windows
   re-flow at once) and no input; showing again reverses the spring.
 
-- **Passive** (toasts, OSD, rail flyout, strip header, canvas HUD, minimap, canvas edge hints, screenshot HUD):
+- **Passive** (toasts, OSD, rail flyout, minimap, canvas edge hints, screenshot HUD):
   each passive panel draws over the whole output; pointer input only inside
   `hit_area(..)`s (union applied every frame with `set_input_region`), click-through
   elsewhere. The surface exists while any passive panel of the display is live; call
   `refresh_overlays` when that flips outside an IPC request. Both overlays are on the Overlay
   layer, stacked in creation order, so a passive surface created before a modal sits under
-  it: toasts stand aside while the notification centre is open (they are in its list) and
-  come back when it closes; network/link notices are compact 340 px toasts (`network.*`).
+  it: toasts stand aside while a popup is open (their time stands still, except under the
+  notification centre, which lists them) and come back when it closes; they stay over the overview; network/link notices are compact 340 px toasts (`network.*`).
   At most `MAX_CARDS` (2) ordinary cards are up; a newer one folds the oldest into the
-  **tail** row above them ("+15 more", one chip per app with its count), so nothing waits
+  **tail** row above them ("15 more"), so nothing waits
   for a slot and a burst (resume, unlock) is one row instead of minutes of cards. Critical
   cards are outside the limit. The tail waits while timed cards are up, then lingers 6 s
   (hover pauses); when it goes, or is closed, what it summed up is expired like timed-out
-  cards (still in the centre). Clicking it opens the centre.
+  cards (still in the centre). Clicking it opens the centre. The capture's "saved" card and the
+  toasts share one stack (`corner::{seat, lift}`).
 - **Modal** (launcher, quick settings, session, popups, dialogs): one at a time, on the
   focused display, keyboard Exclusive; opening another closes the current one (`on_close`).
   Modals that open by themselves have a rank (`Panel::RANK`, `rank.rs`): `Request` (polkit),
@@ -497,44 +496,57 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   launcher → Escape → reopen stays open. Panels need no local debounce.
 - **Named anchors**: frame panels publish where their popup controls are while they paint
   (`anchors::track` / `publish`; the bar: `clock`, `network`, `volume`, `media`, `bell`,
-  `session`, in every dock variant). `open_modal(id, None, …)` resolves, in order: the
+  `session`). `open_modal(id, None, …)` resolves, in order: the
   explicit anchor, the anchor of the `ShellHandle::request` being dispatched (a click), then
-  the panel's `ANCHORS` on the target display (keybind / CLI). Popups position themselves at
-  `bottom: t.bar_h (+ gap) + POPUP_GAP` from the anchor; modal dim = `t.scrim_power()` (60 %).
+  the panel's `ANCHORS` on the target display (keybind / CLI).
+  `ShellHandle::popup_place(Spot, width)` says where a popup stands: left 76 or right 12, 12 px
+  above the bar, or centred over a button (dock). The scrim is 62 %.
+- **Lost connection**: after a fatal Wayland error GPUI calls the dead connection again for ever.
+  `ashd-shell/src/lost.rs` sees the burst of errors in the shell's own log and exits with 1; the
+  service starts it again.
 
-### Status area (bar)
+### Bar and rail
 
-clock │ cpu, mem │ network + volume + battery (one control: one hover, a click opens quick
-settings; VPN name capped at `VPN_LABEL_MAX`; the battery only on laptops, `GAP` after the
-volume: the 14 px icon-set glyph `Icon::battery` in quarters, the bolt in place of the fill on
-the charger, `accent` there, `warn` ≤ 20 % / `err` ≤ 10 % only when not charging; percent; the
-draw `6.2W`; no power-profile mark, quick settings shows the profile) │ layout chip ·
-[now-playing control] · bell. Cpu and mem sit in right-aligned slots as wide as their widest
-value (`geom::slot_w`), so their digits never move a neighbour. In the network + volume
-control the volume value and the battery percent hug their text (`geom::text_w`; they change
-rarely, and what follows moves by a character when they gain or lose a digit; the row width
-counts their real length, `geom::Parts::volume` / `battery`); the watts, which change every few
-seconds, sit centred in a box of their common width (`geom::WATTS_CHARS`, `6.8W`; `12W` leaves
-half a character on each side). Groups stand `GAP` apart, each text `ICON_GAP` from its glyph,
-and the control's padding (`CONTROL_PAD_X`) is the same on both sides; `geom::row_width` / `row_gap` pick the widest gap at
-which the row fits the block's maximum (`geom::BLOCK_MAX_W`; the network control clips, a VPN
-shield that cannot fit is left out). The block is as wide as its content (it changes when an indicator appears or goes: VPN, now-playing, battery, its watts, and
-when the volume or the battery percent gains or loses a digit).
-The gap ladder is 12 / 8 / 6 / 5 (the 5 step is for the laptop row); the control's own
-groups follow it down to 8 (`geom::control_gap`). When the row does not fit at 5, things go
-one at a time (`geom::fit_row`): the VPN shield, the network text (the glyph still says it),
-the watts, the battery percent (all of them are in quick settings). Without a player a laptop
-keeps the watts in every network state, and the network text too unless the volume and the
-percent are at their widest; the bell follows the
-layout chip (or the now-playing control) at the row's gap and the block's border is that same gap behind it.
-`ASHD_BAR_FIXTURE=worst|worst-desktop|worst-read|calm|volume` (nested session only; `worst-read` leaves the unread dot to real notifications, `calm` shows the narrowest readouts, `volume[:N]` only adds a sink) forces the widest value of every
-readout for screenshots. The layout chip is the only keyboard-layout
-indicator (the OSD has no layout popup). There is no system tray: the shell owns no
-`org.kde.StatusNotifierWatcher` or host name, so applications see no tray and keep their windows
-instead of hiding them "to the tray". The now-playing control (only while MPRIS has an active player: music glyph +
-title, accent while playing; click → `Request::Media` anchored there, middle click
-play/pause, wheel next/previous) takes what the rest of the row leaves (`geom::media_avail`,
-`nowplaying::fit`): the title shrinks, then disappears, down to the glyph.
+Two panels stand around the dock. **The status block** measures its texts and picks the fullest form
+that fits `frame::bar_fit().room()` (`geom::fit`): time, date, cpu, mem, network, volume, battery,
+headphones, layout, what is playing, unread count. Its controls have no plate: they turn white over
+180 ms, and an open popup puts a 1 px line of light on the bar's top edge. **The end group** holds one
+model of the active workspace (strip with its column map, `colmap`; canvas; fullscreen) and redraws only
+when that changes; it also has the running recording (shell-core `recording`; a click stops it), the
+number of hidden windows and the session button. **The rail** lists every workspace including the spare
+one and scrolls when there are more than fit; one 2×20 tick on its hairline marks the current one.
+
+There is no system tray: the shell owns no `org.kde.StatusNotifierWatcher` or host name, so applications
+keep their windows instead of hiding them "to the tray".
+
+### Panels, in short
+
+- **Launcher**: one column of rows of three kinds: line, answer, output. The calculator's answer and a
+  command's output are row 0, so selection, scrolling and the lit thread (`model::thread_to`) treat them
+  alike. The output shows its last 5 lines; "Stop" ends the process group and keeps the output, closing
+  the launcher or editing the line also ends it.
+- **Quick settings**: a list and six pages (`Page`). Leaving a page stops its fast sampling and device
+  search. The network service keeps ten minutes of throughput at all times.
+- **Notifications**: the service owns do-not-disturb and its schedule (weekdays, from, to;
+  `NotificationsState::dnd_line` is its sentence). It checks the clock once a minute, only while the
+  schedule is on. A window over midnight belongs to its start day; a manual switch is left alone until the
+  next window opens. The centre's crate stores `dnd-schedule.json` (old files without days mean every
+  day). `needs_you_now()` is critical urgency or a `*.critical` category: a white card without timeout,
+  shown despite do-not-disturb. "Reply" on a toast opens the centre on that note (`notes::open_on`).
+- **Scratchpad**: its own focus handle and key handler. Arrows walk the items, Tab the links and the
+  command row, a typed character starts a command; Escape takes back one thing at a time, then closes. It
+  rescans screenshots when a new image reaches the clipboard, because niri's event comes before the file
+  exists.
+- **Capture** writes shell-core's `recording` state; its own `Hud` holds only the countdown and the card.
+- **Calendar**: the picked day and the shown month are separate; it redraws once a minute while open;
+  `ics` reads `LOCATION`. **Media**: `Player.shuffle` / `repeat` are `None` where the player has no such
+  property.
+- **Theme switcher**: trying a theme calls `set_theme` only, keeping it runs `ashd_theme::apply`.
+- **Battery**: `low.rs` posts one notice at 10 % and one at 3 % per discharge; the countdown card opens
+  at 5 % (rank `Alarm`, above).
+- **Empty desk**: the first `Placement::Desk` panel, live on an empty strip while the overview is closed.
+- **Switcher** (Super+Tab): niri's own. Its look, icons and key hints come from the generated `niri.kdl`,
+  its binds from `binds.nix`; the hints are text and must be changed together with the binds.
 
 ### Dock pins
 
@@ -548,30 +560,26 @@ are atomic (`state::write_atomic`). `ashd_tokens::dock_pins` is the file logic (
 inotify (an `ashd dock` run or a hand edit shows in the dock at once, no signal, no restart) and
 offers `pins(cx)` / `pin` / `unpin`. The dock panel (`ashd-panel-dock`) draws `dock_items(pins(cx), …)`
 and opens `DockMenuPanel` (a `Modal`, no scrim, id `dock-menu`) on a right click of an app button:
-one entry, "Pin to dock" (running, unpinned app) or "Unpin from dock" (pinned app), in the shared
-`ashd_ui::menu` / `MenuItem` (sys-04 menu), centred above the button at the popups' `bar_h + POPUP_GAP`.
+"New window", "Pin to the dock" or "Unpin from the dock", "Close N windows", centred above the button.
 Unpinning a running app leaves it in the dock as a running app (`dock_items` order); the launcher
-button and the mode switch have no menu.
+button has no menu.
 
 ### Dock window groups
 
-Boards "Dock — several windows of one app" / "Dock — 40+ windows or tabs" (`ashd-panel-dock`:
-`model`, `cycle`, `preview`, `thumbs`, `tooltip`; geometry and timing in `geom`). Indicator: one
-4×2 segment per window (at most four, then a mono `+N`), the focused one 10 wide (14 when it is
-the only window) in accent, fg on this desk, fg-muted at 65 % elsewhere; hidden scratchpad windows
-are not counted (`DockItem::hidden`); a pinned app that is not running has no indicator and its
-glyph in fg-muted. Click / wheel cycle the app's windows over an MRU snapshot (`cycle`: plain MRU
-would flip between two), middle click opens a new window. Hovering a button 300 ms opens
-`DockWindowsPanel` (`Modal`, no scrim, id `dock-windows`) for two or more windows, else the
-`DockTooltipPanel` (passive, click-through: the bar surface is too short for a GPUI tooltip).
-The preview draws cards up to five windows (176×110, the window's picture from niri's
-`ScreenshotWindow { id }` with the fork's `copy_to_clipboard: false, notify: false`, written under
-`$XDG_RUNTIME_DIR/ashd/dock-thumb-*.png`, decoded and deleted, retaken every 2 s while open) and a
-searchable list from six on (fixed 380 px list, sticky desk headers, preview pane, tick + "Close N",
-confirmation over ten). Browser tabs are not listed (no browser bridge). The modal covers the bar,
-so it draws a transparent stand-in over the button (click, middle click, wheel, right click keep
-working); leaving button and popup closes it after 200 ms; closed under the resting pointer it does
-not reopen until the pointer leaves the button.
+One row of 42 px buttons without plates (boards DockStates, DockPeek). `model.rs` holds the marks, the age
+groups and a snapshot of the window order taken when the popup opens, so nothing moves while it is open;
+`preview.rs` draws cards (2 to 5 windows) or the list (6 and more), `menu.rs` the button's menu and the row
+style it shares with the list's row menu, `binds.rs` the tooltip's key, `cycle` click and wheel over an
+MRU snapshot (plain MRU would flip between two). A glyph's brightness is the state: subtle idle, code
+running, strong focused, hovered or open. One mark per window up to four, the focused one 16 px in the
+spectrum (Ash: the accent); from five windows one mark and the total; hidden scratchpad windows are not
+counted (`DockItem::hidden`). Hovering a button 300 ms opens `DockWindowsPanel` (`Modal`, no scrim, id
+`dock-windows`) for two or more windows, else the `DockTooltipPanel` (passive). It opens on the previously
+used window, so hover and Enter switch like Alt+Tab. Pictures come from niri's `ScreenshotWindow { id }`
+with the fork's `copy_to_clipboard: false, notify: false`, written under `$XDG_RUNTIME_DIR/ashd/`, decoded
+and deleted. The modal covers the bar, so it draws a transparent stand-in over the button (click, middle
+click, wheel, right click keep working); leaving button and popup closes it after 200 ms; closed under the
+resting pointer it does not reopen until the pointer leaves the button.
 
 ### Overview and canvas map
 
@@ -579,8 +587,9 @@ The overview is **niri's own** (the fork's: live windows, swipe, drag and drop, 
 `ASHD-FORK.md`, "Overview"). `ashd-panel-overview` puts a search surface over it and has the canvas
 map; `follow`, `keys`, `search` and `model` are plain data, tested.
 
-**Search surface** (`OverviewPanel`, `Modal` with `ModalInput::Hits`, id `overview`): a 420 px field at
-the top centre with the keyboard, and under it up to six matches while searching. Everything outside
+**Search surface** (`OverviewPanel`, `Modal` with `ModalInput::Hits`, id `overview`): one search line
+along the top with the keyboard (`view::ask`, the map has the same), and under it up to six matches while
+searching. Everything outside
 it goes to niri. niri decides when it is there: `follow::Follow` is fed a snapshot (`overview_open`,
 the focused display, the shell's modal, a pending polkit request or the lock screen) after every
 change and answers with one step.
@@ -626,13 +635,15 @@ Each change of the matches (typing, or windows that come, go and change their ti
 
 `ashd overview` and `--find` send `ToggleOverview` / `OpenOverview` / `CloseOverview`; the surface follows.
 
-**Canvas map** (`CanvasMapPanel`, `Modal` over the whole output on its own 97 % `bg`, id `canvas-map`;
-Tab in the search surface, `ashd overview --map`; both close niri's overview first): the plane of one
-canvas (the active window's, else the focused / shown one) fitted to the page, with groups (fly
-targets: fit; the canvas regions plus automatic clusters of the windows in no region,
-`model::groups`, 600 px), windows (`window_shots` pictures, the app's glyph until one arrives), the
-viewport and the dotted jump trail; left: groups with direction, saved views 1–5, windows nearest
-first. Tab goes to the overview, Escape closes. Flying (`nav::fly`): focus the canvas if it is not focused (niri's canvas actions act on the
+**Canvas map** (`CanvasMapPanel`, a `ModalInput::Hits` modal over the main area, id `canvas-map`; Tab in the
+search surface, `ashd overview --map`; both close niri's overview first): the plane of one canvas fitted to
+the page, with groups (fly targets: fit; the canvas regions plus automatic clusters of the windows in no
+region, `model::groups`, 600 px), windows as tiles (icon and title, no pictures), the viewport and the
+dotted jump trail; at the right the saved views 1–5. It follows the focused workspace, or closes when that is
+not a canvas. Keys are in `map_keys.rs`: letters search, digits and `+ - [ ] p` are commands only while the
+query is empty. On outputs narrower than 1920 the space right of the views shrinks first. `canvas-hud` only
+answers `Request::Canvas` and has no surface; the minimap (224×126) is centred on the view.
+Flying (`nav::fly`): focus the canvas if it is not focused (niri's canvas actions act on the
 focused workspace), `CanvasSetZoom`, read the view back (`Request::CanvasViews`), then
 `CanvasPanTo` for the zoom niri took. Jumps (fly, group, view, fit) go into a 30-entry history
 walked with `[` `]`. **Saved views** are `ashd_tokens::canvas_views` (`<state>/canvas-views.json`,
@@ -642,7 +653,7 @@ does the same locally without a shell.
 
 **Edge hints** (`EdgeHintsPanel`, passive, id `canvas-edge-hints`): on a canvas, each group entirely
 off screen gets a chip on the edge of the main area on the line from the centre towards it
-(`hints::place`, stacked along the edge when they would overlap): rotated accent arrow, name, up
+(`hints::place`, stacked along the edge when they would overlap): rotated arrow, name, up
 to four app glyphs, `windows · distance`; a click flies there. It follows the live view, steps
 aside with the other canvas chrome (`common::suppressed`) and fades with `ModeFade`. The board's
 "corner radar" is the existing minimap (bottom right, idle hide after 1.5 s), not a second panel.
@@ -651,7 +662,11 @@ aside with the other canvas chrome (`common::suppressed`) and fades with `ModeFa
 
 `ashd-gfx`: wgpu + vello renderer for sctk surfaces, `Text` (parley), icon parser for
 `assets/icons/*.svg`. `ashd-lockui`: `LockUi` and the greeter UI (state machines + `Draw`),
-glyphs from the icon set (lock, moon, reboot, power); offscreen renders via
+both screens from shared pieces: `gate` (field, line, status text), `foot`, `motion` (all clocks,
+compared frame by frame) and `layout` (board numbers). `Spot` names everything clickable. Whether the gate
+is visible is display state on top of `Phase` and never affects authentication. The foot row's
+notification count is asked from the shell every 5 s (`Request::NotificationCount`, never a text).
+Offscreen renders via
 `cargo run -p ashd-lockui --example render|render_greeter -- target-notes`. `ashd-lock`:
 ext-session-lock-v1, one surface per output, PAM service `ashd-lock`, passwords only in
 `Zeroizing` (debug builds refuse to run without `ASHD_NESTED=1`; `ASHD_LOCK_TEST_PASSWORD`
@@ -664,7 +679,7 @@ first key (any key, still typed into the field), mouse button or tap off the foo
 `PrepareForSleep(false)`, the CLOCK_BOOTTIME − CLOCK_MONOTONIC gap for a resume signal
 missed while the locker was starting, `LidClosed` polled; one report per resume, a wake
 before `locked` is applied on `locked`), so password-less modules (pam_howdy, IR face)
-run then. howdy's "Attempting face…" notice switches the UI to the face row ("Looking for
+run then. howdy's "Attempting face…" notice changes the status line ("Looking for
 you…"); without it nothing changes (desktop: field, Enter, unlock). The first hidden prompt
 blocks the worker until the field is submitted; a password submitted earlier is held and
 answers it; an empty field is never sent; answers carry the transaction id. A face scan is
@@ -702,8 +717,11 @@ niri on `Request::Lock` and on the power bridge's lock events.
 - `dock-preview [--evidence DIR]`: the dock's window groups (indicator, hover preview cards and list, cycling) with real pointer and keys (`xtask/README.md`).
 - `motion [--scale 10] [--only NAME] [--reduce-motion]`: slow-motion burst screenshots of every
   modal and the scratchpad opening and closing (frames must exist between the end states, the
-  settled pictures must be identical, open-close-open must settle open, close-open-close closed)
+  settled pictures must be identical, open-close-open must settle open, close-open-close closed),
+  the bar, the rail, the dock, toasts, the OSD and the canvas switch,
   and three idle seconds that must draw no frame (`ASHD_FRAME_LOG`).
+- Test windows are kitty running nothing (`util::STAND_IN`), never the user's shell: keys meant for
+  ashd-shell must not land on a prompt.
 - CI recipe (build the fork first: `nix build .#niri`): `NIRI=$PWD/../result/bin/niri cargo xtask ci
   --niri-config crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl`.
 
@@ -717,11 +735,12 @@ niri on `Request::Lock` and on the power bridge's lock events.
 | `ASHD_BT_MOCK=<scenario>` | canned Bluetooth state |
 | `ASHD_FAKE_BRIGHTNESS=n`, `ASHD_FAKE_NIGHTLIGHT=1` | fake displays / gamma (with `ASHD_NESTED=1`) |
 | `ASHD_POLKIT_AGENT=ashd`, `ASHD_POLKIT_BUS`, `ASHD_POLKIT_HELPER` | polkit agent on / mock bus + helper (`polkit_mock` example) |
-| `ASHD_BAR_FIXTURE=worst\|worst-desktop\|worst-read\|calm\|volume` | the bar shows its widest value in every readout (`volume[:N]`: only a sink at 62 % or N %, the rest real; needs `ASHD_NESTED=1`) |
+| `ASHD_BAR_FIXTURE=worst\|worst-desktop\|worst-read\|calm\|volume\|board\|board-laptop\|board-low` | the bar shows its widest value in every readout (`volume[:N]`: only a sink at 62 % or N %, the rest real; `board*`: the figures of the boards; needs `ASHD_NESTED=1`) |
 | `ASHD_POWER_SUPPLY_ROOT=<dir>`, `ASHD_POWER_RAPL=<file>` | sysinfo reads fake supplies (same files as `/sys/class/power_supply`) / a RAPL JSON instead of `/run/ashd-power/rapl.json` |
 | `ASHD_SOUND_POWER_PLUG=<file>`, `ASHD_SOUND_POWER_UNPLUG=<file>` | the sounds played when the charger is plugged in / pulled out while the machine is awake (`ashd-shell-core/src/sounds.rs`), instead of the freedesktop theme's `power-plug.oga` / `power-unplug.oga` from `$XDG_DATA_DIRS`; empty or `off` plays nothing. Played with `pw-play` through niri; never in a nested session |
 | `ASHD_POWER_PROFILES_MOCK=<active>[,held][,degraded][,two]` \| `absent` | canned power-profiles-daemon state, switching works in memory |
-| `ASHD_QS_VIEW=battery\|wifi\|wifi-end` | quick settings opens at the Battery view / with the Wi-Fi list open / open and scrolled to its end (needs `ASHD_NESTED=1`; screenshots) |
+| `ASHD_QS_VIEW=ethernet[-new]\|wifi[-end\|-password\|-hidden]\|bluetooth[-open]\|night\|sound\|battery` | quick settings opens on that page (needs `ASHD_NESTED=1`; screenshots) |
+| `ASHD_RECORDING_FIXTURE="name@x,y,w,h+seconds"`, `ASHD_DOCK_AGES="0,120,1860,-"` | a running recording in the bar / the ages of the dock's windows (needs `ASHD_NESTED=1`) |
 | `ASHD_FM_BIN`, `ASHD_LOCK_BIN`, `ASHD_TERMINAL`, `ASHD_KEYBINDS`, `ASHD_ICON_THEME`, `ASHD_SEARCH_URL`, `ASHD_CLIPBOARD_PRIMARY` | binaries / config overrides |
 | `ASHD_REDUCE_MOTION=1` | reduce motion (also `"reduceMotion": true` in `shell.json`; the variable wins) |
 | `ASHD_MOTION_SCALE=N` | test aid: every tween / spring N× slower (`cargo xtask motion`) |

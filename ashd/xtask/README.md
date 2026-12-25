@@ -171,7 +171,7 @@ First batch, per scenario (launcher, quick-settings, calendar, session, notifica
 clipboard, cheatsheet, theme-pick, scratchpad, canvas (the Scroll/Canvas toggle); `--only
 switch` (a modal leaves while another opens), `--only dock` (a `kitty --class` window comes and
 goes), `--only rail` (the active marker slides between workspaces), `--only hover` moves the
-pointer over a dock button, the bar's Canvas segment and power button, a rail workspace and a
+pointer over a dock button, the bar's canvas and power buttons, a rail workspace and a
 quick-settings tile through `wlrctl`; `--only toasts` posts and closes notifications through
 `notify-send` / `gdbus`):
 
@@ -191,9 +191,9 @@ Second batch (shell crates; each judges a *region* of the screenshot, same in-be
 | `--only` | what |
 |---|---|
 | `bar` | now-playing fades in / out (`mock_player`), the unread dot pops in and shrinks away (`notify-send`, `CloseNotification`; fixture `calm` has no forced dot) |
-| `launcher-ui` | the selection plate glides to the hovered row and back, the mode chip swaps (click on it), an inline `>` command's output enters (`wlrctl keyboard type`), closing the card while `sleep` runs still animates and leaves the shell alive and the process cleaned up |
+| `launcher-ui` | the selection plate glides to the hovered row and back, the mode glyph swaps (click on it), an inline `>` command's output enters (`wlrctl keyboard type`), closing the card while `sleep` runs still animates and leaves the shell alive and the process cleaned up |
 | `osd` | fade in, fade out, the volume to brightness cross-fade, two requests 300 ms apart settle to nothing |
-| `mode` | with a `kitty` window: Scroll to Canvas (strip header leaves, minimap card shows around the switch and is hidden when idle), a settled Canvas desktop draws no frames, the minimap card collapses into its chip and expands again, back to Scroll |
+| `mode` | with a window: strip to canvas (the bar's mode buttons swap, the minimap shows around the switch and is hidden when idle), a settled canvas draws no frames, back to the strip |
 | `theme` | `theme set lumen` / `ash`: the bar crossfades and comes back as it was |
 
 The live status block of the bar (clock, cpu, mem, network) is excluded from the first
@@ -211,7 +211,7 @@ show no more than 3 in-between frames (the 80 ms fade); the second batch is skip
 window. A window goes fullscreen (`niri msg action fullscreen-window`):
 
 - niri lists one workspace with `idx` 0 and `fullscreen_origin_id` / `fullscreen_window_id` set;
-- the rail and the bar are covered (by the compositor: the shell blanks nothing), the strip header
+- the rail and the bar are covered (by the compositor: the shell blanks nothing), the minimap
   (overlay layer, hidden by the shell) is off; the OSD and a toast still show over the window;
 - the pointer stops at the left edge for 300 ms (`wlrctl`, relative moves): the rail stays out; it
   rests there: the rail slides in, no sooner than `left-dwell-ms` (600) and long after the bar's

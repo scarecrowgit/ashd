@@ -344,8 +344,8 @@ render node; no lavapipe needed). `shot-check` and `smoke` drive the same sessio
   window niri covers them and, with `edge-reveal`, slides them in again on an edge dwell
   (`dwell-ms` 150 for the bar, `left-dwell-ms` 600 for the rail: apps have sidebars there). If the shell
   blanks them on its own (it used to: a "fullscreen" flag from IPC), the revealed panel is empty. They
-  render the same at all times now. The strip header, canvas chip, minimap, OSD and toasts share the
-  *Overlay*-layer passive surface, which niri draws over fullscreen windows: the first three step aside
+  render the same at all times now. The minimap, OSD and toasts share the
+  *Overlay*-layer passive surface, which niri draws over fullscreen windows: the minimap steps aside
   (`frame::is_fullscreen`, a `ModeFade` so nothing pops), the OSD and toasts stay.
 - **`idx` is not a position any more.** Hidden and fullscreen workspaces have `idx` 0: sorting by
   `idx` puts them first, numbering by position moves the other desks' numbers. Use

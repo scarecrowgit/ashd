@@ -12,8 +12,7 @@
 # the applications. Pointer drags are built into niri and the fork (Mod+LMB move, Mod+RMB
 # resize, Mod+MMB / Mod+LMB on the empty plane pan the canvas).
 #
-# Group order below is the order of the cheatsheet sections. The cheatsheet shows
-# groups whose name contains "canvas" only while the focused workspace is a canvas.
+# Group order below is the order of the cheatsheet sections; it shows all of them always.
 { lib, cfg }:
 
 let

@@ -4,6 +4,42 @@ Plain-text, greppable extracts of the exported design mockups (`Linux rice - UI-
 
 The original bundles are in `exports/` (see its README for the file names). The file manager's developer handoff (spec, tokens, interactive prototype, screenshots) is in `fm-handoff/`.
 
+## The shell follows the Lumen boards, not these pages
+
+Since December 2026 the shell (rail, bar, dock, popups, lock, login, switcher) is built from the Lumen
+boards, which are not in this repository; the numbers are in `ashd-tokens` (`metrics`, `motion::lumen`),
+every fixed number in a test names its board. For these surfaces the pages below (desk-05, desk-10, det-04
+to det-13, lumen-login) are history. They still hold for the colours of Ash, the icons and the file manager.
+Ash has the layout of Lumen with its own palette: its accent where Lumen has the spectrum, no glow.
+
+- **Light**: one lit frame at a time (the focused window, or the popup or dialog over it; toasts and the
+  hover card never). States are words, brightness or the white "needs you now" card; no red, green or
+  amber (Ash's card is amber with dark text).
+- **Bar and rail**: no plates; controls turn white over 180 ms, an open popup puts a 1 px line on the bar's
+  top edge. The rail has the prism, plain numbers and one 2×20 tick on the hairline. Headphones in the bar
+  replace the rolling Bluetooth slot. The hover card is the popup box without the light, the rename card has it.
+- **Dock**: the glyph's brightness is the state; one mark per window up to four, the focused one 16 px in the
+  spectrum; from five one mark and the total.
+- **Launcher**: 680 wide at y 212 over the scrim; a thread of light runs from the field to the selected row;
+  the footer of modes is always there. **Clipboard**: a 332 px list and a preview, actions in the footer; with
+  nothing listed only the header and a sentence. **Cheatsheet**: four columns filled in order, one keycap per
+  combination without Super, opposite keys share a row; typing fades what does not match to 22 %.
+- **Quick settings** has no footer; Escape and Backspace go one page back, Escape on the first page closes.
+  In the session menu Log out, Reboot and Shut down count ten seconds in place of their row; another of the
+  three takes the countdown over, a 600 ms hold skips it. No scrim, no red.
+- **Notifications**: the centre stands at x 76 with two notes per app and do-not-disturb at the bottom. Toasts
+  last 5 s and hide under popups but not under the overview. Network events are one line. The OSD is
+  300×56 with a line of light and a node; muted says "off".
+- **Scratchpad**: four sections (three screenshots, four clipboard entries) between a fixed header and a fixed
+  command row, no search. **Capture**: a three-pick toolbar with Cancel and Capture, a name-and-size tag, a 5 s
+  card whose time stands while the pointer is on it. Nothing blinks.
+- **Canvas**: the minimap is centred on the view at a fixed frame size; the map and the overview share one
+  search line.
+- **Lock and login**: the lock shows a clock, the date and a hint; any key, click, tap or resume opens the
+  field. The line is grey when empty, white when typed, dim while waiting, has a moving band while busy and turns
+  rainbow when open (accent in Ash). No avatar, box or grid. Power buttons confirm in their own label. A login
+  that cannot work shows the filled card.
+
 ## How to read these
 
 - Each file under `pages/` is the decoded inner page template of one board: `<x-dc>` HTML with **inline styles carrying the px values** (`left/top/width/height`, `padding`, `gap`, `font-size`, `border-radius`, ...), plus the `text/x-dc` logic script(s) at the end (layout arrays, state, interpolated values). Pretty-printed to roughly one element per line; `grep -n` works. The JS runtime, React, fonts and base64 blobs were removed (their `@font-face` rules are stripped; the font families are listed in `TOKENS.md`).

@@ -33,8 +33,9 @@ const LIST_PAD: f32 = 8.0;
 const LIST_BOTTOM: f32 = 10.0;
 /// Where the text of a row begins, inside the row.
 const ROW_TEXT: f32 = 52.0;
-/// The thread: 1 px, its lit part 2 px, both centred on x 29 of the list.
-const THREAD_X: f32 = 28.5;
+/// The thread: 1 px, its lit part 2 px. The mock has them at 28.5 and 28 and draws the first on
+/// the whole pixel after it.
+const THREAD_X: f32 = 29.0;
 const LIT_X: f32 = 28.0;
 /// The thread ends on the middle of the last row.
 const THREAD_BOTTOM: f32 = 32.0;
@@ -136,6 +137,8 @@ impl LauncherPanel {
                     .min_w_0()
                     .flex()
                     .items_center()
+                    // where a browser starts the text of an input
+                    .pl(px(2.))
                     .text_size(px(17.))
                     .line_height(px(24.))
                     .text_color(t.strong)
@@ -395,6 +398,7 @@ impl LauncherPanel {
             Some(LauncherMode::Run) if self.rows.is_empty() => "No history yet, type a command".into(),
             Some(LauncherMode::Run) => "Ctrl+Enter in a terminal, Ctrl+C copies".into(),
             Some(LauncherMode::Emoji) => "Enter copies".into(),
+            Some(LauncherMode::Web) if !typed => "Enter picks an engine".into(),
             Some(LauncherMode::Web) => "Enter opens your browser".into(),
         }
     }

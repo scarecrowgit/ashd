@@ -86,6 +86,8 @@ pub struct KeyboardLayoutsState {
 pub struct OverviewState {
     /// Whether the overview is currently open.
     pub is_open: bool,
+    /// ashd: id of the aimed window of the open overview in rows.
+    pub aim: Option<u64>,
 }
 
 /// The config state communicated over the event stream.
@@ -310,9 +312,14 @@ impl EventStreamStatePart for KeyboardLayoutsState {
 
 impl EventStreamStatePart for OverviewState {
     fn replicate(&self) -> Vec<Event> {
-        vec![Event::OverviewOpenedOrClosed {
+        let mut events = vec![Event::OverviewOpenedOrClosed {
             is_open: self.is_open,
-        }]
+        }];
+        // ashd
+        if self.aim.is_some() {
+            events.push(Event::OverviewAimChanged { id: self.aim });
+        }
+        events
     }
 
     fn apply(&mut self, event: Event) -> Option<Event> {
@@ -320,6 +327,7 @@ impl EventStreamStatePart for OverviewState {
             Event::OverviewOpenedOrClosed { is_open } => {
                 self.is_open = is_open;
             }
+            Event::OverviewAimChanged { id } => self.aim = id, // ashd
             event => return Some(event),
         }
         None

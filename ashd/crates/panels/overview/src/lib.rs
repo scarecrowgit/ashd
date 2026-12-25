@@ -4,8 +4,10 @@
 //! - **The search surface** ([`OverviewPanel`], id `overview`): a search line across the top, a
 //!   counter and the key hints, there while niri reports its overview open. It has the keyboard,
 //!   and takes the pointer only on the line and the list, so dragging windows reaches niri. Typing
-//!   dims every window that does not match (`SetOverviewHighlight`) and lists the first matches;
-//!   Up and Down choose one, Enter or a click goes to it. With an empty query the keys
+//!   dims every window that does not match (`SetOverviewHighlight`); Up and Down choose a match,
+//!   Enter goes to it. With an overview in rows (`NiriState::overview_rows`) niri draws the captions
+//!   with the match underlined and keeps the choice, its aim ([`keys::in_rows`]); without it the
+//!   first matches are listed under the line and the choice is the shell's. With an empty query the keys
 //!   ([`keys::command`]) are niri's: ←→ ↑↓ move its focus, with Shift the column or the window,
 //!   Ctrl+←→ send the window to the monitor on that side, 1–9 focus a workspace (Shift: send the
 //!   window there), `x` / Delete close. Tab opens the canvas map, Escape clears the search, then
@@ -23,6 +25,7 @@
 //! `view.rs` draws the surface, `map_panel.rs` / `map.rs` are the map's state and page, `nav.rs`
 //! the niri sequences of the canvas, `geom.rs` the geometry.
 
+mod aside;
 pub mod follow;
 pub mod geom;
 pub mod hints;
@@ -46,6 +49,7 @@ use ashd_ui::Icon;
 pub use hints::EdgeHintsPanel;
 pub use map_panel::CanvasMapPanel;
 
+use aside::Aside;
 use follow::{Follow, Modal, Seen, Step};
 use keys::{Cmd, Query};
 use model::Model;
@@ -98,7 +102,11 @@ pub struct OverviewPanel {
     /// The match the keys are about.
     chosen: Option<u64>,
     /// What niri was last told to keep lit in this opening.
-    highlighted: Option<Vec<u64>>,
+    highlighted: Option<(Vec<u64>, Option<String>)>,
+    /// niri's overview is in rows (`NiriState::overview_rows`).
+    rows: bool,
+    /// The key hints and a toast want the same corner.
+    aside: Aside,
     focus: FocusHandle,
     /// Tells the query when the surface gets the keyboard. Of the surface opened last only: the one
     /// before it may still be fading out.
@@ -109,7 +117,7 @@ impl OverviewPanel {
     /// Something changed: the windows, niri's overview or focus, the modal, a dialog.
     fn update(&mut self, cx: &mut Context<Self>) {
         let niri = self.ctx.niri.read(cx);
-        let (open, opening) = (niri.overview_open, niri.overview_seq);
+        let (open, opening, rows) = (niri.overview_open, niri.overview_seq, niri.overview_rows);
         if open && (!self.overview_open || opening != self.opening) {
             // a new opening; niri dropped the highlight of the last one by itself
             self.query.clear(Instant::now());
@@ -117,7 +125,7 @@ impl OverviewPanel {
             self.chosen = None;
             if self.highlighted.take().is_some() && self.overview_open {
                 // or this is the same one after a reconnect
-                self.send(Action::SetOverviewHighlight { ids: None });
+                self.send(Action::SetOverviewHighlight { ids: None, query: None });
             }
             cx.notify();
         }
@@ -125,7 +133,8 @@ impl OverviewPanel {
         self.opening = opening;
         if open {
             let model = build_model(&self.ctx, &LiveViews::default(), cx);
-            if model != self.model {
+            if model != self.model || rows != self.rows {
+                self.rows = rows;
                 self.model = model;
                 self.search(false, cx);
             }
@@ -182,6 +191,11 @@ impl OverviewPanel {
         }
     }
 
+    fn look_aside(&mut self, cx: &mut Context<Self>) {
+        let ctx = self.ctx.clone();
+        Aside::look(self, |this| &mut this.aside, |this| this.overview_open, &ctx, cx);
+    }
+
     /// Focus window `id` and close the overview.
     fn go_to(&mut self, id: u64, cx: &mut Context<Self>) {
         self.leave(focus_actions(&self.model, id), cx);
@@ -199,10 +213,16 @@ impl OverviewPanel {
         if typed || self.chosen.is_none_or(|id| !self.matches.contains(&id)) {
             self.chosen = self.matches.first().copied();
         }
-        let lit = search::highlight(self.query.text(), &self.matches);
+        let mark = self.rows.then(|| self.query.text().trim().to_string());
+        let lit = search::highlight(self.query.text(), &self.matches).map(|ids| (ids, mark));
         if lit != self.highlighted {
             self.highlighted = lit.clone();
-            self.send(Action::SetOverviewHighlight { ids: lit });
+            let (ids, query) = lit.map_or((None, None), |(ids, query)| (Some(ids), query));
+            self.send(Action::SetOverviewHighlight { ids, query });
+            let aim = search::kept_aim(self.ctx.niri.read(cx).overview_aim, &self.matches);
+            if self.rows && !typed && aim.is_some() {
+                self.send(Action::SetOverviewAim { id: aim });
+            }
         }
         cx.notify();
     }
@@ -214,6 +234,7 @@ impl OverviewPanel {
         let modifiers = keys::modifiers(k.modifiers, window.modifiers().shift, self.ctx.niri.read(cx).current_layout());
         let now = Instant::now();
         let cmd = self.query.command(&k.key, k.key_char.as_deref(), modifiers, now);
+        let cmd = if self.rows { keys::in_rows(cmd, self.searching(), !self.matches.is_empty()) } else { cmd };
         if ev.is_held && !keys::repeats(&cmd) {
             return;
         }
@@ -234,10 +255,20 @@ impl OverviewPanel {
                     self.go_to(id, cx);
                 }
             }
+            Cmd::Confirm => {
+                let mut last = vec![Action::ConfirmOverview {}];
+                if self.searching() {
+                    // on a canvas the view flies to what was found; niri ignores it on a strip
+                    last.push(Action::CanvasFlyToWindow { id: None });
+                }
+                self.leave(last, cx);
+            }
             Cmd::Choose(step) => {
                 self.chosen = search::step(&self.matches, self.chosen, step);
                 cx.notify();
             }
+            // the matches are a list here
+            Cmd::ChooseBeside(_) => {}
             Cmd::CloseChosen => {
                 if let Some(id) = self.chosen {
                     self.send(Action::CloseWindow { id: Some(id) });
@@ -271,6 +302,14 @@ impl Panel for OverviewPanel {
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |this, _, cx| this.follow(cx)).detach();
         }
+        // after the toasts have heard of it
+        cx.observe(&ctx.services.notifications.state, |_, _, cx| {
+            let this = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |this, cx| this.look_aside(cx));
+            });
+        })
+        .detach();
         // Escape comes to `on_key_down` like the other keys, instead of dismissing the surface.
         cx.bind_keys([KeyBinding::new("escape", NoAction {}, Some(KEY_CONTEXT))]);
         let (actions, queue) = async_channel::unbounded::<Action>();
@@ -285,7 +324,7 @@ impl Panel for OverviewPanel {
         })
         .detach();
         // A shell that died while searching left its highlight in the open overview.
-        let _ = actions.try_send(Action::SetOverviewHighlight { ids: None });
+        let _ = actions.try_send(Action::SetOverviewHighlight { ids: None, query: None });
         Self {
             ctx,
             actions,
@@ -297,6 +336,8 @@ impl Panel for OverviewPanel {
             matches: Vec::new(),
             chosen: None,
             highlighted: None,
+            rows: false,
+            aside: Aside::default(),
             focus: cx.focus_handle(),
             keyboard: None,
         }
@@ -324,6 +365,7 @@ impl Panel for OverviewPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
+        self.look_aside(cx);
         // The keyboard comes some 100 ms later, with an activation. A surface taken back while it
         // was fading out may never have lost it, and then there is none.
         self.query.keyboard(window.is_window_active().then(Instant::now));

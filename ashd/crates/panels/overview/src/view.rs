@@ -1,5 +1,6 @@
 //! What the shell draws over niri's overview (board Overview): the search line across the top with
-//! its counter, the key hints above the bar and, while searching, the first matches. [`ask`] and
+//! its counter, the key hints above the bar and, while searching an overview without rows,
+//! the first matches. [`ask`] and
 //! [`hints`] are the canvas map's too.
 
 use gpui::{
@@ -9,7 +10,7 @@ use gpui::{
 use ashd_shell_core::hit_area;
 use ashd_ui::{kit, row_tick, theme};
 
-use crate::{OverviewPanel, geom, glyph, search};
+use crate::{OverviewPanel, aside::Aside, geom, glyph, search};
 
 /// "Where is it?": the search line, `width` wide. The text is `query`; the keyboard is the panel's.
 pub(crate) fn ask(query: &str, count: String, width: f32, cx: &App) -> Div {
@@ -38,10 +39,10 @@ pub(crate) fn ask(query: &str, count: String, width: f32, cx: &App) -> Div {
         .child(kit::meta(count, cx).flex_none().whitespace_nowrap().mt(px(4.)))
 }
 
-/// The key hints, where they stand on an output `h` high.
-pub(crate) fn hints(keys: &[(&[&str], &str)], h: f32, cx: &App) -> Div {
+/// The key hints, where they stand on an output `h` high: `aside` of a toast when there is one.
+pub(crate) fn hints(keys: &[(&[&str], &str)], aside: &Aside, h: f32, cx: &App) -> impl IntoElement + use<> {
     let top = h - f32::from(theme(cx).bar_h) - geom::HINTS_UP;
-    div().absolute().left(px(geom::ASK_LEFT)).top(px(top)).child(kit::key_hints(keys.iter().copied(), cx))
+    aside.place(top, kit::key_hints(keys.iter().copied(), cx))
 }
 
 const KEYS: [(&[&str], &str); 6] = [
@@ -67,16 +68,16 @@ impl Render for OverviewPanel {
             .on_key_down(cx.listener(Self::on_key_down))
             // the line and the list take the pointer, the rest of the output belongs to niri
             .child(div().absolute().left(px(geom::ASK_LEFT)).top(px(geom::ASK_TOP)).child(hit_area(line)))
-            .when(!self.matches.is_empty(), |d| {
+            .when(!self.rows && !self.matches.is_empty(), |d| {
                 d.child(div().absolute().left(px(geom::ASK_LEFT)).top(px(geom::RESULTS_TOP)).child(hit_area(self.results(cx))))
             })
-            .child(hints(&KEYS, h, cx))
+            .child(hints(&KEYS, &self.aside, h, cx))
     }
 }
 
 impl OverviewPanel {
-    /// The matches around the chosen one. Until niri draws the titles under the windows of its
-    /// overview; then they say it themselves.
+    /// The matches around the chosen one, for an overview without rows. In rows niri marks them in
+    /// the captions of the windows.
     fn results(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let chosen = self.chosen.and_then(|id| self.matches.iter().position(|m| *m == id)).unwrap_or(0);
         let first = (chosen + 1).saturating_sub(geom::RESULTS_MAX);

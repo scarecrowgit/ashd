@@ -10,7 +10,9 @@ pub const ASK_H: f32 = 52.0;
 pub const CARET_H: f32 = 26.0;
 /// The key hints: their top is this far above the bar.
 pub const HINTS_UP: f32 = 44.0;
-/// The matches under the overview's field.
+/// Between a toast and the hints that stepped aside for it.
+pub const HINTS_GAP: f32 = 20.0;
+/// The matches under the overview's field (without the captions of an overview in rows).
 pub const RESULTS_TOP: f32 = ASK_TOP + ASK_H + 8.0;
 pub const RESULTS_W: f32 = 420.0;
 pub const RESULTS_MAX: usize = 6;

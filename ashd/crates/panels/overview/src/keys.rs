@@ -10,7 +10,7 @@
 
 use std::time::{Duration, Instant};
 
-use ashd_niri::niri_ipc::{Action, WorkspaceReferenceArg};
+use ashd_niri::niri_ipc::{Action, OverviewDirection, WorkspaceReferenceArg};
 use gpui::Modifiers;
 
 /// What a key press does.
@@ -22,10 +22,15 @@ pub enum Cmd {
     Backspace,
     /// The next (1) or the previous (-1) match.
     Choose(i32),
+    /// Left (-1) or Right (1) while searching: the match beside, when niri draws the matches side by
+    /// side ([`in_rows`]). A list has nothing there.
+    ChooseBeside(i32),
     /// Close the chosen match.
     CloseChosen,
     /// Go to the chosen match; without a query just close the overview.
     Submit,
+    /// Go to the window niri aims at ([`in_rows`]).
+    Confirm,
     /// Clear the query; without one close the overview.
     Back,
     /// The canvas map.
@@ -115,6 +120,8 @@ pub fn command(key: &str, key_char: Option<&str>, m: Modifiers, query_empty: boo
         match (key, m.control, m.shift) {
             ("up", false, false) => return Cmd::Choose(-1),
             ("down", false, false) => return Cmd::Choose(1),
+            ("left", false, false) => return Cmd::ChooseBeside(-1),
+            ("right", false, false) => return Cmd::ChooseBeside(1),
             ("left" | "right" | "up" | "down", ..) => return Cmd::None,
             ("delete", false, false) => return Cmd::CloseChosen,
             _ => {}
@@ -140,6 +147,31 @@ pub fn command(key: &str, key_char: Option<&str>, m: Modifiers, query_empty: boo
         ("tab", _, false) => Cmd::Map,
         ("tab", ..) => Cmd::None,
         _ => key_char.and_then(single_char).map_or(Cmd::None, |c| typed(c, m.shift, query_empty, fresh)),
+    }
+}
+
+/// `cmd` for an overview in rows. There niri keeps the choice, the aim, and draws its light: the
+/// first match in reading order while searching, moved by the arrows and by the pointer. So the
+/// arrows and Enter are about the aim, with a query and without, and what is lit is what Enter goes
+/// to and Delete closes. `searching`: there is a query; `found`: it has matches. Without one there is
+/// no aim, and an action would hit the focused window.
+pub fn in_rows(cmd: Cmd, searching: bool, found: bool) -> Cmd {
+    let aim = |direction| Cmd::Niri(vec![Action::MoveOverviewAim { direction }]);
+    match cmd {
+        Cmd::Choose(_) | Cmd::ChooseBeside(_) | Cmd::CloseChosen | Cmd::Submit if searching && !found => Cmd::None,
+        Cmd::Choose(step) => aim(if step < 0 { OverviewDirection::Up } else { OverviewDirection::Down }),
+        Cmd::ChooseBeside(step) => aim(if step < 0 { OverviewDirection::Left } else { OverviewDirection::Right }),
+        Cmd::CloseChosen => Cmd::Niri(vec![Action::CloseWindow { id: None }]),
+        Cmd::Submit => Cmd::Confirm,
+        Cmd::Niri(actions) => match actions[..] {
+            [Action::FocusColumnLeft {}] => aim(OverviewDirection::Left),
+            [Action::FocusColumnRight {}] => aim(OverviewDirection::Right),
+            [Action::FocusWindowOrWorkspaceUp {}] => aim(OverviewDirection::Up),
+            [Action::FocusWindowOrWorkspaceDown {}] => aim(OverviewDirection::Down),
+            // moving and closing work on the aimed window by themselves
+            _ => Cmd::Niri(actions),
+        },
+        cmd => cmd,
     }
 }
 
@@ -201,7 +233,7 @@ fn digit(c: char, shift: bool) -> Option<(u8, bool)> {
 /// Not closing windows or sending them away (one press, one window), nor leaving the overview.
 pub fn repeats(cmd: &Cmd) -> bool {
     match cmd {
-        Cmd::Search(_) | Cmd::Backspace | Cmd::Choose(_) => true,
+        Cmd::Search(_) | Cmd::Backspace | Cmd::Choose(_) | Cmd::ChooseBeside(_) => true,
         Cmd::Niri(actions) => actions.iter().all(|a| {
             matches!(
                 a,
@@ -211,9 +243,10 @@ pub fn repeats(cmd: &Cmd) -> bool {
                     | Action::FocusWindowOrWorkspaceDown {}
                     | Action::MoveColumnLeft {}
                     | Action::MoveColumnRight {}
+                    | Action::MoveOverviewAim { .. }
             )
         }),
-        Cmd::CloseChosen | Cmd::Submit | Cmd::Back | Cmd::Map | Cmd::None => false,
+        Cmd::CloseChosen | Cmd::Submit | Cmd::Confirm | Cmd::Back | Cmd::Map | Cmd::None => false,
     }
 }
 
@@ -281,10 +314,39 @@ mod tests {
         assert_eq!(q("down", NONE), "Choose(1)");
         assert_eq!(q("delete", NONE), "CloseChosen");
         assert_eq!(q("enter", NONE), "Submit");
-        for (key, m) in [("left", NONE), ("right", NONE), ("up", SHIFT), ("down", SHIFT), ("left", SHIFT), ("left", CTRL), ("right", CTRL)] {
+        assert_eq!(q("left", NONE), "ChooseBeside(-1)");
+        for (key, m) in [("up", SHIFT), ("down", SHIFT), ("left", SHIFT), ("left", CTRL), ("right", CTRL)] {
             assert_eq!(q(key, m), "None", "{key} {m:?}");
         }
         assert!(repeats(&Cmd::Choose(1)) && !repeats(&Cmd::CloseChosen));
+    }
+
+    /// Boards DeskOverview, DeskOverviewFind, under a niri that draws them.
+    #[test]
+    fn in_rows_the_keys_are_about_the_aim() {
+        let press = |key: &str, m, searching: bool, found| {
+            let char = (key.chars().count() == 1).then_some(key);
+            format!("{:?}", in_rows(command(key, char, m, !searching, false), searching, found))
+        };
+        for (key, dir) in [("left", "Left"), ("right", "Right"), ("up", "Up"), ("down", "Down")] {
+            assert_eq!(press(key, NONE, false, false), format!("Niri([MoveOverviewAim {{ direction: {dir} }}])"));
+        }
+        assert_eq!(press("up", NONE, true, true), "Niri([MoveOverviewAim { direction: Up }])");
+        assert_eq!(press("down", NONE, true, true), "Niri([MoveOverviewAim { direction: Down }])");
+        assert_eq!(press("left", NONE, true, true), "Niri([MoveOverviewAim { direction: Left }])", "the line has no text cursor to move");
+        assert_eq!(press("right", NONE, true, true), "Niri([MoveOverviewAim { direction: Right }])");
+        for searching in [false, true] {
+            assert_eq!(press("enter", NONE, searching, searching), "Confirm");
+            assert_eq!(press("delete", NONE, searching, searching), "Niri([CloseWindow { id: None }])");
+        }
+        for key in ["left", "right", "up", "down", "enter", "delete"] {
+            assert_eq!(press(key, NONE, true, false), "None", "{key}: nothing matches");
+        }
+        assert_eq!(press("left", SHIFT, false, false), "Niri([MoveColumnLeft])");
+        assert_eq!(press("tab", NONE, false, false), "Map");
+        assert_eq!(press("escape", NONE, false, false), "Back");
+        assert!(repeats(&in_rows(Cmd::Choose(1), true, true)));
+        assert!(!repeats(&in_rows(Cmd::CloseChosen, true, true)) && !repeats(&Cmd::Confirm));
     }
 
     /// The fault of the overview before this one ("zen" gave "zeenn"): one press, one character,

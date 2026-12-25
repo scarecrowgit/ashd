@@ -181,6 +181,9 @@ pub enum Response {
 pub struct Overview {
     /// Whether the overview is currently open.
     pub is_open: bool,
+    /// ashd: id of the aimed window of the open overview in rows.
+    #[serde(default)]
+    pub aim: Option<u64>,
 }
 
 /// Color picked from the screen.
@@ -1226,10 +1229,47 @@ pub enum Action {
         /// Ids of the windows to leave as they are.
         ///
         /// An empty list (`--ids` without values) dims all windows. If `None`, no window is
-        /// dimmed.
+        /// dimmed. The overview in rows aims at the first one in reading order.
         #[cfg_attr(feature = "clap", arg(long, num_args = 0..))]
         ids: Option<Vec<u64>>,
+        /// What was searched for. The overview in rows underlines it in the captions.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "clap", arg(long))]
+        query: Option<String>,
     },
+    // ashd: the aim of the overview in rows.
+    /// Move the aim of the open overview (`overview { rows {} }`) to another window.
+    ///
+    /// The aimed window is the one that `ConfirmOverview` goes to. It does not have the focus yet.
+    MoveOverviewAim {
+        /// Direction to move in: "left", "right", "up" or "down".
+        #[cfg_attr(feature = "clap", arg())]
+        direction: OverviewDirection,
+    },
+    /// Aim at a window in the open overview (`overview { rows {} }`).
+    SetOverviewAim {
+        /// Id of the window. If `None`, the aim goes back to where it is without this.
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+    },
+    /// Close the overview and focus the aimed window.
+    ///
+    /// Without `overview { rows {} }` this is the same as `CloseOverview`.
+    ConfirmOverview {},
+}
+
+/// ashd: where to move the aim of the overview.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub enum OverviewDirection {
+    /// To the previous window.
+    Left,
+    /// To the next window.
+    Right,
+    /// To the nearest window above.
+    Up,
+    /// To the nearest window below.
+    Down,
 }
 
 /// Change in window or column size.
@@ -2054,6 +2094,13 @@ pub enum Event {
         /// The new state of the overview.
         is_open: bool,
     },
+    /// ashd: the aim of the overview in rows moved to another window.
+    ///
+    /// Only sent with `overview { rows {} }`.
+    OverviewAimChanged {
+        /// Id of the window that `ConfirmOverview` would go to, or `None` if there is none.
+        id: Option<u64>,
+    },
     /// The configuration was reloaded.
     ///
     /// You will always receive this event when connecting to the event stream, indicating the last
@@ -2286,6 +2333,20 @@ impl FromStr for LayoutSwitchTarget {
                 Ok(layout) => Ok(Self::Index(layout)),
                 _ => Err(r#"invalid layout action, can be "next", "prev" or a layout index"#),
             },
+        }
+    }
+}
+
+impl FromStr for OverviewDirection {
+    type Err = &'static str;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "left" => Ok(Self::Left),
+            "right" => Ok(Self::Right),
+            "up" => Ok(Self::Up),
+            "down" => Ok(Self::Down),
+            _ => Err(r#"invalid direction, can be "left", "right", "up" or "down""#),
         }
     }
 }
@@ -2753,11 +2814,41 @@ mod tests {
                 r#"{"SetOverviewHighlight":{"ids":[1,2]}}"#,
             ),
         ] {
-            let action = Action::SetOverviewHighlight { ids: ids.clone() };
+            let action = Action::SetOverviewHighlight {
+                ids: ids.clone(),
+                query: None,
+            };
             assert_eq!(serde_json::to_string(&action).unwrap(), json);
             let back = serde_json::from_str(json).unwrap();
-            assert!(matches!(back, Action::SetOverviewHighlight { ids: x } if x == ids));
+            assert!(
+                matches!(back, Action::SetOverviewHighlight { ids: x, query: None } if x == ids)
+            );
         }
+    }
+
+    #[test]
+    fn overview_aim_json() {
+        let json = |action| serde_json::to_string(&action).unwrap();
+        let direction = OverviewDirection::Left;
+        assert_eq!(
+            json(Action::MoveOverviewAim { direction }),
+            r#"{"MoveOverviewAim":{"direction":"Left"}}"#
+        );
+        assert_eq!(
+            json(Action::ConfirmOverview {}),
+            r#"{"ConfirmOverview":{}}"#
+        );
+        let action = Action::SetOverviewHighlight {
+            ids: Some(vec![1]),
+            query: Some(String::from("zen")),
+        };
+        assert_eq!(
+            json(action),
+            r#"{"SetOverviewHighlight":{"ids":[1],"query":"zen"}}"#
+        );
+        // From before there was an aim.
+        let overview: Overview = serde_json::from_str(r#"{"is_open":true}"#).unwrap();
+        assert!(overview.is_open && overview.aim.is_none());
     }
 
     #[test]

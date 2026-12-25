@@ -30,6 +30,7 @@ use ashd_shell_core::{ModalInput, ModalStyle, Panel, PanelContext, PanelId, Pane
 use ashd_tokens::canvas_views::{self, CanvasViews, SavedView};
 
 use crate::{
+    aside::Aside,
     build_model, focus_actions, geom,
     keys::Query,
     map_keys::{self, Cmd},
@@ -62,6 +63,8 @@ pub struct CanvasMapPanel {
     here: Option<u64>,
     pub(crate) here_is_empty: bool,
     pub(crate) binds: Entity<KeyBinds>,
+    /// The key hints and a toast want the same corner.
+    pub(crate) aside: Aside,
     /// Tells the query when the map gets the keyboard.
     keyboard: Option<Subscription>,
     pub(crate) saved: CanvasViews,
@@ -153,6 +156,11 @@ impl CanvasMapPanel {
         })
         .detach();
         cx.notify();
+    }
+
+    fn look_aside(&mut self, cx: &mut Context<Self>) {
+        let ctx = self.ctx.clone();
+        Aside::look(self, |this| &mut this.aside, |this| this.open, &ctx, cx);
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -449,6 +457,14 @@ impl Panel for CanvasMapPanel {
         cx.observe(&ctx.services.apps.state, |this, _, cx| this.refresh(cx)).detach();
         let binds = common::keybinds(cx);
         cx.observe(&binds, |_, _, cx| cx.notify()).detach();
+        // after the toasts have heard of it
+        cx.observe(&ctx.services.notifications.state, |_, _, cx| {
+            let this = cx.entity().downgrade();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |this, cx| this.look_aside(cx));
+            });
+        })
+        .detach();
         let this = Self {
             ctx,
             views,
@@ -457,6 +473,7 @@ impl Panel for CanvasMapPanel {
             here: None,
             here_is_empty: false,
             binds,
+            aside: Aside::default(),
             keyboard: None,
             model: Model::default(),
             sel: None,
@@ -501,6 +518,7 @@ impl Panel for CanvasMapPanel {
         self.reload_views(cx);
         self.note_current_view();
         self.focus.focus(window, cx);
+        self.look_aside(cx);
         // the keyboard comes later, with an activation (see `OverviewPanel::on_open`)
         self.query.keyboard(window.is_window_active().then(Instant::now));
         self.keyboard = Some(cx.observe_window_activation(window, |this, window, _| {

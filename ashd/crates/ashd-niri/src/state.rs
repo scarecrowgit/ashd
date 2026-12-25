@@ -29,6 +29,12 @@ pub struct NiriState {
     /// events: with another value the overview was closed in between, also when [`Self::overview_open`]
     /// is true in both. Compare with `!=`, a reconnect starts again.
     pub overview_seq: u64,
+    /// The window that `ConfirmOverview` goes to in an overview in rows (ashd fork, `overview { rows }`).
+    pub overview_aim: Option<u64>,
+    /// niri has told an aim since the overview opened: it draws the rows and knows the actions of the
+    /// aim. False with an older niri, with the rows turned off and in an overview without a window.
+    /// It stays true when a search leaves no aim.
+    pub overview_rows: bool,
     /// The last config (re)load failed.
     pub config_failed: bool,
     pub casts: HashMap<u64, Cast>,
@@ -80,12 +86,15 @@ impl NiriState {
         self.keyboard_layouts = kb.keyboard_layouts;
         let Some(event) = rest else { return outputs_may_change };
 
-        let mut ov = OverviewState { is_open: self.overview_open };
+        let mut ov = OverviewState { is_open: self.overview_open, aim: self.overview_aim };
         let rest = ov.apply(event);
         if ov.is_open && !self.overview_open {
             self.overview_seq += 1;
+            self.overview_rows = false;
         }
         self.overview_open = ov.is_open;
+        self.overview_aim = ov.aim;
+        self.overview_rows |= ov.aim.is_some();
         let Some(event) = rest else { return outputs_may_change };
 
         let mut cfg = ConfigState { failed: self.config_failed };
@@ -590,6 +599,18 @@ pub(crate) mod tests {
             assert!(!s.overview_open);
             assert_eq!(s.overview_seq, seq);
         }
+
+        // an overview in rows: the aim follows its opening, and may be missing for a while
+        s.apply(Event::OverviewOpenedOrClosed { is_open: true });
+        assert!(!s.overview_rows, "a niri that tells no aim");
+        s.apply(Event::OverviewAimChanged { id: Some(7) });
+        assert_eq!((s.overview_aim, s.overview_rows), (Some(7), true));
+        s.apply(Event::OverviewAimChanged { id: None });
+        assert_eq!((s.overview_aim, s.overview_rows), (None, true), "a search without a match");
+        s.apply(Event::OverviewOpenedOrClosed { is_open: false });
+        s.apply(Event::OverviewOpenedOrClosed { is_open: true });
+        assert!(!s.overview_rows, "the rows may be off by now");
+        s.apply(Event::OverviewOpenedOrClosed { is_open: false });
 
         assert!(s.apply(Event::ConfigLoaded { failed: true }), "a config load may change outputs");
         assert!(s.config_failed);

@@ -173,7 +173,7 @@ impl Panel for QuickSettingsPanel {
             return Some(Response::Ok);
         }
         if let Request::Caffeine(CaffeineOp::Show) = request {
-            // straight to its page (the bar's cup)
+            // straight to its page
             self.enter(Page::Awake, cx);
             if !open {
                 self.ctx.shell.open_modal(Self::ID, None, cx);

@@ -15,6 +15,7 @@ smol.workspace = true
 async-channel.workspace = true
 futures-lite.workspace = true
 tracing.workspace = true
+rustix.workspace = true
 
 [dev-dependencies]
 zbus = { workspace = true, features = ["p2p"] }

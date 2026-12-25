@@ -57,6 +57,8 @@ fn main() -> anyhow::Result<()> {
         .init();
     let args = Args::parse();
     refuse_live_debug_run(args.live)?;
+    // Before any thread or child: what the last shell left with the service manager.
+    ashd_shell_core::inherit_fds();
     let options = ShellOptions {
         theme: args.theme,
         socket: args.socket,
@@ -79,7 +81,6 @@ fn main() -> anyhow::Result<()> {
             .register::<ashd_panel_minimap::MinimapPanel>()
             .register::<ashd_panel_screenshot::ScreenshotHudPanel>()
             .register::<ashd_panel_dock::DockTooltipPanel>()
-            .register::<ashd_panel_bar::BarTipPanel>()
             .register::<ashd_panel_overview::EdgeHintsPanel>()
             // under the windows (per display)
             .register::<ashd_panel_empty_desk::EmptyDeskPanel>()

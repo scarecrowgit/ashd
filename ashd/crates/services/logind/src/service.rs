@@ -220,6 +220,15 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
     let mut sleep_s = mgr.receive_prepare_for_sleep().await?;
     let mut locked_s = sess.receive_locked_hint_changed().await;
     let mut idle_s = sess.receive_idle_hint_changed().await;
+    // A logind that starts again reads its inhibitors back from disk, but does not count the lid's
+    // when the process that took it is gone (the shell before this one): connect again, which takes
+    // the locks anew.
+    let owner = if conn.is_bus() {
+        let bus = zbus::fdo::DBusProxy::new(conn).await?;
+        Some(bus.receive_name_owner_changed_with_args(&[(0, "org.freedesktop.login1")]).await?)
+    } else {
+        None
+    };
     ex.spawn({
         let tx = tx.clone();
         async move {
@@ -274,6 +283,18 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
         }
     })
     .detach();
+    if let Some(mut owner) = owner {
+        let tx = tx.clone();
+        ex.spawn(async move {
+            while let Some(c) = owner.next().await {
+                if c.args().is_ok_and(|a| a.new_owner().is_some()) {
+                    break;
+                }
+            }
+            let _ = tx.send(Ev::Gone).await;
+        })
+        .detach();
+    }
     let commands = commands.clone();
     ex.spawn({
         let tx = tx.clone();
@@ -314,7 +335,7 @@ async fn session(conn: &Connection, commands: &Receiver<Command>, state: &Sender
                 Ev::Cmd(cmd) => {
                     let sleep = matches!(cmd, Command::Suspend | Command::Hibernate);
                     if sleep {
-                        cfg.keeper.release();
+                        cfg.keeper.release().await;
                     }
                     let done = execute(cmd, &mgr, &sess, fake).await;
                     // A sleep that comes about ends with `PrepareForSleep(false)`.

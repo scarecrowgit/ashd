@@ -925,6 +925,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "futures-lite",
+ "rustix",
  "smol",
  "tracing",
  "zbus 5.19.0",

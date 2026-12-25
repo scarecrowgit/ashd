@@ -71,10 +71,17 @@ in
         # unit (ordered After=niri.service) starts.
         # The built-in polkit agent reads this (ashd-svc-polkit, `options_from_env`).
         environment = lib.mkIf (cfg.polkitAgent == "ashd") { ASHD_POLKIT_AGENT = "ashd"; };
+        # A rebuild restarts the unit in one job. The default, stop first and start after the
+        # reload, really stops it for a moment and would empty the store below.
+        stopIfChanged = false;
         serviceConfig = {
           ExecStart = "${cfg.package}/bin/ashd-shell";
           Restart = "on-failure";
           RestartSec = 1;
+          # "Stay awake": systemd keeps a copy of the logind inhibitor locks while the shell is
+          # restarted (ashd-svc-logind, fdstore.rs), so the lid stays inhibited without a gap.
+          FileDescriptorStoreMax = 4;
+          NotifyAccess = "main";
           Slice = "session.slice";
         };
       };

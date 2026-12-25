@@ -818,7 +818,7 @@ fn run(args: &MotionArgs) -> Result<bool> {
     }
 
     // Idle: nothing running, nothing drawn. The bar is the one surface fed by live data
-    // (the 1 Hz system sample: a draw per sample, plus the 160 ms ease of the cpu / mem meters
+    // (the system sample every 2 s: a draw per sample, plus the 160 ms ease of the cpu / mem meters
     // when a value moved); every other surface must read 0, and the bar must not hold a
     // frame loop (a loop is ~60 per second, every second).
     println!("== idle ==");
@@ -862,8 +862,11 @@ fn run(args: &MotionArgs) -> Result<bool> {
     );
     table.add(
         "idle: the bar holds no frame loop",
-        !samples.is_empty() && max("bar") <= 20 && quiet_bar * 2 >= samples.len(),
-        format!("bar frames/s: max {}, {} of {} samples at most 3 (data-driven: 1 Hz sample + meter ease)", max("bar"), quiet_bar, samples.len()),
+        // On a busy machine every system sample (one in 2 s) moves a meter: 4 to 9 frames in every other
+        // second, so of 7 seconds 4 can have some, or 5 when one lies across the border of two. A loop
+        // leaves no second quiet and draws about 60.
+        !samples.is_empty() && max("bar") <= 20 && quiet_bar > 0 && quiet_bar * 4 >= samples.len(),
+        format!("bar frames/s: max {}, {} of {} samples at most 3 (data-driven: a sample every 2 s + meter ease)", max("bar"), quiet_bar, samples.len()),
     );
     let panics = run.h.panics();
     table.add("no panic in the shell log", panics.is_empty(), panics.first().cloned().unwrap_or_default());

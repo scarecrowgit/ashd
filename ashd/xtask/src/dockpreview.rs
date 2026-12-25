@@ -276,6 +276,22 @@ fn scenarios(r: &mut Run) -> Result<()> {
     util::sleep_ms(800);
     r.check("it does not reopen under the resting pointer", r.modal().is_none(), format!("modal {:?}", r.modal()));
 
+    // right click in the open popup: the button's menu; the next hover opens the popup again
+    r.move_to(1500, 300, 900)?;
+    r.move_to(bx, by, 200)?;
+    r.check("open for the right click", r.wait_modal(Some("dock-windows"), 3), format!("modal {:?}", r.modal()));
+    r.ptr.click(BTN_RIGHT)?;
+    r.check("right click opens the menu in its place", r.wait_modal(Some("dock-menu"), 2), format!("modal {:?}", r.modal()));
+    util::sleep_ms(300);
+    r.keys("esc")?;
+    r.check("Escape closes the menu", r.wait_modal(None, 2), format!("modal {:?}", r.modal()));
+    util::sleep_ms(800);
+    r.check("nothing opens under the resting pointer", r.modal().is_none(), format!("modal {:?}", r.modal()));
+    r.move_to(1500, 300, 900)?;
+    r.move_to(bx, by, 200)?;
+    r.check("the next hover opens the popup again", r.wait_modal(Some("dock-windows"), 3), format!("modal {:?}", r.modal()));
+    r.move_to(1500, 300, 900)?;
+
     println!("== 4. eight windows: the list ==");
     r.move_to(1500, 300, 300)?;
     for t in ["delta", "epsilon", "zeta", "eta", "theta"] {

@@ -410,6 +410,9 @@ fn scenarios(r: &mut Run) -> Result<()> {
     util::sleep_ms(400);
     r.check("right click on the launcher button opens no menu", r.modal().is_none(), format!("modal {:?}", r.modal()));
 
+    // (off the dock: a cursor beside the launcher's glyph would count as a button)
+    r.move_to(900, 400)?;
+
     println!("== 5. ashd dock changes the running dock ==");
     r.ashd(&["dock", "unpin", "ghost"])?;
     let (_, c) = r.wait_buttons(2, "10-cli-unpin")?;

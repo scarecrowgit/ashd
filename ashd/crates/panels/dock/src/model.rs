@@ -82,6 +82,15 @@ pub fn snapshot(niri: &NiriState, app_id: &str) -> Snapshot {
         .collect()
 }
 
+/// `ASHD_DOCK_AGES="0,120,1860,18000,-"` (seconds, by the order of use; `-`: never): ages for
+/// pictures and tests, the compositor's own cannot be older than its session.
+pub fn with_ages(mut order: Snapshot, ages: &str) -> Snapshot {
+    for (window, age) in order.iter_mut().zip(ages.split(',')) {
+        window.1 = age.trim().parse().ok().map(Duration::from_secs);
+    }
+    order
+}
+
 /// One window of the app as the popup shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
@@ -391,6 +400,12 @@ mod tests {
         let rows: Vec<&Entry> = e.iter().collect();
         let g: Vec<_> = groups(&rows).into_iter().map(|g| (g.age.label(), g.rows)).collect();
         assert_eq!(g, vec![("Last hour", 0..2), ("Earlier", 2..4)]);
+    }
+
+    #[test]
+    fn fixture_ages_go_by_the_order_of_use() {
+        let order = vec![(7, secs(0)), (5, secs(3)), (6, None), (4, secs(9))];
+        assert_eq!(with_ages(order, "0, 120,-"), vec![(7, secs(0)), (5, secs(120)), (6, None), (4, secs(9))]);
     }
 
     #[test]

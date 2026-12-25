@@ -527,6 +527,7 @@ impl DockPanel {
     /// The pointer entered / left the button of `key`.
     fn hover(&mut self, key: &str, hovered: bool, cx: &mut Context<Self>) {
         if hovered {
+            preview::clear_suppressed(key, cx);
             self.state.hovered = Some(key.to_string());
             self.state.hover_seq += 1;
             let seq = self.state.hover_seq;

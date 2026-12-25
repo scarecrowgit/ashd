@@ -96,8 +96,15 @@ pub fn suppressed(key: &str, cx: &App) -> bool {
     cx.try_global::<Suppressed>().and_then(|s| s.0.as_ref()).is_some_and(|(k, _)| k == key)
 }
 
-/// The pointer left the button of `key`. A leave right after the close does not count: the
-/// bar sees the pointer leave and come back while the leaving surface goes away.
+/// The windows or the menu of `key` closed: its button does not open its windows until the
+/// pointer has left it.
+pub fn suppress(key: String, cx: &mut App) {
+    cx.set_global(Suppressed(Some((key, Instant::now()))));
+}
+
+/// The pointer left the button of `key`, or came to it. Neither counts right after the close: the
+/// bar sees the pointer leave and come back while the leaving surface goes away. But it does not
+/// always see it come back (nor leave then), so a later arrival is a new one and counts as well.
 pub fn clear_suppressed(key: &str, cx: &mut App) {
     let settled = cx
         .try_global::<Suppressed>()
@@ -665,6 +672,9 @@ impl Panel for DockWindowsPanel {
             Some(t) => model::snapshot(self.ctx.niri.read(cx), &t.item.app_id),
             None => Vec::new(),
         };
+        if let Ok(ages) = std::env::var("ASHD_DOCK_AGES") {
+            self.order = model::with_ages(std::mem::take(&mut self.order), &ages);
+        }
         self.since_midnight = Duration::from_secs(chrono::Local::now().num_seconds_from_midnight().into());
         let n = self.order.len();
         self.mode = mode_for(n);
@@ -702,7 +712,7 @@ impl Panel for DockWindowsPanel {
         // Closed with the pointer (still) on the button: no reopening until it leaves.
         let on_icon = self.pointer.is_none_or(|p| self.on_icon(p));
         if let Some(t) = self.target.take().filter(|_| on_icon) {
-            cx.set_global(Suppressed(Some((t.item.key, Instant::now()))));
+            suppress(t.item.key, cx);
         }
         self.open = false;
         self.thumbs.cancel();

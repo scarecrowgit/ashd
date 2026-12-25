@@ -197,7 +197,9 @@ impl Panel for DockMenuPanel {
     }
 
     fn on_close(&mut self, cx: &mut Context<Self>) {
-        self.target = None;
+        if let Some(t) = self.target.take() {
+            crate::preview::suppress(t.key, cx);
+        }
         cx.set_global(PendingMenu(None));
     }
 }

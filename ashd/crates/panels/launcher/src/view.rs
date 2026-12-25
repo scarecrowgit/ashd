@@ -357,6 +357,11 @@ impl LauncherPanel {
                     .child(kit::clip(kit::meta(hidden_lines(run), cx)).flex_1())
                     .child(link.focusable(false)),
             )
+            .with_animation(
+                ("launcher-output-in", run.seq),
+                anim::tween(anim::motion::lumen::POPUP_IN, anim::motion::EASE_MOVE),
+                |el, p| el.opacity(p),
+            )
             .into_any_element()
     }
 

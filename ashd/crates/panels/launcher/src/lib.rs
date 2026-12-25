@@ -69,6 +69,8 @@ pub(crate) struct RunView {
     pub command: String,
     pub buf: OutputBuf,
     pub status: RunStatus,
+    /// Counts the runs: the output of a new one fades in.
+    pub seq: u64,
     /// "Stop" was pressed.
     pub stopped: bool,
     pub started: Instant,
@@ -109,6 +111,7 @@ pub struct LauncherPanel {
     pub(crate) files: FilesState,
     /// The command whose output is on screen.
     pub(crate) run: Option<RunView>,
+    run_seq: u64,
     /// `>` history, newest first (loaded on open).
     pub(crate) run_history: Vec<(String, u64)>,
     pub(crate) recent_emoji: Vec<String>,
@@ -173,6 +176,7 @@ impl Panel for LauncherPanel {
             calc_out: CalcOut::Empty,
             files: FilesState::default(),
             run: None,
+            run_seq: 0,
             run_history: Vec::new(),
             recent_emoji: Vec::new(),
             terminal: vec!["xterm".into(), "-e".into()],
@@ -487,10 +491,12 @@ impl LauncherPanel {
                 }
             }
         });
+        self.run_seq += 1;
         self.run = Some(RunView {
             command,
             buf: OutputBuf::new(),
             status: RunStatus::Running,
+            seq: self.run_seq,
             stopped: false,
             started: Instant::now(),
             scroll: 0,

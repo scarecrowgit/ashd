@@ -156,7 +156,9 @@ impl QuickSettingsPanel {
 
         if let Some(r) = sys.rapl.as_ref() {
             let (parts, total) = power::breakdown(r, b.draw_w());
-            let rows = parts.into_iter().map(|s| kit::usage(s.label, if total > 0. { s.watts / total } else { 0. }, format!("{:.1} W", s.watts), cx)).collect::<Vec<_>>();
+            // Outside the chip RAPL sees only the rest as a whole: screen, Wi-Fi, memory, disk.
+            let name = |label: &'static str| if label == "Screen and rest" { "Everything else" } else { label };
+            let rows = parts.into_iter().map(|s| kit::usage(name(s.label), if total > 0. { s.watts / total } else { 0. }, format!("{:.1} W", s.watts), cx)).collect::<Vec<_>>();
             out.push(sec().child(sec_label("Where it goes", None, cx)).children(rows).into_any_element());
         }
 

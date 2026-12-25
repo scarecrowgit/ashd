@@ -1,9 +1,10 @@
 //! What the "Do not disturb" row says. On or off comes from the notifications service.
 //!
-//! The schedule is about to move into that service (weekdays included). Until its state carries
-//! one, this file is the only place that knows where the schedule lives: it reads the window
-//! from `<state dir>/dnd-schedule.json`, the file the notification centre writes, and changes
-//! nothing. When the service has it, [`load`] goes and [`text`] takes the service's.
+//! The schedule moves into that service (weekdays included, part F2). Until that is merged this
+//! file is the only place that knows where the schedule lives: it reads the window from
+//! `<state dir>/dnd-schedule.json`, the file the notification centre writes, and changes nothing.
+//! Afterwards `NotificationsState::dnd_line()` says the whole sentence: use it in `main_page` and
+//! remove this file, `state.quiet` and its load in `on_open`.
 
 use std::path::Path;
 

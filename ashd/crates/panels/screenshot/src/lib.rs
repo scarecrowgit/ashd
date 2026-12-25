@@ -301,7 +301,7 @@ impl ScreenshotPanel {
         let t = theme(cx);
         let scratch = if self.ctx.shell.entity().is_some_and(|s| s.read(cx).scratch_visible) { SCRATCH_W } else { 0.0 };
         let (rail, bar) = (f32::from(t.rail_w), f32::from(t.bar_h));
-        let area = Rect::new(rail, 0.0, bounds.w - rail - scratch, bounds.h - bar);
+        let area = Rect::new(rail, 0.0, geom.w as f32 - rail - scratch, geom.h as f32 - bar);
         let active_ws = niri.active_workspace(&label).map(|ws| ws.id);
         let windows = active_ws.map(|ws| windows_in_view(niri.windows.values(), ws, geom.bounds(), area)).unwrap_or_default();
         let windows_unavailable =

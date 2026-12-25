@@ -41,6 +41,7 @@ The original bundles are in `exports/` (see its README for the file names). The 
 | OSD (volume/brightness/mic/caps/layout) | `pages/det-06-osd-and-quick-settings.html` | bottom-centre above dock, 1.2 s |
 | quick settings (+ Wi-Fi/audio lists) | `pages/det-06-...` , `det-12-ethernet-...`, `det-13-session-...` | opens from status bar icons |
 | lock screen | `pages/det-07-lock-screen.html` | |
+| login screen (greetd) | `pages/lumen-login.html`, `pages/lumen-login-face.html` | always Lumen (`ashd.greeter.theme`); face sign-in only with an IR camera |
 | screenshot / recording overlay | `pages/det-08-screenshot-recording.html` (+ `det-08-embedded-ash.html` backdrop) | |
 | power menu, shutdown countdown, polkit, low-battery dialog | `pages/det-09-power-polkit-battery.html` | modal dim 60% |
 | clipboard picker | `pages/det-10-clipboard-mod-v.html` (and clipboard section of scratchpad in desk-05) | |
@@ -84,6 +85,8 @@ Sizes are the board (iframe) size in px; bytes are the size of the extracted fil
 | `pages/desk-07-midnight-dark-cobalt.html` | 08 Midnight — dark Cobalt | 1920x1080 | 121554 | Midnight desktop (dark Cobalt, #7088FF, Inter Tight/Geist Mono). Floating; pill rail 60, pill dock 54, stack scratchpad, radius 8, gap 10. |
 | `pages/desk-08-moss-olive-graphite-sage.html` | 09 Moss — olive graphite, sage | 1920x1080 | 126702 | Moss desktop (olive graphite, sage #A6D1A4, Geist). Floating; num rail 64, split dock 52, tabs scratchpad, radius 4, gap 8, default mode canvas. |
 | `pages/desk-10-lumen-mono-prism.html` | 11 Lumen — monochrome, prism light | 1920x1080 | 122272 | Lumen desktop (near-black #0A0A0A / #111111 / #161616, white accent, Geist + Geist Mono). The prism `#9B87F5 #5B9DFF #4FD1B5 #F2C14E #FF6B5B` marks workspaces and the focused window's top edge. Attached like Ash: num rail 64, bar 46, stack scratchpad, radius 0, window gap 12. Separate export (`~/Pictures/designs/ashd/lumen/`), which also has Files / Mail / Tasks / Overview boards in Lumen (not extracted). |
+| `pages/lumen-login.html` | Login screen (greetd) · Lumen | 2032x1604 | - | The greeter at 1920x1080 plus Typing, Caps Lock, Signing in (prism line), Wrong password. Centred column: clock 76/300, avatar 72, name, field 380x48, message line, session. |
+| `pages/lumen-login-face.html` | Face unlock in greetd · Lumen | 2032x2060 | - | The avatar as the scanner: scanning, recognized, not recognized, typing over a scan, not available, after log out; motion table and rules. The states' logic is in the script at the end. |
 
 ### Details (`UI-details.html`, 14 pages + embedded Ash)
 

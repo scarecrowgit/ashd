@@ -15,14 +15,18 @@
 //!   [`GreetdEvent::Failed`]. greetd keeps a failed session "under configuration" until it
 //!   is cancelled (the next `create_session` would get "a session is already being
 //!   configured"), so the worker sends `cancel_session` right after any error, like agreety.
-//! - [`Cmd::Cancel`] → `cancel_session` (no event).
+//!   With `face` the request for a scan (`face.rs`) is left just before, otherwise taken
+//!   back, so the camera goes on exactly for the conversations that asked for it.
+//! - [`Cmd::Cancel`] → `cancel_session`, then [`GreetdEvent::Cancelled`]. A conversation
+//!   greetd is busy with (a face scan) first runs to its next answer, whose event still
+//!   comes before `Cancelled`; the UI drops it.
 //! - [`Cmd::Start`] → `start_session`: [`Event::Started`] on success, `Failed` otherwise.
 //! - an I/O error or EOF ends the thread with [`Event::Disconnected`].
 
 use std::{
     io::{Read, Write},
     os::unix::net::UnixStream,
-    path::Path,
+    path::{Path, PathBuf},
     sync::mpsc,
     thread::JoinHandle,
 };
@@ -34,7 +38,7 @@ use zeroize::{Zeroize, Zeroizing};
 /// UI → worker.
 #[derive(Debug)]
 pub enum Cmd {
-    Create(String),
+    Create { user: String, face: bool },
     Answer(Zeroizing<String>),
     Cancel,
     Start { cmd: Vec<String>, env: Vec<String> },
@@ -79,6 +83,8 @@ struct Worker<S> {
     stream: S,
     /// A greetd session exists (created, not failed / cancelled / started).
     open: bool,
+    /// Where scans are asked for (`face.rs`).
+    face_run: Option<PathBuf>,
     notify: Box<dyn Fn(Event) + Send>,
 }
 
@@ -139,10 +145,18 @@ impl<S: Read + Write> Worker<S> {
 
     fn handle(&mut self, cmd: Cmd) -> IoResult<()> {
         match cmd {
-            Cmd::Create(username) => {
+            Cmd::Create { user, face } => {
                 self.cancel()?;
+                if let Some(run) = &self.face_run {
+                    if !face {
+                        crate::face::withdraw(run);
+                    } else if let Err(e) = crate::face::request(run, &user) {
+                        // PAM then goes straight to the password.
+                        tracing::warn!("cannot ask for a face scan in {}: {e}", run.display());
+                    }
+                }
                 self.open = true;
-                let resp = self.exchange(Request::CreateSession { username })?;
+                let resp = self.exchange(Request::CreateSession { username: user })?;
                 self.drive(resp)
             }
             Cmd::Answer(pw) => {
@@ -152,7 +166,11 @@ impl<S: Read + Write> Worker<S> {
                 let resp = self.exchange(Request::PostAuthMessageResponse { response: Some(pw.to_string()) })?;
                 self.drive(resp)
             }
-            Cmd::Cancel => self.cancel(),
+            Cmd::Cancel => {
+                self.cancel()?;
+                self.emit(GreetdEvent::Cancelled);
+                Ok(())
+            }
             Cmd::Start { cmd, env } => {
                 if !self.open {
                     self.emit(GreetdEvent::Failed { auth: false, text: "No authenticated session to start".into() });
@@ -179,7 +197,7 @@ impl<S: Read + Write> Worker<S> {
 
 /// Run the conversation on a new thread over `stream`. `notify` is called from that thread.
 /// Dropping the returned sender ends the thread.
-pub fn spawn<S>(stream: S, notify: impl Fn(Event) + Send + 'static) -> (mpsc::Sender<Cmd>, JoinHandle<()>)
+pub fn spawn<S>(stream: S, face_run: Option<PathBuf>, notify: impl Fn(Event) + Send + 'static) -> (mpsc::Sender<Cmd>, JoinHandle<()>)
 where
     S: Read + Write + Send + 'static,
 {
@@ -187,7 +205,7 @@ where
     let handle = std::thread::Builder::new()
         .name("ashd-greeter-greetd".into())
         .spawn(move || {
-            let mut w = Worker { stream, open: false, notify: Box::new(notify) };
+            let mut w = Worker { stream, open: false, face_run, notify: Box::new(notify) };
             for cmd in rx {
                 if let Err(e) = w.handle(cmd) {
                     tracing::warn!("greetd connection lost: {e}");
@@ -312,10 +330,14 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     fn rig(fake: FakeGreetd) -> Rig {
+        rig_with(fake, None)
+    }
+
+    fn rig_with(fake: FakeGreetd, face_run: Option<PathBuf>) -> Rig {
         let log = fake.log();
         let (client, _server) = fake.spawn();
         let (etx, events) = mpsc::channel();
-        let (tx, _h) = spawn(client, move |e| {
+        let (tx, _h) = spawn(client, face_run, move |e| {
             let _ = etx.send(e);
         });
         Rig { tx, events, log }
@@ -333,7 +355,7 @@ mod tests {
             self.tx.send(Cmd::Answer(Zeroizing::new(s.into()))).unwrap();
         }
         fn create(&self, u: &str) {
-            self.tx.send(Cmd::Create(u.into())).unwrap();
+            self.tx.send(Cmd::Create { user: u.into(), face: false }).unwrap();
         }
     }
 
@@ -396,11 +418,12 @@ mod tests {
     }
 
     #[test]
-    fn cancel_ends_the_conversation_silently() {
+    fn cancel_ends_the_conversation() {
         let r = rig(FakeGreetd::new(vec![Step::password("pw")]));
         r.create("alice");
         r.prompt(true, "Password: ");
         r.tx.send(Cmd::Cancel).unwrap();
+        assert_eq!(r.next(), Event::Greetd(GreetdEvent::Cancelled));
         // a stray answer after the cancel is ignored (no hang, no event)…
         r.answer("pw");
         // …and a new conversation starts clean
@@ -438,12 +461,39 @@ mod tests {
     fn a_vanished_greetd_is_reported_once() {
         let (client, server) = UnixStream::pair().unwrap();
         let (etx, events) = mpsc::channel();
-        let (tx, handle) = spawn(client, move |e| {
+        let (tx, handle) = spawn(client, None, move |e| {
             let _ = etx.send(e);
         });
         drop(server);
-        tx.send(Cmd::Create("alice".into())).unwrap();
+        tx.send(Cmd::Create { user: "alice".into(), face: false }).unwrap();
         assert!(matches!(events.recv_timeout(Duration::from_secs(5)).unwrap(), Event::Disconnected(_)));
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn the_answer_of_a_cancelled_scan_comes_before_cancelled() {
+        let flow = vec![Step::Info("Attempting facial authentication".into()), Step::Pause(Duration::from_millis(150))];
+        let r = rig(FakeGreetd::new(vec![Step::password("pw")]).user("alice", flow));
+        r.create("alice");
+        assert!(matches!(r.next(), Event::Greetd(GreetdEvent::Message { .. })));
+        r.tx.send(Cmd::Cancel).unwrap();
+        r.create("bob");
+        assert_eq!(r.next(), Event::Greetd(GreetdEvent::Authenticated), "alice, too late: the UI drops it");
+        assert_eq!(r.next(), Event::Greetd(GreetdEvent::Cancelled));
+        r.prompt(true, "Password: ");
+        assert_eq!(r.log.lock().unwrap().cancels, 1, "greetd forgot alice");
+    }
+
+    #[test]
+    fn a_scan_is_requested_only_for_conversations_that_want_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let scan = tmp.path().join("scan");
+        let r = rig_with(FakeGreetd::new(vec![Step::password("pw")]), Some(tmp.path().into()));
+        r.tx.send(Cmd::Create { user: "alice".into(), face: true }).unwrap();
+        r.prompt(true, "Password: ");
+        assert_eq!(std::fs::read_to_string(&scan).unwrap(), "alice");
+        r.create("alice");
+        r.prompt(true, "Password: ");
+        assert!(!scan.exists(), "a request PAM did not use is taken back");
     }
 }

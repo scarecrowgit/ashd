@@ -38,11 +38,13 @@ use zeroize::{Zeroize, Zeroizing};
 mod draw;
 mod greeter;
 mod greeter_draw;
+mod greeter_face;
 pub mod layout;
 mod media;
 
 pub use media::{Art, Media};
 
+pub use greeter_face::{FaceReason, FaceState};
 pub use greeter::{
     Focus, GreeterAction, GreeterInput, GreeterUi, GreetdEvent, MAX_ANSWER_CHARS, MAX_NAME_CHARS, PromptKind,
 };
@@ -264,6 +266,8 @@ pub struct LockUi {
     shake: Option<Shake>,
     delay_until: Option<Instant>,
     unlocked_at: Option<Instant>,
+    /// Length of the fade-out ([`FADE_OUT`]; the greeter shortens it for reduced motion).
+    fade_out: Duration,
     checking_since: Option<Instant>,
     last_input: Instant,
     armed: Option<(Button, Instant)>,
@@ -299,6 +303,7 @@ impl LockUi {
             shake: None,
             delay_until: None,
             unlocked_at: None,
+            fade_out: FADE_OUT,
             checking_since: None,
             last_input: Instant::now(),
             armed: None,
@@ -575,14 +580,14 @@ impl LockUi {
     /// Content opacity (1 → 0 during the unlock fade).
     pub fn content_alpha(&self, now: Instant) -> f32 {
         match self.unlocked_at {
-            Some(at) => 1.0 - Tween::new(at, DUR_SLOW, EASE_OUT_QUAD).value(now),
+            Some(at) => 1.0 - Tween::new(at, self.fade_out.as_millis() as u64, EASE_OUT_QUAD).value(now),
             None => 1.0,
         }
     }
 
     /// The fade-out finished: unlock the session and exit.
     pub fn unlock_ready(&self, now: Instant) -> bool {
-        self.phase == Phase::Unlocked && self.unlocked_at.is_some_and(|t| now >= t + FADE_OUT)
+        self.phase == Phase::Unlocked && self.unlocked_at.is_some_and(|t| now >= t + self.fade_out)
     }
 
     /// Animations at `now` (frame-callback driven redraws).
@@ -619,7 +624,7 @@ impl LockUi {
             next.push(until);
         }
         if let Some(t) = self.unlocked_at {
-            next.push(t + FADE_OUT);
+            next.push(t + self.fade_out);
         }
         if let Some(t) = self.failed_at {
             let end = t + ERROR_BORDER;

@@ -64,6 +64,19 @@ impl Shared {
         r
     }
 
+    /// The do-not-disturb schedule is on: the command loop has to look at the clock.
+    pub fn has_schedule(&self) -> bool {
+        self.core().schedule().enabled
+    }
+
+    /// Let the schedule act on the current time; publishes only a change.
+    pub fn follow_schedule(&self) {
+        let changed = self.core().follow_schedule(crate::WeekTime::now());
+        if changed {
+            self.publish();
+        }
+    }
+
     fn set_available(&self, available: bool) {
         self.mutate(|c| c.set_available(available));
     }

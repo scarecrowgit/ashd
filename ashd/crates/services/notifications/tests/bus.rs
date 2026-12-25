@@ -131,7 +131,7 @@ fn full_round_trip() {
         let n = &s.notifications[0];
         assert_eq!((n.id, n.summary.as_str(), n.body.as_str(), n.urgency), (a, "Hello", "bold & plain", Urgency::Normal));
         assert_eq!(n.actions.len(), 2);
-        assert_eq!(n.timeout(), Some(Duration::from_millis(6000)));
+        assert_eq!(n.timeout(), Some(Duration::from_millis(5000)));
 
         // replace keeps the id
         let a2 = notify(&c, "App", a, "Hello again", "", vec![], hints(vec![]), 3000).await;

@@ -1,7 +1,9 @@
 //! The pure notification store: ids, replacement, history cap, close semantics. No I/O —
 //! every mutation returns the D-Bus signals the caller has to emit.
 
-use crate::{Action, CloseReason, InvokedAction, Notification, NotificationImage, NotificationsState, Urgency};
+use crate::{
+    Action, CloseReason, InvokedAction, Notification, NotificationImage, NotificationsState, Schedule, Urgency, WeekTime,
+};
 
 /// History cap; the oldest entries are dropped (`NotificationClosed(.., 4)`).
 pub const HISTORY_CAP: usize = 200;
@@ -41,6 +43,11 @@ pub struct Core {
     next_seq: u64,
     available: bool,
     dnd: bool,
+    /// The schedule turned `dnd` on, so it turns it off again.
+    dnd_by_schedule: bool,
+    schedule: Option<Schedule>,
+    /// What the schedule last asked for (`None`: disabled or not evaluated yet).
+    schedule_wants: Option<bool>,
     notifications: Vec<Notification>,
     last_action: Option<InvokedAction>,
 }
@@ -57,6 +64,9 @@ impl Core {
             dnd: self.dnd,
             last_seq: self.next_seq,
             last_action: self.last_action.clone(),
+            schedule: self.schedule(),
+            schedule_known: self.schedule.is_some(),
+            dnd_until: (self.dnd && self.dnd_by_schedule).then(|| self.schedule().end),
         }
     }
 
@@ -64,8 +74,41 @@ impl Core {
         self.available = available;
     }
 
+    /// By hand: from here on the schedule does not touch it until its next window opens.
     pub fn set_dnd(&mut self, dnd: bool) {
         self.dnd = dnd;
+        self.dnd_by_schedule = false;
+    }
+
+    pub fn schedule(&self) -> Schedule {
+        self.schedule.unwrap_or_default()
+    }
+
+    pub fn set_schedule(&mut self, schedule: Schedule, now: WeekTime) {
+        self.schedule = Some(schedule);
+        self.follow_schedule(now);
+    }
+
+    /// Turn do-not-disturb on when a window opens and off when it closes; a toggle by hand in
+    /// between is never fought. Disabling the schedule leaves it as it is, now by hand.
+    /// Returns whether anything changed.
+    pub fn follow_schedule(&mut self, now: WeekTime) -> bool {
+        let before = (self.dnd, self.dnd_by_schedule);
+        let schedule = self.schedule();
+        if schedule.enabled {
+            let want = schedule.wants_dnd(now);
+            if self.schedule_wants.replace(want) != Some(want) {
+                if want && !self.dnd {
+                    (self.dnd, self.dnd_by_schedule) = (true, true);
+                } else if !want && self.dnd_by_schedule {
+                    (self.dnd, self.dnd_by_schedule) = (false, false);
+                }
+            }
+        } else {
+            self.schedule_wants = None;
+            self.dnd_by_schedule = false;
+        }
+        before != (self.dnd, self.dnd_by_schedule)
     }
 
     pub fn get(&self, id: u32) -> Option<&Notification> {
@@ -383,6 +426,48 @@ mod tests {
         c.close(a, CloseReason::Expired);
         assert_eq!(c.dismiss_all(), vec![Event::Closed(b, CloseReason::Dismissed)]);
         assert!(c.snapshot().notifications.is_empty());
+    }
+
+    #[test]
+    fn dnd_follows_the_schedule_and_never_fights_the_hand() {
+        use crate::{Days, Tod};
+        let at = |day, h| WeekTime { day, time: Tod::new(h, 0) };
+        let nights = Schedule { enabled: true, ..Schedule::default() };
+        let mut c = Core::new();
+        assert!(!c.snapshot().schedule_known);
+        c.set_schedule(nights, at(0, 12));
+        assert!(c.snapshot().schedule_known && !c.snapshot().dnd);
+        assert!(!c.follow_schedule(at(0, 13)), "nothing to publish in between");
+        // the window opens and closes
+        assert!(c.follow_schedule(at(0, 23)));
+        assert_eq!((c.snapshot().dnd, c.snapshot().dnd_until), (true, Some(Tod::new(8, 0))));
+        assert!(c.follow_schedule(at(1, 8)));
+        assert_eq!((c.snapshot().dnd, c.snapshot().dnd_until), (false, None));
+        // turned off by hand inside the window: it stays off until the next one
+        c.follow_schedule(at(1, 23));
+        c.set_dnd(false);
+        assert!(!c.follow_schedule(at(2, 0)));
+        assert!(!c.snapshot().dnd);
+        c.follow_schedule(at(2, 9));
+        // turned on by hand before the window: the end of the window leaves it on
+        c.set_dnd(true);
+        c.follow_schedule(at(2, 23));
+        assert_eq!(c.snapshot().dnd_until, None);
+        c.follow_schedule(at(3, 9));
+        assert!(c.snapshot().dnd);
+        c.set_dnd(false);
+        // a window on a day that is off does nothing, switching the day on does
+        c.set_schedule(Schedule { days: Days::NONE, ..nights }, at(3, 23));
+        assert!(!c.snapshot().dnd);
+        c.set_schedule(nights, at(3, 23));
+        assert!(c.snapshot().dnd);
+        // and off again
+        c.set_schedule(Schedule { days: Days::NONE, ..nights }, at(3, 23));
+        assert!(!c.snapshot().dnd);
+        // disabled while it is on: it stays, and is now the user's
+        c.set_schedule(nights, at(3, 23));
+        c.set_schedule(Schedule { enabled: false, ..nights }, at(3, 23));
+        assert_eq!((c.snapshot().dnd, c.snapshot().dnd_until), (true, None));
     }
 
     #[test]

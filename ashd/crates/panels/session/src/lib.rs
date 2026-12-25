@@ -19,7 +19,7 @@ use gpui::{
 use ashd_ipc::{PanelOp, Request, Response};
 use ashd_panel_quick_settings::{
     identity::{Identity, read_proc_uptime},
-    power::{HOLD_MS, PowerCountdown, PowerKind},
+    power::{HOLD_MS, Phase, PowerCountdown, PowerKind},
 };
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement, Spot};
 use ashd_svc_logind::LogindState;
@@ -107,13 +107,18 @@ pub fn item_for_key(items: &[Item], key: &str) -> Option<usize> {
     items.iter().position(|i| i.accelerator() == key)
 }
 
+/// The buttons that were there are gone: cancelled, fired, or another row counts now.
+fn buttons_left(before: Option<PowerKind>, now: Option<PowerKind>) -> bool {
+    before.is_some() && before != now
+}
+
 pub struct SessionPanelState {
     focus: FocusHandle,
     selected: usize,
     identity: Identity,
     uptime_fallback: Option<Duration>,
-    /// The last frame showed a countdown.
-    counted: bool,
+    /// Whose "Now" and "Cancel" the last frame showed.
+    buttons: Option<PowerKind>,
     pub countdown: Entity<PowerCountdown>,
 }
 
@@ -255,7 +260,7 @@ impl Panel for SessionPanel {
             selected: 0,
             identity: Identity::current(),
             uptime_fallback: None,
-            counted: false,
+            buttons: None,
             countdown,
         };
         Self { ctx, state }
@@ -300,11 +305,16 @@ impl Render for SessionPanel {
         let up = if sysinfo_uptime > Duration::ZERO { Some(sysinfo_uptime) } else { self.state.uptime_fallback };
         let countdown = self.state.countdown.clone();
         let counting = countdown.read(cx).kind();
-        // "Cancel" went away with the keyboard focus on it: the menu's own keys work again.
-        if counting.is_none() && self.state.counted {
+        // "Now" and "Cancel" stand in the block of one row while it counts. When they go, or
+        // another row takes over, the keyboard focus must not go with them: Escape would be dead.
+        let buttons = match countdown.read(cx).phase() {
+            Phase::Counting { kind, .. } => Some(kind),
+            Phase::Idle | Phase::Done(_) => None,
+        };
+        if buttons_left(self.state.buttons, buttons) {
             self.state.focus.focus(window, cx);
         }
-        self.state.counted = counting.is_some();
+        self.state.buttons = buttons;
 
         let id = &self.state.identity;
         let head = div()
@@ -370,6 +380,14 @@ mod tests {
         assert_eq!(Item::Lock.power_kind(), None);
         assert_eq!(Item::Suspend.power_kind(), None);
         assert_eq!(Item::Logout.power_kind(), Some(PowerKind::Logout), "Session: ten seconds as well");
+    }
+
+    #[test]
+    fn the_menu_takes_the_keyboard_back_from_buttons_that_go() {
+        let (off, out) = (Some(PowerKind::PowerOff), Some(PowerKind::Logout));
+        assert!(buttons_left(off, None), "cancelled, or \"Now\"");
+        assert!(buttons_left(off, out), "another row took over");
+        assert!(!buttons_left(off, off) && !buttons_left(None, off) && !buttons_left(None, None));
     }
 
     #[test]

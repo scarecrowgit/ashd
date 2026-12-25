@@ -16,7 +16,7 @@ use ashd_svc_sysinfo::{
 };
 use ashd_ui::{kit, light_chart, theme};
 
-use crate::{QuickSettingsPanel, identity, rows::{sec, sec_label}};
+use crate::{QuickSettingsPanel, identity, rows::{has_line, no_line_yet, sec, sec_label}};
 
 /// The chart: ten minutes in steps of ten seconds.
 pub const WINDOW_MS: u64 = 600_000;
@@ -148,9 +148,14 @@ impl QuickSettingsPanel {
             .child(kit::title(head, cx))
             .child(kit::body(sentence(&b, draw), cx).text_color(t.fg_muted).mt(px(4.)).mb(px(20.)));
         if let Some((avg, peak)) = power::avg_peak(&sys.power_history, now_ms.saturating_sub(WINDOW_MS)) {
-            top = top
-                .child(light_chart("battery-draw", ten_minutes(&sys.power_history, now_ms)).unit("W").height(56.).ends("10 min ago", "now"))
-                .child(kit::meta(format!("{avg:.1} W on average, {peak:.1} W at most."), cx).mt(px(6.)));
+            let points = ten_minutes(&sys.power_history, now_ms);
+            top = if has_line(&points) {
+                top.child(light_chart("battery-draw", points).unit("W").height(56.).ends("10 min ago", "now"))
+                    .child(kit::meta(format!("{avg:.1} W on average, {peak:.1} W at most."), cx).mt(px(6.)))
+            } else {
+                // with the line of the average, which says nothing yet either
+                top.child(no_line_yet("The shell has just begun to measure. The last ten minutes will stand here.", 56. + 24., cx))
+            };
         }
         let mut out = vec![top.into_any_element()];
 

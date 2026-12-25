@@ -386,11 +386,14 @@ impl QuickSettingsPanel {
                 .child(kit::num(format!("{} today", fmt::bytes(i.today.total())), cx).text_color(t.subtle).pb(px(6.)));
             let (a, b) = (series(net, |s| s.rx_bps, down), series(net, |s| s.tx_bps, up));
             let top = a.iter().chain(&b).flatten().fold(0f32, |m, v| m.max(*v)) * 1.1;
+            let block = sec().child(figures);
             out.push(
-                sec()
-                    .child(figures)
-                    .child(light_chart("net-ten-minutes", a).second(b).top(top.max(CHART_FLOOR)).format(|v| fmt::rate(v).into()).height(56.).ends("10 min ago", "now"))
-                    .into_any_element(),
+                if rows::has_line(&a) {
+                    block.child(light_chart("net-ten-minutes", a).second(b).top(top.max(CHART_FLOOR)).format(|v| fmt::rate(v).into()).height(56.).ends("10 min ago", "now"))
+                } else {
+                    block.child(rows::no_line_yet("The shell has just begun to measure. The last ten minutes will stand here.", 56., cx))
+                }
+                .into_any_element(),
             );
         }
 

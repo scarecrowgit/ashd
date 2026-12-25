@@ -228,7 +228,7 @@ impl QuickSettingsPanel {
         let t = theme(cx).clone();
         let Some(w) = &net.wifi else { return div() };
         let scroll = self.state.conn.wifi_scroll.clone();
-        let mut list = div().flex().flex_col().flex_none().px(px(LIST_PAD_X));
+        let mut list = div().flex().flex_col().flex_none().px(px(LIST_PAD_X)).py(px(rows::OUTLINE));
         let mut field_open = false;
         for (ix, ap) in w.aps.iter().enumerate() {
             let connecting = w.connecting.as_deref() == Some(ap.ssid.as_str());
@@ -262,6 +262,7 @@ impl QuickSettingsPanel {
         let max_h = LIST_MAX_H + if field_open { PASSWORD_BLOCK_H } else { 0.0 };
         let estimate = w.aps.len() as f32 * ROW_H + if field_open { PASSWORD_BLOCK_H } else { 0.0 };
         let measured = f32::from(scroll.max_offset().y);
+        let (max_h, estimate) = (max_h + 2. * rows::OUTLINE, estimate + 2. * rows::OUTLINE);
         let view = estimate.min(max_h);
         let content = if measured > 0.0 { view + measured } else { estimate };
         let thumb = scroll_thumb(view, content, -f32::from(scroll.offset().y));
@@ -273,7 +274,7 @@ impl QuickSettingsPanel {
             .child(list)
             // The wheel scrolls the list, not the page around it, while there is more.
             .when(thumb.is_some(), |d| d.on_scroll(|_: &ScrollEvent, _, cx| cx.stop_propagation()));
-        div().relative().child(body).children(
+        div().relative().my(px(-rows::OUTLINE)).child(body).children(
             thumb.map(|(top, h)| div().absolute().right(px(3.)).top(px(top)).w(px(THUMB_W)).h(px(h)).rounded(px(THUMB_W / 2.0)).bg(t.line_3)),
         )
     }

@@ -11,8 +11,8 @@
 //! page closes. Lock, log out, reboot and shut down are in the session menu only.
 //!
 //! Files: `main_page` the list, `network` Ethernet and the "Keep these network settings?" card,
-//! `wifi`, `bluetooth`, `display` night light and brightness, `sound`, `battery`, `dnd` the one
-//! sentence of the do-not-disturb row, `rows` the shared pieces.
+//! `wifi`, `bluetooth`, `display` night light and brightness, `sound`, `battery`, `rows` the
+//! shared pieces.
 //!
 //! This crate also hosts what the session panel shares with it: [`power`] (countdown and
 //! hold) and [`identity`].
@@ -92,6 +92,8 @@ fn view_of(name: &str) -> Option<(Page, &str)> {
 pub struct QuickSettingsPanelState {
     focus: gpui::FocusHandle,
     page: Page,
+    /// Watches that the keyboard stays on something the panel shows.
+    lost: rows::Lost<gpui::FocusHandle>,
     /// The body of the page (the header stays).
     scroll: ScrollHandle,
     pending_sink: Option<(f32, Instant)>,
@@ -138,6 +140,7 @@ impl Panel for QuickSettingsPanel {
         let state = QuickSettingsPanelState {
             focus: cx.focus_handle(),
             page: Page::Main,
+            lost: rows::Lost::default(),
             scroll: ScrollHandle::new(),
             pending_sink: None,
             pending_source: None,
@@ -331,6 +334,26 @@ impl QuickSettingsPanel {
         }
     }
 
+    /// After a frame: whatever the last action took off the screen (a link, a device, a button of
+    /// the white card), the panel keeps the keyboard, and with it Escape.
+    fn keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ctx.shell.modal(cx).is_none_or(|m| m.panel != Self::ID) {
+            return;
+        }
+        let focused = window.focused(cx).map(|f| {
+            let seen = f.is_rendered(window);
+            (f, seen)
+        });
+        match self.state.lost.look(focused) {
+            rows::Keyboard::Here => {}
+            rows::Keyboard::Unsure => cx.on_next_frame(window, |this, window, cx| this.keep_keyboard(window, cx)),
+            rows::Keyboard::Gone => {
+                self.state.focus.focus(window, cx);
+                cx.notify();
+            }
+        }
+    }
+
     /// One of the page's text fields has the keyboard: Backspace belongs to it.
     fn typing(&self, window: &Window, cx: &App) -> bool {
         self.state.conn.inputs().any(|i| i.focus_handle(cx).is_focused(window))
@@ -339,6 +362,7 @@ impl QuickSettingsPanel {
 
 impl Render for QuickSettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        cx.on_next_frame(window, |this, window, cx| this.keep_keyboard(window, cx));
         let page = self.shown(cx);
         let card = self.check_card(page, window, cx);
         let blocks: Vec<AnyElement> = match page {
@@ -358,7 +382,14 @@ impl Render for QuickSettingsPanel {
         // Never taller than the screen: the header and the white card stay, the body scrolls. It
         // is laid out at its natural height: a column squeezed into less room would shrink its
         // rows and draw them over each other.
-        let body = div().id("qs-body").min_h(px(0.)).overflow_y_scroll().track_scroll(&scroll).child(div().flex().flex_col().flex_none().children(blocks));
+        let room = px(rows::OUTLINE);
+        let body = div()
+            .id("qs-body")
+            .min_h(px(0.))
+            .my(-room)
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .child(div().flex().flex_col().flex_none().py(room).children(blocks));
         let place = self.ctx.shell.popup_place(Spot::Left, popup::SETTINGS_W, cx);
         let panel = kit::focus_scope(kit::popup(cx))
             .track_focus(&self.state.focus)

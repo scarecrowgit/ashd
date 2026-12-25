@@ -19,13 +19,16 @@ layout {
     background-color "#111110"
     create-workspaces-by-index
     fullscreen-workspaces
-    focus-ring {
+    border {
         width 1
         active-color "#E0A458"
         inactive-color "#2A2A27"
     }
-    border {
-        off
+    focus-ring {
+        width 0.5
+        active-color "#E0A458"
+        active-gradient from="#E0A45880" to="#E0A45880" angle=100
+        inactive-color "#00000000"
     }
 }
 
@@ -62,3 +65,8 @@ workspace "code"
 workspace "scratch" {
     hidden
 }
+
+// The shell's theme fragment (gaps, window frame, canvas, overview), as in the generated config. The
+// path is relative to this file, which the harness writes to the session root: `ashd theme set` in
+// the session creates the fragment and niri picks it up. Until then the Ash stand-in above applies.
+include optional=true "ashd-state/generated/niri.kdl"

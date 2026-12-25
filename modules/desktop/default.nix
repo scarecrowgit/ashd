@@ -163,21 +163,6 @@ in
       };
     };
 
-    layout.topStrut = mkOption {
-      type = types.numbers.nonnegative;
-      default = 39;
-      example = 0;
-      description = ''
-        Space (logical px) reserved at the top of the working area for the shell's strip
-        header. Written as `struts { top }` in the static niri config, which is what applies
-        until the first `ashd theme apply` has written the generated theme fragment. Once a
-        fragment exists it decides the top strut: ashd-tokens' `niri_kdl` writes
-        `struts { top }` for every theme (39 px for the header and the focus ring of the
-        topmost windows), and this option has no effect any more. Set it to 0 only without the
-        shell.
-      '';
-    };
-
     scratchpad = {
       enable = mkOption {
         type = types.bool;
@@ -193,17 +178,6 @@ in
         default = "scratch";
         description = "Name of the hidden workspace (`workspace \"name\" { hidden }`). The shell finds it by its hidden flag, not by name.";
       };
-    };
-
-    windowRules.noTitleBar = mkOption {
-      type = types.listOf types.str;
-      default = [ ];
-      example = [ "^org\\.gnome\\.Nautilus$" "^com\\.mitchellh\\.ghostty$" ];
-      description = ''
-        app-id regexes of windows that get no compositor-drawn title strip, for apps with
-        their own header bar (`window-rule { title-bar false }`). Empty: every window gets
-        the strip. `prefer-no-csd` stays on, so most apps drop their own decorations.
-      '';
     };
 
     windowRules.noCanvasRescale = mkOption {

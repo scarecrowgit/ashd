@@ -1,5 +1,5 @@
-# Layout of the session: the static (Ash) values of the fork's layout, title strips,
-# focus ring and canvas.
+# Layout of the session: the static (Ash) values of the fork's layout, window frame and
+# canvas. Sizes are those of the Lumen design (boards Main, DeskCanvas and Rules).
 #
 # How this file and the generated theme fragment combine. niri.nix ends the config with
 #
@@ -18,11 +18,11 @@
 # Things that do not merge as one would expect, and the generator accounts for them:
 #   - `struts` merges per side across includes, but a side set in both parts takes the
 #     later value (the fragment's). The fragment writes `struts { top }` for every theme
-#     (39 px: strip header and focus ring), so once it exists
-#     it decides the top strut and `ashd.layout.topStrut` below is only the value used
-#     before the first `ashd theme apply`.
+#     (0 in both: the bar and the rail reserve their room themselves, nothing sits at the
+#     top), so there is none here.
 #   - `off` on border / focus-ring is sticky unless `on` is written later: both blocks
 #     say `on` explicitly here and in the fragment.
+#   - `active-color` also drops an earlier `active-gradient`, so a plain theme is plain.
 #   - `window-rule`s accumulate; for the same property the later rule wins, so the
 #     fragment's corner-radius rule (included last) overrides the one below.
 # Without the shell (no generated file) the Ash values below are the whole story.
@@ -33,14 +33,12 @@ let
   # apply` has written the fragment.
   ash = {
     bg = "#111110";
-    surface = "#161615";
-    surface2 = "#1B1B19";
     line = "#2A2A27";
-    frame = "#2A2A27";
-    fg = "#DAD7CF";
     muted = "#96938B";
+    subtle = "#8A877F";
     accent = "#E0A458";
     err = "#E07A62";
+    sans = "Inter";
     mono = "JetBrains Mono";
   };
 in
@@ -62,11 +60,6 @@ in
       // back there.
       fullscreen-workspaces
       background-color "${ash.bg}"
-  ${lib.optionalString (cfg.layout.topStrut != 0) ''
-      // ashd.layout.topStrut: space at the top of the working area for the strip header
-      // (the theme fragment overrides it).
-      struts { top ${toString cfg.layout.topStrut}; }
-  ''}
       preset-column-widths {
           proportion 0.33333
           proportion 0.5
@@ -74,36 +67,37 @@ in
       }
       default-column-width { proportion 0.5; }
 
-      // 1px window frame; on a canvas it turns accent (canvas-style "border" below).
+      // A 1 px line around every window. On the focused one it is lit: the frame lies on the
+      // border, without a gap, and the ring adds the half pixel that stands outside it (1.5 px
+      // in the design; niri draws whole pixels, so it is one pixel at half strength).
       border {
           on
           width 1
-          active-color "${ash.frame}"
-          inactive-color "${ash.frame}"
+          active-color "${ash.accent}"
+          inactive-color "${ash.line}"
           urgent-color "${ash.err}"
       }
-      // 1px accent ring 4px outside the focused window (strip mode).
       focus-ring {
           on
-          width 1
-          gap 4
+          width 0.5
+          gap 0
           active-color "${ash.accent}"
-          inactive-color "${ash.frame}"
-          urgent-color "${ash.err}"
-          canvas-style "border"
+          active-gradient from="${ash.accent}80" to="${ash.accent}80" angle=100
+          // No ring while a panel of the shell has the keyboard.
+          inactive-color "#00000000"
+          urgent-color "#00000000"
+          // The same frame on a canvas.
+          canvas-style "ring"
       }
       shadow { off; }
 
-      // Compositor-drawn title strip above every window.
+      // No title strips. The font and the colours are used by the captions above the windows
+      // of a canvas (`title-labels` below).
       title-bar {
-          height 28
-          font "${ash.mono} 11"
-          padding 12
-          background-color "${ash.surface2}"
-          text-color "${ash.fg}"
-          muted-color "${ash.muted}"
-          line-color "${ash.line}"
-          line-width 1
+          off
+          font "${ash.sans} 13"
+          background-color "${ash.bg}"
+          text-color "${ash.subtle}"
       }
 
       // The infinite canvas (mode of a workspace: strip or canvas).
@@ -124,16 +118,17 @@ in
           // `ashd.windowRules.noCanvasRescale` (rules.nix); false here: all windows keep
           // the output scale.
           rescale-clients true
-          // Window titles at a constant on-screen size above canvas windows once the zoom
-          // drops below `title-labels-below` (they fade in over the next 0.1); size in px.
+          // Window titles above canvas windows, at a constant size on the screen (px). They fade
+          // out over the last 0.1 below `title-labels-below`; 1.1 shows them at every zoom up to
+          // 1, because windows have no title strips that would name them.
           title-labels true
-          title-labels-below 0.7
-          title-labels-size 12
+          title-labels-below 1.1
+          title-labels-size 13
           pan-step 120
-          grid "lines"
-          grid-spacing 80
-          grid-color "${ash.surface}"
-          grid-line-width 1
+          grid "dots"
+          grid-spacing 24
+          grid-color "${ash.line}"
+          grid-line-width 2
           background-color "${ash.bg}"
           region-color "${ash.line}"
           region-label-color "${ash.muted}"

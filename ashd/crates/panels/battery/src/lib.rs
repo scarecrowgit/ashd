@@ -12,7 +12,9 @@
 //! countdown ends the session goes to sleep through logind (logged only under
 //! `ASHD_FAKE_POWER=1`): it hibernates when logind can ([`auto_sleep`]; the card then
 //! says "Hibernating in 60 s"), because a suspended laptop keeps drawing power and the last
-//! 5 % do not last a night; it suspends otherwise. Hosts without a battery never see it.
+//! 5 % do not last a night; it suspends otherwise. Once the machine was told to sleep, by a button
+//! or by the countdown, the card stays away until it has really slept or the level has fallen
+//! further ([`Watch::update`]). Hosts without a battery never see it.
 
 pub mod low;
 
@@ -33,8 +35,12 @@ use ashd_ui::{kit, light_line, theme};
 pub const CRITICAL_PERCENT: u8 = 5;
 /// Countdown before the automatic sleep.
 pub const GRACE: Duration = Duration::from_secs(60);
-/// After an automatic sleep, wait this long before counting down again.
-pub const COOLDOWN: Duration = Duration::from_secs(120);
+/// After the machine was told to sleep and did not, the level must fall by this much before the
+/// card asks again.
+pub const STEP: u8 = 2;
+/// Suspended for at least this long: it slept. (The two clocks are read one after the other.)
+const SLEPT: Duration = Duration::from_secs(1);
+
 /// The countdown state machine (no GPUI; unit-tested).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Watch {
@@ -44,7 +50,29 @@ pub struct Watch {
     pub dismissed: bool,
     /// The last battery level seen while critical.
     pub percent: Option<u8>,
-    cooldown_until: Option<Instant>,
+    /// The machine was told to sleep, by a button or by the countdown.
+    asked: Option<Asked>,
+}
+
+/// When the machine was told to sleep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Asked {
+    percent: u8,
+    /// [`time_asleep`] at that moment.
+    asleep: Option<Duration>,
+}
+
+/// How long this machine has been suspended or hibernated since it booted. This says whether it
+/// slept; logind's `PrepareForSleep(false)` does not, it is also sent when going to sleep failed.
+fn time_asleep() -> Option<Duration> {
+    let uptime = std::fs::read_to_string("/proc/uptime").ok()?;
+    asleep_of(&uptime, ashd_shell_core::ages::monotonic_now())
+}
+
+/// `/proc/uptime` counts the time asleep, the monotonic clock does not.
+fn asleep_of(uptime: &str, monotonic: Duration) -> Option<Duration> {
+    let secs: f64 = uptime.split_whitespace().next()?.parse().ok()?;
+    Some(Duration::try_from_secs_f64(secs).ok()?.saturating_sub(monotonic))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,35 +100,44 @@ pub fn is_critical(b: Option<&BatteryInfo>) -> bool {
 }
 
 impl Watch {
-    /// A new battery sample.
-    pub fn update(&mut self, battery: Option<&BatteryInfo>, now: Instant) {
-        if !is_critical(battery) {
-            // Charging, full, healthy or no battery: everything is reset.
-            if battery.is_none_or(|b| b.status != BatteryStatus::Discharging) {
-                self.dismissed = false;
-                self.cooldown_until = None;
-            }
+    /// A new battery sample; `asleep` is [`time_asleep`].
+    ///
+    /// Told to sleep, the card stays away until the machine has slept and woken, the level has
+    /// fallen by [`STEP`], or a charger was there. A machine that fails to sleep is therefore asked
+    /// at 5, 3 and 1 % at most, never in a circle: without real sleep only a new low brings the
+    /// card back.
+    pub fn update(&mut self, battery: Option<&BatteryInfo>, asleep: Option<Duration>, now: Instant) {
+        // A sample that does not know (no battery read, "Unknown") is not a charger.
+        if battery.is_some_and(|b| b.status != BatteryStatus::Discharging && (b.plugged() || b.charging() || b.status == BatteryStatus::Full)) {
+            self.dismissed = false;
+            self.asked = None;
+        }
+        let Some(b) = battery.filter(|b| is_critical(Some(b))) else {
             self.deadline = None;
             self.percent = None;
             return;
+        };
+        self.percent = Some(b.percent);
+        if let Some(a) = self.asked {
+            let slept = a.asleep.zip(asleep).is_some_and(|(then, now)| now.saturating_sub(then) >= SLEPT);
+            if slept || b.percent.saturating_add(STEP) <= a.percent {
+                self.asked = None;
+            }
         }
-        self.percent = battery.map(|b| b.percent);
-        let cooling = self.cooldown_until.is_some_and(|c| now < c);
-        if self.deadline.is_none() && !self.dismissed && !cooling {
+        if self.deadline.is_none() && !self.dismissed && self.asked.is_none() {
             self.deadline = Some(now + GRACE);
         }
     }
 
     /// Advance the clock.
     pub fn tick(&mut self, now: Instant) -> Tick {
-        match self.deadline {
-            Some(d) if now >= d => {
-                self.deadline = None;
-                self.cooldown_until = Some(now + COOLDOWN);
-                Tick::Sleep
-            }
-            _ => Tick::Nothing,
-        }
+        if self.deadline.is_some_and(|d| now >= d) { Tick::Sleep } else { Tick::Nothing }
+    }
+
+    /// The machine is told to sleep now.
+    pub fn sleep_asked(&mut self, asleep: Option<Duration>) {
+        self.deadline = None;
+        self.asked = Some(Asked { percent: self.percent.unwrap_or(0), asleep });
     }
 
     /// The user closed the dialog: no automatic sleep during this discharge.
@@ -170,7 +207,7 @@ impl BatteryPanel {
 
     fn sync(&mut self, cx: &mut Context<Self>) {
         let battery = self.ctx.services.sysinfo.state.read(cx).battery.clone();
-        self.state.watch.update(battery.as_ref(), Instant::now());
+        self.state.watch.update(battery.as_ref(), time_asleep(), Instant::now());
         let change = self.state.notices.update(battery.as_ref(), self.state.watch.visible());
         if change.withdraw {
             for id in low::posted(&self.ctx.services.notifications.state.read(cx).notifications) {
@@ -240,35 +277,28 @@ impl BatteryPanel {
 
     /// The countdown ran out.
     fn sleep(&mut self, cx: &mut Context<Self>) {
-        if auto_sleep(self.ctx.services.logind.state.read(cx).can_hibernate) == AutoSleep::Suspend {
-            return self.suspend(cx);
-        }
-        if ashd_svc_logind::fake_power() {
-            tracing::warn!(target: "ashd::power", "ASHD_FAKE_POWER: critical battery hibernate (nothing is done)");
-        }
-        // Not `hibernate()`: that one is the button and dismisses the dialog for this
-        // discharge; after an automatic sleep the countdown may start again (cooldown).
-        self.ctx.services.logind.handle.hibernate();
-        self.state.watch.deadline = None;
-        if self.is_open(cx) {
-            self.ctx.shell.close_modal(cx);
+        match auto_sleep(self.ctx.services.logind.state.read(cx).can_hibernate) {
+            AutoSleep::Suspend => self.suspend(cx),
+            AutoSleep::Hibernate => self.hibernate(cx),
         }
     }
 
     fn suspend(&mut self, cx: &mut Context<Self>) {
-        if ashd_svc_logind::fake_power() {
-            tracing::warn!(target: "ashd::power", "ASHD_FAKE_POWER: critical battery suspend (nothing is done)");
-        }
+        self.close_to_sleep("suspend", cx);
         self.ctx.services.logind.handle.suspend();
-        self.state.watch.deadline = None;
-        if self.is_open(cx) {
-            self.ctx.shell.close_modal(cx);
-        }
     }
 
     fn hibernate(&mut self, cx: &mut Context<Self>) {
+        self.close_to_sleep("hibernate", cx);
         self.ctx.services.logind.handle.hibernate();
-        self.state.watch.dismiss();
+    }
+
+    /// The machine is about to be told to sleep, by a button or by the countdown.
+    fn close_to_sleep(&mut self, how: &str, cx: &mut Context<Self>) {
+        if ashd_svc_logind::fake_power() {
+            tracing::warn!(target: "ashd::power", "ASHD_FAKE_POWER: critical battery {how} (nothing is done)");
+        }
+        self.state.watch.sleep_asked(time_asleep());
         if self.is_open(cx) {
             self.ctx.shell.close_modal(cx);
         }
@@ -355,6 +385,9 @@ impl Render for BatteryPanel {
 mod tests {
     use super::*;
 
+    /// Time asleep of a machine that does not sleep in the test.
+    const AWAKE: Option<Duration> = Some(Duration::from_secs(1000));
+
     fn bat(percent: u8, status: BatteryStatus) -> Option<BatteryInfo> {
         Some(BatteryInfo { percent, status, ..Default::default() })
     }
@@ -363,27 +396,87 @@ mod tests {
     fn counts_down_only_when_discharging_and_critical() {
         let t0 = Instant::now();
         let mut w = Watch::default();
-        w.update(None, t0);
+        w.update(None, AWAKE, t0);
         assert!(!w.visible());
-        w.update(bat(30, BatteryStatus::Discharging).as_ref(), t0);
+        w.update(bat(30, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
         assert!(!w.visible());
-        w.update(bat(4, BatteryStatus::Charging).as_ref(), t0);
+        w.update(bat(4, BatteryStatus::Charging).as_ref(), AWAKE, t0);
         assert!(!w.visible());
-        w.update(bat(5, BatteryStatus::Discharging).as_ref(), t0);
+        w.update(bat(5, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
         assert!(w.visible());
         assert_eq!(w.remaining(t0), 60);
         assert_eq!(w.percent, Some(5));
         // a later sample keeps the deadline
-        w.update(bat(4, BatteryStatus::Discharging).as_ref(), t0 + Duration::from_secs(10));
+        w.update(bat(4, BatteryStatus::Discharging).as_ref(), AWAKE, t0 + Duration::from_secs(10));
         assert_eq!(w.remaining(t0 + Duration::from_secs(10)), 50);
         assert_eq!(w.tick(t0 + Duration::from_secs(59)), Tick::Nothing);
         assert_eq!(w.tick(t0 + Duration::from_secs(60)), Tick::Sleep);
-        assert!(!w.visible());
-        // cooldown after the sleep, then it counts down again
-        w.update(bat(3, BatteryStatus::Discharging).as_ref(), t0 + Duration::from_secs(61));
-        assert!(!w.visible());
-        w.update(bat(3, BatteryStatus::Discharging).as_ref(), t0 + Duration::from_secs(61) + COOLDOWN);
+    }
+
+    /// Counting down at `percent`, then told to sleep.
+    fn asked_at(percent: u8, t0: Instant) -> Watch {
+        let mut w = Watch::default();
+        w.update(bat(percent, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
         assert!(w.visible());
+        w.sleep_asked(AWAKE);
+        assert!(!w.visible());
+        w
+    }
+
+    #[test]
+    fn told_to_sleep_the_card_stays_away_while_the_machine_is_awake() {
+        // FIXES 24: it came back with the next sample
+        let t0 = Instant::now();
+        let mut w = asked_at(5, t0);
+        for (secs, percent) in [(0, 5), (2, 5), (600, 4), (3600, 4), (3601, 5)] {
+            w.update(bat(percent, BatteryStatus::Discharging).as_ref(), AWAKE, t0 + Duration::from_secs(secs));
+            assert!(!w.visible(), "{percent} % after {secs} s");
+        }
+        // neither a failed read nor an "Unknown" is a charger
+        w.update(None, AWAKE, t0);
+        w.update(bat(5, BatteryStatus::Unknown).as_ref(), AWAKE, t0);
+        w.update(bat(5, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
+        assert!(!w.visible());
+        // nor does an unreadable clock count as sleep
+        w.update(bat(5, BatteryStatus::Discharging).as_ref(), None, t0);
+        assert!(!w.visible());
+    }
+
+    #[test]
+    fn after_real_sleep_or_on_a_charger_it_asks_again() {
+        let t0 = Instant::now();
+        let mut w = asked_at(5, t0);
+        w.update(bat(5, BatteryStatus::Discharging).as_ref(), Some(Duration::from_secs(1030)), t0);
+        assert_eq!((w.visible(), w.remaining(t0)), (true, 60), "slept for 30 s");
+        let mut w = asked_at(5, t0);
+        w.update(bat(5, BatteryStatus::Charging).as_ref(), AWAKE, t0);
+        w.update(bat(5, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
+        assert!(w.visible());
+    }
+
+    #[test]
+    fn a_machine_that_cannot_sleep_is_asked_three_times_at_most() {
+        let t0 = Instant::now();
+        let mut w = Watch::default();
+        let mut asked = Vec::new();
+        for percent in (0..=5).rev() {
+            for _ in 0..1000 {
+                w.update(bat(percent, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
+                if w.visible() {
+                    asked.push(percent);
+                    w.sleep_asked(AWAKE);
+                }
+            }
+        }
+        assert_eq!(asked, [5, 3, 1]);
+    }
+
+    #[test]
+    fn time_asleep_is_what_the_monotonic_clock_missed() {
+        assert_eq!(asleep_of("5000.50 1234.00\n", Duration::from_secs(4000)), Some(Duration::from_millis(1_000_500)));
+        assert_eq!(asleep_of("4000.00 1.00\n", Duration::from_millis(4_000_009)), Some(Duration::ZERO));
+        assert_eq!(asleep_of("", Duration::ZERO), None);
+        assert!(time_asleep().is_some());
     }
 
     #[test]
@@ -392,7 +485,7 @@ mod tests {
         let t0 = Instant::now();
         let mut w = Watch::default();
         assert_eq!(w.share(t0), 0.);
-        w.update(bat(3, BatteryStatus::Discharging).as_ref(), t0);
+        w.update(bat(3, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
         assert_eq!(w.share(t0), 1.);
         assert!((w.share(t0 + Duration::from_secs(8)) - 0.866).abs() < 0.001);
     }
@@ -416,19 +509,19 @@ mod tests {
     fn plugging_in_cancels_and_dismiss_lasts_until_charging() {
         let t0 = Instant::now();
         let mut w = Watch::default();
-        w.update(bat(3, BatteryStatus::Discharging).as_ref(), t0);
+        w.update(bat(3, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
         assert!(w.visible());
-        w.update(bat(3, BatteryStatus::Charging).as_ref(), t0);
+        w.update(bat(3, BatteryStatus::Charging).as_ref(), AWAKE, t0);
         assert!(!w.visible());
         assert_eq!(w.tick(t0 + GRACE), Tick::Nothing);
 
-        w.update(bat(3, BatteryStatus::Discharging).as_ref(), t0);
+        w.update(bat(3, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
         w.dismiss();
         assert!(!w.visible());
-        w.update(bat(2, BatteryStatus::Discharging).as_ref(), t0);
+        w.update(bat(2, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
         assert!(!w.visible(), "dismissed for this discharge");
-        w.update(bat(2, BatteryStatus::Charging).as_ref(), t0);
-        w.update(bat(2, BatteryStatus::Discharging).as_ref(), t0);
+        w.update(bat(2, BatteryStatus::Charging).as_ref(), AWAKE, t0);
+        w.update(bat(2, BatteryStatus::Discharging).as_ref(), AWAKE, t0);
         assert!(w.visible(), "re-armed after charging");
     }
 }

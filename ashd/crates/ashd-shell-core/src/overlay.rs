@@ -12,7 +12,7 @@
 //!   [`ModalInput::Hits`] takes pointer input like a passive one, only inside its
 //!   [`hit_area`]s; clicks elsewhere fall through and do not dismiss it.
 
-use std::{collections::HashMap, time::Instant};
+use std::{cell::Cell, collections::HashMap, rc::Rc, time::Instant};
 
 use gpui::{
     App, Bounds, Context, Div, Entity, Global, IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels,
@@ -333,6 +333,38 @@ pub fn pointer_exit_reset() -> impl IntoElement {
     .absolute()
     .top_0()
     .left_0()
+    .size_0()
+}
+
+/// A passive surface comes up while the pointer is elsewhere, and GPUI starts every window with the
+/// place the pointer had on the surface it was on last, in *that* surface's coordinates (the
+/// scratchpad's (200, 1010) is a toast here). What stands there counts as hovered until the pointer
+/// really comes and goes. So until it has come (`visited`), it is far away.
+pub(crate) fn pointer_not_here_yet(visited: Rc<Cell<bool>>) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, cx| {
+            if visited.get() {
+                return;
+            }
+            if window.mouse_position().x > gpui::px(-10_000.) {
+                let modifiers = window.modifiers();
+                window.defer(cx, move |window, cx| {
+                    let away = gpui::point(gpui::px(-100_000.), gpui::px(-100_000.));
+                    window.dispatch_event(
+                        gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: away, pressed_button: None, modifiers }),
+                        cx,
+                    );
+                });
+            }
+            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, _, _, _| {
+                if ev.position.x > gpui::px(-10_000.) {
+                    visited.set(true);
+                }
+            });
+        },
+    )
+    .absolute()
     .size_0()
 }
 

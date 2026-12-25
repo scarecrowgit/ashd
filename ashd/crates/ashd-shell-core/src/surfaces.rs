@@ -347,6 +347,8 @@ pub struct SurfaceRoot {
     /// Panel views shown in this surface: per slot for frame surfaces.
     pub(crate) slots: Vec<(Slot, Vec<AnyView>)>,
     pub(crate) hit: Rc<RefCell<HitState>>,
+    /// Passive overlay only: the pointer has been on this surface.
+    pub(crate) visited: Rc<std::cell::Cell<bool>>,
     /// Viewport size at the last render (reported by `ashd status`).
     pub size: Size<Pixels>,
     /// Modal overlay only: the root focus target (key-ups must reach the root).
@@ -518,6 +520,7 @@ impl Render for SurfaceRoot {
             .opacity(fade)
             .child(el)
             .child(crate::edges::pointer_watch(self.display, self.kind))
+            .when(self.kind == SurfaceKind::OverlayPassive, |d| d.child(overlay::pointer_not_here_yet(self.visited.clone())))
             .child(overlay::pointer_exit_reset())
     }
 }
@@ -587,6 +590,7 @@ pub(crate) fn open_surface_with(
                 shell: weak,
                 slots,
                 hit: Default::default(),
+                visited: Default::default(),
                 size: Size::default(),
                 focus: (kind == SurfaceKind::OverlayModal).then(|| cx.focus_handle()),
                 keyboard: Default::default(),

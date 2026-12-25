@@ -1,5 +1,5 @@
 //! Now playing (kit/mock Bar.png, between the layout and the bell): a note and the track's title,
-//! only while the MPRIS service has an active player. Click toggles the media popup, middle click
+//! only while the MPRIS service has a player; the note alone while that one is stopped. Click toggles the media popup, middle click
 //! play / pause, wheel next / previous. The title is cut at 92 px, and left out where the status block is
 //! short of room (`geom::fit`). While paused it is a shade darker. It fades in and out with the
 //! player.
@@ -11,7 +11,7 @@ use gpui::{
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use ashd_ipc::{PanelOp, Request};
-use ashd_svc_mpris::MprisState;
+use ashd_svc_mpris::{MprisState, PlaybackStatus};
 use ashd_tokens::metrics::text;
 use ashd_ui::{
     Icon, Theme, icon, kit, open_line,
@@ -35,11 +35,17 @@ impl NowPlayingBar {
     }
 }
 
-/// What the control shows: the track title, else the player's name.
+/// What the control shows: the track's title, else the player's name; no text for a stopped player
+/// (the note alone, BarStates.png "Laptop": nothing is on, but there is a player to go back to).
+/// And whether it plays. `None` without a player: no control.
 pub fn now_playing_label(state: &MprisState) -> Option<(String, bool)> {
     let p = state.active_player()?;
-    let title = if p.track.title.trim().is_empty() { p.display_name().to_string() } else { p.track.title.trim().to_string() };
-    Some((title, p.is_playing()))
+    let title = match p.track.title.trim() {
+        _ if p.status == PlaybackStatus::Stopped => "",
+        "" => p.display_name(),
+        t => t,
+    };
+    Some((title.to_string(), p.is_playing()))
 }
 
 /// The note, and the title at most `title` wide.
@@ -50,7 +56,7 @@ fn content(name: String, title: Option<f32>, color: Hsla, t: &Theme) -> Div {
         .items_center()
         .gap(px(geom::ICON_GAP))
         .child(icon(Icon::Music, geom::ICON).text_color(color))
-        .children(title.map(|max| {
+        .children(title.filter(|_| !name.is_empty()).map(|max| {
             kit::clip(div())
                 .max_w(px(max))
                 // (18 px, not 16: half a pixel the other way, see `line_up`)
@@ -69,10 +75,9 @@ fn rest_color(playing: bool, t: &Theme) -> Hsla {
 
 impl BarPanel {
     /// The title there has to be room for: the player's, or that of the one fading out.
-    pub(crate) fn media_title(&mut self, cx: &gpui::App) -> Option<String> {
+    pub(crate) fn media_title(&mut self) -> Option<String> {
         let now = Instant::now();
-        let label = now_playing_label(self.ctx.services.mpris.state.read(cx));
-        self.np.presence.sync(now, label.map(|l| (0u8, l)));
+        self.np.presence.sync(now, self.look.media.clone().map(|l| (0u8, l)));
         self.np.presence.entries(now).first().map(|e| e.value.0.clone())
     }
 
@@ -138,7 +143,7 @@ impl BarPanel {
 
 #[cfg(test)]
 mod tests {
-    use ashd_svc_mpris::{PlaybackStatus, Player};
+    use ashd_svc_mpris::Player;
 
     use super::*;
 
@@ -148,6 +153,13 @@ mod tests {
         let mut s = MprisState { available: true, players: vec![p.clone()], active: None, pinned: None };
         assert_eq!(now_playing_label(&s), None, "no active player, no control");
         s.active = Some(p.bus_name.clone());
+        p.track.title = "Song".into();
+        s.players = vec![p.clone()];
+        assert_eq!(p.status, PlaybackStatus::Stopped);
+        assert_eq!(now_playing_label(&s), Some(("".into(), false)), "stopped: the note alone");
+        p.status = PlaybackStatus::Paused;
+        p.track.title = " ".into();
+        s.players = vec![p.clone()];
         assert_eq!(now_playing_label(&s), Some(("mpd".into(), false)));
         p.track.title = "Song".into();
         p.status = PlaybackStatus::Playing;

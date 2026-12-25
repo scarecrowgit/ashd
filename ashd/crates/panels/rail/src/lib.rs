@@ -311,7 +311,10 @@ impl Render for RailPanel {
         let boxes = geom::entry_boxes(workspaces.iter().map(RailWorkspace::is_fullscreen));
         let active = workspaces.iter().position(|w| w.active).map(|ix| boxes[ix]);
         let total = boxes.last().map_or(0.0, |(top, h)| top + h);
-        let room = f32::from(window.viewport_size().height) - geom::CELLS_TOP;
+        // The surface may reach under the bar (it does over a fullscreen window): no entries there.
+        let height = f32::from(window.viewport_size().height);
+        let output_h = self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).map(|d| f32::from(d.size().height));
+        let room = geom::entries_room(height, output_h, f32::from(t.bar_h));
         self.state.scrolled = geom::keep_visible(self.state.scrolled, active, total, room);
         let scrolled = self.state.scrolled;
         let tick_y = match active {
@@ -411,7 +414,7 @@ impl Render for RailPanel {
                     .top(px(geom::CELLS_TOP))
                     .left_0()
                     .right(px(-1.))
-                    .bottom_0()
+                    .h(px(room))
                     .overflow_hidden()
                     .child(entries)
                     .children(tick_y.map(|y| tick(geom::TICK_H, cx).absolute().right_0().top(px(y - scrolled)))),

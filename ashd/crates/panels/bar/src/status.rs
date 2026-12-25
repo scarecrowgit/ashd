@@ -14,7 +14,7 @@ use ashd_ipc::{PanelOp, Request};
 use ashd_niri::niri_ipc::{Action, LayoutSwitchTarget};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, frame};
 use ashd_svc_network::barview::{Glyph, bar_net};
-use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus, LinkKind, NetState, PowerSample, RaplPower, power};
+use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus, LinkKind, NetState, PowerSample, RaplPower, SysinfoState, power};
 use ashd_tokens::metrics::text;
 use ashd_ui::{Icon, Theme, icon, kit, light_line, open_line, theme};
 
@@ -129,7 +129,7 @@ pub fn unread_label(n: usize) -> String {
 
 /// The network as the settings button shows it.
 #[derive(Clone, Debug, PartialEq)]
-struct Net {
+pub(crate) struct Net {
     icon: Icon,
     text: String,
     /// `text` is a Wi-Fi's name: it may be cut, and goes when room is short.
@@ -189,15 +189,111 @@ pub struct BarState {
     pub media_scroll: f32,
 }
 
+/// Everything the status block shows of the services, as it is shown: figures rounded to their
+/// text, a meter's line to the percent. The services tell of every sample; the block redraws only
+/// when this differs from the last one ([`BarPanel::refresh`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Look {
+    cpu: String,
+    mem: String,
+    /// The lines under the two, percent.
+    cpu_line: u8,
+    mem_line: u8,
+    /// Characters the widest memory figure of this machine has.
+    mem_chars: usize,
+    net: Net,
+    /// Percent, muted.
+    volume: Option<(u32, bool)>,
+    battery: Option<Battery>,
+    devices: Vec<btface::Item>,
+    layout: Option<String>,
+    /// There is another layout to go to.
+    layouts: bool,
+    pub(crate) media: Option<(String, bool)>,
+    unread: usize,
+    dnd: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Battery {
+    icon: Icon,
+    percent: String,
+    sub: Option<String>,
+    low: bool,
+}
+
+fn percent(fraction: f32) -> u8 {
+    if fraction.is_finite() { (fraction.clamp(0.0, 1.0) * 100.0).round() as u8 } else { 0 }
+}
+
+/// Characters to keep for the memory figure, so that `9.9G` turning `10.1G` moves nothing: five
+/// where it can get there, else the meter's four.
+pub fn mem_chars(total: u64) -> usize {
+    if total >= 10 << 30 { geom::METER_CHARS + 1 } else { geom::METER_CHARS }
+}
+
+impl Look {
+    fn battery(sys: &SysinfoState, now_ms: u64) -> Option<Battery> {
+        let b = sys.battery.as_ref()?;
+        Some(Battery {
+            icon: battery_icon(b),
+            percent: percent_label(b),
+            sub: battery_sub(b, sys.rapl.as_ref(), &sys.power_history, now_ms),
+            low: battery_is_low(b),
+        })
+    }
+}
+
 pub struct BarPanel {
     pub ctx: PanelContext,
     pub state: BarState,
     pub(crate) bounds: BoundsStore,
     pub(crate) np: crate::nowplaying::NowPlayingBar,
-    devices: Vec<btface::Item>,
+    pub(crate) look: Look,
+}
+
+/// What the services say now.
+fn look(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Look {
+    let mut sys = ctx.services.sysinfo.state.read(cx).clone();
+    let audio = ctx.services.audio.state.read(cx);
+    let mut volume = audio.available.then(|| audio.default_sink()).flatten().map(|d| ((d.volume * 100.0).round() as u32, d.muted));
+    let notifications = ctx.services.notifications.state.read(cx);
+    let mut unread = notifications.notifications.iter().filter(|n| n.seq > seen_seq).count();
+    // nested session only: canned figures
+    if let Some(fx) = fixture::from_env() {
+        let forced = fx.apply(&mut sys);
+        volume = Some(forced.volume);
+        unread = unread.max(forced.unread);
+    }
+    let niri = ctx.niri.read(cx);
+    Look {
+        cpu: cpu_label(sys.cpu),
+        mem: sys.mem_used_label(),
+        cpu_line: percent(sys.cpu),
+        mem_line: percent(sys.mem_fraction()),
+        mem_chars: mem_chars(sys.mem_total),
+        net: net_of(ctx.services.network.state.read(cx), &sys.network),
+        volume,
+        battery: Look::battery(&sys, power::unix_ms()),
+        devices: btface::items(ctx.services.bluetooth.state.read(cx)),
+        layout: niri.current_layout().map(layout_code).filter(|c| !c.is_empty()),
+        layouts: niri.keyboard_layouts.as_ref().is_some_and(|k| k.names.len() > 1),
+        media: crate::nowplaying::now_playing_label(ctx.services.mpris.state.read(cx)),
+        unread,
+        dnd: notifications.dnd,
+    }
 }
 
 impl BarPanel {
+    /// A service has news: redraw if the block shows any of it.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let now = look(&self.ctx, self.state.seen_seq, cx);
+        if now != self.look {
+            self.look = now;
+            cx.notify();
+        }
+    }
+
     /// Re-render on the minute boundary (the clock), nothing in between.
     fn schedule_clock(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
@@ -232,54 +328,37 @@ impl Panel for BarPanel {
     const PLACEMENT: Placement = Placement::Frame(Slot::BarStart);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.services.mpris.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.services.audio.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.services.network.state, |_, _, cx| cx.notify()).detach();
-        // (signal strengths change all the time while it scans: only what the bar shows counts)
-        cx.observe(&ctx.services.bluetooth.state, |this, bt, cx| {
-            let devices = btface::items(bt.read(cx));
-            if devices != this.devices {
-                this.devices = devices;
-                cx.notify();
-            }
-        })
-        .detach();
+        cx.observe(&ctx.services.sysinfo.state, |this: &mut Self, _, cx| this.refresh(cx)).detach();
+        cx.observe(&ctx.services.mpris.state, |this, _, cx| this.refresh(cx)).detach();
+        cx.observe(&ctx.services.audio.state, |this, _, cx| this.refresh(cx)).detach();
+        cx.observe(&ctx.services.network.state, |this, _, cx| this.refresh(cx)).detach();
+        cx.observe(&ctx.services.bluetooth.state, |this, _, cx| this.refresh(cx)).detach();
         cx.observe(&ctx.services.notifications.state, |this, _, cx| {
             this.mark_seen(cx);
-            cx.notify();
+            this.refresh(cx);
         })
         .detach();
-        // Keyboard layouts live in niri state; re-render only when they change.
-        cx.observe(&ctx.niri, {
-            let mut last = None;
-            move |_, niri, cx| {
-                let kb = niri.read(cx).keyboard_layouts.clone();
-                if kb != last {
-                    last = kb;
-                    cx.notify();
-                }
-            }
-        })
-        .detach();
+        // (the keyboard layouts live in niri's state)
+        cx.observe(&ctx.niri, |this, _, cx| this.refresh(cx)).detach();
         // The open modal drives the controls' "open" look.
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |this, _, cx| {
                 this.mark_seen(cx);
+                this.refresh(cx);
                 cx.notify();
             })
             .detach();
         }
         Self::schedule_clock(cx);
         let bounds = BoundsStore::new(&ctx);
-        let devices = btface::items(ctx.services.bluetooth.state.read(cx));
-        Self { ctx, state: BarState::default(), bounds, np: crate::nowplaying::NowPlayingBar::new(), devices }
+        let look = look(&ctx, 0, cx);
+        Self { ctx, state: BarState::default(), bounds, np: crate::nowplaying::NowPlayingBar::new(), look }
     }
 }
 
 /// cpu, mem: the caption, the value, the light line under both. It opens nothing.
-fn meter(caption: &'static str, value: f32, label: String, captions: bool, t: &Theme) -> impl IntoElement {
-    let least = geom::METER_CHARS as f32 * 0.6 * text::NUM.0;
+/// `least`: the room its value always has.
+fn meter(caption: &'static str, percent: u8, label: String, least: f32, captions: bool, t: &Theme) -> impl IntoElement {
     line_up(div())
         .id(caption)
         .relative()
@@ -292,7 +371,7 @@ fn meter(caption: &'static str, value: f32, label: String, captions: bool, t: &T
                 .left_0()
                 .right_0()
                 .bottom(px(geom::METER_LINE_BOTTOM))
-                .child(light_line(value).height(geom::METER_LINE_H)),
+                .child(light_line(f32::from(percent) / 100.0).height(geom::METER_LINE_H)),
         )
 }
 
@@ -305,47 +384,29 @@ impl Render for BarPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
         let now = chrono::Local::now();
-        let mut sys = self.ctx.services.sysinfo.state.read(cx).clone();
-        let audio = self.ctx.services.audio.state.read(cx);
-        let mut sink = audio.available.then(|| audio.default_sink().cloned()).flatten().map(|d| ((d.volume * 100.0).round() as u32, d.muted));
-        let notifications = self.ctx.services.notifications.state.read(cx);
-        let mut unread = notifications.notifications.iter().filter(|n| n.seq > self.state.seen_seq).count();
-        let dnd = notifications.dnd;
-        // nested session only: canned figures
-        if let Some(fx) = fixture::from_env() {
-            let forced = fx.apply(&mut sys);
-            sink = Some(forced.volume);
-            unread = unread.max(forced.unread);
-        }
-        let niri = self.ctx.niri.read(cx);
-        let layout = niri.current_layout().map(layout_code).filter(|c| !c.is_empty());
-        let layouts = niri.keyboard_layouts.as_ref().map(|k| k.names.len()).unwrap_or(0);
-        let net = net_of(self.ctx.services.network.state.read(cx), &sys.network);
+        let Look { cpu, mem, cpu_line, mem_line, mem_chars, net, volume: sink, battery, devices, layout, layouts, unread, dnd, .. } = self.look.clone();
 
         // ── the texts, and which of them fit ──
         let (time, date) = (now.format("%H:%M").to_string(), now.format("%a %-d %b").to_string());
-        let (cpu, mem) = (cpu_label(sys.cpu), sys.mem_used_label());
         let volume = sink.map(|(pct, muted)| volume_label(pct, muted));
-        let battery = sys.battery.clone();
-        let sub = battery.as_ref().and_then(|b| battery_sub(b, sys.rapl.as_ref(), &sys.power_history, power::unix_ms()));
-        let low = battery.as_ref().is_some_and(battery_is_low);
         let bell_text = unread_label(unread);
-        let title = self.media_title(cx);
+        let title = self.media_title();
         let nw = |s: &str| num_width(s, &t, window);
         let small = |s: &str| text_width(s, &t.font_sans, text::SMALL.0, FontWeight::NORMAL, window);
-        let least = nw("100%");
+        // (all glyphs of the mono font are as wide as "0")
+        let (cpu_least, mem_least) = (nw(&"0".repeat(geom::METER_CHARS)), nw(&"0".repeat(mem_chars)));
         let widths = geom::Widths {
             date: small(&date),
             caption: nw("cpu"),
-            cpu: nw(&cpu).max(least),
-            mem: nw(&mem).max(least),
+            cpu: nw(&cpu).max(cpu_least),
+            mem: nw(&mem).max(mem_least),
             net: if net.name { nw(&net.text).min(geom::NAME_MAX) } else { nw(&net.text) },
             net_is_name: net.name,
             shield: net.shield,
             volume: volume.as_deref().map(nw),
-            battery: battery.as_ref().map(|b| (nw(&percent_label(b)), sub.as_deref().map_or(0.0, nw))),
-            battery_low: low,
-            devices: self.devices.iter().map(|d| d.level.map_or(0.0, |l| nw(&format!("{l}%")))).collect(),
+            battery: battery.as_ref().map(|b| (nw(&b.percent), b.sub.as_deref().map_or(0.0, nw))),
+            battery_low: battery.as_ref().is_some_and(|b| b.low),
+            devices: devices.iter().map(|d| d.level.map_or(0.0, |l| nw(&format!("{l}%")))).collect(),
             layout: layout.as_deref().map_or(0.0, nw),
             title: title.as_deref().map(small),
             unread: nw(&bell_text),
@@ -405,14 +466,14 @@ impl Render for BarPanel {
             .flex()
             .flex_none()
             .gap(px(geom::METERS_GAP))
-            .child(meter("cpu", sys.cpu, cpu, form.captions, &t))
-            .child(meter("mem", sys.mem_fraction(), mem, form.captions, &t));
+            .child(meter("cpu", cpu_line, cpu, cpu_least, form.captions, &t))
+            .child(meter("mem", mem_line, mem, mem_least, form.captions, &t));
 
         // ── the settings button ──
         let settings_open = is_open(ids::QUICK_SETTINGS, &self.ctx, cx);
         let settings = {
             let tt = t.clone();
-            let devices: Vec<_> = self.devices.iter().take(if form.all_devices { usize::MAX } else { 1 }).cloned().collect();
+            let devices: Vec<_> = devices.into_iter().take(if form.all_devices { usize::MAX } else { 1 }).collect();
             let on_device = cx.listener(|this, ev: &ClickEvent, _, cx| {
                 if ev.is_right_click() {
                     let anchor = this.bounds.anchor("netvol", &this.ctx, cx);
@@ -444,9 +505,9 @@ impl Render for BarPanel {
                 let volume_stat =
                     sink.zip(volume).map(|((pct, muted), text)| stat(glyph(volume_icon(pct, muted), geom::ICON)).child(num(text, t.fg, &t)));
                 let battery_stat = battery.map(|b| {
-                    stat(glyph(battery_icon(&b), geom::BATTERY_ICON))
-                        .child(num(percent_label(&b), if low { t.strong } else { t.fg }, &t))
-                        .children(sub.filter(|_| form.battery_sub).map(|s| num(s, t.subtle, &t)))
+                    stat(glyph(b.icon, geom::BATTERY_ICON))
+                        .child(num(b.percent, if b.low { t.strong } else { t.fg }, &t))
+                        .children(b.sub.filter(|_| form.battery_sub).map(|s| num(s, t.subtle, &t)))
                 });
                 let device_stats = (!devices.is_empty()).then(|| {
                     div().id("bar-devices").h_full().flex().items_center().gap(px(geom::SETTINGS_GAP)).on_aux_click(on_device).children(
@@ -480,7 +541,7 @@ impl Render for BarPanel {
         let layout = layout.map(|code| {
             let tt = t.clone();
             control("bar-layout")
-                .when(layouts <= 1, |d| d.cursor_default())
+                .when(!layouts, |d| d.cursor_default())
                 .child(lights(false, t.fg_muted, &t, move |c| num(code, c, &tt)))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.ctx.shell.niri_action(Action::SwitchLayout { layout: LayoutSwitchTarget::Next }, cx);
@@ -610,6 +671,36 @@ mod tests {
         assert!(net("connecting").pulse);
         assert_eq!(net("unplugged").text, "off");
         assert_eq!(net("offline").icon, Icon::GlobeOff);
+    }
+
+    #[test]
+    fn a_sample_that_shows_nothing_new_is_no_news() {
+        // the figures of two samples of an idle machine
+        let shown = |cpu: f32, used: u64| {
+            let sys = SysinfoState { cpu, mem_used: used, mem_total: 16 << 30, ..Default::default() };
+            (cpu_label(sys.cpu), percent(sys.cpu), sys.mem_used_label(), percent(sys.mem_fraction()))
+        };
+        assert_eq!(shown(0.0312, 7_190_000_000), shown(0.0349, 7_197_000_000));
+        assert_ne!(shown(0.0312, 7_190_000_000), shown(0.0412, 7_190_000_000));
+        // battery: 0.02 W more or less is the same text
+        let sys = |w: f32| SysinfoState {
+            battery: Some(BatteryInfo { percent: 60, status: BatteryStatus::Discharging, power_w: Some(w), ..Default::default() }),
+            ..Default::default()
+        };
+        assert_eq!(Look::battery(&sys(6.21), 0), Look::battery(&sys(6.23), 0));
+        assert_ne!(Look::battery(&sys(6.2), 0), Look::battery(&sys(7.2), 0));
+    }
+
+    #[test]
+    fn the_memory_figure_keeps_its_slot() {
+        let gib = |g: f64| (g * (1u64 << 30) as f64) as u64;
+        for total in [gib(7.6), gib(15.5), gib(31.2), gib(125.0)] {
+            for used in [0.02, 0.3, 0.64, 0.66, 0.79, 1.0] {
+                let sys = SysinfoState { mem_total: total, mem_used: (total as f64 * used) as u64, ..Default::default() };
+                assert!(sys.mem_used_label().chars().count() <= mem_chars(total), "{}", sys.mem_used_label());
+            }
+        }
+        assert_eq!((mem_chars(gib(7.6)), mem_chars(gib(15.5))), (4, 5));
     }
 
     #[test]

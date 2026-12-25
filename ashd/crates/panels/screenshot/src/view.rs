@@ -225,7 +225,7 @@ impl ScreenshotPanel {
         let cancel = kit::button("shot-cancel", "Cancel")
             .small()
             .focusable(false)
-            .on_click(cx.listener(|this, _, _, cx| this.ctx.shell.close_modal(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.end(cx)));
         let go = kit::button("shot-go", if record { "Start recording" } else { "Capture" })
             .small()
             .primary()

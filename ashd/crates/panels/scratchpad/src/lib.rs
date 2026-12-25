@@ -44,13 +44,14 @@
 //!
 //! State lives in the services (niri, apps, clipboard); the panel keeps the selection, the
 //! command being typed, the image scan, the shelf and a few timers. Layout: `view.rs`; pure
-//! logic: `model.rs`; screenshots and thumbnails: `images.rs`; the shelf file: `shelf.rs`;
+//! logic: `model.rs`; screenshots and thumbnails: `images.rs`; the shelf file: `shelf.rs`; tooltips: `tips.rs`;
 //! key hints: `binds.rs`.
 
 mod binds;
 mod images;
 mod model;
 mod shelf;
+mod tips;
 mod view;
 
 use std::{
@@ -125,6 +126,7 @@ pub struct ScratchpadPanel {
     shelf: Vec<Stored>,
     pub(crate) shelf_files: Vec<ShelfFile>,
     shelf_seq: u64,
+    pub(crate) tips: tips::Tips,
     /// A hidden window's row being dragged, and whether the pointer is outside the panel.
     pub(crate) window_drag: Option<(u64, bool)>,
     pub(crate) hints: Hints,
@@ -178,6 +180,7 @@ impl Panel for ScratchpadPanel {
             shelf: Vec::new(),
             shelf_files: Vec::new(),
             shelf_seq: 0,
+            tips: tips::Tips::default(),
             window_drag: None,
             hints: Hints::default(),
             terminal: Vec::new(),

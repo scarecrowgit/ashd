@@ -9,7 +9,7 @@
 //! switches in a row, then a minute without input that must draw nothing.
 //!
 //! Pictures of what differs: `target-notes/design-switch-<name>-{want,got}.png`. The clock and the
-//! date are not compared.
+//! date and the pointer are not compared.
 
 use std::{
     collections::HashMap,
@@ -46,9 +46,10 @@ pub struct DesignSwitchArgs {
     /// Seconds without input in each design at the end (0: skip).
     #[arg(long, default_value_t = 60)]
     pub idle: u64,
-    /// Only the bare frame, many switches and the idle time: for a shell whose panels are not done.
+    /// Only these parts (repeatable): frame, popups, passive (toast, OSD, capture, recording),
+    /// password, switcher, storm (twenty switches), idle.
     #[arg(long)]
-    pub frame_only: bool,
+    pub only: Vec<String>,
 }
 
 pub fn dispatch(args: DesignSwitchArgs) -> Result<ExitCode> {
@@ -66,9 +67,13 @@ const POPUPS: [(&str, &[&str]); 7] = [
     ("cheatsheet", &["cheatsheet", "--open"]),
 ];
 
+const PARTS: [&str; 7] = ["frame", "popups", "passive", "password", "switcher", "storm", "idle"];
+
 /// Clock and date, at the left end of the bar in both designs.
 const CLOCK_W: u32 = 150;
 const BAR_H: u32 = 52;
+/// Where the pointer waits; niri hides it after a while.
+const PARK: (i32, i32) = (1500, 400);
 
 struct Run {
     hs: Harness,
@@ -86,7 +91,7 @@ fn other(name: ThemeName) -> ThemeName {
     }
 }
 
-/// Differing pixels outside of the clock.
+/// Differing pixels outside of the clock and the pointer.
 fn differing(a: &RgbaImage, b: &RgbaImage) -> usize {
     if a.dimensions() != b.dimensions() {
         return usize::MAX;
@@ -94,7 +99,11 @@ fn differing(a: &RgbaImage, b: &RgbaImage) -> usize {
     let h = a.height();
     a.enumerate_pixels()
         .zip(b.pixels())
-        .filter(|((x, y, p), q)| !(*x < CLOCK_W && *y + BAR_H >= h) && p != q)
+        .filter(|((x, y, p), q)| {
+            let clock = *x < CLOCK_W && *y + BAR_H >= h;
+            let pointer = x.abs_diff(PARK.0 as u32) < 24 && y.abs_diff(PARK.1 as u32) < 24;
+            !clock && !pointer && p != q
+        })
         .count()
 }
 
@@ -172,6 +181,8 @@ impl Run {
     /// Pictures of a shell started in `theme`.
     fn fresh(&mut self, theme: ThemeName, popups: bool) -> Result<()> {
         self.start(theme)?;
+        self.ptr.move_to(PARK.0, PARK.1)?;
+        util::sleep_ms(300);
         let pic = self.shot()?;
         self.fresh.insert((theme, "frame".into()), pic);
         if popups {
@@ -268,7 +279,8 @@ impl Run {
             let to = other(from);
             self.set(from)?;
             let mut c = self.hs.session.command("notify-send");
-            c.args(["-a", "Chat", "A message", "that outlives the switch"]).stdout(Stdio::null()).stderr(Stdio::null()).status()?;
+            // (transient: it is not kept, the bell has nothing to count afterwards)
+            c.args(["-e", "-a", "Chat", "A message", "that outlives the switch"]).stdout(Stdio::null()).stderr(Stdio::null()).status()?;
             self.hs.ashd(&["osd", "brightness", "+5"])?;
             util::sleep_ms(200);
             self.set(to)?;
@@ -288,8 +300,14 @@ impl Run {
             let before = self.shot()?;
             self.set(to)?;
             let says = self.hs.ashd(&["theme", "get"])?.stdout;
-            let still = self.modal().as_deref() == Some("screenshot") && differing(&before, &self.shot()?) == 0;
-            self.check(&format!("a capture holds the theme, {from}"), up && still, format!("the picture stands: {still}, the shell says {}", says.trim()));
+            let (still, now) = (self.modal().as_deref() == Some("screenshot"), self.shot()?);
+            self.fresh.insert((from, "capture".into()), before);
+            let n = differing(&self.fresh[&(from, "capture".to_string())], &now);
+            let what = format!("a capture holds the theme, {from}");
+            self.check(&what, up && still, format!("the shell says {}", says.trim()));
+            if n > 0 {
+                self.same(&what, "capture", from)?;
+            }
             self.close()?;
             util::sleep_ms(1500);
             self.same(&format!("the theme comes when the capture is closed, {to}"), "frame", to)?;
@@ -313,7 +331,7 @@ impl Run {
         } else {
             self.check("a recording runs through two switches", false, "the overlay did not open");
         }
-        self.ptr.move_to(1500, 400)?;
+        self.ptr.move_to(PARK.0, PARK.1)?;
         Ok(())
     }
 
@@ -390,12 +408,12 @@ impl Run {
         util::sleep_ms(500);
         self.kb.run("right")?;
         util::sleep_ms(1200);
-        self.hs.stop_shell(); // as a crash: nobody goes back
+        self.hs.crash_shell(); // nobody goes back
         let left = read(&niri) != kept;
         self.hs.start_shell(&[])?;
         self.hs.wait_ping(Duration::from_secs(90))?;
         util::sleep_ms(1200);
-        self.check("the next shell gives niri the kept theme", read(&niri) == kept, format!("left tried on: {left}"));
+        self.check("the shell after a crash gives niri the kept theme", left && read(&niri) == kept, format!("left tried on: {left}"));
         Ok(())
     }
 
@@ -454,8 +472,7 @@ pub fn run(args: &DesignSwitchArgs) -> Result<bool> {
     }
     let hs = Harness::new(&StartOpts { size: (w, h), niri_config: args.niri_config.clone(), with_bus: true, ..Default::default() }, Via::Grim)?;
     let kb = Keyboard::connect(&hs.session)?;
-    let mut ptr = Pointer::connect(&hs.session, w, h)?;
-    ptr.move_to(1500, 400)?;
+    let ptr = Pointer::connect(&hs.session, w, h)?;
     let mut r = Run { hs, kb, ptr, fresh: HashMap::new(), rows: Vec::new() };
     if let Err(e) = all(&mut r, args) {
         r.check("ran to the end", false, format!("{e:#}"));
@@ -469,28 +486,32 @@ pub fn run(args: &DesignSwitchArgs) -> Result<bool> {
 }
 
 fn all(r: &mut Run, args: &DesignSwitchArgs) -> Result<()> {
+    let wants = |part: &str| args.only.is_empty() || args.only.iter().any(|o| o == part);
+    if let Some(o) = args.only.iter().find(|o| !PARTS.contains(&o.as_str())) {
+        anyhow::bail!("--only {o}: one of {PARTS:?}");
+    }
     println!("(pictures of a fresh shell of each theme)");
     for name in ThemeName::ALL {
-        r.fresh(name, !args.frame_only)?;
+        r.fresh(name, wants("popups"))?;
     }
     // One shell log per start: look for a panic at the end of each part.
-    r.frame()?;
-    r.no_panic("the frame");
-    if !args.frame_only {
-        r.popups()?;
-        r.no_panic("the popups");
-        r.passive()?;
-        r.no_panic("toasts, OSD, capture");
-        r.password()?;
-        r.no_panic("the password dialog");
-        r.picker()?;
-        r.no_panic("the theme switcher");
+    for (part, run) in [
+        ("frame", Run::frame as fn(&mut Run) -> Result<()>),
+        ("popups", Run::popups),
+        ("passive", Run::passive),
+        ("password", Run::password),
+        ("switcher", Run::picker),
+        ("storm", Run::storm),
+    ] {
+        if wants(part) {
+            run(r)?;
+            r.no_panic(part);
+        }
     }
-    r.storm()?;
-    if args.idle > 0 {
+    if args.idle > 0 && wants("idle") {
         r.idle(args.idle)?;
+        r.no_panic("idle");
     }
-    r.no_panic("twenty switches");
     Ok(())
 }
 

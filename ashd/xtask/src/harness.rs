@@ -242,6 +242,15 @@ impl Harness {
         }
     }
 
+    /// End the shell as a crash would: no chance to put anything back.
+    pub fn crash_shell(&mut self) {
+        if let Some(c) = self.shell.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        self.shell = None;
+    }
+
     /// Copy the shell log into target-notes (after a failure).
     pub fn save_log(&self, name: &str) {
         let _ = fs::create_dir_all(util::notes_dir());

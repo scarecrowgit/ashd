@@ -1,6 +1,6 @@
 # VENDORED COPY of `niri-ipc` from the niri fork
 #   repo:   https://github.com/scarecrowgit/niri (branch `lumen-int`)
-#   commit: b7b9e4c6 (ashd fork: canvas, hidden workspaces, view IPC, quiet screenshots, visual workspace indices, fullscreen workspaces, crisp canvas zoom, canvas cursors, overview highlight, the aim of the overview in rows)
+#   commit: 75fea3b8 (ashd fork: canvas, hidden workspaces, view IPC, quiet screenshots, visual workspace indices, fullscreen workspaces, crisp canvas zoom, canvas cursors, overview highlight, the aim of the overview in rows)
 #   licence: GPL-3.0-or-later (see LICENSE, copied from the niri repo root)
 #
 # src/ is byte-identical to niri-ipc/src at that commit. Only this manifest differs (workspace inheritance replaced by literal values).

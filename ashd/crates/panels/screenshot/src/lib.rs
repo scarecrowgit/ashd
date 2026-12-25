@@ -36,6 +36,8 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Task, Window, point, px, size,
 };
 use ashd_ipc::{CaptureMode, PanelOp, RecordOp, Request, Response};
+use ashd_tokens::metrics::SCRATCH_W;
+use ashd_ui::theme;
 use ashd_niri::{NiriHandle, niri_ipc::Action};
 use ashd_shell_core::{
     ModalStyle, Panel, PanelContext, PanelId, Placement,
@@ -104,8 +106,16 @@ struct Job {
     still: Still,
     kind: Kind,
     delay: Delay,
-    /// Capture the focused window through niri's `ScreenshotWindow` instead of cropping.
-    window_fallback: bool,
+    /// A shot of a window is niri's own picture of it: what lies over it (the rail, a toast,
+    /// another window) is not in it, and what is scrolled off the screen is.
+    window: Option<WindowShot>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WindowShot {
+    Id(u64),
+    /// Where the windows are is not known: the one in focus.
+    Focused,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -288,8 +298,12 @@ impl ScreenshotPanel {
                 || OutputGeom { name: label.clone(), x: 0, y: 0, w: bounds.w as u32, h: bounds.h as u32, scale: 1.0 },
                 |(x, y, w, h, scale)| OutputGeom { name: label.clone(), x, y, w, h, scale },
             );
+        let t = theme(cx);
+        let scratch = if self.ctx.shell.entity().is_some_and(|s| s.read(cx).scratch_visible) { SCRATCH_W } else { 0.0 };
+        let (rail, bar) = (f32::from(t.rail_w), f32::from(t.bar_h));
+        let area = Rect::new(rail, 0.0, geom.w as f32 - rail - scratch, geom.h as f32 - bar);
         let active_ws = niri.active_workspace(&label).map(|ws| ws.id);
-        let windows = active_ws.map(|ws| windows_in_view(niri.windows.values(), ws, geom.bounds())).unwrap_or_default();
+        let windows = active_ws.map(|ws| windows_in_view(niri.windows.values(), ws, geom.bounds(), area)).unwrap_or_default();
         let windows_unavailable =
             windows.is_empty() && active_ws.is_some_and(|ws| niri.windows.values().any(|w| w.workspace_id == Some(ws)));
         self.clear_toast(cx);
@@ -463,11 +477,12 @@ impl ScreenshotPanel {
             },
         };
         let subject = self.subject(s);
-        let window_fallback = self.prefs.mode == CaptureMode::Window && s.windows_unavailable;
+        let window = (self.prefs.mode == CaptureMode::Window)
+            .then(|| if s.windows_unavailable { WindowShot::Focused } else { s.picked.map_or(WindowShot::Focused, WindowShot::Id) });
         let Some(s) = self.session.take() else { return };
-        let job = Job { out: s.out, rect, subject, still: s.still, kind: self.prefs.kind, delay: self.prefs.delay, window_fallback };
+        let job = Job { out: s.out, rect, subject, still: s.still, kind: self.prefs.kind, delay: self.prefs.delay, window };
         self.ctx.shell.close_modal(cx);
-        if window_fallback && job.kind == Kind::Record {
+        if window == Some(WindowShot::Focused) && job.kind == Kind::Record {
             let msg = "This niri does not say where the windows are. Record a region or the screen.";
             self.show_toast(job.out.name.clone(), failed(REC_FAILED, msg), cx);
             return;
@@ -494,11 +509,15 @@ impl ScreenshotPanel {
                     return;
                 }
             }
-            if secs > 0 || record || job.window_fallback {
+            if secs > 0 || record || job.window == Some(WindowShot::Focused) {
                 cx.background_executor().timer(SETTLE).await;
             }
-            let fresh = if job.window_fallback {
-                Some(take_window_still(&handle, cx).await)
+            let fresh = if let Some(shot) = job.window.filter(|_| !record) {
+                let id = match shot {
+                    WindowShot::Id(id) => Some(id),
+                    WindowShot::Focused => None,
+                };
+                Some(take_window_still(&handle, id, cx).await)
             } else if !record && secs > 0 {
                 Some(take_still(&handle, cx).await)
             } else {
@@ -512,10 +531,15 @@ impl ScreenshotPanel {
         }));
     }
 
-    fn fire(&mut self, job: Job, fresh: Option<Result<Still, String>>, cx: &mut Context<Self>) {
+    fn fire(&mut self, mut job: Job, mut fresh: Option<Result<Still, String>>, cx: &mut Context<Self>) {
+        // The window went away after it was picked: what was seen of it is in the frozen picture.
+        if let (Some(WindowShot::Id(id)), Some(Err(e)), 0) = (job.window, &fresh, job.delay.secs()) {
+            tracing::warn!("screenshot: no picture of window {id} ({e}), taking it from the screen");
+            (job.window, fresh) = (None, None);
+        }
         match job.kind {
             Kind::Shot => match fresh.unwrap_or(Ok(job.still.clone())) {
-                Ok(still) if job.window_fallback => {
+                Ok(still) if job.window.is_some() => {
                     // the window's own picture: its pixels are the whole selection
                     let size = Dim::new(still.size.0 as f32, still.size.1 as f32);
                     self.save_shot(still, size, Rect::full(size), job.subject, job.out.name, cx)
@@ -731,10 +755,10 @@ async fn take_still(handle: &NiriHandle, cx: &AsyncApp) -> Result<Still, String>
     .await
 }
 
-/// The focused window on its own (niri renders just that window).
-async fn take_window_still(handle: &NiriHandle, cx: &AsyncApp) -> Result<Still, String> {
+/// A window on its own (niri renders just that window); `None`: the focused one.
+async fn take_window_still(handle: &NiriHandle, id: Option<u64>, cx: &AsyncApp) -> Result<Still, String> {
     grab(handle, cx, |path| Action::ScreenshotWindow {
-        id: None,
+        id,
         write_to_disk: true,
         show_pointer: false,
         path: Some(path),

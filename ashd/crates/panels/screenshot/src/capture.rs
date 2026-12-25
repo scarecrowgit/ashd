@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use chrono::NaiveDateTime;
 use ashd_ipc::CaptureMode;
 use ashd_niri::niri_ipc::Window;
+use ashd_tokens::metrics::popup;
 
 // ── points, rectangles ────────────────────────────────────────────────────────
 
@@ -99,6 +100,12 @@ impl Rect {
         let x = self.x.min(bounds.w - self.w).max(0.0);
         let y = self.y.min(bounds.h - self.h).max(0.0);
         Self::new(x, y, self.w, self.h)
+    }
+
+    /// The part inside `other` (empty when they do not meet).
+    pub fn within(self, other: Rect) -> Self {
+        let (x0, y0) = (self.x.max(other.x), self.y.max(other.y));
+        Self::new(x0, y0, (self.right().min(other.right()) - x0).max(0.0), (self.bottom().min(other.bottom()) - y0).max(0.0))
     }
 
     pub fn is_usable(&self) -> bool {
@@ -321,6 +328,12 @@ impl ScaleMap {
         (f64::from(self.image.0) / f64::from(self.logical.w.max(1.0)), f64::from(self.image.1) / f64::from(self.logical.h.max(1.0)))
     }
 
+    /// The pixels of something `d` big, wherever it is.
+    pub fn size_pixels(self, d: Dim) -> (u32, u32) {
+        let (sx, sy) = self.factors();
+        (((f64::from(d.w) * sx).round() as u32).max(1), ((f64::from(d.h) * sy).round() as u32).max(1))
+    }
+
     /// The pixels of `r`: edges rounded to the nearest pixel (so neighbouring rectangles
     /// stay adjacent), clamped to the image, at least 1×1.
     pub fn to_pixels(self, r: Rect) -> PixelRect {
@@ -341,7 +354,10 @@ impl ScaleMap {
 #[derive(Clone, Debug, PartialEq)]
 pub struct WinRect {
     pub id: u64,
+    /// What of it can be seen on the output.
     pub rect: Rect,
+    /// The whole window, logical px: the size of its own picture, wherever it is scrolled to.
+    pub size: Dim,
     pub title: String,
     pub app_id: String,
     pub floating: bool,
@@ -349,10 +365,11 @@ pub struct WinRect {
 }
 
 /// The visible tiles of workspace `workspace`, topmost first (floating windows above tiled
-/// ones, newest focus first), clipped to the output. niri's `tile_pos_in_workspace_view`
+/// ones, newest focus first), clipped to the output and to `area`, the part of it the rail, the
+/// bar and the scratchpad leave free; a window over the whole output is over them too. niri's `tile_pos_in_workspace_view`
 /// is in output-local logical px (the workspace view starts at the output's origin and the
 /// working area is already included) and is `None` for tiles scrolled out of view.
-pub fn windows_in_view<'a>(windows: impl IntoIterator<Item = &'a Window>, workspace: u64, bounds: Dim) -> Vec<WinRect> {
+pub fn windows_in_view<'a>(windows: impl IntoIterator<Item = &'a Window>, workspace: u64, bounds: Dim, area: Rect) -> Vec<WinRect> {
     let windows: Vec<&Window> = windows.into_iter().filter(|w| w.workspace_id == Some(workspace)).collect();
     let zoom = canvas_zoom(&windows);
     let mut v: Vec<(Option<(u64, u32)>, WinRect)> = windows
@@ -361,12 +378,14 @@ pub fn windows_in_view<'a>(windows: impl IntoIterator<Item = &'a Window>, worksp
             let (x, y) = w.layout.tile_pos_in_workspace_view?;
             let (tw, th) = w.layout.tile_size;
             let rect = Rect::new(x as f32, y as f32, (tw * zoom) as f32, (th * zoom) as f32).clamp_to(bounds);
+            let rect = if rect == Rect::full(bounds) { rect } else { rect.within(area) };
             rect.is_usable().then(|| {
                 (
                     w.focus_timestamp.map(|t| (t.secs, t.nanos)),
                     WinRect {
                         id: w.id,
                         rect,
+                        size: Dim::new(w.layout.window_size.0 as f32, w.layout.window_size.1 as f32),
                         title: w.title.clone().unwrap_or_default(),
                         app_id: w.app_id.clone().unwrap_or_default(),
                         floating: w.is_floating,
@@ -729,6 +748,18 @@ pub fn tag_width(chars: usize) -> f32 {
     chars as f32 * 7.3 + 18.0
 }
 
+// ── the toolbar ───────────────────────────────────────────────────────────────
+
+/// Right edge of the corner where toasts and the "saved" card stand, with a gap: the toolbar does
+/// not reach into it. They are in the frozen picture too, so they cannot step aside for it.
+pub const CORNER_RIGHT: f32 = popup::LEFT + popup::TOAST_W + popup::GAP;
+
+/// Whether the toolbar (about `width` wide) fits between that corner and the right edge of an
+/// output `output` wide. Otherwise it stands at the top.
+pub fn toolbar_fits_below(width: f32, output: f32) -> bool {
+    CORNER_RIGHT + width + popup::GAP <= output
+}
+
 // ── the recording's pill ──────────────────────────────────────────────────────
 
 pub const PILL_H: f32 = 40.0;
@@ -987,7 +1018,7 @@ mod tests {
             window(5, 8, Some((76.0, 12.0)), (740.0, 1010.0), false, None), // other workspace
             window(6, 7, Some((1800.0, 900.0)), (500.0, 500.0), true, Some(3)), // hangs off the output
         ];
-        let v = windows_in_view(&ws, 7, B);
+        let v = windows_in_view(&ws, 7, B, Rect::full(B));
         assert_eq!(v.iter().map(|w| w.id).collect::<Vec<_>>(), vec![6, 3, 2, 1]);
         assert_eq!(v[0].rect, Rect::new(1800.0, 900.0, 120.0, 180.0), "clipped to the output");
         // topmost wins where windows overlap
@@ -995,6 +1026,23 @@ mod tests {
         assert_eq!(window_at(&v, pt(100.0, 40.0)).map(|w| w.id), Some(1));
         assert_eq!(window_at(&v, pt(1.0, 1.0)), None);
         assert_eq!(v[3].title, "w1");
+    }
+
+    /// A window scrolled partly under the rail: only what is seen of it is lit and filmed, its
+    /// picture is the whole window.
+    #[test]
+    fn what_the_shell_covers_is_not_the_window() {
+        let area = Rect::new(64.0, 0.0, 1856.0, 1028.0);
+        let ws = [
+            window(1, 7, Some((-400.0, 12.0)), (910.0, 1004.0), false, Some(1)),
+            window(2, 7, Some((0.0, 0.0)), (1920.0, 1080.0), false, Some(2)), // fullscreen
+            window(3, 7, Some((-860.0, 12.0)), (910.0, 1004.0), false, Some(3)), // all under the rail
+        ];
+        let v = windows_in_view(&ws, 7, B, area);
+        assert_eq!(v.iter().map(|w| w.id).collect::<Vec<_>>(), vec![2, 1]);
+        assert_eq!(v[1].rect, Rect::new(64.0, 12.0, 446.0, 1004.0));
+        assert_eq!(v[1].size, Dim::new(910.0, 1004.0));
+        assert_eq!(v[0].rect, Rect::full(B), "over the rail and the bar");
     }
 
     #[test]
@@ -1005,7 +1053,7 @@ mod tests {
         a.layout.pos_in_canvas = Some((0.0, 0.0));
         b.layout.pos_in_canvas = Some((400.0, 0.0));
         assert_eq!(canvas_zoom(&[&a, &b]), 0.5);
-        let v = windows_in_view([&a, &b], 7, B);
+        let v = windows_in_view([&a, &b], 7, B, Rect::full(B));
         assert_eq!(v.iter().find(|w| w.id == 1).unwrap().rect, Rect::new(100.0, 100.0, 200.0, 150.0));
         // one window, or none on the plane: 1.0
         assert_eq!(canvas_zoom(&[&a]), 1.0);
@@ -1096,6 +1144,14 @@ mod tests {
         assert_eq!(at(Rect::full(B)), pt(13.0, 12.0));
         assert_eq!(at(Rect::new(1900.0, 500.0, 20.0, 20.0)).x, 1833.0, "kept on the screen");
         assert!((tag_width(9) - 83.7).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_toolbar_leaves_the_toasts_corner_free() {
+        assert_eq!(CORNER_RIGHT, 468.0);
+        // 822 wide, 1050 with "No screen recorder installed"
+        assert!(toolbar_fits_below(850.0, 1664.0) && toolbar_fits_below(1080.0, 1664.0));
+        assert!(!toolbar_fits_below(850.0, 1080.0), "an upright screen");
     }
 
     #[test]

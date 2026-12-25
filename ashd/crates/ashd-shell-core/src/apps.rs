@@ -1,13 +1,11 @@
 //! Matching niri windows to desktop apps, and a monochrome glyph per app (rail flyout,
 //! dock fallback, later alt-tab). Plain functions over the apps service state.
 //!
-//! The dock draws a monochrome glyph instead of the application's own icon for the apps in
-//! [`DOCK_GLYPHS`] (one table: glyph, ids it stands for). The glyphs are those of
-//! det-15-app-icons.html, except that the six logo marks (Zen, Obsidian, Discord, Spotify,
-//! Claude, Telegram/AyuGram) and the task monitor come from the user's `rice-icons` pack and
-//! supersede the det-15 functional glyphs for those apps.
+//! The dock draws a line glyph instead of the application's own icon for the apps in
+//! [`ashd_tokens::app_glyphs`], the one table that niri's switcher and overview use too.
 
 use ashd_svc_apps::App;
+use ashd_tokens::app_glyphs::AppGlyph;
 use ashd_ui::Icon;
 
 /// The installed app a window with `app_id` belongs to: `StartupWMClass`/id match
@@ -34,57 +32,21 @@ pub fn pin_app<'a>(apps: &'a [App], pin: &str) -> Option<&'a App> {
     ashd_tokens::dock_pins::resolve(pin, apps, |a| a.id.as_str())
 }
 
-/// One row of the dock glyph table: the glyph and every app id it stands for. Ids are
-/// lower-case; they are compared case-insensitively with the desktop-file id, the window
-/// app id (`StartupWMClass`) and the dock pin (`.desktop` suffix ignored).
-#[derive(Clone, Copy, Debug)]
-pub struct GlyphRow {
-    pub glyph: Icon,
-    pub ids: &'static [&'static str],
-}
-
-/// App ids -> glyph for the dock (det-15-app-icons.html: the ids listed under each glyph,
-/// plus the variants of this machine: `zen-twilight`, `com.anthropic.Claude`). Zen, Obsidian,
-/// Discord, Spotify, Claude and AyuGram (with the Telegram ids) draw the logo marks of the
-/// `rice-icons` pack instead of the det-15 functional glyphs, and the task monitors (`btop`,
-/// `htop`, GNOME / KDE / Mission Center / Resources) its task-monitor glyph; kitty, mail and
-/// the media player keep their det-15 glyph. The file manager is not an app glyph but the
-/// board's dock row draws it with its own stroke folder (det-03), so it follows the same
-/// states. An app matching no row keeps its colour icon. Each id belongs to one row (tested).
-pub const DOCK_GLYPHS: &[GlyphRow] = &[
-    GlyphRow { glyph: Icon::Folder, ids: &["fm", "ashd-fm"] },
-    GlyphRow { glyph: Icon::AppKitty, ids: &["kitty"] },
-    GlyphRow { glyph: Icon::AppZen, ids: &["zen-browser", "zen", "app.zen_browser.zen", "zen-twilight", "zen-beta"] },
-    GlyphRow { glyph: Icon::AppObsidian, ids: &["obsidian", "md.obsidian.obsidian"] },
-    GlyphRow { glyph: Icon::AppMail, ids: &["mail", "thunderbird", "org.mozilla.thunderbird"] },
-    GlyphRow { glyph: Icon::AppDiscord, ids: &["discord", "com.discordapp.discord", "vesktop", "dev.vencord.vesktop"] },
-    GlyphRow { glyph: Icon::AppSpotify, ids: &["spotify", "spotify-client", "com.spotify.client"] },
-    GlyphRow { glyph: Icon::AppClaude, ids: &["claude", "claude-desktop", "com.anthropic.claude"] },
-    GlyphRow { glyph: Icon::AppAyugram, ids: &["ayugram", "ayugram-desktop", "com.ayugram.desktop", "telegram", "telegram-desktop", "org.telegram.desktop"] },
-    GlyphRow { glyph: Icon::AppPlayer, ids: &["mpv", "io.mpv.mpv", "vlc", "org.videolan.vlc"] },
-    GlyphRow {
-        glyph: Icon::AppTaskMonitor,
-        ids: &[
-            "btop",
-            "htop",
-            "gnome-system-monitor",
-            "org.gnome.systemmonitor",
-            "io.missioncenter.missioncenter",
-            "net.nokyan.resources",
-            "plasma-systemmonitor",
-            "org.kde.plasma-systemmonitor",
-        ],
-    },
-];
-
-/// The dock glyph of a pinned / running app, if its ids match a row of [`DOCK_GLYPHS`]:
+/// The dock glyph of a pinned / running app, if its ids match a row of
+/// [`ashd_tokens::app_glyphs::APP_GLYPHS`]:
 /// `key` is the dock item key (desktop id or pin), `app_id` the window app id, `app` the
 /// installed app (its desktop id and `StartupWMClass` count too).
 pub fn dock_glyph(app: Option<&App>, app_id: &str, key: &str) -> Option<Icon> {
     let ids = [Some(key), Some(app_id), app.map(|a| a.id.as_str()), app.and_then(|a| a.startup_wm_class.as_deref())];
     // `com.ayugram.desktop` is a whole id that ends in `.desktop`: try it as written first.
-    let row = |id: &str| DOCK_GLYPHS.iter().find(|r| r.ids.iter().any(|x| x.eq_ignore_ascii_case(id))).map(|r| r.glyph);
+    let row = |id: &str| AppGlyph::of(id).and_then(icon_of);
     ids.into_iter().flatten().find_map(|id| row(id).or_else(|| id.strip_suffix(".desktop").and_then(row)))
+}
+
+/// The icon that a row of the table names by its file.
+fn icon_of(glyph: &AppGlyph) -> Option<Icon> {
+    let file = |i: &Icon| i.path().strip_prefix("icons/").and_then(|p| p.strip_suffix(".svg"));
+    Icon::ALL.iter().copied().find(|i| file(i) == Some(glyph.icon))
 }
 
 /// A stroke glyph for an app (by id / categories), [`Icon::Grid`] when nothing fits.
@@ -117,6 +79,7 @@ pub fn app_glyph(app: Option<&App>, app_id: &str) -> Icon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ashd_tokens::app_glyphs::APP_GLYPHS;
 
     fn app(id: &str, wm: Option<&str>, exec: &str, cats: &[&str]) -> App {
         App {
@@ -129,14 +92,14 @@ mod tests {
         }
     }
 
-    /// One test per row of [`DOCK_GLYPHS`]: every id the board lists matches in any case, as a
+    /// One test per row of [`APP_GLYPHS`]: every id the board lists matches in any case, as a
     /// window app id, as a desktop id and as a pin with the `.desktop` suffix; the ids of this
     /// machine are named explicitly.
     macro_rules! row_test {
         ($name:ident, $glyph:expr, [$($mine:literal),*], [$($other:literal),*]) => {
             #[test]
             fn $name() {
-                let row = DOCK_GLYPHS.iter().find(|r| r.glyph == $glyph).expect("row");
+                let row = APP_GLYPHS.iter().find(|r| icon_of(r) == Some($glyph)).expect("row");
                 for id in row.ids {
                     let upper = id.to_ascii_uppercase();
                     assert_eq!(dock_glyph(None, id, id), Some($glyph), "{id}");
@@ -171,18 +134,14 @@ mod tests {
     row_test!(
         glyph_task_monitor,
         Icon::AppTaskMonitor,
-        ["btop", "htop", "org.gnome.SystemMonitor", "io.missioncenter.MissionCenter", "net.nokyan.Resources", "org.kde.plasma-systemmonitor"],
+        ["ashd-am", "btop", "htop", "org.gnome.SystemMonitor", "io.missioncenter.MissionCenter", "net.nokyan.Resources", "org.kde.plasma-systemmonitor"],
         ["btop-extra", "bottom", "nvtop"]
     );
 
     #[test]
-    fn glyph_table_is_unambiguous_and_matches_the_machine() {
-        let mut seen = std::collections::HashSet::new();
-        for row in DOCK_GLYPHS {
-            for id in row.ids {
-                assert_eq!(*id, id.to_ascii_lowercase(), "ids are lower-case");
-                assert!(seen.insert(*id), "{id} appears twice");
-            }
+    fn glyph_table_has_the_shells_icons_and_matches_the_machine() {
+        for row in APP_GLYPHS {
+            assert!(icon_of(row).is_some(), "{} is an icon of the shell", row.icon);
         }
         // the dock of /etc/ashd/shell.json and the windows it reports, matched as the dock does
         for (key, app_id, glyph) in [
@@ -199,7 +158,7 @@ mod tests {
         ] {
             assert_eq!(dock_glyph(None, app_id, key), Some(glyph), "{key}");
         }
-        assert_eq!(DOCK_GLYPHS.len(), 11);
+        assert_eq!(APP_GLYPHS.len(), 11);
         // unmatched apps keep their own icon
         assert_eq!(dock_glyph(None, "gimp", "gimp"), None);
         assert_eq!(dock_glyph(None, "", ""), None);

@@ -11,7 +11,7 @@
 //! | [`gtk_css`] | `@import` from gtk.css (adw-gtk3, libadwaita) | tests (declaration shape) |
 //! | [`niri_kdl`] (+ [`niri_cursor_kdl`]) | `include` in niri's config | `niri validate` (ignored test, `NIRI_BIN`) |
 
-use crate::{Colors, LayoutVariant, Rgba, ThemeName, Tokens, WindowMode, metrics};
+use crate::{Colors, LayoutVariant, Rgba, ThemeName, Tokens, WindowMode, app_glyphs::APP_GLYPHS, metrics};
 
 /// One generated theme file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -487,16 +487,14 @@ pub fn niri_canvas_grid(t: &Tokens) -> (&'static str, f32, f32, Rgba) {
     ("dots", 24.0, 2.0, mix(t.colors.line, t.colors.frame, 1.0 / 6.0))
 }
 
-/// Whether [`niri_kdl`] writes the blocks that the newer niri fork has for this design:
-/// `focus-frame` and `focus-beam` (branch `lumen-frame`, ASHD-FORK.md "Light on the focused
-/// window"), `recent-windows { band }` ("The switcher as a band") and `overview { rows }`
-/// ("Overview in rows"); the branch with all of them is `lumen-int`.
+/// Whether [`niri_kdl`] writes the blocks that the niri fork has for this design: `focus-frame` and
+/// `focus-beam` (ASHD-FORK.md "Light on the focused window"), `recent-windows { band }` ("The
+/// switcher as a band") and `overview { rows }` ("Overview in rows").
 ///
-/// The one switch for them. It stays `false` until the `niri` input in `flake.lock` contains
-/// that branch: an older niri rejects the whole config over a block it does not know. Flip it
-/// in the same commit as the bump; both positions are tested below. `cargo xtask mru` checks
-/// the band by itself once this is on.
-pub const NIRI_FOCUS_LIGHT: bool = false;
+/// The one switch for them; the `niri` input in `flake.lock` has them all. A niri without them
+/// rejects the whole config over a block it does not know: when the input ever goes back to such a
+/// one, this goes to `false` in the same commit. Both positions are tested below.
+pub const NIRI_FOCUS_LIGHT: bool = true;
 
 /// Width of the frame around the focused window (`ashd.css`, `.is-lit::after`: `--edge` 1.5 px,
 /// measured from the inside of the 1 px window border, so half a pixel stands outside it).
@@ -641,53 +639,6 @@ fn niri_window_frame(t: &Tokens, light: bool) -> String {
     s
 }
 
-/// An app glyph for niri: the shell's SVG file and the window app ids it stands for (lower case;
-/// compared without regard to case, like the dock does).
-struct AppGlyph {
-    svg: &'static str,
-    ids: &'static [&'static str],
-}
-
-macro_rules! app_glyph {
-    ($icon:literal, $ids:expr) => {
-        AppGlyph { svg: include_str!(concat!("../../../assets/icons/", $icon, ".svg")), ids: &$ids }
-    };
-}
-
-/// The apps with a glyph of their own, for the switcher's band and the overview alike. The
-/// drawings are the shell's files; the ids are those of the dock (`DOCK_GLYPHS` in
-/// `ashd-shell-core`, which this crate cannot depend on: a test compares the two), and the two
-/// apps of this desktop that the dock draws with their own icon or never sees.
-const APP_GLYPHS: &[AppGlyph] = &[
-    app_glyph!("folder", ["fm", "ashd-fm", "ashd-fm-picker"]),
-    app_glyph!("app_kitty", ["kitty"]),
-    app_glyph!("app_zen", ["zen-browser", "zen", "app.zen_browser.zen", "zen-twilight", "zen-beta"]),
-    app_glyph!("app_obsidian", ["obsidian", "md.obsidian.obsidian"]),
-    app_glyph!("app_mail", ["mail", "thunderbird", "org.mozilla.thunderbird"]),
-    app_glyph!("app_discord", ["discord", "com.discordapp.discord", "vesktop", "dev.vencord.vesktop"]),
-    app_glyph!("app_spotify", ["spotify", "spotify-client", "com.spotify.client"]),
-    app_glyph!("app_claude", ["claude", "claude-desktop", "com.anthropic.claude"]),
-    app_glyph!(
-        "app_ayugram",
-        ["ayugram", "ayugram-desktop", "com.ayugram.desktop", "telegram", "telegram-desktop", "org.telegram.desktop"]
-    ),
-    app_glyph!("app_player", ["mpv", "io.mpv.mpv", "vlc", "org.videolan.vlc"]),
-    app_glyph!(
-        "app_task_monitor",
-        [
-            "btop",
-            "htop",
-            "gnome-system-monitor",
-            "org.gnome.systemmonitor",
-            "io.missioncenter.missioncenter",
-            "net.nokyan.resources",
-            "plasma-systemmonitor",
-            "org.kde.plasma-systemmonitor",
-            "ashd-am",
-        ]
-    ),
-];
-
 /// The glyph of every other app in the switcher; the overview has the same one built in.
 const OTHER_APP_SVG: &str = include_str!("../../../assets/icons/window.svg");
 
@@ -730,10 +681,8 @@ fn svg_path_data(svg: &str) -> Option<String> {
 fn niri_app_icons() -> String {
     let mut s = String::new();
     for glyph in APP_GLYPHS {
-        // `[.]`, not an escaped dot: no backslashes in a KDL string
-        let ids = glyph.ids.join("|").replace('.', "[.]");
         if let Some(path) = svg_path_data(glyph.svg) {
-            s.push_str(&format!("        icon \"{path}\" app-id=\"(?i)^({ids})$\"\n"));
+            s.push_str(&format!("        icon \"{path}\" app-id=\"{}\"\n", glyph.pattern()));
         }
     }
     s
@@ -1526,39 +1475,6 @@ mod tests {
         for name in ThemeName::ALL {
             let out = niri_kdl_with(tokens(name), true);
             assert_eq!(out.matches(&icons).count(), 2, "{name}: band and rows");
-        }
-    }
-
-    /// The dock's table is in a crate above this one, so its source is read here.
-    #[test]
-    fn app_glyphs_are_those_of_the_dock() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../ashd-shell-core/src/apps.rs");
-        let source = std::fs::read_to_string(path).unwrap();
-        let (_, table) = source.split_once("pub const DOCK_GLYPHS: &[GlyphRow] = &[").expect("DOCK_GLYPHS");
-        let (table, _) = table.split_once("\n];").unwrap();
-        let dock: Vec<(String, Vec<&str>)> = table
-            .split("glyph: Icon::")
-            .skip(1)
-            .map(|row| {
-                let (glyph, rest) = row.split_once(',').unwrap();
-                // AppTaskMonitor -> app_task_monitor
-                let mut file = String::new();
-                for (i, ch) in glyph.chars().enumerate() {
-                    if ch.is_ascii_uppercase() && i > 0 {
-                        file.push('_');
-                    }
-                    file.push(ch.to_ascii_lowercase());
-                }
-                (file, rest.split('"').skip(1).step_by(2).collect())
-            })
-            .collect();
-        assert_eq!(dock.len(), APP_GLYPHS.len());
-        let only_here = ["ashd-fm-picker", "ashd-am"];
-        for (glyph, (file, ids)) in APP_GLYPHS.iter().zip(&dock) {
-            let svg = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/icons").to_string() + &format!("/{file}.svg");
-            assert_eq!(glyph.svg, std::fs::read_to_string(&svg).unwrap(), "{svg}");
-            let shared: Vec<&str> = glyph.ids.iter().copied().filter(|id| !only_here.contains(id)).collect();
-            assert_eq!(&shared, ids, "{file}");
         }
     }
 

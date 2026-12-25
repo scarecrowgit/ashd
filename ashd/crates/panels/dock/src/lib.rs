@@ -5,7 +5,7 @@
 //! Every button is 42 wide and as high as the bar, without a plate or a border: the glyph says the
 //! state. Pinned but not running `subtle`, running `code`, the app in focus `strong`; under the
 //! pointer it goes to `strong` in 180 ms. The apps of the glyph table
-//! (`ashd_shell_core::apps::DOCK_GLYPHS`) draw the board's line glyphs, every other app keeps its
+//! (`ashd_tokens::app_glyphs`) draw the board's line glyphs, every other app keeps its
 //! own icon (half as bright while it does not run). A button whose popup is open has the bar's
 //! white line over it.
 //!

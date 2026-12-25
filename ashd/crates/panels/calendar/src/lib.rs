@@ -230,6 +230,8 @@ impl CalendarPanel {
     fn header(&self, cx: &mut Context<Self>) -> Div {
         let (big, long) = model::header(self.state.selected, self.state.shown);
         let muted = theme(cx).fg_muted;
+        // "September" at 40 runs into "Today": this GPUI has no letter-spacing to pull it in.
+        let long_name = big.len() >= 8;
         let chevron = |id, ic, months, cx: &mut Context<Self>| {
             kit::icon_button(id, ic)
                 .ghost()
@@ -249,7 +251,7 @@ impl CalendarPanel {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(kit::display(big, cx).whitespace_nowrap())
+                    .child(kit::display(big, cx).whitespace_nowrap().when(long_name, |d| d.text_size(px(36.))))
                     .child(kit::body(long, cx).mt(px(4.)).text_color(muted).whitespace_nowrap()),
             )
             .when(model::is_away(self.state.selected, self.state.shown, today()), |d| {

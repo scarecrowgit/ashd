@@ -13,7 +13,7 @@ use ashd_ui::Icon;
 
 use crate::{
     LauncherPanel, calc, emoji, files, history,
-    model::{Act, Row, RowIcon, ago, human_age, human_size, looks_like_command, needs_shell, substring_indices, web_targets},
+    model::{Act, Row, RowIcon, ago, command_reads_like, human_age, human_size, looks_like_command, needs_shell, place_command, substring_indices, web_targets},
 };
 
 /// App and window rows in a mixed result list.
@@ -146,43 +146,32 @@ impl LauncherPanel {
         scored.sort_by_key(|b| std::cmp::Reverse(b.0));
         let mut rows: Vec<Row> = scored.into_iter().take(MIXED_LIMIT).map(|(_, r)| r).collect();
 
-        // one matching command from the `>` history, then the jump into file search
-        let mut cmd_hit: Option<Row> = None;
+        // one matching command from the `>` history (the last one that contains the query, else
+        // the last one that matches at all), then the jump into file search
         let now = history::now();
-        for (cmd, at) in &self.run_history {
+        let score = |cmd: &str, m: &mut nucleo_matcher::Matcher, buf: &mut Vec<char>| pattern.score(Utf32Str::new(cmd, buf), m);
+        let hits: Vec<&(String, u64)> =
+            self.run_history.iter().filter(|(c, _)| score(c, &mut self.matcher, &mut buf).is_some()).collect();
+        let mut cmd_hit = hits.iter().find(|(c, _)| command_reads_like(c, q)).or(hits.first()).map(|(cmd, at)| {
             idx.clear();
-            if pattern.score(Utf32Str::new(cmd, &mut buf), &mut self.matcher).is_some() {
-                if pattern.indices(Utf32Str::new(cmd, &mut buf), &mut self.matcher, &mut idx).is_some() {
-                    idx.sort_unstable();
-                    idx.dedup();
-                }
-                cmd_hit = Some(
-                    Row::command(
-                        RowIcon::Glyph(Icon::Terminal),
-                        cmd.clone(),
-                        format!("last run {}", ago(now.saturating_sub(*at))),
-                        cmd,
-                    )
-                    .mono()
-                    .matched(idx.clone())
-                    .hint("run"),
-                );
-                break;
-            }
-        }
+            pattern.indices(Utf32Str::new(cmd, &mut buf), &mut self.matcher, &mut idx);
+            idx.sort_unstable();
+            idx.dedup();
+            let sub = format!("last run {}", ago(now.saturating_sub(*at)));
+            Row::command(RowIcon::Glyph(Icon::Terminal), cmd.clone(), sub, cmd).mono().matched(idx.clone()).hint("run")
+        });
         // A query that is no application (or reads as a command line) can be run: output
         // appears right here. Nothing else in the list is for it, so it comes before the
         // jump into the file search.
-        if app_hits == 0 || looks_like_command(q) {
-            let line = q.trim();
-            if cmd_hit.as_ref().is_some_and(|r| r.title == line) {
-                cmd_hit = None;
-            }
-            rows.extend(cmd_hit.take());
-            rows.push(typed_command_row(line));
-        } else {
-            rows.extend(cmd_hit);
+        let line = q.trim();
+        let typed = (app_hits == 0 || looks_like_command(q)).then(|| typed_command_row(line));
+        if typed.is_some() && cmd_hit.as_ref().is_some_and(|r| r.title == line) {
+            cmd_hit = None;
         }
+        if let Some(cmd) = cmd_hit {
+            rows = place_command(rows, cmd, q);
+        }
+        rows.extend(typed);
         rows.push(
             Row::new(
                 RowIcon::Glyph(Icon::Folder),
@@ -285,8 +274,9 @@ impl LauncherPanel {
         rows
     }
 
-    pub(crate) fn emoji_rows(&mut self, q: &str) -> Vec<Row> {
-        emoji::search(q, &mut self.matcher, &self.recent_emoji)
+    pub(crate) fn emoji_rows(&mut self, q: &str, cx: &App) -> Vec<Row> {
+        let newest = *self.newest_emoji.get_or_insert_with(|| emoji::newest_drawn(cx));
+        emoji::search(q, &mut self.matcher, &self.recent_emoji, newest)
             .into_iter()
             .map(|h| Row::new(RowIcon::Text(h.glyph.to_string()), h.name, "", Act::Copy(h.glyph.to_string())).matched(h.indices))
             .collect()

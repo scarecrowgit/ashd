@@ -84,7 +84,7 @@ impl Render for LauncherPanel {
                 .child(self.render_field(&t, cx))
                 .children(self.render_list(&t, cx))
                 .children(self.render_empty(&q, cx))
-                .child(self.render_footer(&q, &t, cx)),
+                .child(self.render_footer(&t, cx)),
         )
     }
 }
@@ -380,35 +380,18 @@ impl LauncherPanel {
     }
 
     /// The sentence at the right end of the footer.
-    fn hint_text(&self, q: &str) -> String {
-        let typed = !q.trim().is_empty();
-        match self.mode {
-            None => String::new(),
-            Some(LauncherMode::Calc) => match (self.rows.get(self.selected), &self.calc_out) {
-                (Some(Row { kind: RowKind::Line, place: Some(result), .. }), _) => {
-                    format!("Enter puts it back, Shift+Enter copies {result}")
-                }
-                (_, CalcOut::Value { int: Some(int), .. }) => format!("Enter copies, Shift+Enter copies {int}"),
-                _ => "Enter copies".into(),
-            },
-            Some(LauncherMode::Files) => match &self.files.results {
-                _ if self.files.searching => "Searching…".into(),
-                Some(r) if typed && !self.rows.is_empty() => {
-                    format!("{} of {}, Shift+Enter opens the folder", r.hits.len().min(r.found), r.found)
-                }
-                _ => "Shift+Enter opens the folder".into(),
-            },
-            Some(LauncherMode::Run) if self.rows.is_empty() => "No history yet, type a command".into(),
-            Some(LauncherMode::Run) => "Ctrl+Enter in a terminal, Ctrl+C copies".into(),
-            Some(LauncherMode::Emoji) => "Enter copies".into(),
-            Some(LauncherMode::Web) if matches!(self.rows.get(self.selected), Some(Row { primary: Act::Put(_), .. })) => {
-                "Enter picks the engine".into()
-            }
-            Some(LauncherMode::Web) => "Enter opens your browser".into(),
-        }
+    fn hint_text(&self) -> String {
+        hint_text(
+            self.mode,
+            self.rows.get(self.selected),
+            &self.calc_out,
+            self.files.searching,
+            self.files.results.as_ref().map_or((0, 0), |r| (r.hits.len().min(r.found), r.found)),
+            self.run.as_ref().is_some_and(|r| !r.buf.is_empty()),
+        )
     }
 
-    fn render_footer(&self, q: &str, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn render_footer(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         div()
             .h(px(FOOT_H))
             .px(px(14.))
@@ -457,7 +440,39 @@ impl LauncherPanel {
                             )
                     }))
             }))
-            .child(kit::clip(kit::meta(self.hint_text(q), cx)).flex_1().pr(px(6.)).text_right())
+            .child(kit::clip(kit::meta(self.hint_text(), cx)).flex_1().pr(px(6.)).text_right())
+    }
+}
+
+/// What the keys do now, and nothing they cannot do: without a row there is nothing to open or
+/// copy. `files` is (shown, found), `output` whether a command printed something.
+fn hint_text(
+    mode: Option<LauncherMode>,
+    selected: Option<&Row>,
+    calc: &CalcOut,
+    searching: bool,
+    files: (usize, usize),
+    output: bool,
+) -> String {
+    match (mode, selected) {
+        (None, _) => String::new(),
+        (Some(LauncherMode::Files), _) if searching => "Searching…".into(),
+        (Some(LauncherMode::Run), None) => "No history yet, type a command".into(),
+        (Some(_), None) => String::new(),
+        (Some(LauncherMode::Calc), Some(Row { kind: RowKind::Line, place: Some(result), .. })) => {
+            format!("Enter puts it back, Shift+Enter copies {result}")
+        }
+        (Some(LauncherMode::Calc), Some(_)) => match calc {
+            CalcOut::Value { int: Some(int), .. } => format!("Enter copies, Shift+Enter copies {int}"),
+            CalcOut::Value { .. } => "Enter copies".into(),
+            CalcOut::Empty | CalcOut::Error(_) => String::new(),
+        },
+        (Some(LauncherMode::Files), Some(_)) => format!("{} of {}, Shift+Enter opens the folder", files.0, files.1),
+        (Some(LauncherMode::Run), Some(_)) if output => "Ctrl+Enter in a terminal, Ctrl+C copies".into(),
+        (Some(LauncherMode::Run), Some(_)) => "Ctrl+Enter in a terminal".into(),
+        (Some(LauncherMode::Emoji), Some(_)) => "Enter copies".into(),
+        (Some(LauncherMode::Web), Some(Row { primary: Act::Put(_), .. })) => "Enter picks the engine".into(),
+        (Some(LauncherMode::Web), Some(_)) => "Enter opens your browser".into(),
     }
 }
 
@@ -560,6 +575,23 @@ fn sweep_light(x: f32, p: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tester T2: "No files" still offered to open the folder.
+    #[test]
+    fn the_footer_offers_only_what_can_be_done() {
+        use LauncherMode::*;
+        let row = Row::new(RowIcon::Glyph(Icon::File), "a", "", Act::Copy("a".into()));
+        let hint = |mode, row, files, output| hint_text(Some(mode), row, &CalcOut::Empty, false, files, output);
+        assert_eq!(hint(Files, None, (0, 0), false), "");
+        assert_eq!(hint(Files, Some(&row), (4, 14), false), "4 of 14, Shift+Enter opens the folder");
+        assert_eq!(hint(Emoji, None, (0, 0), false), "");
+        assert_eq!(hint(Run, Some(&row), (0, 0), false), "Ctrl+Enter in a terminal", "no output, nothing to copy");
+        assert_eq!(hint(Run, Some(&row), (0, 0), true), "Ctrl+Enter in a terminal, Ctrl+C copies");
+        let calc = |out: CalcOut| hint_text(Some(Calc), Some(&Row::answer()), &out, false, (0, 0), false);
+        assert_eq!(calc(CalcOut::Empty), "");
+        assert_eq!(calc(CalcOut::Error("no".into())), "");
+        assert_eq!(calc(CalcOut::Value { text: "606.6667".into(), int: Some("607".into()) }), "Enter copies, Shift+Enter copies 607");
+    }
 
     #[test]
     fn hidden_output_is_counted_in_words() {

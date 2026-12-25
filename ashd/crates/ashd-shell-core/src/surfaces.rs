@@ -684,7 +684,7 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
         tracing::info!("display {id:?} removed");
         // A modal shown there is dismissed properly (`on_close`), not just forgotten.
         if shell.read(cx).modal.as_ref().is_some_and(|m| m.display == id) {
-            overlay::close_modal(shell, cx);
+            overlay::close_open(shell, false, cx);
         }
         flush_leaving(Some(id), cx);
         overlay::flush_closing(Some(id), cx);
@@ -757,6 +757,8 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
     if changed {
         shell.update(cx, |_, cx| cx.notify());
     }
+    // Something may have waited for a modal that went with its display.
+    overlay::resume_waiting(shell, cx);
 }
 
 /// Recreate the frame surfaces of every display if the theme's frame geometry changed

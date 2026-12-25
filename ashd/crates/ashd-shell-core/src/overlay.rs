@@ -26,6 +26,7 @@ use ashd_ui::{
 
 use crate::{
     ModalAnchor, ModalInput, ModalState, ModalStyle, PanelId, PanelInstance, PanelMotion, Placement, Shell,
+    rank::{self, Entry},
     surfaces::{self, SurfaceKind, SurfaceRoot},
 };
 
@@ -554,6 +555,16 @@ struct ClosingModal {
     display: gpui::DisplayId,
     anchor: Option<ModalAnchor>,
     token: u64,
+    /// Set aside for a modal of a higher rank: it comes back, so no `on_close`.
+    aside: bool,
+}
+
+impl ClosingModal {
+    fn gone(&self, cx: &mut App) {
+        if !self.aside {
+            self.instance.on_close(cx);
+        }
+    }
 }
 
 /// A leaving panel's own anchor (while it renders its exit).
@@ -573,6 +584,7 @@ fn begin_closing(
     instance: PanelInstance,
     display: gpui::DisplayId,
     anchor: Option<ModalAnchor>,
+    aside: bool,
     cx: &mut App,
 ) {
     let now = Instant::now();
@@ -591,19 +603,21 @@ fn begin_closing(
         .ok();
     if started.is_none() && !exists(h, cx) {
         // No surface to fade out.
-        instance.on_close(cx);
+        if !aside {
+            instance.on_close(cx);
+        }
         end_linger(h, cx);
         return;
     }
     let Some(wait) = started else {
         // Checked out (dismissed from inside its own dispatch): decide again afterwards.
-        cx.defer(move |cx| begin_closing(h, instance, display, anchor, cx));
+        cx.defer(move |cx| begin_closing(h, instance, display, anchor, aside, cx));
         return;
     };
     let token = {
         let c = cx.default_global::<Closing>();
         c.next += 1;
-        c.list.push(ClosingModal { handle: h, instance, display, anchor, token: c.next });
+        c.list.push(ClosingModal { handle: h, instance, display, anchor, token: c.next, aside });
         c.next
     };
     tracing::debug!("modal surface {:?} leaves ({} ms)", h.window_id(), wait.as_millis());
@@ -620,7 +634,7 @@ fn finish_closing(token: u64, cx: &mut App) {
     let c = cx.default_global::<Closing>();
     let Some(ix) = c.list.iter().position(|c| c.token == token) else { return };
     let done = c.list.remove(ix);
-    done.instance.on_close(cx);
+    done.gone(cx);
     retire_modal_surface(done.handle, cx);
 }
 
@@ -631,7 +645,7 @@ pub(crate) fn flush_closing(display: Option<gpui::DisplayId>, cx: &mut App) {
         std::mem::take(&mut c.list).into_iter().partition(|c| display.is_none_or(|d| c.display == d));
     c.list = keep;
     for d in done {
-        d.instance.on_close(cx);
+        d.gone(cx);
         end_linger(d.handle, cx);
     }
 }
@@ -660,7 +674,7 @@ fn revive_closing(shell: &Entity<Shell>, panel: PanelId, display: gpui::DisplayI
         .is_ok();
     if !ok {
         // Cannot be reached any more: let it go the usual way.
-        back.instance.on_close(cx);
+        back.gone(cx);
         retire_modal_surface(back.handle, cx);
         return false;
     }
@@ -673,7 +687,8 @@ fn revive_closing(shell: &Entity<Shell>, panel: PanelId, display: gpui::DisplayI
     true
 }
 
-/// Open `panel` on `on` (a known display), else on the focused display.
+/// Open `panel` on `on` (a known display), else on the focused display. Next to an open modal
+/// their ranks decide (`rank.rs`).
 pub(crate) fn open_modal(
     shell: &Entity<Shell>,
     panel: PanelId,
@@ -681,7 +696,7 @@ pub(crate) fn open_modal(
     anchor: Option<ModalAnchor>,
     cx: &mut App,
 ) {
-    let (instance, display, prev) = {
+    let (instance, display, prev, prev_rank) = {
         let s = shell.read(cx);
         let Some(instance) = s.modal_panels.iter().find(|p| p.id == panel).cloned() else {
             tracing::warn!("open_modal: `{panel}` is not a registered modal panel");
@@ -690,7 +705,9 @@ pub(crate) fn open_modal(
         let Some(display) = on.filter(|d| s.displays.contains_key(d)).or_else(|| s.focused_display(cx)) else {
             return;
         };
-        (instance, display, s.modal.clone())
+        let prev = s.modal.clone();
+        let prev_rank = prev.as_ref().and_then(|m| s.modal_panels.iter().find(|p| p.id == m.panel)).map(|p| p.rank);
+        (instance, display, prev, prev_rank.unwrap_or_default())
     };
     // A bar button dispatching through `ShellHandle::request` supplies the anchor.
     let anchor = anchor.or(shell.read(cx).request_anchor).or_else(|| {
@@ -710,15 +727,24 @@ pub(crate) fn open_modal(
             });
             return;
         }
+        let entry = rank::entry(prev_rank, instance.rank);
+        if entry == Entry::Wait {
+            tracing::info!("{panel} waits for {}", prev.panel);
+            shell.update(cx, |s, _| s.waiting.add(panel, instance.rank));
+            return;
+        }
         if prev.display != display && cx.try_global::<ModalKeys>().is_some() {
             cx.global_mut::<ModalKeys>().leaves_display();
         }
-        close_modal(shell, cx);
+        close_open(shell, entry == Entry::SetAside, cx);
     }
 
     // The same panel is still leaving on this display (closed a moment ago): turn that exit
     // around instead of starting a second surface.
-    shell.update(cx, |s, _| s.modal = Some(ModalState { panel, display, anchor }));
+    shell.update(cx, |s, _| {
+        s.waiting.remove(panel);
+        s.modal = Some(ModalState { panel, display, anchor });
+    });
     if revive_closing(shell, panel, display, cx) {
         shell.update(cx, |_, cx| cx.notify());
         return;
@@ -746,24 +772,52 @@ pub(crate) fn open_modal(
         Err(e) => {
             tracing::error!("cannot open modal overlay: {e:#}");
             shell.update(cx, |s, _| s.modal = None);
+            // Each try takes one out of the queue, so this ends.
+            resume_waiting(shell, cx);
         }
     }
     shell.update(cx, |_, cx| cx.notify());
 }
 
+/// Close the open modal; the one that waited for it opens.
 pub(crate) fn close_modal(shell: &Entity<Shell>, cx: &mut App) {
+    close_open(shell, false, cx);
+    resume_waiting(shell, cx);
+}
+
+/// Nothing is open: open the next modal that waits and is still wanted.
+pub(crate) fn resume_waiting(shell: &Entity<Shell>, cx: &mut App) {
+    let may = |s: &Shell, cx: &App| s.modal.is_none() && !s.shutting_down && s.focused_display(cx).is_some();
+    while may(shell.read(cx), cx) {
+        let Some(panel) = shell.update(cx, |s, _| s.waiting.next()) else { return };
+        let wanted = shell.read(cx).modal_panels.iter().find(|p| p.id == panel).is_some_and(|p| p.still_wanted(cx));
+        if wanted {
+            tracing::info!("{panel} has its turn");
+            open_modal(shell, panel, None, None, cx);
+            return;
+        }
+    }
+}
+
+/// Take the open modal off the screen, and nothing else. `aside`: it waits and comes back with
+/// the state it has, instead of being closed.
+pub(crate) fn close_open(shell: &Entity<Shell>, aside: bool, cx: &mut App) {
     let Some(prev) = shell.update(cx, |s, _| s.modal.take()) else { return };
     let instance = shell.read(cx).modal_panels.iter().find(|p| p.id == prev.panel).cloned();
+    if aside && let Some(p) = &instance {
+        tracing::info!("{} is set aside", p.id);
+        shell.update(cx, |s, _| s.waiting.add(p.id, p.rank));
+    }
     // Out of the registry at once (a new modal gets a fresh surface, or takes this one
     // back while it leaves).
     let handle = shell.update(cx, |s, _| s.displays.get_mut(&prev.display)?.windows.remove(&SurfaceKind::OverlayModal));
     match (handle, instance) {
         (Some(h), Some(instance)) if instance.motion != PanelMotion::Instant && !shell.read(cx).shutting_down => {
             tracing::info!("closing {} on {:?}", SurfaceKind::OverlayModal.name(), prev.display);
-            begin_closing(h, instance, prev.display, prev.anchor, cx);
+            begin_closing(h, instance, prev.display, prev.anchor, aside, cx);
         }
         (handle, instance) => {
-            if let Some(p) = instance {
+            if let Some(p) = instance.filter(|_| !aside) {
                 p.on_close(cx);
             }
             // Destroyed now or after the release of the keys still down (see "key repeat

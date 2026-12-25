@@ -22,7 +22,7 @@ use gpui::{
     App, Context, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _, Render, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
-use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
+use ashd_shell_core::{ModalRank, ModalStyle, Panel, PanelContext, PanelId, Placement};
 use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus};
 use ashd_svc_logind::LogindState;
 use ashd_svc_powerprofiles::Profile;
@@ -272,6 +272,8 @@ impl BatteryPanel {
 impl Panel for BatteryPanel {
     const ID: PanelId = PanelId("battery");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
+    /// Over a polkit request, which comes back afterwards.
+    const RANK: ModalRank = ModalRank::Alarm;
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.services.sysinfo.state, |this, _, cx| this.sync(cx)).detach();
@@ -294,7 +296,7 @@ impl Panel for BatteryPanel {
     }
 
     fn on_close(&mut self, _cx: &mut Context<Self>) {
-        // Escape / `ashd dismiss` / another modal: skip the automatic sleep this time.
+        // Escape / `ashd dismiss` / a popup the user opened: skip the automatic sleep this time.
         if self.state.watch.visible() {
             self.state.watch.dismiss();
         }

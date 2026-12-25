@@ -6,7 +6,8 @@
 //! A modal over the scrim, centred, 440 px. It opens by itself while the service has
 //! a pending request (one at a time; "2 more requests are waiting." when more are queued) and
 //! cannot be dismissed by clicking outside: Escape or Cancel cancel the request (so does
-//! anything else that closes the modal — `ashd dismiss`, another modal opening). It shows
+//! anything else that closes the modal — `ashd dismiss`, a popup opening; the critical-battery
+//! card only sets it aside, `ModalRank`). It shows
 //! exactly what polkit sent: the message is the heading, the program that asked is named under
 //! it, and "Details" has the action id, the requesting processes (`polkit.subject-pid` /
 //! `polkit.caller-pid` resolved from `/proc` by the service) and every detail key.
@@ -26,7 +27,7 @@ use std::collections::HashSet;
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, IntoElement, KeyBinding, Render, Window, actions,
 };
-use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
+use ashd_shell_core::{ModalRank, ModalStyle, Panel, PanelContext, PanelId, Placement};
 use ashd_svc_polkit::{AuthRequest, Phase, ProcessInfo, ProcessRole};
 use ashd_ui::{TextInput, TextInputEvent};
 
@@ -240,6 +241,7 @@ impl PolkitDialogPanel {
 impl Panel for PolkitDialogPanel {
     const ID: PanelId = PanelId("polkit-dialog");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
+    const RANK: ModalRank = ModalRank::Request;
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
@@ -272,6 +274,11 @@ impl Panel for PolkitDialogPanel {
         // A request may already be pending (service started before the panels).
         cx.defer_in_this(|this: &mut Self, cx| this.sync(cx));
         Self { ctx, state }
+    }
+
+    /// The request may have been withdrawn while the battery card was up.
+    fn still_wanted(&self, cx: &App) -> bool {
+        self.request(cx).is_some()
     }
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {

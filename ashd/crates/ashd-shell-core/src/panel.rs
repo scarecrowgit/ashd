@@ -18,7 +18,7 @@ use std::{any::Any, fmt, rc::Rc};
 use gpui::{AnyView, App, AppContext as _, Context, Entity, Render, Window};
 use ashd_ipc::{Request, Response};
 
-use crate::{DisplayInfo, ShellHandle, shell::Services};
+use crate::{DisplayInfo, ModalRank, ShellHandle, shell::Services};
 
 /// Stable panel id (`"launcher"`, `"quick-settings"`). Also what `ashd status` reports
 /// as the open modal.
@@ -136,6 +136,10 @@ pub trait Panel: Render + Sized + 'static {
     /// every popup and dialog; see [`PanelMotion`].
     const MOTION: PanelMotion = PanelMotion::Auto;
 
+    /// Modal panels that open by themselves: which of them stays on screen when two want to,
+    /// see [`ModalRank`].
+    const RANK: ModalRank = ModalRank::Popup;
+
     /// Build the panel. No `Window` here: modal panels are created at startup before any
     /// overlay window exists. Subscribe to what you render:
     /// `cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();`
@@ -157,6 +161,12 @@ pub trait Panel: Render + Sized + 'static {
     /// `TextInput` here.
     fn on_open(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
 
+    /// Modal panels with a [`RANK`](Self::RANK): this one waited for another modal to close; is
+    /// there still something to show? Default: yes.
+    fn still_wanted(&self, _cx: &App) -> bool {
+        true
+    }
+
     /// Modal panels: Escape was pressed and nothing in the panel took it. Return `true` when it
     /// was used up here (one page back, a menu closed): the modal stays open. Default: the
     /// host closes the panel. A focused `TextInput` still gets the key first and reports
@@ -173,6 +183,9 @@ pub trait Panel: Render + Sized + 'static {
     /// for [`PanelMotion::Instant`]). If the same panel is opened again while it leaves,
     /// the exit is reversed and neither `on_close` nor a second construction happens:
     /// only `on_open` runs again.
+    ///
+    /// Not called when a panel with a [`RANK`](Self::RANK) is only set aside for a higher one:
+    /// it opens again (`on_open`) with the state it had.
     fn on_close(&mut self, _cx: &mut Context<Self>) {}
 }
 
@@ -187,6 +200,8 @@ pub struct PanelInstance {
     pub anchors: &'static [&'static str],
     /// [`Panel::MOTION`].
     pub motion: PanelMotion,
+    /// [`Panel::RANK`].
+    pub rank: ModalRank,
     pub view: AnyView,
     pub(crate) vtable: Rc<dyn PanelVTable>,
     pub(crate) entity: Rc<dyn Any>,
@@ -195,6 +210,7 @@ pub struct PanelInstance {
 pub(crate) trait PanelVTable {
     fn on_request(&self, entity: &dyn Any, req: &Request, cx: &mut App) -> Option<Response>;
     fn is_live(&self, entity: &dyn Any, cx: &App) -> bool;
+    fn still_wanted(&self, entity: &dyn Any, cx: &App) -> bool;
     fn on_open(&self, entity: &dyn Any, window: &mut Window, cx: &mut App);
     fn on_escape(&self, entity: &dyn Any, window: &mut Window, cx: &mut App) -> bool;
     fn on_close(&self, entity: &dyn Any, cx: &mut App);
@@ -209,6 +225,9 @@ impl<P: Panel> PanelVTable for VTable<P> {
     }
     fn is_live(&self, entity: &dyn Any, cx: &App) -> bool {
         entity.downcast_ref::<Entity<P>>().is_some_and(|e| e.read(cx).is_live(cx))
+    }
+    fn still_wanted(&self, entity: &dyn Any, cx: &App) -> bool {
+        entity.downcast_ref::<Entity<P>>().is_some_and(|e| e.read(cx).still_wanted(cx))
     }
     fn on_open(&self, entity: &dyn Any, window: &mut Window, cx: &mut App) {
         if let Some(e) = entity.downcast_ref::<Entity<P>>() {
@@ -231,6 +250,9 @@ impl PanelInstance {
     }
     pub fn is_live(&self, cx: &App) -> bool {
         self.vtable.is_live(self.entity.as_ref(), cx)
+    }
+    pub fn still_wanted(&self, cx: &App) -> bool {
+        self.vtable.still_wanted(self.entity.as_ref(), cx)
     }
     pub fn on_open(&self, window: &mut Window, cx: &mut App) {
         self.vtable.on_open(self.entity.as_ref(), window, cx)
@@ -269,6 +291,7 @@ impl PanelRegistry {
                 placement: P::PLACEMENT,
                 anchors: P::ANCHORS,
                 motion: P::MOTION,
+                rank: P::RANK,
                 view: entity.clone().into(),
                 vtable: Rc::new(VTable::<P>(std::marker::PhantomData)),
                 entity: Rc::new(entity),

@@ -27,6 +27,7 @@ mod panel;
 pub mod place;
 mod power;
 pub mod recording;
+mod rank;
 mod shell;
 mod signals;
 pub mod sounds;
@@ -43,6 +44,7 @@ pub use overlay::{LINGER_MAX, ModalDismiss, hit_area, pointer_exit_reset};
 pub use panel::{ModalAnchor, ModalInput, ModalStyle, Panel, PanelMotion, PanelContext, PanelId, PanelInstance, PanelRegistry, Placement, Slot};
 use ashd_tokens::ThemeName;
 pub use place::{Place, Spot};
+pub use rank::ModalRank;
 pub use shell::{ModalState, Service, Services, Shell, ShellHandle};
 pub use surfaces::{DisplayInfo, ShapeKey, SurfaceKind, SurfaceRoot, layer_options, output_uuid};
 
@@ -107,6 +109,7 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
                 modal_panels: Vec::new(),
                 displays: HashMap::new(),
                 modal: None,
+                waiting: Default::default(),
                 scratch_visible: options.scratch_visible,
                 request_anchor: None,
                 shape: None,
@@ -191,7 +194,7 @@ pub(crate) fn shutdown(shell: &Entity<Shell>, cx: &mut App) {
         return;
     }
     tracing::info!("shutting down");
-    overlay::close_modal(shell, cx);
+    overlay::close_open(shell, false, cx);
     overlay::flush_closing(None, cx);
     surfaces::flush_leaving(None, cx);
     overlay::end_all_lingering(cx);

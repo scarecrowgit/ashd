@@ -62,6 +62,8 @@ pub struct Shell {
     /// Per-display surfaces and their frame/passive panel instances.
     pub(crate) displays: HashMap<DisplayId, DisplaySurfaces>,
     pub(crate) modal: Option<ModalState>,
+    /// Modals that come (back) on screen when the open one closes (`rank.rs`).
+    pub(crate) waiting: crate::rank::Waiting,
     /// Scratchpad shown (all displays). Toggled by `ashd scratch …`.
     pub scratch_visible: bool,
     /// Anchor of the request being dispatched by [`ShellHandle::request`] (a bar button):
@@ -142,7 +144,7 @@ impl ShellHandle {
     }
 
     /// Open `panel` (a `Placement::Modal` panel id) on the focused display, closing any
-    /// other modal first. `anchor`: where a popup attaches (output-local px).
+    /// other modal first (a request or an alarm may wait instead: [`crate::ModalRank`]). `anchor`: where a popup attaches (output-local px).
     ///
     /// Like every `ShellHandle` method that calls back into panels (`open_modal`,
     /// `close_modal`, `toggle_modal`, `refresh_overlays`, `set_scratch_visible`), it is

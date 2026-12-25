@@ -48,10 +48,10 @@ use ashd_niri::{NiriState, niri_ipc::Action};
 use ashd_shell_core::{
     ModalAnchor, Panel, PanelContext, PanelId, Placement, Slot,
     apps::{app_for_app_id, app_glyph, dock_glyph, pin_app},
-    dock_pins, frame,
+    dock_pins,
 };
 use ashd_svc_apps::App as DesktopApp;
-use ashd_tokens::{DockVariant, dock_pins::same_pin, metrics};
+use ashd_tokens::dock_pins::same_pin;
 use ashd_ui::{
     Icon, Theme,
     anim::{EASE_OUT_EXPO, EASE_OUT_QUAD, motion, timing},
@@ -80,9 +80,6 @@ pub mod geom {
     pub const SEP_H: f32 = 20.0;
     pub const SEP_TOP: f32 = 13.0;
     pub const SEP_GAP: f32 = 9.0;
-    /// Workspace label in the split dock's launcher pill (no built-in theme has one).
-    pub const LABEL_GAP: f32 = 10.0;
-    pub const LABEL_INDEX_SIZE: f32 = 11.0;
     /// Opacity of the colour icon of a pinned app that does not run: reads as `subtle`.
     pub const IDLE_OPACITY: f32 = 0.5;
     /// Touchpad pixels per window step (GPUI scales Wayland axis values ×3).
@@ -458,29 +455,6 @@ impl DockPanel {
         self.ctx.shell.launch(&what, cx);
     }
 
-    /// (number the user sees, name, canvas mode) of the active workspace of this panel's
-    /// output (focused one if the output is unknown) — the split dock's launcher pill shows
-    /// it. The number skips hidden (scratchpad) workspaces, unlike niri's raw `idx`.
-    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>, &'static str)> {
-        let niri = self.ctx.niri.read(cx);
-        let output = self.output(cx);
-        let ws = match output {
-            Some(o) => niri.active_workspace(&o),
-            None => niri.focused_workspace(),
-        }?;
-        // a fullscreen workspace is labelled as its desk
-        let desk = niri.desk(ws.id).unwrap_or(ws);
-        let n = niri.visible_number(desk.id).map_or(desk.idx.max(1), |n| n.min(u8::MAX as usize) as u8);
-        let mode = if ashd_niri::is_fullscreen_workspace(ws) {
-            "fullscreen"
-        } else if niri.is_canvas(ws.id) {
-            "canvas"
-        } else {
-            "scroll"
-        };
-        Some((n, desk.name.clone(), mode))
-    }
-
     /// This panel's niri output, once known.
     fn output(&self, cx: &App) -> Option<String> {
         self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).and_then(|d| d.output)
@@ -599,17 +573,16 @@ impl Panel for DockPanel {
             Vec<(u64, Option<String>, bool, Option<u64>)>,
             Option<u64>,
             Vec<u64>,
-            Option<(u8, Option<String>, &'static str)>,
         );
         cx.observe(&ctx.niri, {
             let mut last: Option<Key> = None;
-            move |this: &mut Self, niri, cx| {
+            move |_: &mut Self, niri, cx| {
                 let n = niri.read(cx);
                 let mut wins: Vec<_> = n.windows.values().map(|w| (w.id, w.app_id.clone(), w.is_focused, w.workspace_id)).collect();
                 wins.sort_unstable();
                 let mut hidden: Vec<u64> = n.workspaces.values().filter(|w| w.is_hidden).map(|w| w.id).collect();
                 hidden.sort_unstable();
-                let key = (wins, model::current_window(n), hidden, this.workspace(cx));
+                let key = (wins, model::current_window(n), hidden);
                 if last.as_ref() != Some(&key) {
                     last = Some(key);
                     cx.notify();
@@ -733,53 +706,9 @@ impl Render for DockPanel {
         let has_apps = !buttons.is_empty();
         let apps = div().flex().flex_none().children(buttons);
         let sep = || div().flex_none().w(px(1.)).h(px(geom::SEP_H)).mt(px(geom::SEP_TOP)).mx(px(geom::SEP_GAP)).bg(t.line_2);
-        match t.dock {
-            // As wide as its content: the bar's surface puts it in the middle of the output
-            // (`ashd_shell_core::frame::bar_row`), or into the dock pill it draws around it.
-            DockVariant::Bar | DockVariant::Pill => {
-                div().flex().flex_none().items_start().child(launcher).when(has_apps, |d| d.child(sep())).child(apps)
-            }
-            // desk-06 l.1664: launcher pill (launcher + "02 code scroll") and
-            // the apps pill, spread like CSS `space-between` together with the mode pill
-            // that follows this view (the last spacer's −gap margin makes both spaces equal).
-            DockVariant::Split => {
-                let ws = self.workspace(cx);
-                let (fg, muted) = (t.fg, t.fg_muted);
-                let text = |s: String, size: f32, color: Hsla| {
-                    div()
-                        .flex_none()
-                        .font_family(t.font_mono.clone())
-                        .text_size(px(size))
-                        .line_height(px((size * 1.3).round()))
-                        .text_color(color)
-                        .child(t.label_text(&s))
-                };
-                let label = div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(geom::LABEL_GAP))
-                    .children(ws.as_ref().map(|(n, _, _)| text(format!("{n:02}"), geom::LABEL_INDEX_SIZE, fg)))
-                    .children(
-                        ws.as_ref()
-                            .and_then(|(_, n, _)| n.clone())
-                            .filter(|n| !n.is_empty())
-                            .map(|n| text(n, metrics::type_scale::LABEL.0, muted)),
-                    )
-                    .child(text(ws.as_ref().map_or("scroll", |w| w.2).into(), metrics::type_scale::LABEL.0, muted));
-                let pill = || {
-                    frame::frame_box(&t).flex_none().h_full().px(px(frame::SPLIT_PILL_PAD_X)).flex().items_center().gap(px(frame::PILL_GAP))
-                };
-                div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .child(pill().child(launcher).child(label))
-                    .child(div().flex_1())
-                    .when(has_apps, |d| d.child(pill().child(apps)))
-                    .child(div().flex_1().mr(-t.gap))
-            }
-        }
+        // As wide as its content: the bar's surface puts it in the middle of the output
+        // (`ashd_shell_core::frame::bar_row`).
+        div().flex().flex_none().items_start().child(launcher).when(has_apps, |d| d.child(sep())).child(apps)
     }
 }
 

@@ -36,11 +36,11 @@ impl fmt::Display for PanelId {
 pub enum Slot {
     /// Left rail surface (RAIL_W, anchored top|bottom|left).
     Rail,
-    /// Bottom bar, left block (status bar, STATUS_W).
+    /// Bottom bar, left block (status bar, as wide as its content).
     BarStart,
-    /// Bottom bar, middle (flex-1; the dock centres itself in it).
+    /// Bottom bar, middle of the output: the dock, as wide as its content.
     BarCenter,
-    /// Bottom bar, right block (workspace label + Scroll|Canvas).
+    /// Bottom bar, right block (recording, column map, strip | canvas, scratchpad, session).
     BarEnd,
     /// Right scratchpad surface (SCRATCH_W, anchored top|bottom|right).
     Scratchpad,

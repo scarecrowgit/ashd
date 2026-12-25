@@ -83,7 +83,6 @@ struct RawShape {
     gap: String,
     rail: RawRail,
     dock: RawDock,
-    scratchpad: crate::ScratchpadVariant,
     default_mode: crate::WindowMode,
     /// Label role in caps (Ash, Lumen) or as written; default caps.
     #[serde(default = "label_caps_default")]
@@ -102,7 +101,6 @@ struct RawRail {
 
 #[derive(Deserialize)]
 struct RawDock {
-    variant: crate::DockVariant,
     height: String,
 }
 
@@ -303,9 +301,7 @@ pub(crate) fn parse(json: &str) -> Result<TokenSet, TokenError> {
                 gap: px(&t.shape.gap)?,
                 rail: t.shape.rail.variant,
                 rail_width: px(&t.shape.rail.width)?,
-                dock: t.shape.dock.variant,
                 dock_height: px(&t.shape.dock.height)?,
-                scratchpad: t.shape.scratchpad,
                 default_mode: t.shape.default_mode,
                 label_caps: t.shape.label_caps,
             },

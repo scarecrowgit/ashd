@@ -28,7 +28,7 @@ use gpui::{
     Pixels, Render, Size, Styled as _, WeakEntity, Window, WindowBackgroundAppearance, WindowBounds,
     WindowHandle, WindowKind, WindowOptions, canvas, div, layer_shell::*, point, prelude::*, px, size,
 };
-use ashd_tokens::{DockVariant, LayoutVariant, metrics};
+use ashd_tokens::{LayoutVariant, metrics};
 use ashd_ui::{
     Edge, Theme,
     anim::{SPRING_SCRATCHPAD, SpringValue},
@@ -375,10 +375,6 @@ impl SurfaceRoot {
         self.slots.iter().find(|(s, _)| *s == slot).map(|(_, v)| v.clone()).unwrap_or_default()
     }
 
-    fn scratch_visible(&self, cx: &App) -> bool {
-        self.shell.upgrade().is_some_and(|s| s.read(cx).scratch_visible)
-    }
-
     /// The strip beside the scratchpad panel that only holds its glow (`glow` wide) lets the
     /// pointer through; a leaving panel lets all of it through (`begin_leave` said so).
     fn scratch_input(&self, glow: Pixels, window: &Window) {
@@ -390,79 +386,30 @@ impl SurfaceRoot {
         self.hit.borrow_mut().apply(region, window);
     }
 
-    /// The bottom row for the theme's `DockVariant` (see [`crate::frame`]).
-    fn render_bar(&self, t: &Theme, cx: &App) -> gpui::AnyElement {
+    /// The bottom row (see [`crate::frame`]).
+    fn render_bar(&self, t: &Theme) -> gpui::AnyElement {
         let floating = t.layout == LayoutVariant::Floating;
         let start = || self.slot(Slot::BarStart);
-        let center = || self.slot(Slot::BarCenter).into_iter().map(|v| div().flex_none().h_full().child(v));
-        let end = || self.slot(Slot::BarEnd).into_iter().map(|v| div().flex_none().h_full().child(v));
         let base = div().size_full().text_color(t.fg).font_family(t.font_sans.clone());
-        match t.dock {
-            // One bar: status block at the left edge, dock in the middle of the output, end group at
-            // the right edge. The hairline is a child, not the border: a border is painted over
-            // the children, and a button's "my popup is open" line stands on it (`light::open_line`).
-            DockVariant::Bar => {
-                let slot = |views: Vec<AnyView>| {
-                    div().h_full().flex().flex_row().children(views.into_iter().map(|v| div().flex_none().h_full().child(v)))
-                };
-                base.bg(t.bg)
-                    .relative()
-                    .when(floating, |d| d.border_1().border_color(t.frame).rounded(t.radius_panel))
-                    .child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(t.line))
-                    .child(
-                        frame::bar_row(self.display, slot(start()), slot(self.slot(Slot::BarCenter)), slot(self.slot(Slot::BarEnd)))
-                            .absolute()
-                            .top(px(1.))
-                            .left_0()
-                            .right_0()
-                            .bottom_0(),
-                    )
-                    .into_any_element()
-            }
-            // Split / Pill: transparent surface; status pill, gap, then the row that ends
-            // at the main area's right edge.
-            DockVariant::Split | DockVariant::Pill => {
-                // The pill hugs its content (at most STATUS_W); the fixed-width wrapper keeps
-                // the dock pills where the design puts them.
-                let status = div().flex_none().h_full().w(px(metrics::STATUS_W)).flex().flex_row().child(
-                    frame::frame_box(t).h_full().max_w(px(metrics::STATUS_W)).flex().flex_row().children(start()),
-                );
-                let row = if t.dock == DockVariant::Split {
-                    // The dock view spreads its two pills; the end view is the third pill.
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .flex()
-                        .flex_row()
-                        .gap(t.gap)
-                        .children(self.slot(Slot::BarCenter).into_iter().map(|v| div().flex_1().min_w_0().h_full().child(v)))
-                        .children(end())
-                } else {
-                    let sep = div().flex_none().w(px(1.)).h(px(frame::PILL_SEP_H)).bg(t.line);
-                    div().flex_1().min_w_0().h_full().flex().justify_center().child(
-                        frame::frame_box(t)
-                            .rounded(frame::dock_pill_radius(t))
-                            .flex_none()
-                            .h_full()
-                            .px(px(frame::DOCK_PILL_PAD_X))
-                            .flex()
-                            .items_center()
-                            .gap(px(frame::PILL_GAP))
-                            .children(center())
-                            .child(sep)
-                            .children(end()),
-                    )
-                };
-                base.flex()
-                    .flex_row()
-                    .gap(t.gap)
-                    .pr(frame::bar_row_right_pad(t, self.scratch_visible(cx)))
-                    .child(status)
-                    .child(row)
-                    .into_any_element()
-            }
-        }
+        // One bar: status block at the left edge, dock in the middle of the output, end group at
+        // the right edge. The hairline is a child, not the border: a border is painted over
+        // the children, and a button's "my popup is open" line stands on it (`light::open_line`).
+        let slot = |views: Vec<AnyView>| {
+            div().h_full().flex().flex_row().children(views.into_iter().map(|v| div().flex_none().h_full().child(v)))
+        };
+        base.bg(t.bg)
+            .relative()
+            .when(floating, |d| d.border_1().border_color(t.frame).rounded(t.radius_panel))
+            .child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(t.line))
+            .child(
+                frame::bar_row(self.display, slot(start()), slot(self.slot(Slot::BarCenter)), slot(self.slot(Slot::BarEnd)))
+                    .absolute()
+                    .top(px(1.))
+                    .left_0()
+                    .right_0()
+                    .bottom_0(),
+            )
+            .into_any_element()
     }
 }
 
@@ -526,7 +473,7 @@ impl Render for SurfaceRoot {
                     )
                     .into_any_element()
             }
-            SurfaceKind::Bar => self.render_bar(&t, cx),
+            SurfaceKind::Bar => self.render_bar(&t),
             SurfaceKind::OverlayPassive | SurfaceKind::Desk => overlay::render_passive(self, window, cx).into_any_element(),
             SurfaceKind::OverlayModal => overlay::render_modal(self, window, cx).into_any_element(),
             SurfaceKind::ScratchpadZone => {

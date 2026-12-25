@@ -1,14 +1,8 @@
 //! Frame geometry shared by shell-core (surfaces) and the frame panels (rail, bar, dock):
 //! the per-theme shape of the bottom row and the fullscreen signal.
 //!
-//! Bottom row per `DockVariant` (desk-05..08, desk-10; the built-in themes use `Bar`):
-//! - `Bar` (Ash, Lumen): one full-width bar `bar_h` high ([`bar_row`]): status block at the left
-//!   edge, as wide as its content, dock in the middle of the output, end group at the right edge.
-//! - `Split` (desk-06): a 560 status pill, then — between the status pill and the right
-//!   edge of the main area — three pills spread with `space-between`: launcher + workspace
-//!   label, dock apps, mode switch + session.
-//! - `Pill` (desk-07): the 560 status pill, then one pill (radius = 2 × panel
-//!   radius) centred in the rest of the row: launcher │ apps │ mode switch │ session.
+//! The bottom row is one full-width bar `bar_h` high ([`bar_row`]): status block at the left edge, as
+//! wide as its content, dock in the middle of the output, end group at the right edge.
 //!
 //! Floating layouts inset everything by the theme gap; the main area (windows) is the
 //! rectangle between rail, scratchpad and bottom row, also `gap` apart from each.
@@ -17,49 +11,15 @@ use std::collections::HashMap;
 
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, DisplayId, Div, Element, ElementId, Global, GlobalElementId, InspectorElementId,
-    IntoElement, LayoutId, Pixels, Style, StyleRefinement, Styled, Window, div, point, px, size,
+    IntoElement, LayoutId, Pixels, Style, StyleRefinement, Styled, Window, point, px, size,
 };
 use ashd_niri::NiriState;
-use ashd_tokens::{DockVariant, LayoutVariant, metrics};
+use ashd_tokens::{LayoutVariant, metrics};
 use ashd_ui::Theme;
-
-/// Pill padding / inner gap (desk-06 l.1665 `gap: 12px; padding: 0 12px`; desk-07 l.1631
-/// `padding: 0 8px`).
-pub const SPLIT_PILL_PAD_X: f32 = 12.0;
-pub const DOCK_PILL_PAD_X: f32 = 8.0;
-pub const PILL_GAP: f32 = 12.0;
-/// Separator inside the dock pill: 1×24 `line`.
-pub const PILL_SEP_H: f32 = 24.0;
 
 /// The theme's gap if the layout is floating, else 0.
 pub fn inset(t: &Theme) -> Pixels {
     if t.layout == LayoutVariant::Floating { t.gap } else { px(0.) }
-}
-
-/// A floating frame box: `surface` fill, 1px `frame` border, panel radius (status pill,
-/// split pills, the rail / scratchpad of floating themes).
-pub fn frame_box(t: &Theme) -> Div {
-    div().bg(t.surface).border_1().border_color(t.frame).rounded(t.radius_panel)
-}
-
-/// Corner radius of the `Pill` dock (desk-07 `16px` = 2 × 8).
-pub fn dock_pill_radius(t: &Theme) -> Pixels {
-    t.radius_panel * 2.
-}
-
-/// Dock app button (desk-05 `34`, raised to 40 in the 52 bar so the indicator clears the glyph; desk-06..08 `38`).
-pub fn dock_app_size(t: &Theme) -> f32 {
-    match t.dock {
-        DockVariant::Bar => 40.0,
-        DockVariant::Split | DockVariant::Pill => 38.0,
-    }
-}
-
-/// Inner radius of a control nested in a bordered control (segment in the mode switch,
-/// column in a rail thumbnail): the control radius minus the 1px border (desk-07 `3px`
-/// in `4px`).
-pub fn nested_radius(t: &Theme) -> Pixels {
-    (t.radius_control - px(1.)).max(px(0.))
 }
 
 // ── the bar's row ─────────────────────────────────────────────────────────────
@@ -185,13 +145,6 @@ impl Element for BarRow {
             part.paint(window, cx);
         }
     }
-}
-
-/// Right padding of the bottom row inside the bar surface: in floating layouts the row
-/// ends at the main area's right edge, i.e. left of the scratchpad while it is shown
-/// (desk-06: dock row `580 + 980 = 1560` = scratchpad left − gap).
-pub fn bar_row_right_pad(t: &Theme, scratch_visible: bool) -> Pixels {
-    if t.layout == LayoutVariant::Floating && scratch_visible { px(metrics::SCRATCH_W) + t.gap } else { px(0.) }
 }
 
 /// Whether a fullscreen window covers `output`: the visible workspace is a fullscreen
@@ -329,17 +282,5 @@ mod tests {
         }
         let t = Theme { label_caps: false, ..Theme::get(ashd_tokens::ThemeName::Ash) };
         assert_eq!(t.label_text("scroll · 2 cols").as_ref(), "scroll · 2 cols");
-    }
-
-    #[test]
-    fn bottom_row_geometry() {
-        let ash = Theme::get(ashd_tokens::ThemeName::Ash);
-        assert_eq!(bar_row_right_pad(&ash, true), px(0.));
-        // desk-07: floating, gap 10, panel radius 8, control radius 4
-        let floating = Theme { layout: LayoutVariant::Floating, gap: px(10.), radius_panel: px(8.), radius_control: px(4.), ..ash };
-        assert_eq!(bar_row_right_pad(&floating, true), px(350.));
-        assert_eq!(bar_row_right_pad(&floating, false), px(0.));
-        assert_eq!(dock_pill_radius(&floating), px(16.));
-        assert_eq!(nested_radius(&floating), px(3.));
     }
 }

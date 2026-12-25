@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, BoxShadow, Global, Hsla, Pixels, Rgba, SharedString, point, px};
 use ashd_tokens::{
-    DockVariant, LayoutVariant, RailVariant, ScratchpadVariant, Shadow, ThemeName, Tokens, WindowMode,
+    LayoutVariant, RailVariant, Shadow, ThemeName, Tokens, WindowMode,
     motion,
 };
 
@@ -64,9 +64,7 @@ pub struct Theme {
     pub gap: Pixels,
     pub rail: RailVariant,
     pub rail_w: Pixels,
-    pub dock: DockVariant,
     pub bar_h: Pixels,
-    pub scratchpad: ScratchpadVariant,
     pub default_mode: WindowMode,
     /// Label role in caps (Ash, Lumen) or as written.
     pub label_caps: bool,
@@ -136,9 +134,7 @@ impl Theme {
             gap: px(t.shape.gap),
             rail: t.shape.rail,
             rail_w: px(t.shape.rail_width),
-            dock: t.shape.dock,
             bar_h: px(t.shape.dock_height),
-            scratchpad: t.shape.scratchpad,
             default_mode: t.shape.default_mode,
             label_caps: t.shape.label_caps,
             prism: t.prism.map(|p| p.map(color)),

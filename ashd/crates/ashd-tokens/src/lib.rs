@@ -241,23 +241,6 @@ pub enum RailVariant {
     Pill,
 }
 
-/// Bottom row look: one full-width bar (Ash, Lumen), split status/dock, pills (no built-in
-/// theme).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DockVariant {
-    Bar,
-    Split,
-    Pill,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ScratchpadVariant {
-    Stack,
-    Tabs,
-}
-
 /// Window mode of a workspace: niri's scrolling strip or the infinite canvas.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -275,9 +258,7 @@ pub struct Shape {
     pub gap: f32,
     pub rail: RailVariant,
     pub rail_width: f32,
-    pub dock: DockVariant,
     pub dock_height: f32,
-    pub scratchpad: ScratchpadVariant,
     pub default_mode: WindowMode,
     /// Label role (mono 10.5) in caps (Ash, Lumen) or lower case as written with +0.01em
     /// tracking (desk-07: no `text-transform`).
@@ -676,9 +657,10 @@ mod tests {
             assert_eq!(row[1], layout, "{name}");
             let rail = format!("{} . {}px", serde_json::to_string(&sh.rail).unwrap().trim_matches('"'), sh.rail_width);
             assert_eq!(row[2].replace('\u{b7}', "."), rail, "{name} rail");
-            let dock = format!("{} . {}px", serde_json::to_string(&sh.dock).unwrap().trim_matches('"'), sh.dock_height);
+            // (one bar and a stacked scratchpad are all that is built)
+            let dock = format!("bar . {}px", sh.dock_height);
             assert_eq!(row[3].replace('\u{b7}', "."), dock, "{name} dock");
-            assert_eq!(row[4], serde_json::to_string(&sh.scratchpad).unwrap().trim_matches('"'), "{name}");
+            assert_eq!(row[4], "stack", "{name}");
             assert_eq!(row[5], format!("{}px", tokens(name).radius.panel), "{name} panel radius");
             assert_eq!(row[6], format!("{}px", sh.gap), "{name} gap");
             let mode = if sh.default_mode == WindowMode::Canvas { "canvas" } else { "niri" };

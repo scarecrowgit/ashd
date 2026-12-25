@@ -213,10 +213,6 @@ fn other_link(svc: &ashd_svc_network::NetworkState) -> Option<Net> {
     Some(Net { icon: NetIcon::Plain(Icon::Ethernet), text: cable.speed_short().unwrap_or_default(), name: false, pulse: false, shield })
 }
 
-fn volume_icon(percent: u32, muted: bool) -> Icon {
-    if percent == 0 { Icon::VolumeMute } else { Icon::volume(percent as f32 / 100.0, muted) }
-}
-
 #[derive(Default)]
 pub struct BarState {
     /// Highest notification `seq` seen while the notification centre was open.
@@ -417,23 +413,30 @@ fn meter(caption: &'static str, percent: u8, label: String, least: f32, captions
         )
 }
 
-/// The network's glyph in the 16 px box of the others.
-///
-/// The Wi-Fi mark fills less of its grid than its neighbours do (14 of 24 units across, the shield 16,
-/// the speaker 20), so it is drawn at 20 px, over the edges of the box: then its ink is as wide as
-/// theirs. Its arcs are always all there, those above the present strength at 28 %, as the mock
-/// draws them in the list of networks: a weak signal does not make a small glyph.
+/// A glyph `size` px large, centred on the 16 px box of the status glyphs, of which `lit` is on.
+/// The rest of `full` is there at 28 %, as the mock draws the signal in the list of networks: a low
+/// value does not make a small glyph.
+fn level_glyph(full: Icon, lit: Icon, size: f32, color: Hsla) -> gpui::Div {
+    let out = px((geom::ICON - size) / 2.0);
+    let at = |ic: Icon| div().absolute().top(out).left(out).child(icon(ic, size).text_color(color));
+    div().relative().flex_none().size(px(geom::ICON)).when(lit != full, |d| d.child(at(full).opacity(geom::LEVEL_OUT))).child(at(lit))
+}
+
+/// The network's glyph. The Wi-Fi mark fills less of its grid than its neighbours do (14 of 24 units
+/// across, the shield 16, the speaker 20), so it is drawn at 20 px: then its ink is as wide as theirs.
 fn net_glyph(ic: NetIcon, color: Hsla) -> gpui::Div {
-    let at = |ic: Icon, size: f32| {
-        let out = px((geom::ICON - size) / 2.0);
-        div().absolute().top(out).left(out).child(icon(ic, size).text_color(color))
-    };
-    let el = div().relative().flex_none().size(px(geom::ICON));
     match ic {
-        NetIcon::Wifi(arcs) => el.when(arcs < 2, |d| d.child(at(Icon::Wifi, geom::WIFI_ICON).opacity(geom::WIFI_OUT))).child(at(lit_arcs(arcs), geom::WIFI_ICON)),
-        NetIcon::Plain(Icon::WifiOff) => el.child(at(Icon::WifiOff, geom::WIFI_ICON)),
-        NetIcon::Plain(ic) => el.child(at(ic, geom::ICON)),
+        NetIcon::Wifi(arcs) => level_glyph(Icon::Wifi, lit_arcs(arcs), geom::WIFI_ICON, color),
+        NetIcon::Plain(Icon::WifiOff) => level_glyph(Icon::WifiOff, Icon::WifiOff, geom::WIFI_ICON, color),
+        NetIcon::Plain(ic) => level_glyph(ic, ic, geom::ICON, color),
     }
+}
+
+/// The speaker as `(all of it, what is lit)`: its waves are out from the outer one inwards, under
+/// 50 % and at 0. Muted has a mark of its own.
+fn volume_glyph(percent: u32, muted: bool) -> (Icon, Icon) {
+    let lit = Icon::volume(percent as f32 / 100.0, muted);
+    (if muted { lit } else { Icon::Volume }, lit)
 }
 
 /// The dot with this many arcs over it.
@@ -573,7 +576,10 @@ impl Render for BarPanel {
                     }))
                     .when(net.shield, |d| d.child(glyph(Icon::Shield, geom::SHIELD_ICON)));
                 let volume_stat =
-                    sink.zip(volume).map(|((pct, muted), text)| stat(glyph(volume_icon(pct, muted), geom::ICON)).child(num(text, t.fg, &t)));
+                    sink.zip(volume).map(|((pct, muted), text)| {
+                        let (full, lit) = volume_glyph(pct, muted);
+                        stat(level_glyph(full, lit, geom::ICON, c)).child(num(text, t.fg, &t))
+                    });
                 let battery_stat = battery.map(|b| {
                     stat(glyph(b.icon, geom::BATTERY_ICON))
                         .child(num(b.percent, if b.low { t.strong } else { t.fg }, &t))
@@ -811,7 +817,10 @@ mod tests {
     #[test]
     fn volume_glyphs() {
         // Bar.png draws both waves at 62
-        assert_eq!([(62, false), (30, false), (0, false), (62, true)].map(|(v, m)| volume_icon(v, m)), [Icon::Volume, Icon::Volume1, Icon::VolumeMute, Icon::VolumeMute]);
+        assert_eq!([150, 62, 50, 49, 5, 0].map(|v| volume_glyph(v, false).1), [Icon::Volume, Icon::Volume, Icon::Volume, Icon::Volume1, Icon::Volume1, Icon::Volume0]);
+        // all of the speaker is there at every volume; muted is its own mark
+        assert!((0..=150).all(|v| volume_glyph(v, false).0 == Icon::Volume));
+        assert_eq!(volume_glyph(62, true), (Icon::VolumeMute, Icon::VolumeMute));
     }
 
     #[test]

@@ -444,7 +444,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     let rest = 42 - (row.len() as i32 - 1);
     let img = r.shot("15-rest")?;
     let lay = layout_for(t, r.w, r.h);
-    let (x, y) = (last - 114, lay.bar.y - 12 - 7 - 40 * rest + 20);
+    let (x, y) = (last - 108, lay.bar.y - 12 - 7 - 40 * rest + 20);
     let first_on = px(&img, x, y) == Some(rgb(t.colors.line)) && px(&img, x, y - 40) != Some(rgb(t.colors.line));
     r.check("a row for each of them, the first one chosen", first_on, format!("{rest} rows"));
     r.escape()?;

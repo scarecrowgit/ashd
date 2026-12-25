@@ -51,7 +51,7 @@ use ashd_niri::{NiriState, niri_ipc::Action};
 use ashd_shell_core::{
     ModalAnchor, Panel, PanelContext, PanelId, Placement, Slot,
     apps::{app_for_app_id, app_glyph, dock_glyph, pin_app},
-    dock_pins,
+    dock_pins, frame,
 };
 use ashd_svc_apps::App as DesktopApp;
 use ashd_tokens::dock_pins::same_pin;

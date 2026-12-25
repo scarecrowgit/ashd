@@ -28,6 +28,16 @@ struct Tip {
     seq: u64,
 }
 
+impl Tip {
+    /// The same tip (place, key, fade) with another text; `None` when it says that already.
+    fn corrected(mut self, text: String) -> Option<Self> {
+        (self.text.as_ref() != text).then(|| {
+            self.text = text.into();
+            self
+        })
+    }
+}
+
 #[derive(Default)]
 struct Tips {
     by_display: HashMap<DisplayId, Tip>,
@@ -58,10 +68,9 @@ pub fn is_shown(display: DisplayId, cx: &App) -> bool {
 
 /// Change what the tooltip of `display` says, in its place and without a new fade.
 pub fn retext(display: DisplayId, text: String, cx: &mut App) {
-    if cx.try_global::<Tips>().and_then(|t| t.by_display.get(&display)).is_some_and(|t| t.text.as_ref() != text)
-        && let Some(tip) = cx.default_global::<Tips>().by_display.get_mut(&display)
-    {
-        tip.text = text.into();
+    let now = cx.try_global::<Tips>().and_then(|t| t.by_display.get(&display)).cloned();
+    if let Some(tip) = now.and_then(|t| t.corrected(text)) {
+        cx.default_global::<Tips>().by_display.insert(display, tip);
     }
 }
 
@@ -151,19 +160,11 @@ mod tests {
         assert_eq!(text("a", Some(&long)).chars().count(), "a · ".chars().count() + geom::TIP_TITLE_MAX);
     }
 
-    #[gpui::test]
-    fn a_tooltip_that_is_up_can_be_corrected(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            let display = DisplayId::new(1);
-            retext(display, "kitty".into(), cx);
-            assert!(!is_shown(display, cx), "nothing to correct");
-            let anchor = ModalAnchor::default();
-            let tips = cx.default_global::<Tips>();
-            tips.by_display.insert(display, Tip { text: "kitty · build".into(), key: Some("Super+Return".into()), anchor, seq: 7 });
-            // its window closed
-            retext(display, "kitty".into(), cx);
-            let tip = &cx.global::<Tips>().by_display[&display];
-            assert_eq!((tip.text.as_ref(), tip.seq), ("kitty", 7), "the same tip, no new fade");
-        });
+    /// Retest T1: the title of a window that was closed stayed up while the pointer rested.
+    #[test]
+    fn a_tooltip_that_is_up_can_be_corrected() {
+        let tip = Tip { text: "kitty · build".into(), key: Some("Super+Return".into()), anchor: ModalAnchor::default(), seq: 7 };
+        assert_eq!(tip.clone().corrected("kitty · build".into()), None, "nothing to redraw");
+        assert_eq!(tip.clone().corrected("kitty".into()), Some(Tip { text: "kitty".into(), ..tip }), "the same tip, no new fade");
     }
 }

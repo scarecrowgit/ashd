@@ -14,6 +14,11 @@ use ashd_tokens::metrics::bar::{DOCK_BUTTON_W, DOCK_ROOM};
 /// one or two frames later.
 const SETTLED: u8 = 4;
 
+/// So much of the gap beside the dock may be missing without a collision: the end group's map
+/// takes exactly what is left, rounded up. (Were that a collision, a narrower dock would only give
+/// the map more to fill, and so on.)
+const SLACK: f32 = 4.;
+
 /// The least widths of the dock's neighbours, as far as they are known.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sides {
@@ -45,7 +50,7 @@ impl Sides {
         if fit.end > 0. {
             self.end = self.end.min(fit.end);
         }
-        if fit.status + fit.dock + fit.end + 2. * DOCK_ROOM <= fit.width + 0.5 {
+        if fit.status + fit.dock + fit.end + 2. * DOCK_ROOM <= fit.width + SLACK {
             self.seen.1 = 0;
             return false;
         }
@@ -94,12 +99,13 @@ mod tests {
             let dock = (shown + usize::from(shown < n)) as f32 * DOCK_BUTTON_W;
             let s = fit.room().clamp(status.0, status.1);
             let right = dock_left(width, fit.status, fit.dock, 0.) + fit.dock;
-            let e = (width - right - DOCK_ROOM).clamp(end.0, end.1);
+            // (the map rounds its cells up)
+            let e = (width - right - DOCK_ROOM + 1.).clamp(end.0, end.1);
             fit = BarFit { width, status: s, dock, end: e, dock_left: dock_left(width, s, dock, e) };
             history.push(shown);
         }
         assert!(fit.dock_left >= fit.status + DOCK_ROOM - 0.5 || fit.dock == 0., "under the status block: {fit:?}");
-        assert!(fit.dock_left + fit.dock <= width - fit.end - DOCK_ROOM + 0.5 || fit.dock == 0., "under the end group: {fit:?}");
+        assert!(fit.dock_left + fit.dock <= width - fit.end - DOCK_ROOM + SLACK || fit.dock == 0., "under the end group: {fit:?}");
         assert!(history[40..].iter().all(|h| *h == history[59]), "it keeps changing: {history:?}");
         history[59]
     }
@@ -133,6 +139,17 @@ mod tests {
         }
         // no room at all: only the button of the rest, or nothing sensible is left to do
         assert_eq!(settle_room(500.), 0);
+    }
+
+    /// Seen in the test session: every new column took a button from the dock, 28 down to 25.
+    #[test]
+    fn a_map_that_fills_the_room_takes_no_button() {
+        let mut sides = Sides::default();
+        let before = settle(&mut sides, 1920., 40, (409., 700.), (232., 240.));
+        for columns in 2..8 {
+            let full = 240. + 55. * columns as f32;
+            assert_eq!(settle(&mut sides, 1920., 40, (409., 700.), (232., full)), before, "{columns} columns");
+        }
     }
 
     fn settle_room(width: f32) -> usize {

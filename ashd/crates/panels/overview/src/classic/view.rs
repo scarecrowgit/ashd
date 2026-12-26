@@ -4,7 +4,7 @@
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful,
+    AnyElement, App, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use ashd_shell_core::hit_area;
@@ -107,11 +107,22 @@ impl OverviewPanel {
             .key_context(crate::KEY_CONTEXT)
             .on_key_down(cx.listener(Self::on_key_down))
             // one area around everything: the rest of the output belongs to niri
-            .child(div().absolute().top(px(geom::SURFACE_TOP)).left_0().right_0().flex().justify_center().child(hit_area(card)))
+            .child(div().absolute().top(px(geom::SURFACE_TOP)).left(px(self.card_left(cx))).child(hit_area(card)))
     }
 }
 
 impl OverviewPanel {
+    /// The left edge of the card on its output.
+    fn card_left(&self, cx: &App) -> f32 {
+        let (w, _) = crate::out_size(&self.ctx, cx);
+        let output = self.ctx.shell.modal_display(cx).and_then(|d| d.output);
+        let rows: Vec<_> = self.model.rows.iter().filter(|r| output.as_deref().is_none_or(|o| r.output == o)).collect();
+        // the last one is empty and stands lowest
+        let shown = &rows[..rows.len().saturating_sub(1)];
+        let label = shown.iter().filter(|r| r.number.is_some()).map(|r| geom::label_chars(r.name.as_deref(), r.order.len())).max();
+        geom::card_left(w, label.unwrap_or(0))
+    }
+
     fn classic_field(&self, t: &Theme) -> Div {
         let caret = div().w(px(1.)).h(px(geom::CARET_H)).flex_none().bg(t.accent);
         let text = if self.query.is_empty() {

@@ -451,20 +451,16 @@ pub fn niri_gaps(t: &Tokens) -> f32 {
     }
 }
 
-/// What the old design's strip header needs at the top: its row (24 px at y 10) and the reach of
-/// the focus ring of the topmost windows (gap 4, width 1), so that the ring and the key chips are
-/// one layout gap apart.
-const CLASSIC_TOP_STRUT: f32 = 10.0 + 24.0 + 4.0 + 1.0;
-
 /// Top strut of the working area. Lumen: 0, the topmost windows stand one layout gap (12 px) under
-/// the screen edge, as on the board `Main`. Classic: [`CLASSIC_TOP_STRUT`]. Floating (no
-/// built-in theme): the theme gap, because the work-area outline sits exactly at the strut and
-/// nothing else reserves the room between it and the screen edge. The fragment always writes the
-/// value, so that a theme switch takes the other one's away.
+/// the screen edge, as on the board `Main`. Classic: [`metrics::classic::STRIP_HEADER_STRUT`], room
+/// for the strip header and the ring of the topmost windows. Floating (no built-in theme): the
+/// theme gap, because the work-area outline sits exactly at the strut and nothing else reserves the
+/// room between it and the screen edge. The fragment always writes the value, so that a theme switch
+/// takes the other one's away.
 pub fn niri_top_strut(t: &Tokens) -> f32 {
     match (t.shape.layout, t.shape.design) {
         (LayoutVariant::Floating, _) => t.shape.gap,
-        (LayoutVariant::Attached, Design::Classic) => CLASSIC_TOP_STRUT,
+        (LayoutVariant::Attached, Design::Classic) => metrics::classic::STRIP_HEADER_STRUT,
         (LayoutVariant::Attached, Design::Lumen) => 0.0,
     }
 }
@@ -859,8 +855,8 @@ fn niri_classic(t: &Tokens) -> String {
     }}
 {work_area}    focus-ring {{
         on
-        width 1
-        gap 4
+        width {ring_w}
+        gap {ring_gap}
         active-color "{accent}"
         inactive-color "{frame}"
         urgent-color "{err}"
@@ -940,6 +936,8 @@ animations {{
         gaps = niri_gaps(t),
         mode = niri_default_mode(t),
         top = niri_top_strut(t),
+        ring_w = metrics::classic::WINDOW_RING_W,
+        ring_gap = metrics::classic::WINDOW_RING_GAP,
         work_area = niri_work_area(t),
         bg = c.bg.hex(),
         accent = c.accent.hex(),

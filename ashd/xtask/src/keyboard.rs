@@ -55,6 +55,7 @@ pub fn dispatch(args: KeyboardArgs) -> Result<ExitCode> {
 const STAND_INS: [&str; 7] = ["kitty", "pavucontrol", "xdg-open", "blueman-manager", "nm-connection-editor", "spotify", "ashd-fm"];
 
 struct Run {
+    theme: ThemeName,
     hs: Harness,
     kb: Keyboard,
     rows: Vec<bool>,
@@ -140,6 +141,37 @@ impl Run {
         Ok(())
     }
 
+    /// The theme pick in quick settings: an arrow key changes the theme, and with it the design, which
+    /// closes the popup (ASH-PLAN 1.5). The keyboard is then free, and the way back is a new start.
+    fn theme_pick(&mut self) -> Result<()> {
+        let says = |r: &Self| r.hs.ashd(&["theme", "get"]).map(|o| o.stdout.trim().to_string());
+        let before = says(self)?;
+        self.hs.ashd(&["quick-settings", "--open"])?;
+        util::sleep_ms(500);
+        let mut found = None;
+        'stops: for stop in 1..=16 {
+            self.kb.run("tab")?;
+            for key in ["right", "left"] {
+                self.kb.run(key)?;
+                util::sleep_ms(400);
+                let now = says(self)?;
+                if now != before {
+                    found = Some((stop, key, now));
+                    break 'stops;
+                }
+            }
+        }
+        let ok = found.is_some();
+        self.check("the theme pick", ok, found.map_or("no stop of the Tab key changes it".into(), |(stop, key, now)| format!("stop {stop}, {key}: {before} -> {now}")));
+        let took = self.escape(4)?;
+        self.check("the theme pick closes the popup with the design", took == Some(0), took.map_or("Escape is dead".into(), |n| format!("closed after {n} × Escape")));
+        self.leaves("quick settings in the other design, after Tab", &["quick-settings", "--open"], "tab tab")?;
+        let theme = self.theme.to_string();
+        self.hs.ashd(&["theme", "set", &theme, "--no-reload"])?;
+        util::sleep_ms(800);
+        Ok(())
+    }
+
     fn shell(&mut self, env: &[(&str, &str)]) -> Result<()> {
         self.hs.stop_shell();
         self.hs.start_shell_env(&[], env)?;
@@ -175,7 +207,7 @@ fn run_in(args: &KeyboardArgs, theme: ThemeName) -> Result<bool> {
     let opts = StartOpts { size: parse_size(&args.size)?, niri_config: args.niri_config.clone(), with_bus: true, theme, ..Default::default() };
     let hs = Harness::new(&opts, Via::Grim)?;
     let kb = Keyboard::connect(&hs.session)?;
-    let mut r = Run { hs, kb, rows: Vec::new() };
+    let mut r = Run { theme, hs, kb, rows: Vec::new() };
     if let Err(e) = panels(&mut r, &probes::of(theme).keyboard) {
         r.check("ran to the end", false, format!("{e:#}"));
     }
@@ -202,7 +234,7 @@ fn panels(r: &mut Run, p: &probes::Keyboard) -> Result<()> {
         println!("== picks in the rows ==");
         r.shell(&[("ASHD_NET_MOCK", "nm"), ("ASHD_AWAKE_MOCK", "lid")])?;
         r.pick("the Stay awake pick", &["caffeine", "status"])?;
-        r.pick("the theme pick", &["theme", "get"])?;
+        r.theme_pick()?;
     }
 
     println!("== the others ==");

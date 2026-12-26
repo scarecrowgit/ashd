@@ -5,6 +5,8 @@
 //! that theme: the bare frame, every popup, the scratchpad. Then what is open during a switch: an
 //! ordinary popup closes, the panels a theme is picked in stay, a password half typed is still there, a toast
 //! and the OSD go on, the capture overlay holds the theme until it is closed, a recording runs on.
+//! Chrome that only the new design has (the strip header, the canvas chip) is there at once below
+//! quick settings, and takes no click meant for it.
 //! "Try" and "Go back" leave niri's file as it was, also when the shell dies in between. Many
 //! switches in a row, then a minute without input that must draw nothing.
 //!
@@ -47,7 +49,7 @@ pub struct DesignSwitchArgs {
     #[arg(long, default_value_t = 60)]
     pub idle: u64,
     /// Only these parts (repeatable): frame, popups, passive (toast, OSD, capture, recording),
-    /// password, switcher, storm (twenty switches), idle.
+    /// chrome (what stands under an open popup), password, switcher, storm (twenty switches), idle.
     #[arg(long)]
     pub only: Vec<String>,
 }
@@ -69,7 +71,22 @@ const POPUPS: [(&str, &[&str]); 9] = [
     ("canvas-map", &["overview", "--map", "--open"]),
 ];
 
-const PARTS: [&str; 7] = ["frame", "popups", "passive", "password", "switcher", "storm", "idle"];
+const PARTS: [&str; 8] = ["frame", "popups", "passive", "chrome", "password", "switcher", "storm", "idle"];
+
+/// What stands over the windows: where (x, y, width, height), the designs that have it, on a canvas or not.
+type Chrome = (&'static str, [u32; 4], &'static [Design], bool);
+const CHROME: [Chrome; 3] = [
+    ("the strip header", [64, 0, 1856, 40], &[Design::Classic], false),
+    ("the canvas chip", [64, 0, 640, 42], &[Design::Classic], true),
+    ("the minimap", [1630, 770, 290, 256], &Design::ALL, true),
+];
+
+/// Pixels of `area` that differ between two pictures, and those of the second that are not its ground.
+fn compare(a: &RgbaImage, b: &RgbaImage, [x, y, w, h]: [u32; 4]) -> (usize, usize) {
+    let ground = b.get_pixel(x + w - 1, y);
+    let all = || (y..y + h).flat_map(move |py| (x..x + w).map(move |px| (px, py)));
+    (all().filter(|&(x, y)| a.get_pixel(x, y) != b.get_pixel(x, y)).count(), all().filter(|&(x, y)| b.get_pixel(x, y) != ground).count())
+}
 
 /// Stays open through a switch, in the design it was opened in: a theme is picked in it.
 const STAYS: &str = "quick-settings";
@@ -359,6 +376,86 @@ impl Run {
         Ok(())
     }
 
+    /// Chrome under a popup that stays open: a window on a strip, then on a canvas, quick settings
+    /// open, the switch. The header, the chip and the minimap are compared with a shell of the new
+    /// theme in which quick settings was opened over them.
+    fn chrome(&mut self) -> Result<()> {
+        println!("== chrome under quick settings ==");
+        let kitty = util::find_in_path("kitty").context("kitty is not on PATH")?;
+        let mut c = self.hs.session.command(kitty);
+        c.args(["--class", "chromeprobe", "-o", "confirm_os_window_close=0", "-o", "cursor_blink_interval=0"]).args(util::STAND_IN);
+        let window = Ended(c.stdout(Stdio::null()).stderr(Stdio::null()).spawn().context("starting kitty")?);
+        util::sleep_ms(2500);
+        for canvas in [false, true] {
+            if canvas {
+                self.hs.ashd(&["canvas", "toggle"])?;
+                util::sleep_ms(1000);
+            }
+            let mode = if canvas { "canvas" } else { "strip" };
+            for to in [ThemeName::Ash, ThemeName::Lumen] {
+                self.start(to)?;
+                self.open_settings()?;
+                let want = self.chrome_shot(canvas)?;
+                self.start(other(to))?;
+                self.open_settings()?;
+                self.set(to)?;
+                let got = self.chrome_shot(canvas)?;
+                let up = self.modal().as_deref() == Some(STAYS);
+                for (name, area, designs) in CHROME.iter().filter(|c| c.3 == canvas).map(|c| (c.0, c.1, c.2)) {
+                    let (n, drawn) = compare(&want, &got, area);
+                    let there = !designs.contains(&to.design()) || drawn > 200;
+                    let what = format!("{name} on a {mode} under quick settings, switched to {to}");
+                    if n > 0 || !there {
+                        let dir = util::notes_dir();
+                        fs::create_dir_all(&dir)?;
+                        want.save(dir.join(format!("design-switch-chrome-{mode}-{to}-want.png")))?;
+                        got.save(dir.join(format!("design-switch-chrome-{mode}-{to}-got.png")))?;
+                    }
+                    self.check(&what, up && n == 0 && there, format!("{n} pixels differ, {drawn} drawn; quick settings open: {up}"));
+                }
+                if !canvas && to.design() == Design::Classic {
+                    // the header's own button: the click is the popup's, which it closes
+                    self.ptr.move_to(1702, 22)?;
+                    self.ptr.button(crate::pointer::BTN_LEFT, true)?;
+                    self.ptr.button(crate::pointer::BTN_LEFT, false)?;
+                    let closed = self.wait_modal(None);
+                    self.check("a click on the header closes quick settings", closed, "");
+                    self.ptr.move_to(PARK.0, PARK.1)?;
+                }
+                self.close()?;
+                let gone = self.surfaces();
+                let left = gone.iter().any(|k| k == "overlay-passive");
+                let right = canvas || to.design() == Design::Classic;
+                self.check(&format!("the overlay under the popup, afterwards ({mode}, {to})"), left == right, gone.join(" "));
+            }
+        }
+        self.hs.ashd(&["canvas", "toggle"])?;
+        drop(window);
+        util::sleep_ms(1000);
+        Ok(())
+    }
+
+    fn open_settings(&mut self) -> Result<()> {
+        self.ptr.move_to(PARK.0, PARK.1)?;
+        self.hs.ashd(&["quick-settings", "--open"])?;
+        self.wait_modal(Some(STAYS));
+        util::sleep_ms(700);
+        Ok(())
+    }
+
+    /// The cards of a canvas hide when nothing moves: move the view first.
+    fn chrome_shot(&self, canvas: bool) -> Result<RgbaImage> {
+        if canvas {
+            self.hs.ashd(&["canvas", "zoom-out"])?;
+            util::sleep_ms(300);
+            self.hs.ashd(&["canvas", "fit"])?;
+            util::sleep_ms(700);
+        }
+        let path = self.hs.session.root.join("design-switch-chrome.png");
+        self.hs.screenshot(&path)?;
+        Ok(image::open(&path)?.to_rgba8())
+    }
+
     /// Half a password typed, the switch, the other half: the right password lets the request pass.
     fn password(&mut self) -> Result<()> {
         println!("== a password half typed ==");
@@ -523,6 +620,7 @@ fn all(r: &mut Run, args: &DesignSwitchArgs) -> Result<()> {
         ("frame", Run::frame as fn(&mut Run) -> Result<()>),
         ("popups", Run::popups),
         ("passive", Run::passive),
+        ("chrome", Run::chrome),
         ("password", Run::password),
         ("switcher", Run::picker),
         ("storm", Run::storm),

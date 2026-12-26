@@ -336,7 +336,8 @@ chrome that lives on the *overlay* layer and would sit on top of the window (min
 edge hints: `canvas_hud::common::suppressed`, via `frame::is_fullscreen`) steps aside, with
 the usual `ModeFade`; the OSD and toasts stay (an OSD over a video is wanted). The same
 chrome is away while niri's overview is open, and does not come back over a modal opened from there
-(the canvas map, the launcher): its new surface would lie on top of the modal's.
+(the canvas map, the launcher): its new surface would lie on top of the modal's. Under a modal that
+stays open when the theme changes the design there is room for it (`ShellHandle::room_below_modal`).
 **Vendored niri-ipc** (`vendor/niri-ipc`, GPL-3.0-or-later): `src/` is a byte copy of the
 fork's `niri-ipc/src`; only the manifest differs. Re-sync whenever the fork's IPC changes
 (integrator); unknown events are skipped. The workspace licence is GPL-3.0-or-later.
@@ -507,7 +508,8 @@ signals (SIGTERM/SIGINT → clean shutdown, SIGHUP → reload `shell.json`).
   `refresh_overlays` when that flips outside an IPC request (the surface goes after the frame being
   drawn: GPUI still looks for the window at its end). Both overlays are on the Overlay
   layer, stacked in creation order, so a passive surface created before a modal sits under
-  it: toasts stand aside while a popup is open (their time stands still, except under the
+  it. Quick settings, the theme switcher, requests and alarms stay open through a change of design, so
+  they get one, empty if need be, before their own (`overlay::holds_passive`). Toasts stand aside while a popup is open (their time stands still, except under the
   notification centre, which lists them) and come back when it closes; they stay over the overview; network/link notices are compact 340 px toasts (`network.*`).
   At most `MAX_CARDS` (2) ordinary cards are up; a newer one folds the oldest into the
   **tail** row above them ("15 more"), so nothing waits

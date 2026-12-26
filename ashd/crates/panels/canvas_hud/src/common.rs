@@ -60,11 +60,15 @@ pub fn active_workspace<'a>(niri: &'a NiriState, output: Option<&str>) -> Option
 
 /// Whether passive chrome should stay off `output` right now: overview open or a fullscreen
 /// window (the overlay would cover it and block direct scanout). Chrome that is `away` also
-/// does not come back while a modal is open there: its surface would be created after the
-/// modal's and lie on top of it (the canvas map or the launcher opened from the overview).
+/// does not come back while a modal is open there whose surface is older: the chrome's would lie on
+/// top of it (the canvas map or the launcher opened from the overview). A modal that stays open when
+/// the theme changes the design has room below it (`ShellHandle::room_below_modal`).
 pub fn suppressed(ctx: &PanelContext, output: Option<&str>, away: bool, cx: &App) -> bool {
     let niri = ctx.niri.read(cx);
-    let under_modal = || ctx.shell.modal(cx).is_some_and(|m| ctx.display.as_ref().is_some_and(|d| d.id == m.display));
+    let under_modal = || {
+        let here = |m: ashd_shell_core::ModalState| ctx.display.as_ref().is_some_and(|d| d.id == m.display && !ctx.shell.room_below_modal(d.id, cx));
+        ctx.shell.modal(cx).is_some_and(here)
+    };
     niri.overview_open || !niri.connected || output.is_some_and(|o| frame::is_fullscreen(niri, o)) || (away && under_modal())
 }
 

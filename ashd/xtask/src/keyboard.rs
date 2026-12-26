@@ -113,7 +113,7 @@ impl Run {
     }
 
     /// A pick in a row of quick settings: with the keyboard on it Right or Left changes what `ashd ASK`
-    /// says, and the other arrow changes it back.
+    /// says, and the other arrow changes it back. The popup stays open all the while.
     fn pick(&mut self, what: &str, ask: &[&str]) -> Result<()> {
         let says = |r: &Self| r.hs.ashd(ask).map(|o| o.stdout.trim().to_string());
         let before = says(self)?;
@@ -127,6 +127,9 @@ impl Run {
                 util::sleep_ms(400);
                 let now = says(self)?;
                 if now != before {
+                    util::sleep_ms(400);
+                    let open = self.modal().is_some();
+                    self.check(&format!("{what} leaves the popup open"), open, if open { "open" } else { "closed" });
                     self.kb.run(back)?;
                     util::sleep_ms(400);
                     found = Some((stop, there, now, says(self)?));
@@ -141,33 +144,18 @@ impl Run {
         Ok(())
     }
 
-    /// The theme pick in quick settings: an arrow key changes the theme, and with it the design, which
-    /// closes the popup (ASH-PLAN 1.5). The keyboard is then free, and the way back is a new start.
+    /// The theme pick in quick settings, and with it the design. The popup stays, in the design it was
+    /// opened in (`Panel::KEEPS_DESIGN`): closed by the switch it would leave no way to pick back.
     fn theme_pick(&mut self) -> Result<()> {
-        let says = |r: &Self| r.hs.ashd(&["theme", "get"]).map(|o| o.stdout.trim().to_string());
-        let before = says(self)?;
-        self.hs.ashd(&["quick-settings", "--open"])?;
-        util::sleep_ms(500);
-        let mut found = None;
-        'stops: for stop in 1..=16 {
-            self.kb.run("tab")?;
-            for key in ["right", "left"] {
-                self.kb.run(key)?;
-                util::sleep_ms(400);
-                let now = says(self)?;
-                if now != before {
-                    found = Some((stop, key, now));
-                    break 'stops;
-                }
-            }
-        }
-        let ok = found.is_some();
-        self.check("the theme pick", ok, found.map_or("no stop of the Tab key changes it".into(), |(stop, key, now)| format!("stop {stop}, {key}: {before} -> {now}")));
-        let took = self.escape(4)?;
-        self.check("the theme pick closes the popup with the design", took == Some(0), took.map_or("Escape is dead".into(), |n| format!("closed after {n} × Escape")));
+        self.pick("the theme pick", &["theme", "get"])?;
+        let other = if self.theme == ThemeName::Ash { ThemeName::Lumen } else { ThemeName::Ash };
+        self.set_theme(other)?;
         self.leaves("quick settings in the other design, after Tab", &["quick-settings", "--open"], "tab tab")?;
-        let theme = self.theme.to_string();
-        self.hs.ashd(&["theme", "set", &theme, "--no-reload"])?;
+        self.set_theme(self.theme)
+    }
+
+    fn set_theme(&self, theme: ThemeName) -> Result<()> {
+        self.hs.ashd(&["theme", "set", &theme.to_string(), "--no-reload"])?;
         util::sleep_ms(800);
         Ok(())
     }

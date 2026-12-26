@@ -54,7 +54,13 @@ in
 
   layout {
       gaps 12
-      center-focused-column "always"
+      // Fork option: the columns of a strip share the width of the screen while there are at
+      // most two of them: a lone window takes all of it, two are halves, the third and later
+      // open as halves and the strip scrolls. A column whose width was set by hand keeps it.
+      // With "never" the strip is shown whole whenever it fits, and a window that gets the
+      // focus moves the view only as far as it needs to be seen whole.
+      share-width-up-to 2
+      center-focused-column "never"
       // Theme default; the generated fragment sets it (strip in both themes).
       default-workspace-mode "strip"
       // Fork option: Super+N (`focus-workspace N`, `move-column-to-workspace N`) creates

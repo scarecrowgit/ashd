@@ -15,7 +15,6 @@
 
 use std::sync::Arc;
 
-use ashd_shell_core::Panel as _;
 use ashd_tokens::LayoutVariant;
 use ashd_ui::{
     ButtonKind, CheckState, FieldState, Icon, alpha, button_small, checkbox_box, field,

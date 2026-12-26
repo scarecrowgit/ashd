@@ -53,8 +53,6 @@ pub(crate) struct ClassicState {
 /// Geometry and timing (desk-05 l.1659–1682, sys-04 l.~760; the indicator and the preview:
 /// "Dock — several windows of one app", "Dock — 40+ windows or tabs").
 pub mod geom {
-    use std::time::Duration;
-
     /// Dock row gap (launcher │ apps) and app-button gap.
     pub const GAP: f32 = 10.0;
     pub const APP_GAP: f32 = 4.0;
@@ -71,6 +69,7 @@ pub mod geom {
     pub const GLYPH_LIFT: f32 = 2.0;
     /// Opacity of a pinned, not running app's (colour) icon: reads as fg-muted.
     pub const IDLE_OPACITY: f32 = 0.55;
+
     // ── indicator ("Indicator · under the 44 px dock tile") ──
     /// Segments: 2 high, 3 above the button's bottom, 2 apart.
     pub const IND_H: f32 = 2.0;
@@ -149,7 +148,6 @@ impl DockPanel {
         Some(info.bar_to_output(b, theme(cx)))
     }
 
-impl DockPanel {
     pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let items = self.items(cx);
@@ -330,7 +328,7 @@ impl DockPanel {
                 .overflow_hidden()
                 .opacity(fade)
                 .child(button)
-        })
+            })
             .collect();
 
         let has_apps = !buttons.is_empty();

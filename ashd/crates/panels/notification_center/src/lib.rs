@@ -37,10 +37,10 @@ use ashd_shell_core::{
 use ashd_svc_notifications::{Days, Notification, Schedule, Tod};
 use ashd_tokens::{
     metrics::popup,
-    motion::{self, lumen},
+    motion::{self, EASE_OUT_EXPO, EASE_OUT_QUAD, lumen, timing},
 };
 use ashd_ui::{
-    Icon, TextInput, TextInputEvent, follow, icon, kit, light_line,
+    Design, Icon, TextInput, TextInputEvent, follow, icon, kit, light_line,
     presence::{Presence, PresenceList, Timing},
     reveal, theme,
 };
@@ -128,12 +128,23 @@ pub struct NotificationCenterPanelState {
     items: PresenceList<u32, Notification>,
 }
 
-fn unfold() -> Presence {
-    Presence::absent(Timing::new(lumen::BASE, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE), Instant::now())
+fn unfold(design: Design) -> Presence {
+    let (enter, exit) = match design {
+        Design::Classic => (Timing::new(timing::PAGE, EASE_OUT_EXPO), Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD)),
+        Design::Lumen => (Timing::new(lumen::BASE, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE)),
+    };
+    Presence::absent(enter, exit, Instant::now())
 }
 
-fn item_presence() -> PresenceList<u32, Notification> {
-    PresenceList::new(Timing::new(lumen::HOVER, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE))
+fn item_presence(design: Design) -> PresenceList<u32, Notification> {
+    match design {
+        Design::Classic => {
+            PresenceList::new(Timing::new(timing::ITEM_IN, EASE_OUT_EXPO), Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD))
+        }
+        Design::Lumen => {
+            PresenceList::new(Timing::new(lumen::HOVER, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE))
+        }
+    }
 }
 
 /// The key of an app in `expanded`.
@@ -339,7 +350,8 @@ impl NotificationCenterPanel {
         match ev {
             TextInputEvent::Submit => self.send_reply(cx),
             TextInputEvent::Cancel => self.end_reply(cx),
-            TextInputEvent::Tab => {
+            // The old face has no other tab stop: the key stays in the field.
+            TextInputEvent::Tab if theme(cx).design == Design::Lumen => {
                 self.state.focus_next = Some(FocusNext::After(self.state.stops.reply.clone()));
                 cx.notify();
             }
@@ -409,7 +421,7 @@ impl Panel for NotificationCenterPanel {
             },
             stored: None,
             schedule_open: false,
-            schedule_view: unfold(),
+            schedule_view: unfold(theme(cx).design),
             from: time(End::From, cx),
             to: time(End::To, cx),
             typing: None,
@@ -421,7 +433,7 @@ impl Panel for NotificationCenterPanel {
             expanded: HashSet::new(),
             reveal_note: None,
             scroll: ScrollHandle::new(),
-            items: item_presence(),
+            items: item_presence(theme(cx).design),
         };
         // The stored schedule is read off the main thread, then the service follows it.
         let path = schedule::path();
@@ -453,7 +465,7 @@ impl Panel for NotificationCenterPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.focus.focus(window, cx);
-        self.state.items = item_presence();
+        self.state.items = item_presence(theme(cx).design);
         self.state.scroll = ScrollHandle::new();
         self.state.ticker = Some(cx.spawn(async move |this, cx| {
             loop {
@@ -478,13 +490,18 @@ impl Panel for NotificationCenterPanel {
         true
     }
 
+    fn on_design(&mut self, design: Design, _: Option<&mut Window>, _: &mut Context<Self>) {
+        self.state.items = item_presence(design);
+        self.state.schedule_view = unfold(design);
+    }
+
     fn on_close(&mut self, cx: &mut Context<Self>) {
         if let Some(end) = self.state.typing.take() {
             self.commit_time(end, cx);
         }
         self.state.ticker = None;
         self.state.schedule_open = false;
-        self.state.schedule_view = unfold();
+        self.state.schedule_view = unfold(theme(cx).design);
         self.state.reply_for = None;
         self.state.hovered = None;
         self.state.hovered_group = None;
@@ -521,7 +538,7 @@ impl NotificationCenterPanel {
         kit::head("Notifications", cx).when(!empty, |d| {
             d.child(kit::link("nc-clear-all", "Clear all").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.ctx.services.notifications.handle.dismiss_all();
-                this.state.items = item_presence();
+                this.state.items = item_presence(theme(cx).design);
                 cx.notify();
             })))
         })
@@ -858,7 +875,8 @@ impl Render for NotificationCenterPanel {
 }
 
 impl NotificationCenterPanel {
-    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Every frame, in both designs.
+    pub(crate) fn keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The keyboard: where a text field sent it, and a time field that lost it takes its time.
         if let Some(next) = self.state.focus_next.take() {
             let panel = self.state.focus.clone();
@@ -897,13 +915,16 @@ impl NotificationCenterPanel {
             window.defer(cx, move |_, cx| this.update(cx, |this, cx| this.commit_time(left, cx)));
         }
         self.state.typing = typing;
-
-        let st = self.ctx.services.notifications.state.read(cx).clone();
         // The note went (its app withdrew it) while a reply was being typed.
-        if self.state.reply_for.is_some_and(|id| !st.notifications.iter().any(|n| n.id == id)) {
+        if self.state.reply_for.is_some_and(|id| !self.ctx.services.notifications.state.read(cx).notifications.iter().any(|n| n.id == id)) {
             self.state.reply_for = None;
             self.state.focus.clone().focus(window, cx);
         }
+    }
+
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        self.keep_keyboard(window, cx);
+        let st = self.ctx.services.notifications.state.read(cx).clone();
         let tick = Instant::now();
         self.state.items.sync(tick, st.notifications.iter().map(|n| (n.id, n.clone())));
         if self.state.items.is_animating(tick) || self.state.schedule_view.is_animating(tick) {

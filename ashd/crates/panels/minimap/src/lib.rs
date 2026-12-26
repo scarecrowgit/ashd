@@ -49,7 +49,7 @@ use ashd_niri::{
 };
 use ashd_panel_canvas_hud::common::{self, ModeFade, SWAP_TRAVEL};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
-use ashd_ui::{kit, theme};
+use ashd_ui::{Design, kit, theme};
 use visibility::{Timings, Visibility};
 
 /// The map, its 1 px border included, and its distance from the main area's bottom-right corner
@@ -81,11 +81,11 @@ pub struct MapXform {
 }
 
 impl MapXform {
-    /// `bounds` (padded) as large as the map takes it, the aspect kept, in the middle.
-    pub fn fit(bounds: PlaneRect) -> Self {
+    /// `bounds` (padded) as large as a map of `size` takes it, the aspect kept, in the middle.
+    pub fn fit(bounds: PlaneRect, size: (f64, f64)) -> Self {
         let b = bounds.padded((bounds.w.max(bounds.h) * PAD_SHARE).max(1.0));
-        let scale = (INNER.0 / b.w).min(INNER.1 / b.h);
-        let shift = ((INNER.0 - b.w * scale) / 2.0, (INNER.1 - b.h * scale) / 2.0);
+        let scale = (size.0 / b.w).min(size.1 / b.h);
+        let shift = ((size.0 - b.w * scale) / 2.0, (size.1 - b.h * scale) / 2.0);
         Self { origin: (b.x, b.y), scale, shift }
     }
 
@@ -103,12 +103,20 @@ impl MapXform {
     }
 }
 
-/// The transform of a canvas: windows ∪ regions ∪ the visible view.
-pub fn map_xform(windows: &[CanvasWindow], view: Option<&CanvasViewState>) -> MapXform {
+/// The inside of the map in `design`.
+fn map_size(design: Design) -> (f64, f64) {
+    match design {
+        Design::Classic => classic::MAP,
+        Design::Lumen => INNER,
+    }
+}
+
+/// The transform of a canvas on a map of `size`: windows ∪ regions ∪ the visible view.
+pub fn map_xform(windows: &[CanvasWindow], view: Option<&CanvasViewState>, size: (f64, f64)) -> MapXform {
     let regions: &[CanvasRegion] = view.map(|v| v.regions.as_slice()).unwrap_or_default();
     let all = ashd_niri::canvas::bounds(windows, regions);
     let all = all.into_iter().chain(view.map(visible_plane_rect)).reduce(|a, b| a.union(&b));
-    MapXform::fit(all.unwrap_or(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0)))
+    MapXform::fit(all.unwrap_or(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0)), size)
 }
 
 /// `r` grown around its middle to at least `min` on both sides.
@@ -193,6 +201,7 @@ pub struct MinimapPanel {
     /// The card comes and goes with the mode (Scroll <-> Canvas, 280 ms out-cubic); the last
     /// model and view are kept while it leaves.
     fade: ModeFade<(MiniModel, Option<CanvasViewState>)>,
+    classic: classic::State,
 }
 
 impl MinimapPanel {
@@ -294,13 +303,13 @@ impl MinimapPanel {
         common::run_actions(&self.ctx.niri_handle, focus.then_some(ws), actions, cx);
     }
 
-    fn xform(&self) -> Option<MapXform> {
+    fn xform(&self, cx: &App) -> Option<MapXform> {
         let m = self.model.as_ref()?;
-        Some(self.drag.as_ref().map(|d| d.xform).unwrap_or_else(|| map_xform(&m.windows, self.view.as_ref())))
+        Some(self.drag.as_ref().map(|d| d.xform).unwrap_or_else(|| map_xform(&m.windows, self.view.as_ref(), map_size(theme(cx).design))))
     }
 
     fn on_map_down(&mut self, ev: &MouseDownEvent, cx: &mut Context<Self>) {
-        let (Some(b), Some(xf), Some(m)) = (self.map_bounds.get(), self.xform(), self.model.as_ref()) else { return };
+        let (Some(b), Some(xf), Some(m)) = (self.map_bounds.get(), self.xform(cx), self.model.as_ref()) else { return };
         let local = (f64::from(f32::from(ev.position.x - b.origin.x)), f64::from(f32::from(ev.position.y - b.origin.y)));
         match hit_test(local, &xf, &m.windows, self.view.as_ref()) {
             MapHit::Window(id) => self.act(vec![Action::CanvasFlyToWindow { id: Some(id) }], cx),
@@ -421,6 +430,7 @@ impl Panel for MinimapPanel {
             scratch_seen: false,
             wake: None,
             fade: ModeFade::new(None),
+            classic: classic::State::new(cx),
         };
         this.scratch_seen = this.ctx.shell.entity().is_some_and(|s| s.read(cx).scratch_visible);
         this.model = this.compute(cx);
@@ -434,6 +444,15 @@ impl Panel for MinimapPanel {
 
     fn is_live(&self, _cx: &App) -> bool {
         self.fade.is_live()
+    }
+
+    fn on_design(&mut self, _: Design, _: Option<&mut Window>, cx: &mut Context<Self>) {
+        // The map has another size: a drag holds the scale of the old one.
+        self.drag = None;
+        self.vis.set_held(false, Instant::now());
+        self.set_card_hovered(false, cx);
+        self.classic.hover = Default::default();
+        cx.notify();
     }
 }
 
@@ -504,7 +523,7 @@ impl MinimapPanel {
         let bottom = d.area.origin.y + d.area.size.height - px(MARGIN);
 
         let regions: Vec<CanvasRegion> = view.as_ref().map(|v| v.regions.clone()).unwrap_or_default();
-        let xf = self.xform().unwrap_or_else(|| map_xform(&m.windows, view.as_ref()));
+        let xf = self.xform(cx).unwrap_or_else(|| map_xform(&m.windows, view.as_ref(), INNER));
         let visible = view.as_ref().map(visible_plane_rect);
 
         // ── map content ──
@@ -649,7 +668,7 @@ mod tests {
         let v = view((0.0, 0.0), 0.62);
         for far in [3_000.0, 20_000.0, 90_000.0] {
             let windows = [win(1, 100.0, 100.0, 900.0, 700.0, true), win(2, far, -far / 3.0, 800.0, 600.0, false), win(3, -far, 40.0, 800.0, 600.0, false)];
-            let xf = map_xform(&windows, Some(&v));
+            let xf = map_xform(&windows, Some(&v), INNER);
             for w in &windows {
                 assert!(inside(&at_least(xf.rect(&w.rect), MARK_MIN)), "{far}: {:?}", xf.rect(&w.rect));
             }
@@ -658,7 +677,7 @@ mod tests {
         // a region counts as well
         let mut v = view((0.0, 0.0), 1.0);
         v.regions = vec![CanvasRegion { name: "refs".into(), x: 9000.0, y: 0.0, w: 500.0, h: 500.0 }];
-        assert!(inside(&map_xform(&[], Some(&v)).rect(&PlaneRect::new(9000.0, 0.0, 500.0, 500.0))));
+        assert!(inside(&map_xform(&[], Some(&v), INNER).rect(&PlaneRect::new(9000.0, 0.0, 500.0, 500.0))));
     }
 
     /// Everything in sight: the frame is as large as on the board DeskCanvas (180 px wide).
@@ -666,7 +685,7 @@ mod tests {
     fn a_canvas_in_one_view_looks_as_on_the_board() {
         let mut v = view((5000.0, -300.0), 0.62);
         v.view_size = (1856.0, 1028.0);
-        let r = map_xform(&[win(1, 5400.0, 0.0, 900.0, 700.0, true)], Some(&v)).rect(&visible_plane_rect(&v));
+        let r = map_xform(&[win(1, 5400.0, 0.0, 900.0, 700.0, true)], Some(&v), INNER).rect(&visible_plane_rect(&v));
         assert!((r.w - 180.0).abs() < 5.0 && inside(&r), "{r:?}");
         assert!((r.x + r.w / 2.0 - INNER.0 / 2.0).abs() < 1e-6, "in the middle");
     }
@@ -675,7 +694,7 @@ mod tests {
     fn far_apart_everything_can_still_be_hit() {
         let windows = [win(1, 0.0, 0.0, 400.0, 300.0, false), win(2, 90_000.0, 0.0, 400.0, 300.0, false)];
         let v = view((40_000.0, 0.0), 1.0);
-        let xf = map_xform(&windows, Some(&v));
+        let xf = map_xform(&windows, Some(&v), INNER);
         let near = |id: usize, d: f64| {
             let c = xf.to_map(windows[id].rect.center());
             hit_test((c.0 + d, c.1), &xf, &windows, Some(&v))
@@ -695,18 +714,18 @@ mod tests {
 
     #[test]
     fn transform_round_trips() {
-        let xf = map_xform(&[], Some(&view((640.0, -90.0), 0.5)));
+        let xf = map_xform(&[], Some(&view((640.0, -90.0), 0.5)), INNER);
         let p = (1234.0, -56.0);
         let back = xf.to_plane(xf.to_map(p));
         assert!((back.0 - p.0).abs() < 1e-9 && (back.1 - p.1).abs() < 1e-9);
-        assert_eq!(map_xform(&[], None), MapXform::fit(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0)));
+        assert_eq!(map_xform(&[], None, INNER), MapXform::fit(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0), INNER));
     }
 
     #[test]
     fn presses_hit_windows_viewport_or_plane() {
         let windows = [win(1, 0.0, 0.0, 1000.0, 800.0, false), win(2, 500.0, 0.0, 400.0, 300.0, true), win(3, 3000.0, 2000.0, 400.0, 300.0, false)];
         let v = view((0.0, 0.0), 1.0); // shows 0..1920 × 0..1080
-        let xf = map_xform(&windows, Some(&v));
+        let xf = map_xform(&windows, Some(&v), INNER);
         let at = |p: (f64, f64)| hit_test(xf.to_map(p), &xf, &windows, Some(&v));
         assert_eq!(at((600.0, 100.0)), MapHit::Window(2), "focused window is on top");
         assert_eq!(at((100.0, 100.0)), MapHit::Window(1));

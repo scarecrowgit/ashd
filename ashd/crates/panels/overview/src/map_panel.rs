@@ -27,11 +27,12 @@ use ashd_niri::{
 };
 use ashd_panel_canvas_hud::common::{self, KeyBinds};
 use ashd_shell_core::{ModalInput, ModalStyle, Panel, PanelContext, PanelId, PanelMotion, Placement};
+use ashd_ui::{Design, theme};
 use ashd_tokens::canvas_views::{self, CanvasViews, SavedView};
 
 use crate::{
     aside::Aside,
-    build_model, focus_actions, geom,
+    build_model, classic, focus_actions, geom,
     keys::Query,
     map_keys::{self, Cmd},
     model::{self, Model, Row},
@@ -73,6 +74,7 @@ pub struct CanvasMapPanel {
     pub(crate) toast: Option<String>,
     toast_seq: u64,
     pub(crate) open: bool,
+    pub(crate) classic: classic::MapState,
 }
 
 impl CanvasMapPanel {
@@ -107,6 +109,7 @@ impl CanvasMapPanel {
                 self.sel = self.model.initial_on_map();
             }
             self.search(false);
+            self.classic_refreshed(cx);
             cx.notify();
         }
     }
@@ -365,7 +368,12 @@ impl CanvasMapPanel {
     pub(crate) fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
         let now = Instant::now();
-        let cmd = map_keys::command(&k.key, k.key_char.as_deref(), k.modifiers, self.query.is_empty(), self.query.fresh(now));
+        let cmd = match theme(cx).design {
+            Design::Classic => classic::map_command(&k.key, k.key_char.as_deref(), k.modifiers),
+            Design::Lumen => {
+                map_keys::command(&k.key, k.key_char.as_deref(), k.modifiers, self.query.is_empty(), self.query.fresh(now))
+            }
+        };
         if ev.is_held && !map_keys::repeats(cmd) {
             return;
         }
@@ -449,6 +457,8 @@ impl Panel for CanvasMapPanel {
     // the page covers the main area, the rail and the bar stay usable
     const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false, input: ModalInput::Hits });
     const MOTION: PanelMotion = PanelMotion::Fade;
+    // the old page covers the whole output
+    const CLASSIC_STYLE: Option<ModalStyle> = Some(ModalStyle::PLAIN);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         let views = common::live_views(&ctx.niri_handle, cx);
@@ -484,6 +494,7 @@ impl Panel for CanvasMapPanel {
             toast: None,
             toast_seq: 0,
             open: false,
+            classic: classic::MapState::default(),
         };
         this.reload_views(cx);
         this
@@ -519,6 +530,7 @@ impl Panel for CanvasMapPanel {
         self.note_current_view();
         self.focus.focus(window, cx);
         self.look_aside(cx);
+        self.classic_opened(window, cx);
         // the keyboard comes later, with an activation (see `OverviewPanel::on_open`)
         self.query.keyboard(window.is_window_active().then(Instant::now));
         self.keyboard = Some(cx.observe_window_activation(window, |this, window, _| {
@@ -539,6 +551,7 @@ impl Panel for CanvasMapPanel {
 
     fn on_close(&mut self, cx: &mut Context<Self>) {
         self.open = false;
+        self.classic_closed();
         self.toast = None;
         cx.notify();
     }

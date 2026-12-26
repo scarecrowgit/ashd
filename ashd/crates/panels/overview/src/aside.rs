@@ -12,6 +12,7 @@ use ashd_shell_core::{
 };
 use ashd_tokens::metrics::popup;
 use ashd_ui::{
+    Design, theme,
     anim::motion::{self, lumen},
     follow,
     presence::Timing,
@@ -42,7 +43,8 @@ fn occupied(ctx: &PanelContext, cx: &App) -> bool {
 impl Aside {
     /// Look now; `get` finds this state in the panel, `open` says that the panel is on screen.
     pub(crate) fn look<T: 'static>(this: &mut T, get: fn(&mut T) -> &mut Aside, open: fn(&T) -> bool, ctx: &PanelContext, cx: &mut Context<T>) {
-        let on = open(this) && occupied(ctx, cx);
+        // the Classic faces have no hints
+        let on = theme(cx).design == Design::Lumen && open(this) && occupied(ctx, cx);
         let aside = get(this);
         if on != aside.on {
             aside.on = on;

@@ -57,7 +57,7 @@ pub fn dispatch(args: DesignSwitchArgs) -> Result<ExitCode> {
 }
 
 /// The popups that look the same whenever they are opened, and how to open them.
-const POPUPS: [(&str, &[&str]); 8] = [
+const POPUPS: [(&str, &[&str]); 9] = [
     ("launcher", &["launcher", "--open"]),
     ("quick-settings", &["quick-settings", "--open"]),
     ("notification-center", &["notifications", "--open"]),
@@ -66,6 +66,7 @@ const POPUPS: [(&str, &[&str]); 8] = [
     ("media", &["media", "--open"]),
     ("cheatsheet", &["cheatsheet", "--open"]),
     ("session", &["session", "--open"]),
+    ("canvas-map", &["overview", "--map", "--open"]),
 ];
 
 const PARTS: [&str; 7] = ["frame", "popups", "passive", "password", "switcher", "storm", "idle"];

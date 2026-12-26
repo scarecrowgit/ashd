@@ -84,7 +84,7 @@ Ash has the layout of Lumen with its own palette: its accent where Lumen has the
 | OSD (volume/brightness/mic/caps/layout) | `pages/det-06-osd-and-quick-settings.html` | bottom-centre above dock, 1.2 s |
 | quick settings (+ Wi-Fi/audio lists) | `pages/det-06-...` , `det-12-ethernet-...`, `det-13-session-...` | opens from status bar icons |
 | lock screen | `pages/det-07-lock-screen.html` | |
-| login screen (greetd) | `pages/lumen-login.html`, `pages/lumen-login-face.html` | always Lumen (`ashd.greeter.theme`); face sign-in only with an IR camera |
+| login screen (greetd) | `pages/lumen-login.html`, `pages/lumen-login-face.html` | follows `ashd.theme` unless `ashd.greeter.theme` names a theme; the pages show Lumen, `ash` has the old look; face sign-in only with an IR camera |
 | screenshot / recording overlay | `pages/det-08-screenshot-recording.html` (+ `det-08-embedded-ash.html` backdrop) | |
 | power menu, shutdown countdown, polkit, low-battery dialog | `pages/det-09-power-polkit-battery.html` | modal dim 60% |
 | clipboard picker | `pages/det-10-clipboard-mod-v.html` (and clipboard section of scratchpad in desk-05) | |

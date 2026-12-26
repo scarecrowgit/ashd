@@ -86,6 +86,7 @@ nix build .#fm                                     # File Manager
 nix build .#am                                     # Activity Monitor
 nix build .#checks.x86_64-linux.vm                 # VM test (needs KVM)
 nix build .#checks.x86_64-linux.greeter-pam        # VM test: who gets in at the login screen
+nix build .#checks.x86_64-linux.vm-login           # VM test: the drawn login screen in both themes, in and out
 
 sudo nixos-rebuild build  --flake .#Ivant-main     # build only, nothing activates
 sudo nixos-rebuild switch --flake .#Ivant-main     # activate now (the `rebuild` zsh alias)
@@ -136,8 +137,8 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
 | --- | --- | --- |
 | `ashd.shell.enable` | `false` (Ivant-main sets `true`) | `false`: no `ashd-shell` service, no shell binds (the ones with a niri equivalent keep it), no `/etc/ashd/keybinds.json`; niri and the static config still work |
 | `ashd.polkitAgent` | `soteria` | `ashd` selects the shell's built-in agent (needs the shell) |
-| `ashd.greeter.kind` | `tuigreet` | `ashd` opts into the graphical ashd-greeter; never seen working end to end yet (the VM test cannot show it), so enable it after a first successful login and keep Ctrl+Alt+F2 in mind |
-| `ashd.greeter.theme` | `lumen` | theme of the graphical login screen, separate from `ashd.theme` |
+| `ashd.greeter.kind` | `tuigreet` | `ashd` opts into the graphical ashd-greeter; the VM test `vm-login` shows it end to end without a GPU, a new machine's graphics driver it cannot show, so enable it after a first successful login and keep Ctrl+Alt+F2 in mind |
+| `ashd.greeter.theme` | `null` | theme of the graphical login screen, layout included; `null`: that of `ashd.theme` (a theme picked in the session does not reach the login screen) |
 | `ashd.greeter.face.enable` | `false` (surface sets `true`) | face sign-in on the graphical login screen (Howdy); the password always works, the login keyring stays locked after a face |
 | `ashd.scratchpad.enable` | `true` | `false`: no hidden workspace (Super+N is `focus-workspace N` either way, the fork skips hidden workspaces when counting) |
 | `ashd.fm.enable` | `true` | `false` if `packages/fm` does not build |

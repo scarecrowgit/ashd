@@ -20,7 +20,7 @@ use ashd_ui::{
 };
 
 use super::{caps, geom, hover_layer, open_layer};
-use crate::{BarPanel, ids, is_open, nowplaying::now_playing_label};
+use crate::{BarPanel, ids, is_open};
 
 /// How the control fits the room the row leaves it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,18 +68,18 @@ impl NowPlayingBar {
 }
 
 impl BarPanel {
-    pub(super) fn classic_has_now_playing(&self, cx: &gpui::App) -> bool {
-        self.ctx.services.mpris.state.read(cx).active_player().is_some()
+    pub(super) fn classic_has_now_playing(&self) -> bool {
+        self.classic_media().is_some()
     }
 
     /// Is there anything for the control's place to show (a player, or its fade-out)?
-    pub(super) fn classic_media_present(&self, cx: &gpui::App) -> bool {
-        self.classic_has_now_playing(cx) || !self.classic.np.presence.is_empty()
+    pub(super) fn classic_media_present(&self) -> bool {
+        self.classic_has_now_playing() || !self.classic.np.presence.is_empty()
     }
 
     /// Width the control takes when the row leaves it `room` px (0 without a player).
-    pub(super) fn classic_media_width(&self, room: f32, cx: &gpui::App) -> f32 {
-        match now_playing_label(self.ctx.services.mpris.state.read(cx)) {
+    pub(super) fn classic_media_width(&self, room: f32) -> f32 {
+        match self.classic_media() {
             Some((title, _)) if title.is_empty() => width(MediaFit::Glyph),
             Some(_) => width(fit(room)),
             None => 0.0,
@@ -91,10 +91,10 @@ impl BarPanel {
     pub(super) fn classic_media_section(&mut self, t: &Theme, room: f32, cx: &mut Context<Self>) -> Option<Div> {
         let now = Instant::now();
         let fit = fit(room);
-        let label = now_playing_label(self.ctx.services.mpris.state.read(cx));
+        let label = self.classic_media();
         self.classic.np.presence.sync(now, label.map(|(title, playing)| (0u8, (title, playing, fit))));
         self.classic.np.animating = self.classic.np.presence.is_animating(now);
-        if !self.classic_has_now_playing(cx) {
+        if !self.classic_has_now_playing() {
             self.bounds.forget("media", cx);
         }
         let entries: Vec<_> = self.classic.np.presence.entries(now).to_vec();
@@ -119,7 +119,7 @@ impl BarPanel {
 
     /// The control for `fit`.
     fn classic_now_playing(&mut self, fit: MediaFit, t: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let Some((title, playing)) = now_playing_label(self.ctx.services.mpris.state.read(cx)) else {
+        let Some((title, playing)) = self.classic_media() else {
             self.bounds.forget("media", cx);
             return None;
         };

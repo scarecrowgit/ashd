@@ -13,7 +13,10 @@ use gpui::{
 use ashd_ipc::{PanelOp, Request};
 use ashd_niri::niri_ipc::{Action, LayoutSwitchTarget};
 use ashd_shell_core::PanelContext;
-use ashd_svc_network::barview::{Glyph, Tone, bar_net};
+use ashd_svc_network::{
+    NetworkState,
+    barview::{Glyph, Tone, bar_net},
+};
 use ashd_svc_sysinfo::{BatteryInfo, LinkKind, NetState};
 use ashd_ui::{Icon, icon, theme};
 
@@ -46,9 +49,23 @@ struct Look {
     media: Option<(String, bool)>,
 }
 
-fn look(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Look {
-    let Readings { sys, volume, unread } = readings(ctx, seen_seq, cx);
-    let svc = ctx.services.network.state.read(cx);
+/// The services' data behind a [`Look`]. The block is drawn from this copy: what a view reads in
+/// `render` redraws its window whenever it is told of, changed or not.
+struct Data {
+    readings: Readings,
+    network: NetworkState,
+    look: Look,
+}
+
+fn data(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Data {
+    let readings = readings(ctx, seen_seq, cx);
+    let network = ctx.services.network.state.read(cx).clone();
+    let look = look(ctx, &readings, &network, cx);
+    Data { readings, network, look }
+}
+
+fn look(ctx: &PanelContext, r: &Readings, svc: &NetworkState, cx: &gpui::App) -> Look {
+    let Readings { sys, volume, unread } = r;
     let niri = ctx.niri.read(cx);
     let net = if svc.available {
         let b = bar_net(svc);
@@ -67,9 +84,9 @@ fn look(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Look {
         mem: sys.mem_used_label(),
         mem_fill: (sys.mem_fraction() * 100.0).round() as u8,
         net,
-        volume,
+        volume: *volume,
         battery: sys.battery.as_ref().map(|b| (battery_icon(b), b.percent, battery_watts(b, sys.rapl.as_ref()).map(watts_label), b.charging())),
-        unread: unread > 0,
+        unread: *unread > 0,
         layout: niri.current_layout().map(layout_code),
         layouts: niri.keyboard_layouts.as_ref().map(|k| k.names.len()).unwrap_or(0),
         media: now_playing_label(ctx.services.mpris.state.read(cx)),
@@ -104,7 +121,7 @@ fn parse_face(nested: bool, value: Option<&str>) -> Option<Face> {
 /// The classic status block's own state. Its timers run only in this design: the other one gets a new
 /// value of this, which has none.
 pub(crate) struct ClassicStatus {
-    look: Option<Look>,
+    data: Option<Data>,
     pub(super) np: nowplaying::NowPlayingBar,
     /// The flip slot: which face, when it flips ([`Flip`]); the Bluetooth face's content;
     /// the wake-up for the next flip; wheel travel not yet turned into a flip.
@@ -119,7 +136,7 @@ pub(crate) struct ClassicStatus {
 impl Default for ClassicStatus {
     fn default() -> Self {
         Self {
-            look: None,
+            data: None,
             np: nowplaying::NowPlayingBar::new(),
             flip: Flip::new(Instant::now()),
             bt_face: btface::Model::default(),
@@ -153,12 +170,17 @@ fn battery_indicator(b: &BatteryInfo, percent: bool, watts: Option<f32>, t: &ash
 }
 
 impl BarPanel {
+    /// The player as the block shows it: title (empty while stopped), playing.
+    pub(super) fn classic_media(&self) -> Option<(String, bool)> {
+        self.classic.data.as_ref()?.look.media.clone()
+    }
+
     /// A service has news: redraw if the classic block shows any of it.
     pub(crate) fn classic_refresh(&mut self, cx: &mut Context<Self>) {
         self.classic_sync_flip(cx);
-        let now = look(&self.ctx, self.state.seen_seq, cx);
-        if self.classic.look.as_ref() != Some(&now) {
-            self.classic.look = Some(now);
+        let now = data(&self.ctx, self.state.seen_seq, cx);
+        if self.classic.data.as_ref().map(|d| &d.look) != Some(&now.look) {
+            self.classic.data = Some(now);
             cx.notify();
         }
     }
@@ -315,11 +337,12 @@ impl BarPanel {
     pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let now = chrono::Local::now();
-        let Readings { sys, volume: sink, unread } = readings(&self.ctx, self.state.seen_seq, cx);
-        let unread = unread > 0;
-        let niri = self.ctx.niri.read(cx);
-        let layout = niri.current_layout().map(layout_code);
-        let layouts = niri.keyboard_layouts.as_ref().map(|k| k.names.len()).unwrap_or(0);
+        let Some(Data { readings: Readings { sys, volume: sink, .. }, network: netsvc, look }) = &self.classic.data else {
+            // (told of a switch, but not refreshed yet: not seen on screen)
+            return div().into_any_element();
+        };
+        let (sys, sink, netsvc) = (sys.clone(), *sink, netsvc.clone());
+        let Look { unread, layout, layouts, .. } = look.clone();
         let (fg, muted) = (t.fg, t.fg_muted);
 
         // ── clock ──
@@ -388,7 +411,6 @@ impl BarPanel {
         };
         // With the network service up it decides (det-12 states, pulse, VPN shield); the
         // sysinfo summary above is the fallback while it has not sampled.
-        let netsvc = self.ctx.services.network.state.read(cx).clone();
         let (mut pulse, mut vpn) = (false, None);
         let (net_icon, net_color, net_text, net_text_color, warn_dot) = if netsvc.available {
             let b = bar_net(&netsvc);
@@ -427,7 +449,7 @@ impl BarPanel {
         // leave.
         let net_chars = net_text.as_ref().map(|s| s.chars().count());
         let watts = sys.battery.as_ref().and_then(|b| battery_watts(b, sys.rapl.as_ref()));
-        let media_present = self.classic_media_present(cx);
+        let media_present = self.classic_media_present();
         if !media_present {
             self.classic.np.animating = false;
         }
@@ -451,7 +473,7 @@ impl BarPanel {
         let media_room = geom::media_avail(parts, row_gap);
         // The VPN label takes what the control leaves; with less than ~3 characters of room
         // the shield stands alone instead of next to a lone ellipsis.
-        let label_room = (media_room - self.classic_media_width(media_room, cx)).max(0.0);
+        let label_room = (media_room - self.classic_media_width(media_room)).max(0.0);
         let vpn_label_w = geom::vpn_label_width(label_room);
         let media = if media_present { self.classic_media_section(&t, media_room, cx) } else { None };
         if self.classic.np.animating {
@@ -636,6 +658,7 @@ impl BarPanel {
             // tighter gap that spaces the two glyphs like the chip and the note; the block
             // ends one gap after it
             .child(div().flex().flex_none().items_center().gap(px(geom::media_bell_gap(row_gap))).children(media).child(bell))
+            .into_any_element()
     }
 }
 

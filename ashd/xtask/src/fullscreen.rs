@@ -13,7 +13,11 @@
 //!    tick is lit); at the bottom edge: the bar, after the shorter `dwell-ms`, with the status block exactly as before and one pressed fullscreen button where
 //!    the strip | canvas switch is;
 //! 3. the pointer leaves: both go again; `ashd scratch open` shows the scratchpad over the
-//!    window (overlay layer), `close` takes it away; leaving fullscreen puts everything back.
+//!    window (overlay layer), `close` takes it away; leaving fullscreen puts everything back;
+//! 4. a toast stands next to what is on screen: in every order of reveals (bar, rail, both, the
+//!    pointer resting until its cursor hides, a hold by the keyboard or a popup, fullscreen entered
+//!    from the bar or the rail) the place of the toast is compared with the panels in the same picture.
+//!    `--only edges` runs this part alone.
 //!
 //! Screenshots land in `target-notes/fullscreen-<step>.png`.
 
@@ -48,11 +52,14 @@ pub struct FullscreenArgs {
     /// A niri config to use instead of `assets/nested-niri-fullscreen.kdl`.
     #[arg(long)]
     pub niri_config: Option<PathBuf>,
+    /// Only this part: `edges` (where a toast stands while the bar and the rail come and go).
+    #[arg(long)]
+    pub only: Option<String>,
 }
 
 impl FullscreenArgs {
     pub fn defaults() -> Self {
-        Self { theme: "all".into(), size: "1920x1080".into(), no_build: false, via: Via::Grim, niri_config: None }
+        Self { theme: "all".into(), size: "1920x1080".into(), no_build: false, via: Via::Grim, niri_config: None, only: None }
     }
 }
 
@@ -85,6 +92,19 @@ fn changed(a: &RgbaImage, b: &RgbaImage, r: Rect) -> usize {
 fn accent(f: &RgbaImage, r: Rect, theme: ThemeName) -> usize {
     let a = crate::check::rgb(ashd_tokens::tokens(theme).colors.accent);
     crop(f, r).as_raw().chunks_exact(4).filter(|p| p.iter().zip(a).all(|(x, y)| x.abs_diff(y) < 12)).count()
+}
+
+/// The box of what differs between `a` and `b` in `r`.
+fn changed_box(a: &RgbaImage, b: &RgbaImage, r: Rect) -> Option<Rect> {
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in r.1..r.1 + r.3 {
+        for x in r.0..r.0 + r.2 {
+            if a.get_pixel(x, y).0.iter().zip(b.get_pixel(x, y).0).any(|(p, q)| p.abs_diff(q) > 40) {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+        }
+    }
+    (x1 > x0 && y1 > y0).then(|| (x0, y0, x1 - x0 + 1, y1 - y0 + 1))
 }
 
 /// Is `r` one flat colour (nothing of the shell drawn over the window)?
@@ -203,6 +223,287 @@ impl Run<'_> {
     }
 }
 
+/// Which of the two panels: the bar, the rail.
+type Panels = (bool, bool);
+
+fn panels(p: Panels) -> &'static str {
+    match p {
+        (false, false) => "neither",
+        (true, false) => "the bar",
+        (false, true) => "the rail",
+        (true, true) => "both",
+    }
+}
+
+/// A toast's picture in the corner of the screen, to find it again in another one.
+struct Corner {
+    covered: RgbaImage,
+    toast: RgbaImage,
+    at: Rect,
+    bar_h: u32,
+    /// The old look's toasts stand 10 px from the left edge whether the rail is there or not.
+    beside_rail: bool,
+}
+
+/// The rail and the bar where no toast reaches in any of its places.
+const RAIL_TOP: Rect = (0, 60, 64, 300);
+const BAR_END: Rect = (1400, 1040, 520, 40);
+/// How far a toast goes to the right for the rail (76 to 12 px).
+const FOR_THE_RAIL: u32 = 64;
+
+impl Corner {
+    /// What is on screen, and what the toast makes room for (`None`: not at one of the four places).
+    fn read(&self, f: &RgbaImage) -> (Panels, Option<Panels>) {
+        let shown = (changed(&self.covered, f, BAR_END) > 300, changed(&self.covered, f, RAIL_TOP) > 300);
+        let place = [(false, false), (true, false), (false, true), (true, true)].into_iter().find(|(bar, rail)| {
+            let (x, y) = (self.at.0 + if *rail { FOR_THE_RAIL } else { 0 }, self.at.1 - if *bar { self.bar_h } else { 0 });
+            let here = crop(f, (x, y, self.at.2, self.at.3));
+            let same = here.pixels().zip(self.toast.pixels()).filter(|(a, b)| a.0.iter().zip(b.0).all(|(p, q)| p.abs_diff(q) < 12)).count();
+            same * 100 > here.pixels().len() * 96
+        });
+        (shown, place)
+    }
+}
+
+/// Where the pointer rests: the middle of the screen, the edges, and on the panels but off the edge.
+const AWAY: (i32, i32) = (960, 540);
+const AT_LEFT: (i32, i32) = (0, 500);
+const AT_BOTTOM: (i32, i32) = (960, 1079);
+const ON_RAIL: (i32, i32) = (32, 500);
+const ON_BAR: (i32, i32) = (960, 1060);
+/// Longer than a reveal, the hide delay and the way of the toast.
+const SETTLE: u64 = 1300;
+/// Longer than `cursor { hide-after-inactive-ms }`: a hidden cursor has left every surface.
+const CURSOR_GONE: u64 = 4300;
+
+impl Run<'_> {
+    fn go(&mut self, to: (i32, i32), wait: u64) -> Result<()> {
+        self.pointer(to.0, to.1)?;
+        util::sleep_ms(wait);
+        Ok(())
+    }
+
+    fn toast(&self) -> Result<String> {
+        let notify = util::find_in_path("notify-send").context("notify-send is not on PATH")?;
+        let mut cmd = self.h.session.command(notify);
+        cmd.args(["-p", "-t", "0", "-a", "fullscreen", "A toast", "makes room for the bar and the rail"]);
+        let id = util::run_captured(cmd, Duration::from_secs(10))?.stdout.trim().to_string();
+        util::sleep_ms(900);
+        Ok(id)
+    }
+
+    fn close_toast(&self, id: &str) -> Result<()> {
+        self.tool(
+            "GDBUS",
+            "gdbus",
+            &["call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.CloseNotification", id],
+        )?;
+        util::sleep_ms(500);
+        Ok(())
+    }
+
+    /// `want` is on screen, and the toast stands next to it.
+    fn agree(&mut self, corner: &Corner, name: &str, want: Panels) -> Result<()> {
+        let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let f = self.shot(&format!("edges-{slug}"))?;
+        let (shown, place) = corner.read(&f);
+        self.check(
+            &format!("edges: {name}"),
+            shown == want && place == Some((shown.0, shown.1 && corner.beside_rail)),
+            format!("on screen: {}{}; the toast makes room for {}", panels(shown), if shown == want { String::new() } else { format!(" (expected {})", panels(want)) }, place.map_or("something else", panels)),
+        );
+        Ok(())
+    }
+
+    /// The panels the shell takes for shown, from the last line of its log about them.
+    fn shell_says(&self) -> Option<Panels> {
+        let log = fs::read_to_string(&self.h.shell_log).ok()?;
+        let line = log.lines().rev().find(|l| l.contains("edges: covered"))?;
+        Some((line.contains("bar true"), line.contains("rail true")))
+    }
+
+    /// The same while a popup is open: no toast is drawn then, but the shell must go on knowing.
+    fn agree_under_popup(&mut self, corner: &Corner, name: &str, want: Panels) -> Result<()> {
+        let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let f = self.shot(&format!("edges-{slug}"))?;
+        let (shown, says) = (corner.read(&f).0, self.shell_says());
+        self.check(
+            &format!("edges: {name}"),
+            shown == want && says == Some(shown),
+            format!("on screen: {}{}; the shell knows of {}", panels(shown), if shown == want { String::new() } else { format!(" (expected {})", panels(want)) }, says.map_or("nothing", panels)),
+        );
+        Ok(())
+    }
+
+    /// `path` (each a place and how long to rest there), with a toast that is there before and one
+    /// that comes after.
+    fn order(&mut self, corner: &Corner, name: &str, path: &[((i32, i32), u64)], want: Panels) -> Result<()> {
+        for before in [true, false] {
+            self.go(AWAY, SETTLE)?;
+            let mut id = if before { Some(self.toast()?) } else { None };
+            for (to, wait) in path {
+                self.go(*to, *wait)?;
+            }
+            if id.is_none() {
+                id = Some(self.toast()?);
+            }
+            self.agree(corner, &format!("{name}, the toast {}", if before { "before" } else { "after" }), want)?;
+            if before {
+                self.go(AWAY, SETTLE)?;
+                self.agree(corner, &format!("{name}, then away"), (false, false))?;
+            }
+            self.close_toast(&id.unwrap_or_default())?;
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<bool> {
+        let panics = self.h.panics();
+        self.check("no panic in the shell log", panics.is_empty(), panics.first().cloned().unwrap_or_default());
+        self.h.save_log(&format!("fullscreen-{}-shell.log", self.theme));
+        let failed = self.rows.iter().filter(|r| !r.1).count();
+        println!("\nfullscreen: {} checks, {failed} failed", self.rows.len());
+        Ok(failed == 0)
+    }
+
+    /// The compositor's animations on (as in the generated config) or off.
+    fn slides(&self, on: bool) -> Result<()> {
+        let path = self.h.session.root.join("niri.kdl");
+        let (off, slow) = ("animations {\n    off\n}", "animations {\n}");
+        let text = fs::read_to_string(&path)?;
+        fs::write(&path, if on { text.replacen(off, slow, 1) } else { text.replacen(slow, off, 1) })?;
+        util::sleep_ms(1000);
+        Ok(())
+    }
+
+    /// The window is fullscreen and nothing else is there. The panels really slide here: one that
+    /// comes back before it was all the way out never lost the pointer.
+    fn edges(&mut self) -> Result<()> {
+        self.slides(true)?;
+        self.edge_orders()?;
+        self.slides(false)
+    }
+
+    fn edge_orders(&mut self) -> Result<()> {
+        println!("== a toast next to what is on screen ==");
+        self.go(AWAY, SETTLE)?;
+        let covered = self.shot("edges-covered")?;
+        let id = self.toast()?;
+        let with = self.shot("edges-corner")?;
+        let Some(b) = changed_box(&covered, &with, (0, 700, 600, 380)) else { bail!("no toast in the corner") };
+        // (its frame and shadow stay out)
+        let at = (b.0 + 16, b.1 + 16, b.2 - 32, b.3 - 32);
+        let bar_h = ashd_tokens::tokens(self.theme).shape.dock_height.round() as u32;
+        let corner = Corner { covered, toast: crop(&with, at), at, bar_h, beside_rail: self.theme == ThemeName::Lumen };
+        self.close_toast(&id)?;
+
+        self.order(&corner, "bar", &[(AT_BOTTOM, SETTLE)], (true, false))?;
+        self.order(&corner, "bar, on it", &[(AT_BOTTOM, 600), (ON_BAR, SETTLE)], (true, false))?;
+        self.order(&corner, "rail", &[(AT_LEFT, SETTLE)], (false, true))?;
+        self.order(&corner, "rail, on it", &[(AT_LEFT, 900), (ON_RAIL, SETTLE)], (false, true))?;
+        self.order(&corner, "rail then bar", &[(AT_LEFT, 1000), (AT_BOTTOM, SETTLE)], (true, true))?;
+        self.order(&corner, "bar then rail", &[(AT_BOTTOM, 600), ((0, 1060), SETTLE)], (true, true))?;
+        self.order(&corner, "the bottom left corner", &[((0, 1079), SETTLE)], (true, true))?;
+        self.order(&corner, "bar, the cursor hides at the edge", &[(AT_BOTTOM, CURSOR_GONE)], (true, false))?;
+        self.order(&corner, "rail, the cursor hides at the edge", &[(AT_LEFT, CURSOR_GONE)], (false, true))?;
+        self.order(&corner, "rail, the cursor hides on it", &[(AT_LEFT, 900), (ON_RAIL, CURSOR_GONE)], (false, true))?;
+
+        for (name, edge, want) in [("bar", AT_BOTTOM, (true, false)), ("rail", AT_LEFT, (false, true))] {
+            // A hidden cursor keeps its surface until something changes under it; then it has none,
+            // and only a movement gives it one again. The edge counts all the same.
+            self.go(AWAY, SETTLE)?;
+            self.fullscreen_toggle()?;
+            util::sleep_ms(SETTLE);
+            self.go(edge, CURSOR_GONE)?;
+            self.fullscreen_toggle()?;
+            util::sleep_ms(SETTLE);
+            let id = self.toast()?;
+            self.agree(&corner, &format!("{name}, fullscreen under a hidden cursor at the edge"), want)?;
+            self.go(AWAY, SETTLE)?;
+            self.agree(&corner, &format!("{name}, fullscreen under a hidden cursor, then away"), (false, false))?;
+            self.go(edge, CURSOR_GONE)?;
+            self.h.ashd(&["quick-settings", "--open"])?;
+            util::sleep_ms(700);
+            self.h.ashd(&["quick-settings", "--close"])?;
+            util::sleep_ms(SETTLE);
+            self.agree(&corner, &format!("{name}, a popup came and went under a hidden cursor"), want)?;
+            self.go(AWAY, SETTLE)?;
+            self.agree(&corner, &format!("{name}, a popup came and went, then away"), (false, false))?;
+            for _ in 0..2 {
+                self.tool("NIRI", "niri", &["msg", "action", "toggle-overview"])?;
+                util::sleep_ms(900);
+                self.go(edge, 100)?;
+            }
+            util::sleep_ms(SETTLE);
+            self.agree(&corner, &format!("{name}, the overview closed over it"), want)?;
+            self.close_toast(&id)?;
+        }
+
+
+        for (name, from, back, want) in [
+            ("from the bar's edge", AT_BOTTOM, AT_BOTTOM, (true, false)),
+            ("from the bar", ON_BAR, AT_BOTTOM, (true, false)),
+            ("from the rail's edge", AT_LEFT, AT_LEFT, (false, true)),
+            ("from the rail", ON_RAIL, AT_LEFT, (false, true)),
+        ] {
+            self.go(AWAY, SETTLE)?;
+            self.fullscreen_toggle()?;
+            util::sleep_ms(SETTLE);
+            self.go(from, 700)?;
+            self.fullscreen_toggle()?;
+            util::sleep_ms(SETTLE);
+            let id = self.toast()?;
+            self.agree(&corner, &format!("fullscreen {name}"), if from == back { want } else { (false, false) })?;
+            self.go(back, SETTLE)?;
+            self.agree(&corner, &format!("fullscreen {name}, at the edge"), want)?;
+            self.go(AWAY, SETTLE)?;
+            self.agree(&corner, &format!("fullscreen {name}, then away"), (false, false))?;
+            self.close_toast(&id)?;
+        }
+
+        let id = self.toast()?;
+        self.go(AT_LEFT, 1000)?;
+        self.h.ashd(&["scratch", "open"])?;
+        util::sleep_ms(1000);
+        self.go(AWAY, SETTLE)?;
+        self.agree(&corner, "rail, held by the scratchpad's keyboard", (false, true))?;
+        self.h.ashd(&["scratch", "close"])?;
+        util::sleep_ms(SETTLE);
+        self.agree(&corner, "the scratchpad closed", (false, false))?;
+
+        for (name, edge, want) in [("bar", AT_BOTTOM, (true, false)), ("rail", AT_LEFT, (false, true))] {
+            self.go(edge, 1000)?;
+            self.h.ashd(&["quick-settings", "--open"])?;
+            util::sleep_ms(700);
+            self.go(AWAY, SETTLE)?;
+            self.agree_under_popup(&corner, &format!("{name}, held by an open popup"), want)?;
+            self.h.ashd(&["quick-settings", "--close"])?;
+            util::sleep_ms(SETTLE);
+            self.agree(&corner, &format!("{name}, the popup closed"), (false, false))?;
+        }
+        self.h.ashd(&["quick-settings", "--open"])?;
+        util::sleep_ms(700);
+        self.go(AT_LEFT, SETTLE)?;
+        self.agree_under_popup(&corner, "rail, revealed under an open popup", (false, true))?;
+        self.h.ashd(&["quick-settings", "--close"])?;
+        util::sleep_ms(SETTLE);
+        self.agree(&corner, "rail, that popup closed over it", (false, true))?;
+        self.go(AWAY, SETTLE)?;
+        self.agree(&corner, "rail, that popup closed, then away", (false, false))?;
+
+        self.go(AT_LEFT, 1000)?;
+        self.go(AT_BOTTOM, 1000)?;
+        self.fullscreen_toggle()?;
+        util::sleep_ms(SETTLE);
+        self.agree(&corner, "fullscreen left while both are out", (true, true))?;
+        self.go(AWAY, SETTLE)?;
+        self.fullscreen_toggle()?;
+        util::sleep_ms(SETTLE);
+        self.agree(&corner, "fullscreen again", (false, false))?;
+        self.close_toast(&id)
+    }
+}
+
 pub fn run(args: &FullscreenArgs) -> Result<bool> {
     if !args.no_build {
         harness::build_bins()?;
@@ -218,7 +519,7 @@ fn run_in(args: &FullscreenArgs, theme: ThemeName) -> Result<bool> {
     let mut hs = Harness::new(&opts, args.via)?;
     let notes = util::notes_dir();
     fs::create_dir_all(&notes)?;
-    hs.start_shell_env(&[], &[("ASHD_BAR_FIXTURE", "calm"), ("ASHD_NET_MOCK", "vpn")])?;
+    hs.start_shell_env(&[], &[("ASHD_BAR_FIXTURE", "calm"), ("ASHD_NET_MOCK", "vpn"), ("RUST_LOG", "info,ashd_shell_core::edges=debug")])?;
     hs.wait_ping(Duration::from_secs(90)).context("waiting for ashd ping")?;
     println!("fullscreen: ashd-shell up in {}", hs.session.root.display());
     util::sleep_ms(1500);
@@ -255,6 +556,13 @@ fn run_in(args: &FullscreenArgs, theme: ThemeName) -> Result<bool> {
     run.check("the bar is covered by the window", changed(&windowed, &covered, STATUS) > 300, format!("{} px of the status block changed", changed(&windowed, &covered, STATUS)));
     if let Some(strip_end) = p.strip_end {
         run.check("the strip header (overlay layer) is not drawn over the window", flat(&covered, strip_end), "");
+    }
+
+    if args.only.as_deref() == Some("edges") {
+        run.edges()?;
+        let _ = child.kill();
+        let _ = child.wait();
+        return run.finish();
     }
 
     println!("== overlays over the fullscreen window ==");
@@ -355,6 +663,7 @@ fn run_in(args: &FullscreenArgs, theme: ThemeName) -> Result<bool> {
         &["call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.CloseNotification", &id],
     )?;
     util::sleep_ms(800);
+    run.edges()?;
 
     println!("== leaving fullscreen ==");
     run.fullscreen_toggle()?;
@@ -370,11 +679,5 @@ fn run_in(args: &FullscreenArgs, theme: ThemeName) -> Result<bool> {
     let _ = child.kill();
     let _ = child.wait();
 
-    let panics = run.h.panics();
-    run.check("no panic in the shell log", panics.is_empty(), panics.first().cloned().unwrap_or_default());
-    run.h.save_log(&format!("fullscreen-{theme}-shell.log"));
-    let failed = run.rows.iter().filter(|r| !r.1).count();
-    println!("\nfullscreen: {} checks, {failed} failed", run.rows.len());
-    Ok(failed == 0)
+    run.finish()
 }
-

@@ -7,6 +7,8 @@
 //! its line glyph and ignore that icon; `gimp` must keep it. `kitty` and `zen-twilight` are
 //! then started as windows (`--class`): kitty is focused, zen running, the rest idle.
 //!
+//! The numbers here are the Lumen design's; [`classic`] has those of the theme `ash`.
+//!
 //! Checks (`check_dock`, run by `shot-check` per theme): find the app buttons in the bottom
 //! row (a run of blobs one button pitch apart), then per button
 //! - matched: every pixel of the glyph box lies on the line bar -> state colour (the glyph is
@@ -20,9 +22,11 @@ use std::{fs, path::Path};
 
 use anyhow::{Context, Result};
 use image::{Rgba, RgbaImage};
-use ashd_tokens::Tokens;
+use ashd_tokens::{Design, Tokens};
 
 use crate::check::{Layout, Report, hex, px, rgb};
+
+pub(crate) mod classic;
 
 /// A pinned app of the fixture: desktop id (= pin), window class, expected to draw a glyph.
 #[derive(Clone, Copy, Debug)]
@@ -145,6 +149,9 @@ pub(crate) fn row_blobs(img: &RgbaImage, lay: &Layout, t: &Tokens) -> Vec<(i32, 
 /// The dock's own blobs, in the middle of the output between the status block and the right end:
 /// the centres of up to twelve app buttons.
 pub(crate) fn dock_centres(img: &RgbaImage, lay: &Layout, t: &Tokens) -> Vec<i32> {
+    if t.shape.design == Design::Classic {
+        return classic::dock_centres(img, lay, t);
+    }
     let mid = lay.w / 2;
     row_blobs(img, lay, t).into_iter().filter(|b| b.0 > mid - 260 && b.1 < mid + 260).map(|b| (b.0 + b.1) / 2).collect()
 }
@@ -221,6 +228,9 @@ pub fn box_stats(img: &RgbaImage, cx: i32, cy: i32, plate: [u8; 3], tint: [u8; 3
 
 /// The dock probes for the current frame; `ex` says which pins have windows.
 pub fn check_dock(img: &RgbaImage, lay: &Layout, t: &Tokens, ex: &Expect) -> Report {
+    if t.shape.design == Design::Classic {
+        return classic::check_dock(img, lay, t, ex);
+    }
     let mut r = Report::default();
     let bg = rgb(t.colors.bg);
     let (strong, code, subtle) = (rgb(t.roles.strong), rgb(t.roles.code), rgb(t.roles.subtle));
@@ -327,8 +337,8 @@ mod tests {
     }
 
     #[test]
-    fn glyphs_and_colour_icons_are_told_apart_in_every_theme() {
-        for theme in ThemeName::ALL {
+    fn glyphs_and_colour_icons_are_told_apart_in_lumen() {
+        for theme in ThemeName::ALL.into_iter().filter(|t| t.design() == Design::Lumen) {
             let t = ashd_tokens::tokens(theme);
             for ex in [Expect::IDLE, Expect::STATES] {
                 let (img, lay) = synth(theme, &ex, 0.6, |i| state_colour(t, &ex, i));
@@ -341,7 +351,7 @@ mod tests {
 
     #[test]
     fn a_wrong_state_colour_a_stray_hue_and_a_missing_glyph_fail() {
-        let theme = ThemeName::Ash;
+        let theme = ThemeName::Lumen;
         let t = ashd_tokens::tokens(theme);
         let (strong, subtle) = (rgb(t.roles.strong), rgb(t.roles.subtle));
         // running apps drawn like idle ones

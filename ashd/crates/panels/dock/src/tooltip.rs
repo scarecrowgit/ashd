@@ -19,13 +19,13 @@ use gpui::{
 use crate::geom;
 
 #[derive(Clone, Debug, PartialEq)]
-struct Tip {
-    text: SharedString,
+pub(crate) struct Tip {
+    pub(crate) text: SharedString,
     key: Option<SharedString>,
     /// The button, output-local.
-    anchor: ModalAnchor,
+    pub(crate) anchor: ModalAnchor,
     /// Bumped per tip: restarts the fade-in.
-    seq: u64,
+    pub(crate) seq: u64,
 }
 
 impl Tip {
@@ -100,11 +100,11 @@ pub fn text(name: &str, title: Option<&str>) -> String {
 
 /// Passive overlay panel drawing the tooltip of its display.
 pub struct DockTooltipPanel {
-    ctx: PanelContext,
+    pub(crate) ctx: PanelContext,
 }
 
 impl DockTooltipPanel {
-    fn tip(&self, cx: &App) -> Option<Tip> {
+    pub(crate) fn tip(&self, cx: &App) -> Option<Tip> {
         let display = self.ctx.display.as_ref()?.id;
         cx.try_global::<Tips>()?.by_display.get(&display).cloned()
     }

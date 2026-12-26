@@ -1,589 +1,72 @@
-//! The window preview of a dock button ("Dock — several windows of one app", "Dock — 40+
-//! windows or tabs"): hovering a button of an app with two or more windows for 300 ms opens
-//! it above the button (the overlay host's popup motion).
+//! The old window preview of a dock button ("Dock — several windows of one app", "Dock — 40+
+//! windows or tabs"), above the button with a caret at it.
 //!
-//! - **Up to five windows: cards.** One 176 × 110 card per window with its picture
-//!   ([`crate::thumbs`]; the app's mark on the card's surface until it arrives), the
-//!   workspace chip (accent = this desk), the title and a close button; a header ("kitty ·
-//!   4 windows · 2 here", "New window") and the key hints (←→ pick, ↵ focus, w close, scroll
-//!   cycles on the icon). Click a card: focus that window (niri switches workspace; on a
-//!   canvas the view flies to it).
-//! - **Six or more: a searchable list** with a preview pane. The search field has the
-//!   keyboard as soon as it opens; the filter matches the title (and the app id),
-//!   case-insensitively, with the match in accent. Rows are grouped by desk, this one first,
-//!   with sticky group headers; the list is a fixed 380 px and the panel never changes size.
-//!   ↑↓ / hover move the cursor, ↵ / click go there, "Move here" pulls the window to this
-//!   desk, space ticks a row, "Select all matching", then "Close N" (err); closing more than
-//!   ten asks once. Browser tabs are not listed (no browser bridge): windows only.
+//! - **Up to five windows: cards.** One 176 × 110 card per window with its picture (the app's mark
+//!   on the card's surface until it arrives), the workspace chip (accent = this desk), the title and
+//!   a close button; a header ("kitty · 4 windows · 2 here", "New window") and the key hints.
+//! - **Six or more: a searchable list** with a preview pane. The match is in accent. Rows are
+//!   grouped by desk, this one first, with sticky group headers; the list is a fixed 380 px and the
+//!   panel never changes size. "Move here" pulls the window to this desk; "Select all matching",
+//!   then "Close N" (err); closing more than ten asks once.
 //!
-//! The popup is a `Modal` of the shell's overlay host (like the dock menu): it needs the
-//! keyboard. The modal surface covers the bar, so the panel draws a transparent stand-in over
-//! the dock button that keeps the button's click (cycle), middle click (new window), wheel
-//! (cycle) and right click (the dock menu). The pointer may travel from the button into the
-//! popup; leaving both closes it after 200 ms. When it closes with the pointer on the button
-//! (Escape, a key), the button does not reopen it until the pointer has left it. A list with
-//! something typed or ticked stays open when the pointer wanders off (Escape, a click outside
-//! or "Go" close it).
+//! The state, the keys, the pictures and when it opens and closes are [`crate::preview`]'s. What
+//! that asks of a face is here: the rows in their order ([`DockWindowsPanel::classic_rows`]) and
+//! the scroll offset that shows one ([`scroll_to`]).
 
-use std::{cell::Cell, collections::HashSet, rc::Rc, sync::Arc, time::Instant};
+use std::sync::Arc;
 
-use ashd_niri::niri_ipc::{Action, WorkspaceReferenceArg};
-use ashd_shell_core::{ModalAnchor, ModalStyle, Panel, PanelContext, PanelId, Placement, ShellHandle};
+use ashd_shell_core::Panel as _;
 use ashd_tokens::LayoutVariant;
 use ashd_ui::{
-    ButtonKind, CheckState, FieldState, Icon, TextInput, TextInputEvent, alpha, button_small, checkbox_box, field,
+    ButtonKind, CheckState, FieldState, Icon, alpha, button_small, checkbox_box, field,
     fx::{hover_ring, hover_wash},
     icon, keycap, label, theme,
 };
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, Context, DisplayId, DispatchPhase, Entity, FocusHandle, Focusable as _,
-    FontWeight, Global,
-    HighlightStyle, InteractiveElement as _, IntoElement, KeyBinding, KeyDownEvent, MouseButton, MouseMoveEvent, ObjectFit,
-    ParentElement as _, PathBuilder, Pixels, Point, Render, RenderImage, ScrollEvent, ScrollHandle,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Window, actions, canvas, div, img,
-    point, prelude::*, px,
+    AnyElement, App, ClickEvent, Context, DispatchPhase, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
+    MouseButton, MouseMoveEvent, ObjectFit, ParentElement as _, PathBuilder, RenderImage, ScrollEvent,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, StyledText, Window, canvas, div, img, point,
+    prelude::*, px,
 };
 
-use crate::{
-    DockItem, app_mark, cycle, geom,
+use super::{
+    dock::{app_mark, geom},
     model::{self, Entry, Group},
-    scroll_steps, thumbs, visible_windows_mru,
 };
-
-actions!(dock_windows, [CloseRow]);
-
-/// What the preview is for (set by the dock right before it opens the modal).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Target {
-    pub item: DockItem,
-    /// The display of the dock that was hovered.
-    pub display: Option<DisplayId>,
-    /// Its niri output ("here" is the desk it shows).
-    pub output: Option<String>,
-    /// The dock button, output-local.
-    pub icon: Option<ModalAnchor>,
-}
-
-#[derive(Default)]
-struct Pending(Option<Target>);
-
-impl Global for Pending {}
-
-/// The key of a button whose preview just closed under the pointer, and when.
-#[derive(Default)]
-struct Suppressed(Option<(String, Instant)>);
-
-impl Global for Suppressed {}
-
-/// Open the preview for `target`.
-pub fn begin(target: Target, shell: &ShellHandle, cx: &mut App) {
-    let (display, anchor) = (target.display, target.icon);
-    cx.set_global(Pending(Some(target)));
-    match display {
-        Some(d) => shell.open_modal_on(DockWindowsPanel::ID, d, anchor, cx),
-        None => shell.open_modal(DockWindowsPanel::ID, anchor, cx),
-    }
-}
-
-/// The preview of `key` closed while the pointer was on its button: hovering on does not
-/// open it again.
-pub fn suppressed(key: &str, cx: &App) -> bool {
-    cx.try_global::<Suppressed>().and_then(|s| s.0.as_ref()).is_some_and(|(k, _)| k == key)
-}
-
-/// The pointer left the button of `key`. A leave right after the close does not count: the
-/// bar sees the pointer leave and come back while the leaving surface goes away.
-pub fn clear_suppressed(key: &str, cx: &mut App) {
-    let settled = cx
-        .try_global::<Suppressed>()
-        .and_then(|s| s.0.as_ref())
-        .is_some_and(|(k, at)| k == key && at.elapsed() >= geom::SUPPRESS_SETTLE);
-    if settled {
-        cx.set_global(Suppressed(None));
-    }
-}
-
-/// Cards up to [`geom::MAX_CARDS`] windows, the list from there on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Cards,
-    List,
-}
-
-pub fn mode_for(windows: usize) -> Mode {
-    if windows > geom::MAX_CARDS { Mode::List } else { Mode::Cards }
-}
+use crate::{
+    DockItem, menu,
+    model::find_ci,
+    preview::{CloseRow, DockWindowsPanel, Mode},
+    scroll_steps,
+};
 
 /// Width of the cards popup for `n` cards (at least as wide as its key hints).
-pub fn cards_width(n: usize) -> f32 {
+fn cards_width(n: usize) -> f32 {
     let n = n.max(1) as f32;
     let row = n * geom::CARD_W + (n - 1.0) * geom::CARD_GAP;
     row.max(geom::CARDS_MIN_INNER_W) + 2.0 * geom::CARDS_PAD + 2.0
 }
 
-pub struct DockWindowsPanel {
-    ctx: PanelContext,
-    target: Option<Target>,
-    /// Between `on_open` and `on_close`.
-    open: bool,
-    open_seq: u64,
-    mode: Mode,
-    /// The app's windows, most recently used first, when the preview opened: the order of
-    /// the cards and rows (a focus change while it is open moves nothing).
-    order: Vec<u64>,
-    /// Cards: the window picked with ←→.
-    pick: Option<u64>,
-    // list
-    input: Entity<TextInput>,
-    query: String,
-    cursor: usize,
-    ticked: HashSet<u64>,
-    /// "Close N" for more than ten windows was pressed once.
-    confirm: bool,
-    scroll: ScrollHandle,
-    focus: FocusHandle,
-    // pointer
-    /// Its last position on the surface (`None`: not moved since the preview opened, i.e.
-    /// still on the button).
-    pointer: Option<Point<Pixels>>,
-    inside: bool,
-    leave_seq: u64,
-    card: Rc<Cell<Option<Bounds<Pixels>>>>,
-    scroll_acc: f32,
-    // pictures
-    thumbs: thumbs::Thumbs,
-    scale: f32,
+/// The largest picture this face shows (the list's pane), in logical px.
+pub(crate) const PICTURE: (f32, f32) = (geom::PANE_W - 2.0, geom::PANE_H - 2.0);
+
+/// The scroll offset that shows row `row` of `rows`, from `offset`.
+pub(crate) fn scroll_to(rows: &[&Entry], row: usize, offset: f32) -> f32 {
+    let groups = model::groups(rows);
+    let (tops, total) = model::layout(&groups);
+    model::scroll_to_row(&groups, &tops, total, row, offset, geom::LIST_H - 2.0)
 }
 
 impl DockWindowsPanel {
-    fn entries(&self, cx: &App) -> Vec<Entry> {
+    /// The app's windows in this face's order: this desk first, then the others.
+    pub(crate) fn classic_entries(&self, cx: &App) -> Vec<Entry> {
         let Some(t) = &self.target else { return Vec::new() };
-        let niri = self.ctx.niri.read(cx);
-        let here = model::here_desk(niri, t.output.as_deref());
-        model::entries(niri, &t.item.app_id, here, &self.order)
+        model::entries(self.ctx.niri.read(cx), &t.item.app_id, self.here(cx), &self.order)
     }
 
-    /// The desk "here" is (the workspace "Move here" moves to).
-    fn here(&self, cx: &App) -> Option<u64> {
-        let t = self.target.as_ref()?;
-        model::here_desk(self.ctx.niri.read(cx), t.output.as_deref())
-    }
-
-    /// Close the preview, if it is still the open modal (never another one).
-    fn close(&self, cx: &mut App) {
-        if self.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID) {
-            self.ctx.shell.close_modal(cx);
-        }
-    }
-
-    fn go(&mut self, id: u64, cx: &mut Context<Self>) {
-        cycle::focus_window(&self.ctx.shell, self.ctx.niri.read(cx), id, cx);
-        self.close(cx);
-    }
-
-    fn close_window(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.ctx.shell.niri_action(Action::CloseWindow { id: Some(id) }, cx);
-        self.ticked.remove(&id);
-        cx.notify();
-    }
-
-    fn move_here(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(here) = self.here(cx) else { return };
-        let action = Action::MoveWindowToWorkspace {
-            window_id: Some(id),
-            reference: WorkspaceReferenceArg::Id(here),
-            focus: false,
-        };
-        self.ctx.shell.niri_action(action, cx);
-    }
-
-    fn new_window(&mut self, cx: &mut Context<Self>) {
-        if let Some(t) = &self.target {
-            let what = t.item.app.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| t.item.app_id.clone());
-            self.ctx.shell.launch(&what, cx);
-        }
-        self.close(cx);
-    }
-
-    /// The dock button's click / wheel (the stand-in over it).
-    fn cycle(&mut self, steps: i32, cx: &mut Context<Self>) {
-        let Some(t) = self.target.clone() else { return };
-        let mru = visible_windows_mru(self.ctx.niri.read(cx), &t.item.app_id);
-        cycle::cycle(&self.ctx.shell, &self.ctx.niri, &t.item.key, &mru, steps, cx);
-        self.pick = None;
-        cx.notify();
-    }
-
-    // ── pointer ───────────────────────────────────────────────────────────────
-
-    fn on_icon(&self, p: Point<Pixels>) -> bool {
-        self.target.as_ref().and_then(|t| t.icon).is_some_and(|b| b.contains(&p))
-    }
-
-    /// Inside the popup, on the button, or in the corridor between them.
-    fn hit(&self, p: Point<Pixels>) -> bool {
-        if self.on_icon(p) || self.card.get().is_some_and(|b| b.contains(&p)) {
-            return true;
-        }
-        match (self.target.as_ref().and_then(|t| t.icon), self.card.get()) {
-            (Some(icon), Some(card)) => {
-                p.x >= icon.left() && p.x <= icon.right() && p.y >= card.bottom() - px(1.) && p.y <= icon.top() + px(1.)
-            }
-            _ => false,
-        }
-    }
-
-    fn pointer_moved(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
-        // The pointer leaving the surface arrives as a move far outside it (shell-core's
-        // `pointer_exit_reset`): it counts as outside, but it is not where the pointer is.
-        if p.x >= px(0.) && p.y >= px(0.) {
-            self.pointer = Some(p);
-        }
-        let inside = self.hit(p);
-        if inside == self.inside {
-            return;
-        }
-        self.inside = inside;
-        self.leave_seq += 1;
-        if inside || !self.open {
-            return;
-        }
-        let seq = self.leave_seq;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(geom::LEAVE_DELAY).await;
-            this.update(cx, |this, cx| {
-                if this.leave_seq == seq && !this.inside && this.open && !this.in_use() {
-                    this.close(cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// The list is being worked with (something typed or ticked): the pointer wandering off
-    /// does not throw that away; Escape, a click outside or "Go" still close it.
-    fn in_use(&self) -> bool {
-        self.mode == Mode::List && (!self.query.is_empty() || !self.ticked.is_empty())
-    }
-
-    // ── keyboard ──────────────────────────────────────────────────────────────
-
-    fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let k = &ev.keystroke;
-        let m = k.modifiers;
-        let plain = !(m.control || m.alt || m.platform || m.function || m.shift);
-        match self.mode {
-            Mode::Cards => {
-                let entries = self.entries(cx);
-                let ids: Vec<u64> = entries.iter().map(|e| e.id).collect();
-                let current = self.highlighted(&entries).and_then(|id| ids.iter().position(|x| *x == id));
-                match k.key.as_str() {
-                    "left" | "right" if plain && !ids.is_empty() => {
-                        let n = ids.len() as i32;
-                        let d = if k.key == "left" { -1 } else { 1 };
-                        let next = match current {
-                            Some(c) => (c as i32 + d).rem_euclid(n),
-                            None if d > 0 => 0,
-                            None => n - 1,
-                        };
-                        self.pick = Some(ids[next as usize]);
-                        cx.notify();
-                    }
-                    "enter" => {
-                        if let Some(id) = current.map(|c| ids[c]).or(ids.first().copied()) {
-                            self.go(id, cx);
-                        }
-                    }
-                    "w" if plain => {
-                        if let Some(id) = current.map(|c| ids[c]) {
-                            self.close_window(id, cx);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            Mode::List => {
-                // space ticks the cursor row while nothing is typed (else it is a space)
-                if k.key == "space" && plain && self.query.is_empty() {
-                    if let Some(id) = self.cursor_id(cx) {
-                        if !self.ticked.remove(&id) {
-                            self.ticked.insert(id);
-                        }
-                        self.confirm = false;
-                        cx.notify();
-                    }
-                    cx.stop_propagation();
-                }
-            }
-        }
-    }
-
-    /// Cards: the highlighted card (picked with ←→, else the app's focused window).
-    fn highlighted(&self, entries: &[Entry]) -> Option<u64> {
-        self.pick.filter(|p| entries.iter().any(|e| e.id == *p)).or_else(|| entries.iter().find(|e| e.focused).map(|e| e.id))
-    }
-
-    fn on_input(&mut self, ev: &TextInputEvent, cx: &mut Context<Self>) {
-        match ev {
-            TextInputEvent::Changed => {
-                self.query = self.input.read(cx).text().to_string();
-                self.cursor = 0;
-                self.confirm = false;
-                self.scroll.set_offset(point(px(0.), px(0.)));
-                self.want_thumbs(cx);
-                cx.notify();
-            }
-            TextInputEvent::Up => self.move_cursor(-1, cx),
-            TextInputEvent::Down => self.move_cursor(1, cx),
-            TextInputEvent::Submit => {
-                if let Some(id) = self.cursor_id(cx) {
-                    self.go(id, cx);
-                }
-            }
-            TextInputEvent::Cancel => {
-                if self.query.is_empty() {
-                    self.close(cx);
-                } else {
-                    self.input.update(cx, |i, cx| i.clear(cx));
-                    self.query.clear();
-                    self.cursor = 0;
-                    self.scroll.set_offset(point(px(0.), px(0.)));
-                    self.want_thumbs(cx);
-                    cx.notify();
-                }
-            }
-            TextInputEvent::Tab | TextInputEvent::Blur => {}
-        }
-    }
-
-    /// The window under the list cursor.
-    fn cursor_id(&self, cx: &App) -> Option<u64> {
-        let entries = self.entries(cx);
-        let rows = model::filter(&entries, &self.query, self.app_id());
-        rows.get(self.cursor.min(rows.len().saturating_sub(1))).map(|e| e.id)
-    }
-
-    fn app_id(&self) -> &str {
-        self.target.as_ref().map_or("", |t| t.item.app_id.as_str())
-    }
-
-    fn move_cursor(&mut self, d: i32, cx: &mut Context<Self>) {
-        let entries = self.entries(cx);
-        let rows = model::filter(&entries, &self.query, self.app_id());
-        if rows.is_empty() {
-            return;
-        }
-        self.cursor = (self.cursor as i32 + d).clamp(0, rows.len() as i32 - 1) as usize;
-        let groups = model::groups(&rows);
-        let (tops, total) = model::layout(&groups);
-        let offset = -f32::from(self.scroll.offset().y);
-        let o = model::scroll_to_row(&groups, &tops, total, self.cursor, offset, geom::LIST_H - 2.0);
-        self.scroll.set_offset(point(px(0.), px(-o)));
-        self.want_thumbs(cx);
-        cx.notify();
-    }
-
-    fn set_cursor(&mut self, row: usize, cx: &mut Context<Self>) {
-        if self.cursor != row {
-            self.cursor = row;
-            self.want_thumbs(cx);
-            cx.notify();
-        }
-    }
-
-    /// A click in the list that does not close it moved the keyboard focus off the field
-    /// (GPUI focuses the nearest focusable ancestor on mouse down): give it back.
-    fn refocus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == Mode::List {
-            let h = self.input.read(cx).focus_handle(cx);
-            h.focus(window, cx);
-        }
-    }
-
-    fn close_ticked(&mut self, cx: &mut Context<Self>) {
-        let n = self.ticked.len();
-        if n > geom::CONFIRM_OVER && !self.confirm {
-            self.confirm = true;
-            cx.notify();
-            return;
-        }
-        for id in self.ticked.drain() {
-            self.ctx.shell.niri_action(Action::CloseWindow { id: Some(id) }, cx);
-        }
-        self.confirm = false;
-        cx.notify();
-    }
-
-    // ── pictures ──────────────────────────────────────────────────────────────
-
-    /// Queue pictures of what is on screen: every card, or the list cursor's window.
-    fn want_thumbs(&mut self, cx: &mut Context<Self>) {
-        if !self.open {
-            return;
-        }
-        let ids: Vec<u64> = match self.mode {
-            Mode::Cards => self.entries(cx).iter().map(|e| e.id).collect(),
-            Mode::List => self.cursor_id(cx).into_iter().collect(),
-        };
-        self.thumbs.want(ids, Instant::now());
-        self.pump(cx);
-    }
-
-    /// Take the next queued picture (one at a time).
-    fn pump(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.thumbs.start_next() else { return };
-        let (path, action) = thumbs::request(id);
-        let handle = self.ctx.niri_handle.clone();
-        let s = self.scale.max(1.0);
-        let max = (((geom::PANE_W - 2.0) * s).round() as u32, ((geom::PANE_H - 2.0) * s).round() as u32);
-        cx.spawn(async move |this, cx| {
-            let ok = handle.action(action).await.is_ok();
-            let image: Option<Arc<RenderImage>> =
-                if ok { cx.background_executor().spawn(async move { thumbs::load(&path, max) }).await } else { None };
-            this.update(cx, |this, cx| {
-                if let Some(old) = this.thumbs.finish(id, image, Instant::now()) {
-                    cx.drop_image(old, None);
-                }
-                cx.notify();
-                if this.open {
-                    this.pump(cx);
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// Retake the pictures every `thumbs::REFRESH` while this opening lasts.
-    fn refresh_loop(&mut self, cx: &mut Context<Self>) {
-        let seq = self.open_seq;
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(thumbs::REFRESH).await;
-                let go = this
-                    .update(cx, |this, cx| {
-                        let live = this.open && this.open_seq == seq;
-                        if live {
-                            this.want_thumbs(cx);
-                        }
-                        live
-                    })
-                    .unwrap_or(false);
-                if !go {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
-
-    fn niri_changed(&mut self, cx: &mut Context<Self>) {
-        let niri = self.ctx.niri.read(cx);
-        let alive: HashSet<u64> = niri.windows.keys().copied().collect();
-        for img in self.thumbs.retain(|id| alive.contains(&id)) {
-            cx.drop_image(img, None);
-        }
-        self.ticked.retain(|id| alive.contains(id));
-        if self.mode == Mode::Cards {
-            self.want_thumbs(cx);
-        }
-        cx.notify();
-    }
-}
-
-impl Panel for DockWindowsPanel {
-    const ID: PanelId = PanelId("dock-windows");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("type to filter · title or app id", cx));
-        cx.subscribe(&input, |this, _, ev: &TextInputEvent, cx| this.on_input(ev, cx)).detach();
-        cx.observe(&ctx.niri, |this, _, cx| {
-            if this.target.is_some() {
-                this.niri_changed(cx);
-            }
-        })
-        .detach();
-        // ctrl+w closes the cursor row; the field's own ctrl+w (delete a word) gives way
-        // (same depth as `TextInput`'s binding, bound later: this one wins).
-        cx.bind_keys([KeyBinding::new("ctrl-w", CloseRow, Some("DockWindows > TextInput"))]);
-        Self {
-            ctx,
-            target: None,
-            open: false,
-            open_seq: 0,
-            mode: Mode::Cards,
-            order: Vec::new(),
-            pick: None,
-            input,
-            query: String::new(),
-            cursor: 0,
-            ticked: HashSet::new(),
-            confirm: false,
-            scroll: ScrollHandle::new(),
-            focus: cx.focus_handle(),
-            pointer: None,
-            inside: true,
-            leave_seq: 0,
-            card: Default::default(),
-            scroll_acc: 0.0,
-            thumbs: Default::default(),
-            scale: 1.0,
-        }
-    }
-
-    fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.target = cx.try_global::<Pending>().and_then(|p| p.0.clone());
-        cx.set_global(Pending(None));
-        self.open = true;
-        self.open_seq += 1;
-        self.scale = window.scale_factor();
-        let (mru, n) = match &self.target {
-            Some(t) => {
-                let mru = visible_windows_mru(self.ctx.niri.read(cx), &t.item.app_id);
-                let n = mru.len();
-                (mru, n)
-            }
-            None => (Vec::new(), 0),
-        };
-        self.order = mru;
-        self.mode = mode_for(n);
-        self.pick = None;
-        self.query.clear();
-        self.input.update(cx, |i, cx| i.clear(cx));
-        self.cursor = 0;
-        self.ticked.clear();
-        self.confirm = false;
-        self.scroll.set_offset(point(px(0.), px(0.)));
-        // opened from a hover: the pointer is on the button
-        self.pointer = None;
-        self.inside = true;
-        self.leave_seq += 1;
-        self.card.set(None);
-        let focus = match self.mode {
-            Mode::List => self.input.read(cx).focus_handle(cx),
-            Mode::Cards => self.focus.clone(),
-        };
-        focus.focus(window, cx);
-        cx.background_spawn(async { thumbs::prepare() }).detach();
-        self.want_thumbs(cx);
-        self.refresh_loop(cx);
-        cx.notify();
-    }
-
-    fn on_close(&mut self, cx: &mut Context<Self>) {
-        // Closed with the pointer (still) on the button: no reopening until it leaves.
-        let on_icon = self.pointer.is_none_or(|p| self.on_icon(p));
-        if let Some(t) = self.target.take().filter(|_| on_icon) {
-            cx.set_global(Suppressed(Some((t.item.key, Instant::now()))));
-        }
-        self.open = false;
-        self.thumbs.cancel();
-        self.ticked.clear();
-        self.query.clear();
-        self.input.update(cx, |i, cx| i.clear(cx));
-        cx.notify();
+    /// The rows of the list: what the filter leaves of `entries`.
+    pub(crate) fn classic_rows<'a>(&self, entries: &'a [Entry]) -> Vec<&'a Entry> {
+        model::filter(entries, &self.query, self.app_id())
     }
 }
 
@@ -630,7 +113,12 @@ fn picture(image: Option<Arc<RenderImage>>, mark: AnyElement, w: f32, h: f32) ->
 }
 
 impl DockWindowsPanel {
-    fn header(&self, entries: &[Entry], cx: &mut Context<Self>) -> gpui::Div {
+    /// The highlighted card (picked with ←→, else the app's focused window).
+    pub(crate) fn classic_highlighted(&self, entries: &[Entry]) -> Option<u64> {
+        self.pick.filter(|p| entries.iter().any(|e| e.id == *p)).or_else(|| entries.iter().find(|e| e.focused).map(|e| e.id))
+    }
+
+    fn classic_header(&self, entries: &[Entry], cx: &mut Context<Self>) -> gpui::Div {
         let t = theme(cx).clone();
         let item = self.target.as_ref().map(|t| t.item.clone());
         let name = item.as_ref().map_or_else(String::new, crate::item_name);
@@ -679,10 +167,10 @@ impl DockWindowsPanel {
             .child(new_window)
     }
 
-    fn cards(&self, entries: &[Entry], cx: &mut Context<Self>) -> gpui::Div {
+    fn classic_cards(&self, entries: &[Entry], cx: &mut Context<Self>) -> gpui::Div {
         let t = theme(cx).clone();
         let item = self.target.as_ref().map(|t| t.item.clone());
-        let selected = self.highlighted(entries);
+        let selected = self.classic_highlighted(entries);
         let cards = entries.iter().map(|e| {
             let id = e.id;
             let sel = selected == Some(id);
@@ -763,7 +251,7 @@ impl DockWindowsPanel {
             .flex_col()
             .gap(px(10.))
             .p(px(geom::CARDS_PAD))
-            .child(self.header(entries, cx).pb(px(10.)).border_b_1().border_color(t.line))
+            .child(self.classic_header(entries, cx).pb(px(10.)).border_b_1().border_color(t.line))
             .child(div().flex().gap(px(geom::CARD_GAP)).children(cards))
             .child(
                 div()
@@ -780,7 +268,7 @@ impl DockWindowsPanel {
             )
     }
 
-    fn list(&self, entries: &[Entry], cx: &mut Context<Self>) -> gpui::Div {
+    fn classic_list(&self, entries: &[Entry], cx: &mut Context<Self>) -> gpui::Div {
         let t = theme(cx).clone();
         let item = self.target.as_ref().map(|t| t.item.clone());
         let rows = model::filter(entries, &self.query, self.app_id());
@@ -819,7 +307,7 @@ impl DockWindowsPanel {
         for g in &groups {
             children.push(group_header(g, cx).into_any_element());
             for (k, e) in rows.iter().enumerate().take(g.rows.end).skip(g.rows.start) {
-                children.push(self.row(e, k, k == cursor, &q, cx));
+                children.push(self.classic_row(e, k, k == cursor, &q, cx));
             }
         }
         let offset = -f32::from(self.scroll.offset().y);
@@ -899,7 +387,7 @@ impl DockWindowsPanel {
                         .border_color(t.err)
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.refocus(window, cx);
-                            this.close_ticked(cx);
+                            this.close_listed(cx);
                         })),
                 )
                 .into_any_element()
@@ -923,13 +411,13 @@ impl DockWindowsPanel {
             bar.into_any_element()
         };
 
-        let pane = self.pane(rows.get(cursor).copied(), item.as_ref(), cx);
+        let pane = self.classic_pane(rows.get(cursor).copied(), item.as_ref(), cx);
         div()
             .flex()
             .flex_col()
             .gap(px(10.))
             .p(px(geom::LIST_PAD))
-            .child(self.header(entries, cx))
+            .child(self.classic_header(entries, cx))
             .child(field)
             .child(
                 div()
@@ -951,12 +439,12 @@ impl DockWindowsPanel {
             )
     }
 
-    fn row(&self, e: &Entry, k: usize, on: bool, q: &str, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_row(&self, e: &Entry, k: usize, on: bool, q: &str, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
         let id = e.id;
         let ticked = self.ticked.contains(&id);
         let mut title = StyledText::new(e.title.clone());
-        if let Some(r) = (!q.is_empty()).then(|| model::find_ci(&e.title, q)).flatten() {
+        if let Some(r) = (!q.is_empty()).then(|| find_ci(&e.title, q)).flatten() {
             title = title.with_highlights([(
                 r,
                 HighlightStyle { color: Some(t.accent), font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() },
@@ -1035,7 +523,7 @@ impl DockWindowsPanel {
     }
 
     /// The preview pane right of the list: the cursor row's picture, title, where, Go / Move here.
-    fn pane(&self, e: Option<&Entry>, item: Option<&DockItem>, cx: &mut Context<Self>) -> gpui::Div {
+    fn classic_pane(&self, e: Option<&Entry>, item: Option<&DockItem>, cx: &mut Context<Self>) -> gpui::Div {
         let t = theme(cx).clone();
         let mark = match item {
             Some(i) => app_mark(i, true, geom::PANE_MARK, cx),
@@ -1113,13 +601,13 @@ fn ring(color: gpui::Hsla) -> Vec<gpui::BoxShadow> {
     }]
 }
 
-impl Render for DockWindowsPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl DockWindowsPanel {
+    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let root = div().size_full().relative();
         let Some(target) = self.target.clone() else { return root };
         self.scale = window.scale_factor();
         let t = theme(cx).clone();
-        let entries = self.entries(cx);
+        let entries = self.classic_entries(cx);
         if entries.is_empty() {
             // every window closed: nothing left to pick from
             if self.open {
@@ -1143,8 +631,8 @@ impl Render for DockWindowsPanel {
         let caret_x = centre.clamp(left + geom::CARET + 8.0, left + width - geom::CARET - 8.0);
 
         let body = match self.mode {
-            Mode::Cards => self.cards(&entries, cx),
-            Mode::List => self.list(&entries, cx),
+            Mode::Cards => self.classic_cards(&entries, cx),
+            Mode::List => self.classic_list(&entries, cx),
         };
         let bounds = self.card.clone();
         let card = div()
@@ -1215,10 +703,7 @@ impl Render for DockWindowsPanel {
                     } else if ev.is_right_click()
                         && let Some(t) = this.target.clone()
                     {
-                        let windows = t.item.windows.iter().chain(&t.item.hidden).copied().collect();
-                        let target =
-                            crate::menu::MenuTarget { key: t.item.key, pinned: t.item.pinned, display: t.display, windows };
-                        crate::menu::begin(target, t.icon, &this.ctx.shell, cx);
+                        menu::begin(menu::MenuTarget::new(&t.item, t.display), t.icon, &this.ctx.shell, cx);
                     }
                 }))
                 .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
@@ -1265,14 +750,6 @@ impl Render for DockWindowsPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn five_windows_are_cards_six_are_the_list() {
-        assert_eq!(mode_for(2), Mode::Cards);
-        assert_eq!(mode_for(5), Mode::Cards);
-        assert_eq!(mode_for(6), Mode::List);
-        assert_eq!(mode_for(42), Mode::List);
-    }
 
     #[test]
     fn the_cards_popup_grows_with_its_cards() {

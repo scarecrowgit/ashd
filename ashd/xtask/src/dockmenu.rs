@@ -22,6 +22,10 @@
 //! 6. with 40 pins the row stays between the status block and the end group, and its last button
 //!    opens the list of the apps that did not fit.
 //!
+//! In `ash` (the Classic design) the menu is the old one ("Pin to dock", "Close window"; no "New
+//! window", no keys but Escape), the launcher button left of the apps has no menu, and 6 does not
+//! apply: the old row grows to the right.
+//!
 //! Screenshots (+ 4x crops of the menu) go to `--evidence` (default `target-notes/`).
 
 use std::{
@@ -33,7 +37,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use ashd_tokens::ThemeName;
+use ashd_tokens::{Design, ThemeName};
 use image::{RgbaImage, imageops};
 
 use crate::{
@@ -233,6 +237,21 @@ impl Run {
 
     // ── screen ──
 
+    fn classic(&self) -> bool {
+        self.theme.design() == Design::Classic
+    }
+
+    /// What differs between the designs: (Lumen's, Classic's).
+    fn pick<T>(&self, lumen: T, classic: T) -> T {
+        if self.classic() { classic } else { lumen }
+    }
+
+    /// Height of a menu of `rows` rows, and how far it stands above the bar. The old one has rows of
+    /// 30 with 4 px around them in a 1 px border, and a separator (9) before its second row.
+    fn menu_size(&self, rows: i32) -> (i32, i32) {
+        self.pick((40 * rows + 14, 12), (30 * rows + 10 + 9 * (rows - 1), 8))
+    }
+
     fn shot(&self, name: &str) -> Result<RgbaImage> {
         let path = self.out.join(format!("dock-menu-{}-{name}.png", self.theme));
         self.hs.screenshot_settled(&path)
@@ -278,9 +297,18 @@ impl Run {
         let t = ashd_tokens::tokens(self.theme);
         let (surface, plate) = (rgb(t.colors.surface), rgb(t.colors.line));
         let lay = layout_for(t, self.w, self.h);
-        let (mw, mh) = (240, 40 * rows + 14);
-        let top = lay.bar.y - 12 - mh;
+        let (mw, (mh, gap)) = (240, self.menu_size(rows));
+        let top = lay.bar.y - gap - mh;
         let on = |left: i32| {
+            if self.classic() {
+                // the shared menu of ashd-ui: a `line` border, square, `surface` inside
+                let line = plate;
+                let sides = (top + 5..top + mh - 5).step_by(5);
+                let border_ok = (left + 20..left + 200).step_by(20).all(|x| px(img, x, top) == Some(line))
+                    && sides.clone().all(|y| px(img, left, y) == Some(line) && px(img, left + mw - 1, y) == Some(line));
+                let fill_ok = px(img, left + 6, top + 3) == Some(surface) && px(img, left + mw - 7, top + mh - 4) == Some(surface);
+                return border_ok && fill_ok && (rows == 1 || px(img, left + 100, top + 5 + 30 + 4) == Some(line));
+            }
             // the padding all the way down on both sides, nothing of the menu outside of it
             let sides = (top + 16..top + mh - 16).step_by(8);
             let fill_ok = sides.clone().all(|y| px(img, left + 4, y) == Some(surface) && px(img, left + mw - 5, y) == Some(surface));
@@ -297,7 +325,8 @@ impl Run {
     /// Middle of row `row` (from 0) of a menu of `rows` rows.
     fn menu_row_y(&self, rows: i32, row: i32) -> i32 {
         let lay = layout_for(ashd_tokens::tokens(self.theme), self.w, self.h);
-        lay.bar.y - 12 - (40 * rows + 14) + 7 + 40 * row + 20
+        let (h, gap) = self.menu_size(rows);
+        lay.bar.y - gap - h + self.pick(7 + 40 * row + 20, 5 + 39 * row + 15)
     }
 
     fn save_menu_crop(&self, img: &RgbaImage, name: &str, centre_x: i32) -> Result<()> {
@@ -341,11 +370,12 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.check("right click on a running, unpinned app opens the dock menu", r.wait_modal(Some("dock-menu")), format!("modal {:?}", r.modal()));
     util::sleep_ms(500);
     let img = r.shot("02-menu-pin")?;
-    let rect = r.menu_rect(&img, run_b, 3);
-    r.check("the menu has three rows, the first one chosen, centred above the button", rect.is_some(), format!("{rect:?}"));
+    // "New window", "Pin to the dock", "Close window"; the old one without the first
+    let rows = r.pick(3, 2);
+    let rect = r.menu_rect(&img, run_b, rows);
+    r.check(&format!("the menu has {rows} rows and stands centred above the button"), rect.is_some(), format!("{rect:?}"));
     r.save_menu_crop(&img, "02-menu-pin", run_b)?;
-    // "New window", "Pin to the dock", "Close window"
-    let entry_y = r.menu_row_y(3, 1);
+    let entry_y = r.menu_row_y(rows, rows - 2);
     r.left_click_at(run_b, entry_y)?;
     r.check("choosing closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
     let want = names(&["pinned-a.desktop", "pinned-c.desktop", "run-b"]);
@@ -362,8 +392,9 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.check("right click on a pinned app opens the menu", r.wait_modal(Some("dock-menu")), format!("modal {:?}", r.modal()));
     util::sleep_ms(500);
     let img = r.shot("05-menu-unpin")?;
-    let rect = r.menu_rect(&img, c[2], 2);
-    r.check("without a window the menu has two rows", rect.is_some(), format!("{rect:?}"));
+    let rows = r.pick(2, 1);
+    let rect = r.menu_rect(&img, c[2], rows);
+    r.check(&format!("without a window the menu has {rows}: no \"Close\""), rect.is_some(), format!("{rect:?}"));
     r.save_menu_crop(&img, "05-menu-unpin", c[2])?;
     r.escape()?;
     r.check("Escape closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
@@ -376,7 +407,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     let img = r.shot("06-menu-unpin-idle")?;
     r.save_menu_crop(&img, "06-menu-unpin-idle", c[0])?;
     // "New window", "Unpin from the dock"
-    let entry_y = r.menu_row_y(2, 1);
+    let entry_y = r.menu_row_y(rows, rows - 1);
     r.left_click_at(c[0], entry_y)?;
     r.check("choosing closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
     let want = names(&["pinned-c.desktop", "run-b"]);
@@ -394,10 +425,15 @@ fn scenarios(r: &mut Run) -> Result<()> {
     let img = r.shot("08-menu-pin-ghost")?;
     let rect = r.menu_rect(&img, c[2], 2);
     r.check("its menu has no \"New window\"", rect.is_some(), format!("{rect:?}"));
-    // the pointer still rests on the button: the choice is the keyboard's
-    r.kb.run("down up return")?;
+    if r.classic() {
+        let y = r.menu_row_y(2, 0);
+        r.left_click_at(c[2], y)?;
+    } else {
+        // the pointer still rests on the button: the choice is the keyboard's
+        r.kb.run("down up return")?;
+    }
     util::sleep_ms(300);
-    r.check("↵ takes the chosen row and closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
+    r.check("choosing the first row closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
     let want = names(&["pinned-c.desktop", "run-b", "ghost"]);
     let got = util::wait_until(Duration::from_secs(3), Duration::from_millis(100), || (r.pins().as_ref() == Some(&want)).then_some(()));
     r.check("ghost is stored by its window app id", got.is_some(), format!("{:?}", r.pins()));
@@ -411,9 +447,21 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.left_click_at(900, 400)?;
     r.check("a click outside closes the menu", r.wait_modal(None), format!("modal {:?}", r.modal()));
     r.check("and changes nothing", r.pins().as_ref() == Some(&want), format!("{:?}", r.pins()));
-    // no launcher button, no separator: the apps alone are the row, in the middle of the output
-    let mid = (c[0] + c[c.len() - 1]) / 2;
-    r.check("the row of apps stands in the middle", (mid - r.w / 2).abs() <= 2, format!("{c:?}, middle {mid}"));
+    if r.classic() {
+        r.right_click_at(c[0] - crate::dock::classic::LAUNCHER, cy)?;
+        util::sleep_ms(400);
+        r.check("right click on the launcher button opens no menu", r.modal().is_none(), format!("modal {:?}", r.modal()));
+        r.left_click_at(c[0] - crate::dock::classic::LAUNCHER, cy)?;
+        r.check("a click on it opens the launcher", r.wait_modal(Some("launcher")), format!("modal {:?}", r.modal()));
+        r.escape()?;
+        r.check("Escape closes the launcher", r.wait_modal(None), format!("modal {:?}", r.modal()));
+        // (off the dock: the cursor would count as a button)
+        r.move_to(900, 400)?;
+    } else {
+        // no launcher button, no separator: the apps alone are the row, in the middle of the output
+        let mid = (c[0] + c[c.len() - 1]) / 2;
+        r.check("the row of apps stands in the middle", (mid - r.w / 2).abs() <= 2, format!("{c:?}, middle {mid}"));
+    }
 
     println!("== 5. ashd dock changes the running dock ==");
     r.ashd(&["dock", "unpin", "ghost"])?;
@@ -433,6 +481,9 @@ fn scenarios(r: &mut Run) -> Result<()> {
     let (_, c) = r.wait_buttons(2, "13-reset")?;
     r.check("after reset the dock is the Nix list", c.len() == 2, format!("{c:?}"));
 
+    if r.classic() {
+        return Ok(());
+    }
     println!("== 6. more apps than fit ==");
     for i in 0..40 {
         r.ashd(&["dock", "pin", &format!("many-{i}")])?;

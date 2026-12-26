@@ -444,6 +444,7 @@ impl Default for DockState {
 pub struct DockPanel {
     pub ctx: PanelContext,
     pub state: DockState,
+    classic: classic::ClassicState,
     /// Where each app button was painted (bar-local), for the menu's anchor.
     button_bounds: Rc<RefCell<HashMap<String, gpui::Bounds<gpui::Pixels>>>>,
 }
@@ -649,7 +650,15 @@ impl Panel for DockPanel {
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |_, _, cx| cx.notify()).detach();
         }
-        Self { ctx, state: DockState::default(), button_bounds: Default::default() }
+        Self { ctx, state: DockState::default(), classic: Default::default(), button_bounds: Default::default() }
+    }
+
+    /// The buttons are somewhere else now: what hung over one of them goes.
+    fn on_design(&mut self, _: ashd_ui::Design, _: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.hide_tooltip(cx);
+        self.state.hovered = None;
+        self.state.hover_seq += 1;
+        self.button_bounds.borrow_mut().clear();
     }
 }
 

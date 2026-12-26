@@ -1,44 +1,14 @@
-//! What the dock shows about an app's windows, as plain data (no GPUI): the indicator under
-//! the button and the rows of the window preview ("Dock — several windows of one app",
-//! "Dock — 40+ windows or tabs").
-//!
-//! "Here" is the desk the dock's output shows (a fullscreen workspace counts as the desk it
-//! came from, like every other label of the shell). Windows on a hidden (scratchpad)
-//! workspace are not the app's windows here: the scratchpad lists them.
+//! What the old dock shows about an app's windows, as plain data (no GPUI): the indicator under
+//! the button and the rows of the window preview, grouped by desk ("Dock — several windows of one
+//! app", "Dock — 40+ windows or tabs"). What is a window's desk, which window has the focus and
+//! what a filter matches is [`crate::model`]'s.
 
 use std::ops::Range;
 
-use ashd_niri::{NiriState, niri_ipc::Window};
+use ashd_niri::NiriState;
 
-use crate::geom;
-
-/// The desk the dock of `output` shows now (the focused one when the output is unknown).
-pub fn here_desk(niri: &NiriState, output: Option<&str>) -> Option<u64> {
-    let ws = match output {
-        Some(o) => niri.active_workspace(o),
-        None => niri.focused_workspace(),
-    }?;
-    Some(niri.desk(ws.id).map_or(ws.id, |d| d.id))
-}
-
-/// The window that has (or gets back) the focus: niri's focused window, else the active window
-/// of the focused workspace. While a layer surface holds the keyboard (the preview, any popup)
-/// niri reports no focused window, but focus changes still land on the layout and come back
-/// when the popup closes.
-pub fn current_window(niri: &NiriState) -> Option<u64> {
-    niri.focused_window().map(|w| w.id).or_else(|| niri.focused_workspace().and_then(|ws| ws.active_window_id))
-}
-
-/// The desk of window `w` (its workspace, or the origin of its fullscreen workspace).
-pub fn window_desk(niri: &NiriState, w: &Window) -> Option<u64> {
-    let ws = w.workspace_id?;
-    Some(niri.desk(ws).map_or(ws, |d| d.id))
-}
-
-/// `w` sits on a hidden (scratchpad) workspace.
-pub fn is_hidden(niri: &NiriState, w: &Window) -> bool {
-    w.workspace_id.and_then(|id| niri.workspaces.get(&id)).is_some_and(|ws| ws.is_hidden)
-}
+use super::dock::geom;
+use crate::model::{Snapshot, current_window, find_ci, is_hidden, window_desk};
 
 // ── indicator ─────────────────────────────────────────────────────────────────
 
@@ -115,12 +85,12 @@ pub struct Entry {
 /// The app's windows (not the hidden ones) in preview order: this desk first, then the other
 /// desks in on-screen order; inside a desk in `order` (the MRU order when the preview
 /// opened, so rows do not jump while it is open), windows opened since at the end.
-pub fn entries(niri: &NiriState, app_id: &str, here: Option<u64>, order: &[u64]) -> Vec<Entry> {
+pub fn entries(niri: &NiriState, app_id: &str, here: Option<u64>, order: &Snapshot) -> Vec<Entry> {
     let desks: Vec<u64> = niri.workspaces_sorted().iter().map(|w| w.id).collect();
     let mru = crate::windows_mru(niri, app_id);
     let current = current_window(niri);
     let rank = |id: u64| {
-        order.iter().position(|o| *o == id).unwrap_or_else(|| order.len() + mru.iter().position(|m| *m == id).unwrap_or(0))
+        order.iter().position(|o| o.0 == id).unwrap_or_else(|| order.len() + mru.iter().position(|m| *m == id).unwrap_or(0))
     };
     let mut v: Vec<Entry> = niri
         .windows
@@ -195,32 +165,6 @@ pub fn filter<'a>(entries: &'a [Entry], query: &str, app_id: &str) -> Vec<&'a En
     entries.iter().filter(|e| find_ci(&e.title, q).is_some()).collect()
 }
 
-/// Byte range of the first case-insensitive occurrence of `needle` in `hay`.
-pub fn find_ci(hay: &str, needle: &str) -> Option<Range<usize>> {
-    let want: Vec<char> = needle.chars().flat_map(char::to_lowercase).collect();
-    if want.is_empty() {
-        return None;
-    }
-    for (start, _) in hay.char_indices() {
-        let mut got = hay[start..].char_indices().flat_map(|(i, c)| c.to_lowercase().map(move |l| (i, c, l)));
-        let mut end = start;
-        let mut ok = true;
-        for w in &want {
-            match got.next() {
-                Some((i, c, l)) if l == *w => end = start + i + c.len_utf8(),
-                _ => {
-                    ok = false;
-                    break;
-                }
-            }
-        }
-        if ok {
-            return Some(start..end);
-        }
-    }
-    None
-}
-
 /// The text right of the search field: `38 windows`, or `5 of 38` while filtering.
 pub fn shown_label(matched: usize, total: usize, query: &str) -> String {
     if query.trim().is_empty() { format!("{total} windows") } else { format!("{matched} of {total}") }
@@ -272,9 +216,10 @@ pub fn sticky(tops: &[f32], offset: f32) -> Option<(usize, f32)> {
 
 #[cfg(test)]
 mod tests {
-    use ashd_niri::niri_ipc::{Event, Timestamp, WindowLayout, Workspace};
+    use ashd_niri::niri_ipc::{Event, Timestamp, Window, WindowLayout, Workspace};
 
     use super::*;
+    use crate::model::here_desk;
 
     fn ws(id: u64, idx: u8, active: bool, hidden: bool) -> Workspace {
         Workspace {
@@ -360,7 +305,7 @@ mod tests {
         let n = niri();
         let here = here_desk(&n, Some("DP-1"));
         assert_eq!(here, Some(1));
-        let order = crate::windows_mru(&n, "kitty");
+        let order = crate::model::snapshot(&n, "kitty");
         let e = entries(&n, "kitty", here, &order);
         // hidden window 14 is not listed; here (11 focused, 13), then 01 (12), then 03 (10)
         let ids: Vec<_> = e.iter().map(|e| e.id).collect();
@@ -371,45 +316,14 @@ mod tests {
         let g = groups(&rows);
         assert_eq!(g.iter().map(Group::label).collect::<Vec<_>>(), vec!["here · 2", "workspace 01 · 1", "workspace 03 · 1"]);
         // a snapshot order wins over the live MRU order
-        let e = entries(&n, "kitty", here, &[13, 11]);
+        let e = entries(&n, "kitty", here, &vec![(13, None), (11, None)]);
         assert_eq!(e[0].id, 13);
     }
 
     #[test]
-    fn the_current_window_survives_a_layer_holding_the_keyboard() {
-        let mut n = niri();
-        assert_eq!(current_window(&n), Some(11));
-        // a popup holds the keyboard: niri reports no focused window
-        n.apply(Event::WindowsChanged {
-            windows: n.windows.values().cloned().map(|mut w| {
-                w.is_focused = false;
-                w
-            }).collect(),
-        });
-        assert_eq!(current_window(&n), None);
-        let mut ws = n.workspaces.values().cloned().collect::<Vec<_>>();
-        for w in &mut ws {
-            if w.id == 1 {
-                w.active_window_id = Some(13);
-            }
-        }
-        n.apply(Event::WorkspacesChanged { workspaces: ws });
-        assert_eq!(current_window(&n), Some(13));
-        let e = entries(&n, "kitty", Some(1), &[]);
-        assert!(e.iter().find(|e| e.id == 13).unwrap().focused);
-    }
-
-    #[test]
     fn the_filter_is_case_insensitive_on_title_and_app_id() {
-        assert_eq!(find_ci("Pull request #1421", "REQ"), Some(5..8));
-        assert_eq!(find_ci("ArchWiki — Bluetooth", "wiki — b"), Some(4..14));
-        assert_eq!(find_ci("abc", "abcd"), None);
-        assert_eq!(find_ci("abc", ""), None);
-        // a non-ASCII title keeps byte ranges on char boundaries
-        let r = find_ci("Ünïcode Ärger", "ärg").unwrap();
-        assert_eq!(&"Ünïcode Ärger"[r], "Ärg");
         let n = niri();
-        let e = entries(&n, "kitty", Some(1), &[]);
+        let e = entries(&n, "kitty", Some(1), &Vec::new());
         assert_eq!(filter(&e, "T1", "kitty").len(), 4); // t10 … t13
         assert_eq!(filter(&e, "t12", "kitty").iter().map(|e| e.id).collect::<Vec<_>>(), vec![12]);
         assert_eq!(filter(&e, "KIT", "kitty").len(), 4, "the app id matches every window");

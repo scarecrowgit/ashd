@@ -14,6 +14,9 @@
 //! `wifi`, `bluetooth`, `display` night light and brightness, `sound`, `battery`, `rows` the
 //! shared pieces.
 //!
+//! [`classic`] is the face of the theme `ash`: the one page of tiles from before Lumen, over the same
+//! state (a [`Page`] is the section unfolded there) and the same actions.
+//!
 //! This crate also hosts what the session panel shares with it: [`power`] (countdown and
 //! hold) and [`identity`].
 //!

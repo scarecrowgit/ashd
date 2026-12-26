@@ -7,7 +7,8 @@
 //! Suspend (only when logind says it can), Log out, Reboot, Shut down. Arrows and Enter, or the
 //! letter on the keycap. The last three count down for ten seconds in the place of their row
 //! (`ashd_panel_quick_settings::power`), another of them takes the countdown over; holding a row
-//! for 600 ms skips it. Under `ASHD_FAKE_POWER=1` nothing is performed, only logged.
+//! for 600 ms skips it. Under `ASHD_FAKE_POWER=1` nothing is performed, only logged. `classic` is
+//! the face of the theme `ash`.
 
 mod classic;
 

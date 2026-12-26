@@ -740,8 +740,8 @@ recent-windows {{
 /// The `overview` section. niri takes one per file; it merges with the one of the static config,
 /// which has only the zoom and an empty `workspace-label` (both without effect on rows).
 ///
-/// - `light` off: niri's row of workspaces, on a `line` backdrop so that they read as cards, with
-///   labels.
+/// - `light` off, and always in Classic: niri's column of workspaces, on a `line` backdrop so that
+///   they read as cards, with labels.
 /// - `light` on: the fork's rows, boards `DeskOverview*`. All strips stand on the plain background,
 ///   in x 96 to 1888 and y 112 to 962 of 1920 x 1080: `margins` count from the working area,
 ///   which is x 64 to 1920 and y 0 to 1028 between rail and bar as [`niri_top_strut`] is 0.
@@ -837,7 +837,9 @@ fn niri_kdl_with(t: &Tokens, light: bool) -> String {
 /// option: a title strip on every window, a 1 px frame, an accent ring 4 px outside the focused
 /// window (on a canvas the frame takes the accent instead), room for the strip header at the top, a
 /// grid of lines, short springs. The switcher is niri's own, and so is the overview: one column of
-/// live workspaces, over which the shell puts its search field.
+/// live workspaces, over which the shell puts its search field. That is the one thing here that is
+/// not of `08ac11d`, which opened a board of the shell instead: the workspaces are cards with labels
+/// on a lighter backdrop, as the owner approved it on 2026-12-22.
 ///
 /// Written although the static config has the same value today: nothing here may depend on that.
 /// `title-labels-*` and the movements are the ones where the static config has Lumen's.
@@ -899,13 +901,7 @@ fn niri_classic(t: &Tokens) -> String {
     }}
 }}
 
-overview {{
-    backdrop-color "{bg}"
-    workspace-label {{
-        off
-    }}
-}}
-
+{overview}
 window-rule {{
     geometry-corner-radius {radius}
     clip-to-geometry true
@@ -939,6 +935,7 @@ animations {{
         ring_w = metrics::classic::WINDOW_RING_W,
         ring_gap = metrics::classic::WINDOW_RING_GAP,
         work_area = niri_work_area(t),
+        overview = niri_overview(t, false),
         bg = c.bg.hex(),
         accent = c.accent.hex(),
         frame = c.frame.hex(),
@@ -1687,7 +1684,6 @@ window-rule {
         for added in [
             "        height 28\n        padding 12\n        line-width 1\n".to_string(),
             "        title-labels-below 0.7\n        title-labels-size 12\n".to_string(),
-            "    workspace-label {\n        off\n    }\n".to_string(),
             format!(
                 "\nanimations {{\n{movements}    canvas-mode-switch {{\n        duration-ms 280\n        \
                  curve \"ease-out-cubic\"\n    }}\n}}\n"
@@ -1696,7 +1692,11 @@ window-rule {
             assert_eq!(out.matches(&added).count(), 1, "`{added}` in\n{out}");
             out = out.replace(&added, "");
         }
-        assert_eq!(out, MASTER_ASH);
+        // master's overview was a board of the shell; niri's own has cards and labels now
+        // (`niri_overview_labels_per_theme`)
+        let cards = niri_overview(tokens(ThemeName::Ash), false);
+        assert_eq!(out.matches(&cards).count(), 1, "`{cards}` in\n{out}");
+        assert_eq!(out.replace(&cards, "overview {\n    backdrop-color \"#111110\"\n}\n"), MASTER_ASH);
     }
 
     /// The strut is the strip header's row and the reach of the ring that this fragment draws.
@@ -1752,7 +1752,7 @@ window-rule {
         Rgba::parse(rest.split_once('"').unwrap().0).unwrap()
     }
 
-    /// Without the fork's rows: niri's own overview, workspaces as cards with labels.
+    /// Without the fork's rows (Ash always): niri's own overview, workspaces as cards with labels.
     #[test]
     fn niri_overview_labels_per_theme() {
         let rows = [
@@ -1760,7 +1760,7 @@ window-rule {
             (ThemeName::Lumen, "Geist Mono", "#EDEDED", "#A1A1A1"),
         ];
         for (name, mono, active, inactive) in rows {
-            let t = &in_lumen(name);
+            let t = tokens(name);
             let c = &t.colors;
             let out = niri_kdl_with(t, false);
             // the block turns the labels on, so no `off` in it

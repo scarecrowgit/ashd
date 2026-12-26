@@ -150,12 +150,11 @@ in
   }
 
   // The largest zoom of the overview with one column of workspaces (Ash): the fork makes it smaller
-  // where a monitor's workspaces and strips need it. The backdrop and Lumen's `rows { }`, for which
-  // neither of the two below does anything, are in the theme fragment.
+  // where a monitor's workspaces and strips need it. The backdrop, the look of the labels and
+  // Lumen's `rows { }`, for which neither of the two below does anything, are in the theme fragment.
   overview {
       zoom 0.5
-      // Here so that a niri without it fails the build's config check, not the login. Ash's
-      // fragment turns the labels off, as they were before Lumen.
+      // Here so that a niri without it fails the build's config check, not the login.
       workspace-label { }
   }
 

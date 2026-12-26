@@ -661,16 +661,47 @@ fn svg_path_data(svg: &str) -> Option<String> {
     (!out.is_empty()).then_some(out)
 }
 
-/// The `icon` nodes of [`APP_GLYPHS`], for `recent-windows { band }` and `overview { rows }`: one
-/// per glyph, `app-id` a regular expression for all of its ids.
-fn niri_app_icons() -> String {
+/// The ends and the joins of an icon's lines, as its file has them: niri's words are SVG's.
+fn svg_stroke(svg: &str) -> (&str, &str) {
+    let attr = |name: &str| {
+        let (_, rest) = svg.split_once(&format!(" {name}=\""))?;
+        rest.split_once('"').map(|(value, _)| value)
+    };
+    // what SVG has without them
+    (attr("stroke-linecap").unwrap_or("butt"), attr("stroke-linejoin").unwrap_or("miter"))
+}
+
+/// The icons of `recent-windows { band }` and `overview { rows }` at a level of
+/// [`metrics::strict`]: the ends and joins of all lines, then one `icon` node per glyph of
+/// [`APP_GLYPHS`], `app-id` a regular expression for all of its ids. A glyph whose file has other
+/// ends and joins than the level says so itself: the owner's marks are round at every level.
+/// Level 0 is what niri draws without the options, and does not write them.
+fn niri_app_icons(level: usize) -> String {
     let mut s = String::new();
+    let (cap, join) = svg_stroke(other_app_svg(level));
+    if level > 0 {
+        s.push_str(&format!("        icon-cap \"{cap}\"\n        icon-join \"{join}\"\n"));
+    }
     for glyph in APP_GLYPHS {
-        if let Some(path) = svg_path_data(glyph.svg()) {
-            s.push_str(&format!("        icon \"{path}\" app-id=\"{}\"\n", glyph.pattern()));
+        let svg = glyph.drawings[level];
+        if let Some(path) = svg_path_data(svg) {
+            let own = match svg_stroke(svg) {
+                stroke if stroke == (cap, join) => String::new(),
+                (cap, join) => format!(" cap=\"{cap}\" join=\"{join}\""),
+            };
+            s.push_str(&format!("        icon \"{path}\" app-id=\"{}\"{own}\n", glyph.pattern()));
         }
     }
     s
+}
+
+/// The icon of every other app in the overview. niri has one built in, with round corners, so
+/// level 0 writes none.
+fn niri_rows_other_icon(level: usize) -> String {
+    match svg_path_data(other_app_svg(level)) {
+        Some(path) if level > 0 => format!("        icon \"{path}\" app-id=\"\"\n"),
+        _ => String::new(),
+    }
 }
 
 /// The key hints of the switcher (`Switcher.dc.html`): text only. They follow the `bm` binds of
@@ -687,7 +718,7 @@ const SWITCHER_KEYS: [(&str, &str); 5] = [
 /// `Switcher` and `DeskSwitch`, a band of 400 px across the middle of the screen with previews 236
 /// px high. The binds of the switcher are in the static config: a second `recent-windows` node
 /// is an error within one file, and merges from an included one.
-fn niri_switcher_band(t: &Tokens) -> String {
+fn niri_switcher_band(t: &Tokens, level: usize) -> String {
     let c = &t.colors;
     // ink-subtle in the mock; Ash has a quieter grey there than its small text can do with.
     let text = if t.prism.is_some() { t.roles.subtle } else { c.fg_muted };
@@ -719,9 +750,11 @@ recent-windows {{
         text = text.hex(),
         active = t.roles.strong.hex(),
     );
-    s.push_str(&niri_app_icons());
-    // the overview has this one built in
-    if let Some(path) = svg_path_data(other_app_svg()) {
+    if level > 0 {
+        s.push_str(&format!("        key-radius {}\n", metrics::radius::KEY[level]));
+    }
+    s.push_str(&niri_app_icons(level));
+    if let Some(path) = svg_path_data(other_app_svg(level)) {
         s.push_str(&format!("        icon \"{path}\"\n"));
     }
     for (key, what) in SWITCHER_KEYS {
@@ -738,16 +771,17 @@ recent-windows {{
 /// The `overview` section. niri takes one per file; it merges with the one of the static config,
 /// which has only the zoom and an empty `workspace-label` (both without effect on rows).
 ///
-/// - `light` off, and always in Classic: niri's column of workspaces, on a `line` backdrop so that
-///   they read as cards, with labels.
-/// - `light` on: the fork's rows, boards `DeskOverview*`. All strips stand on the plain background,
+/// - `rows` is `None` with `light` off, and always in Classic: niri's column of workspaces, on a
+///   `line` backdrop so that they read as cards, with labels.
+/// - `rows` is a level of [`metrics::strict`] with `light` on: the fork's rows, boards
+///   `DeskOverview*`, with the glyphs of that level. All strips stand on the plain background,
 ///   in x 96 to 1888 and y 112 to 962 of 1920 x 1080: `margins` count from the working area,
 ///   which is x 64 to 1920 and y 0 to 1028 between rail and bar as [`niri_top_strut`] is 0.
 ///   The shell draws its search line above and its key hints below them. The way in and out is
 ///   `animations { overview-open-close }` of the static config.
-fn niri_overview(t: &Tokens, light: bool) -> String {
+fn niri_overview(t: &Tokens, rows: Option<usize>) -> String {
     let (c, r) = (&t.colors, &t.roles);
-    if !light {
+    let Some(level) = rows else {
         return format!(
             r#"overview {{
     backdrop-color "{line}"
@@ -763,7 +797,7 @@ fn niri_overview(t: &Tokens, light: bool) -> String {
             fg = c.fg.hex(),
             muted = c.fg_muted.hex(),
         );
-    }
+    };
     format!(
         r#"overview {{
     backdrop-color "{bg}"
@@ -791,7 +825,7 @@ fn niri_overview(t: &Tokens, light: bool) -> String {
         subtle = r.subtle.hex(),
         outline = c.frame.hex(),
         line = c.line.hex(),
-        icons = niri_app_icons(),
+        icons = niri_app_icons(level) + &niri_rows_other_icon(level),
     )
 }
 
@@ -933,7 +967,7 @@ animations {{
         ring_w = metrics::classic::WINDOW_RING_W,
         ring_gap = metrics::classic::WINDOW_RING_GAP,
         work_area = niri_work_area(t),
-        overview = niri_overview(t, false),
+        overview = niri_overview(t, None),
         bg = c.bg.hex(),
         accent = c.accent.hex(),
         frame = c.frame.hex(),
@@ -956,6 +990,11 @@ animations {{
 /// those of the captions above canvas windows (`canvas { title-labels }`), the focused one's in
 /// the ring's `active-color`. The movements and the size of the captions are in the static config.
 fn niri_lumen(t: &Tokens, light: bool) -> String {
+    niri_lumen_at(t, light, metrics::strict::level())
+}
+
+/// [`niri_lumen`] at a level of [`metrics::strict`].
+fn niri_lumen_at(t: &Tokens, light: bool, level: usize) -> String {
     let c = &t.colors;
     let (grid, grid_spacing, grid_width, grid_color) = niri_canvas_grid(t);
     let top = niri_top_strut(t);
@@ -1005,7 +1044,7 @@ window-rule {{
         // the mock's ink-subtle
         subtle = c.syn_comment.hex(),
         sans = t.fonts.sans,
-        overview = niri_overview(t, light),
+        overview = niri_overview(t, light.then_some(level)),
         muted = c.fg_muted.hex(),
         line = c.line.hex(),
         mono = t.fonts.mono,
@@ -1013,7 +1052,7 @@ window-rule {{
         radius = t.radius.window,
     ));
     if light {
-        s.push_str(&niri_switcher_band(t));
+        s.push_str(&niri_switcher_band(t, level));
     }
     s
 }
@@ -1583,9 +1622,8 @@ mod tests {
     /// One list in both blocks: a path and a regular expression per glyph.
     #[test]
     fn niri_app_icons_are_the_shells_files() {
-        let icons = niri_app_icons();
-        assert_eq!(icons.lines().count(), APP_GLYPHS.len(), "a file has an element that svg_path_data does not know");
-        assert!(svg_path_data(other_app_svg()).is_some());
+        let icons = niri_app_icons(2);
+        assert_eq!(icons.matches(" icon \"").count(), APP_GLYPHS.len(), "a file has an element that svg_path_data does not know");
         assert!(!icons.contains('\\'));
         assert!(icons.contains("        icon \"M3 4h18v16h-18zM7 9.5 10 12 7 14.5M12 15L16.5 15\" app-id=\"(?i)^(kitty)$\"\n"));
         // rect with round corners, polyline and line: the mock's own path for kitty
@@ -1596,12 +1634,47 @@ mod tests {
              M7 9.5 10 12 7 14.5M12 15L16.5 15"
         );
         assert!(APP_GLYPHS.iter().flat_map(|g| g.drawings).all(|svg| svg_path_data(svg).is_some()), "at every level");
+        assert!((0..3).all(|level| svg_path_data(other_app_svg(level)).is_some()));
         assert!(icons.contains("app-id=\"(?i)^(obsidian|md[.]obsidian[.]obsidian)$\""));
         assert_eq!(svg_path_data("<svg><circle cx=\"1\" cy=\"1\" r=\"1\"/></svg>"), None);
         for name in ThemeName::ALL {
-            let out = niri_kdl_with(&in_lumen(name), true);
+            let out = niri_lumen_at(&in_lumen(name), true, 2);
             assert_eq!(out.matches(&icons).count(), 2, "{name}: band and rows");
         }
+    }
+
+    /// Keycaps and line ends in what niri draws follow [`metrics::strict`], as the shell does.
+    #[test]
+    fn niri_strokes_and_keycaps_per_level() {
+        let lumen = tokens(ThemeName::Lumen);
+        let marks = ["app_zen", "app_obsidian", "app_discord", "app_spotify", "app_claude", "app_ayugram"];
+        let options = ["key-radius", "icon-cap", "icon-join", " cap=", " join=", "app-id=\"\""];
+
+        // what niri does by itself
+        let round = niri_lumen_at(lumen, true, 0);
+        for level in 0..3 {
+            let out = niri_lumen_at(&in_lumen(ThemeName::Ash), false, level);
+            assert!(options.iter().all(|o| !out.contains(o)), "without the light, level {level}");
+        }
+        assert!(options.iter().all(|o| !round.contains(o)), "{round}");
+        assert!(options.iter().all(|o| !niri_kdl(tokens(ThemeName::Ash)).contains(o)));
+
+        for (level, radius, cap, corner) in [(1, 3, "butt", "M4 4"), (2, 0, "square", "M3 4")] {
+            let out = niri_lumen_at(lumen, true, level);
+            let lines = format!("        icon-cap \"{cap}\"\n        icon-join \"miter\"\n        icon ");
+            assert_eq!(out.matches(&lines).count(), 2, "level {level}: band and rows");
+            assert_eq!(out.matches(&format!("        key-radius {radius}\n{lines}")).count(), 1, "level {level}");
+            assert!(out.contains(&format!("icon \"{corner}h")), "level {level}: the glyphs of the level");
+            // the last one in the rows, before the block ends
+            assert_eq!(out.matches("        icon \"M3 4h18v16h-18zM3 9L21 9\" app-id=\"\"\n    }\n").count(), 1);
+            for glyph in APP_GLYPHS {
+                let id = format!("app-id=\"{}\"", glyph.pattern());
+                let own = if marks.contains(&glyph.icon) { " cap=\"round\" join=\"round\"" } else { "" };
+                assert_eq!(out.matches(&format!("{id}{own}\n")).count(), 2, "level {level}: {}", glyph.icon);
+            }
+        }
+        // the shell's own keycaps
+        assert_eq!(metrics::radius::key(), metrics::radius::KEY[metrics::strict::level()]);
     }
 
     /// The fragment that commit `08ac11d` (master before Lumen) wrote for Ash.
@@ -1696,7 +1769,7 @@ window-rule {
         }
         // master's overview was a board of the shell; niri's own has cards and labels now
         // (`niri_overview_labels_per_theme`)
-        let cards = niri_overview(tokens(ThemeName::Ash), false);
+        let cards = niri_overview(tokens(ThemeName::Ash), None);
         assert_eq!(out.matches(&cards).count(), 1, "`{cards}` in\n{out}");
         assert_eq!(out.replace(&cards, "overview {\n    backdrop-color \"#111110\"\n}\n"), MASTER_ASH);
     }
@@ -1800,7 +1873,7 @@ window-rule {
                  margins left=32 right=32 top=112 bottom=66\n        gap 48\n        row-gap 24\n        \
                  font \"{sans}\"\n        number-font \"{mono}\"\n        color \"{caption}\"\n        \
                  active-color \"{aimed}\"\n        number-color \"{number}\"\n        outline-color \"{outline}\"\n        \
-                 empty-color \"{empty}\"\n        empty-text \"Drop a window here\"\n        icon "
+                 empty-color \"{empty}\"\n        empty-text \"Drop a window here\"\n        icon"
             );
             assert!(out.contains(&block), "{name}: missing\n{block}in\n{out}");
             // rows draw no labels; the captions stand on the plain background of the desktop

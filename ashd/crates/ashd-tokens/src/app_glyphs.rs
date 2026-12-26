@@ -6,8 +6,6 @@
 //! Claude and AyuGram / Telegram have the marks of the owner's `rice-icons` pack, which he wanted
 //! back. An app without a row keeps its own icon in the shell and has a plain window in niri.
 
-use crate::metrics::strict;
-
 /// One glyph and every app id it stands for: desktop-file ids and window app ids, lower case,
 /// compared without regard to case. An id belongs to one row.
 #[derive(Clone, Copy, Debug)]
@@ -36,8 +34,8 @@ macro_rules! drawings {
 /// The glyph of every other app.
 const OTHER_APP: [&str; 3] = drawings!("window");
 
-pub(crate) fn other_app_svg() -> &'static str {
-    OTHER_APP[strict::level()]
+pub(crate) fn other_app_svg(level: usize) -> &'static str {
+    OTHER_APP[level]
 }
 
 macro_rules! rows {
@@ -87,11 +85,6 @@ pub const APP_GLYPHS: &[AppGlyph] = rows! {
 };
 
 impl AppGlyph {
-    /// The drawing at the present level.
-    pub fn svg(&self) -> &'static str {
-        self.drawings[strict::level()]
-    }
-
     /// The row of an app id as it is written, in any case.
     pub fn of(id: &str) -> Option<&'static AppGlyph> {
         APP_GLYPHS.iter().find(|g| g.ids.iter().any(|x| x.eq_ignore_ascii_case(id)))

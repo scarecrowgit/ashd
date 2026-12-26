@@ -15,6 +15,10 @@ ties them together. No scripts: every helper is the `ashd` binary.
 | ![Activity Monitor](docs/screenshots/activity-monitor.png) | ![File Manager](docs/screenshots/file-manager.png) |
 | ![Overview](docs/screenshots/overview.png) | ![Lumen theme](docs/screenshots/theme-lumen.png) |
 
+The shell has two designs, and the theme picks one: `ash` (amber on graphite: title strips, a strip header,
+bordered cards) and `lumen` (monochrome: hairlines, one lit frame at a time, the overview in rows).
+`ashd theme set` switches a running shell from one to the other.
+
 - **Activity Monitor** (`ashd-am`): htop and btop in one window, with history. Per-core CPU,
   memory, disks, network and GPU meters; 5 min / 1 h / 24 h / 7 day charts with a time
   cursor that rewinds every meter and the process table to that moment; process tree,
@@ -109,17 +113,19 @@ $(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config
 
 ## Theme and keybinds
 
-- **Theme.** `ashd.theme` (ash or lumen) is the configured default and
+- **Theme.** `ashd.theme` (ash or lumen) picks the colours and the layout of the shell, the lock and the
+  login screen, and what niri draws around the windows. It is the configured default and
   lands in `/etc/ashd/theme`. `ashd theme set|cycle|pick|apply` switches at runtime and
   writes `~/.local/state/ashd/generated/` (`kitty.conf`, `starship-palette.toml`,
   `nvim.lua`, `gtk.css`, `niri.kdl`; contract in `ashd/ARCHITECTURE.md` section 8).
   `home-manager` runs `ashd theme apply --quiet` on activation.
 - **niri config.** `/etc/niri/config.kdl` carries the Ash values for everything the fork
-  adds: a plain frame on the focused window, canvas captions, grid and regions, zoom steps, canvas
+  adds: the ring of the focused window, title strips, canvas captions, grid and regions, zoom steps, canvas
   animations, the hidden `scratch` workspace, window rules. The last line includes the
   generated `niri.kdl`, which restates the theme-dependent keys (colours, gaps, fonts,
-  grid style, corner radius, default workspace mode, top strut) and adds the light on the
-  focused window, the switcher's band and the overview in rows.
+  grid style, corner radius, default workspace mode, top strut). For `ash` that is a ring with a gap,
+  title strips, room for the strip header and the overview as labelled cards; for `lumen` the light on
+  the focused window, the switcher's band and the overview in rows.
   Both are parsed into one config and merge per key; the comment at the top of
   `modules/desktop/niri/layout.nix` lists the exceptions (`struts` on equal sides, sticky `off`,
   accumulating window rules). `niri.service` gets `NIRI_CONFIG`, so a leftover

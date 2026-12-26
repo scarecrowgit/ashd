@@ -4,20 +4,28 @@ Plain-text, greppable extracts of the exported design mockups (`Linux rice - UI-
 
 The original bundles are in `exports/` (see its README for the file names). The file manager's developer handoff (spec, tokens, interactive prototype, screenshots) is in `fm-handoff/`.
 
-## The shell follows the Lumen boards, not these pages
+## Two designs: `lumen` follows the Lumen boards, `ash` these pages
 
-Since December 2026 the shell (rail, bar, dock, popups, lock, login, switcher) is built from the Lumen
-boards, which are not in this repository; the numbers are in `ashd-tokens` (`metrics`, `motion::lumen`),
-every fixed number in a test names its board. For these surfaces the pages below (desk-05, desk-10, det-04
-to det-13, lumen-login) are history. They still hold for the colours of Ash, the icons and the file manager.
-Ash has the layout of Lumen with its own palette: its accent where Lumen has the spectrum, no glow.
+Since December 2026 the theme decides the whole look of the shell (rail, bar, dock, popups, lock, login,
+switcher), not only its colours. Behaviour is one for both.
+
+- `ash` is the shell as it was before (commit `08ac11d`), which came from the pages below (desk-05, det-04 to
+  det-13): strip header, title strips, the accent ring with a gap, the one-page quick settings, the old lock
+  and login. Its numbers are in `metrics::classic`, its drawings in `assets/icons/classic/`, its views in each
+  panel's `src/classic/` (ashd/ARCHITECTURE.md, "Two designs"). Its overview is new: niri's column of
+  workspaces as labelled cards with a small search card.
+- `lumen` is built from the Lumen boards, which are not in this repository. Its numbers are in `ashd-tokens`
+  (`metrics`, `motion::lumen`), every fixed number in a test names its board. Of the pages below desk-10 and
+  lumen-login are its forerunners.
+
+What holds for `lumen`:
 
 - **Light**: one lit frame at a time (the focused window, or the popup or dialog over it; toasts and the
   hover card never). States are words, brightness or the white "needs you now" card; no red, green or
-  amber (Ash's card is amber with dark text).
+  amber.
 - **The focused window** has a 1.5 px spectrum frame and a glow; a popup takes the light. The white beam the
   boards draw to it is not used (owner, 2026-12-25). The switcher is a band across the middle, the overview all
-  strips in rows with captions. All drawn by niri (Ash: a plain amber frame, no glow).
+  strips in rows with captions. All drawn by niri.
 - **Bar and rail**: no plates; controls turn white over 180 ms, an open popup puts a 1 px line on the bar's
   top edge. The rail has the prism, plain numbers and one 2×20 tick on the hairline. Headphones in the bar
   replace the rolling Bluetooth slot. The hover card is the popup box without the light, the rename card has it.

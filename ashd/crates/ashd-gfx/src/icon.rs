@@ -1,13 +1,14 @@
-//! Icons from `ashd/assets/icons/*.svg`: 24×24 grid, stroke 1.6, round caps/joins,
+//! Icons from `ashd/assets/icons/*.svg`: 24×24 grid, stroke 1.6,
 //! colour = `currentColor` (stroke `#000` in the files), fills only on indicators
 //! (battery level). A tiny parser for exactly that subset — `path`, `circle`, `ellipse`,
-//! `rect` (+`rx`), `line`, `polyline`, `polygon`; `fill`/`stroke`/`stroke-width` on the
-//! root and per element. Anything after the first `</svg>` is ignored.
+//! `rect` (+`rx`), `line`, `polyline`, `polygon`; `fill`/`stroke`/`stroke-width`,
+//! `stroke-linecap`/`stroke-linejoin` on the root and per element. Line ends and joins are round
+//! where a file does not say (SVG has butt and miter there). Anything after the first `</svg>` is ignored.
 
 use std::f64::consts::PI;
 
 use anyhow::{Context as _, bail};
-use vello::kurbo::{BezPath, Circle, Ellipse, Point, Rect, RoundedRect, Shape as _};
+use vello::kurbo::{BezPath, Cap, Circle, Ellipse, Join, Point, Rect, RoundedRect, Shape as _};
 
 /// One drawable part of an icon.
 #[derive(Clone, Debug)]
@@ -16,6 +17,8 @@ pub struct IconPart {
     pub fill: bool,
     /// Stroke width in grid units; `None` = no stroke.
     pub stroke: Option<f64>,
+    pub cap: Cap,
+    pub join: Join,
 }
 
 /// A parsed icon in its own viewBox units (normally 24).
@@ -29,6 +32,8 @@ pub struct Icon {
 struct Paint {
     fill: bool,
     stroke: Option<f64>,
+    cap: Cap,
+    join: Join,
 }
 
 fn attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
@@ -86,6 +91,18 @@ fn paint(attrs: &str, inherited: Paint) -> Paint {
     {
         p.stroke = Some(w);
     }
+    match attr(attrs, "stroke-linecap") {
+        Some("butt") => p.cap = Cap::Butt,
+        Some("square") => p.cap = Cap::Square,
+        Some("round") => p.cap = Cap::Round,
+        _ => {}
+    }
+    match attr(attrs, "stroke-linejoin") {
+        Some("miter") => p.join = Join::Miter,
+        Some("bevel") => p.join = Join::Bevel,
+        Some("round") => p.join = Join::Round,
+        _ => {}
+    }
     p
 }
 
@@ -102,7 +119,7 @@ impl Icon {
             .and_then(|v| v.split_whitespace().nth(2).and_then(|w| w.parse().ok()))
             .unwrap_or(24.0);
         // SVG defaults: fill black, no stroke; the root of our icons sets fill none + stroke.
-        let root_paint = paint(root, Paint { fill: true, stroke: None });
+        let root_paint = paint(root, Paint { fill: true, stroke: None, cap: Cap::Round, join: Join::Round });
         let mut parts = Vec::new();
         let mut rest = &svg[root_end + 1..];
         while let Some(lt) = rest.find('<') {
@@ -142,7 +159,7 @@ impl Icon {
             };
             let p = paint(attrs, root_paint);
             if p.fill || p.stroke.is_some() {
-                parts.push(IconPart { path, fill: p.fill, stroke: p.stroke });
+                parts.push(IconPart { path, fill: p.fill, stroke: p.stroke, cap: p.cap, join: p.join });
             }
         }
         if parts.is_empty() {
@@ -175,6 +192,16 @@ mod tests {
         assert_eq!(icon.parts.len(), 3);
         assert!(!icon.parts[0].fill && icon.parts[0].stroke == Some(1.6));
         assert!(icon.parts[2].fill && icon.parts[2].stroke.is_none());
+    }
+
+    #[test]
+    fn line_ends_and_joins_are_the_files() {
+        let of = |attrs: &str| {
+            let icon = Icon::parse(&format!(r##"<svg fill="none" stroke="#000" {attrs}><path d="M0 0h4"/></svg>"##)).unwrap();
+            (icon.parts[0].cap, icon.parts[0].join)
+        };
+        assert_eq!(of(""), (Cap::Round, Join::Round));
+        assert_eq!(of(r#"stroke-linecap="square" stroke-linejoin="miter""#), (Cap::Square, Join::Miter));
     }
 
     #[test]

@@ -100,12 +100,12 @@ impl ThemeSwitcherPanel {
             .p(px(CARD_PAD))
             .border_1()
             .border_color(if selected { gpui::transparent_black() } else { t.line })
-            .rounded(px(radius::CONTROL))
+            .rounded(px(radius::control()))
             .cursor_pointer()
             .child(picture(&Theme::get(name), picture_w))
             .child(kit::body(name.title(), cx).mt(px(12.)).font_weight(FontWeight::MEDIUM).text_color(t.strong))
             .child(kit::meta(description(name), cx))
-            .map(|d| if selected { d.child(lit_edge(radius::CONTROL)) } else { d.child(hover_ring(t.line_3, px(1.), px(radius::CONTROL))) })
+            .map(|d| if selected { d.child(lit_edge(radius::control())) } else { d.child(hover_ring(t.line_3, px(1.), px(radius::control()))) })
             .on_click(cx.listener(move |this, _, _, cx| this.try_on(ix, cx)))
     }
 

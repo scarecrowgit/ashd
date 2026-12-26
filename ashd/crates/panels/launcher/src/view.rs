@@ -252,7 +252,7 @@ impl LauncherPanel {
                         .top_0()
                         .left_0()
                         .size_full()
-                        .rounded(px(radius::ROW))
+                        .rounded(px(radius::row()))
                         .bg(alpha(plate, p))
                         .child(dot_on_thread(alpha(dot, 1. - p), alpha(halo, 1. - p)))
                 })
@@ -430,7 +430,7 @@ impl LauncherPanel {
                             .flex()
                             .items_center()
                             .gap(px(7.))
-                            .rounded(px(radius::KEY))
+                            .rounded(px(radius::key()))
                             .bg(alpha(plate, p))
                             .child(
                                 div()

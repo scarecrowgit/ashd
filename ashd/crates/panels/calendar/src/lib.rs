@@ -29,7 +29,7 @@ use gpui::{
 };
 use ashd_ipc::{PanelOp, Request, Response};
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement, Spot};
-use ashd_tokens::{metrics::popup, motion};
+use ashd_tokens::{metrics::{popup, radius}, motion};
 use ashd_ui::{Design, Icon, alpha, anim, hover_wash, kit, theme};
 
 use crate::{
@@ -292,9 +292,9 @@ impl CalendarPanel {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .rounded(px(radius::round(DAY)))
             .cursor_pointer()
-            .map(|d| if is_today { d.bg(t.light()) } else { d.child(hover_wash(t.line, None, px(DAY / 2.))) })
+            .map(|d| if is_today { d.bg(t.light()) } else { d.child(hover_wash(t.line, None, px(radius::round(DAY)))) })
             .when(day == self.state.selected && !is_today, |d| d.border_1().border_color(t.subtle))
             .text_size(px(13.))
             .line_height(px(20.))

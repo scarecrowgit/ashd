@@ -172,7 +172,7 @@ impl EmptyDeskPanel {
             .cursor_pointer()
             .child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(t.line))
             .child(
-                hover_wash(t.surface_2, None, px(radius::ROW)).w(px(WIDTH + 2.0 * PLATE_OUT)).left(px(-PLATE_OUT)).top(px(1.)).h(px(ROW_H - 1.0)),
+                hover_wash(t.surface_2, None, px(radius::row())).w(px(WIDTH + 2.0 * PLATE_OUT)).left(px(-PLATE_OUT)).top(px(1.)).h(px(ROW_H - 1.0)),
             )
             .child(icon(row.icon, 20.).flex_none().text_color(t.fg))
             .child(kit::body(row.name, cx).flex_1())

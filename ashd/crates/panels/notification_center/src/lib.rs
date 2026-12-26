@@ -36,7 +36,7 @@ use ashd_shell_core::{
 };
 use ashd_svc_notifications::{Days, Notification, Schedule, Tod};
 use ashd_tokens::{
-    metrics::popup,
+    metrics::{popup, radius},
     motion::{self, EASE_OUT_EXPO, EASE_OUT_QUAD, lumen, timing},
 };
 use ashd_ui::{
@@ -587,7 +587,7 @@ impl NotificationCenterPanel {
             .map(|d| {
                 // The white card inside the list keeps the text where the other notes have it.
                 if now {
-                    d.ml(px(geom::NOTE_INDENT - 12.)).mt(px(4.)).mb(px(10.)).py(px(8.)).px(px(12.)).rounded(px(10.)).bg(t.accent)
+                    d.ml(px(geom::NOTE_INDENT - 12.)).mt(px(4.)).mb(px(10.)).py(px(8.)).px(px(12.)).rounded(px(radius::control())).bg(t.accent)
                 } else {
                     d.pt(px(6.)).pb(px(10.)).pl(px(geom::NOTE_INDENT))
                 }
@@ -789,7 +789,7 @@ impl NotificationCenterPanel {
             .relative()
             .cursor_pointer()
             .track_focus(&plan_focus)
-            .child(kit::focus_mark(&plan_focus, 8.))
+            .child(kit::focus_mark(&plan_focus, radius::row()))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_plan(cx)))
             .child(
                 kit::setting("nc-dnd-row", "Do not disturb")
@@ -816,13 +816,13 @@ impl NotificationCenterPanel {
                 .id(ElementId::from(("nc-day", day)))
                 .relative()
                 .track_focus(&focus)
-                .child(kit::focus_mark(&focus, geom::DAY / 2.))
+                .child(kit::focus_mark(&focus, radius::round(geom::DAY)))
                 .size(px(geom::DAY))
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded_full()
+                .rounded(px(radius::round(geom::DAY)))
                 .border_1()
                 .border_color(edge)
                 .text_size(px(13.))

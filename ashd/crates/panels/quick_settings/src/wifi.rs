@@ -280,7 +280,7 @@ impl QuickSettingsPanel {
             // The wheel scrolls the list, not the page around it, while there is more.
             .when(thumb.is_some(), |d| d.on_scroll(|_: &ScrollEvent, _, cx| cx.stop_propagation()));
         div().relative().my(px(-rows::OUTLINE)).child(body).children(
-            thumb.map(|(top, h)| div().absolute().right(px(3.)).top(px(top)).w(px(THUMB_W)).h(px(h)).rounded(px(THUMB_W / 2.0)).bg(t.line_3)),
+            thumb.map(|(top, h)| div().absolute().right(px(3.)).top(px(top)).w(px(THUMB_W)).h(px(h)).rounded(px(ashd_tokens::metrics::radius::node(THUMB_W))).bg(t.line_3)),
         )
     }
 

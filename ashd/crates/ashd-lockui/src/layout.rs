@@ -2,6 +2,8 @@
 //! 1920×1080, CSS px. `x` of the column and every `y` of it are taken from the middle of the
 //! screen, the top and foot rows from its edges; [`fit_height`] scales the whole.
 
+use ashd_tokens::metrics::radius;
+
 /// Design board.
 pub const BOARD_W: f64 = 1920.0;
 pub const BOARD_H: f64 = 1080.0;
@@ -35,7 +37,9 @@ pub const ASK_SIZE: f32 = 18.0;
 pub const DOT_SIZE: f32 = 24.0;
 pub const DOT_TRACKING_EM: f32 = 0.16;
 pub const SUBMIT: f64 = 40.0;
-pub const SUBMIT_RADIUS: f64 = 10.0;
+pub fn submit_radius() -> f64 {
+    radius::control().into()
+}
 pub const SUBMIT_ICON: f64 = 18.0;
 /// How far the arrow moves under the pointer.
 pub const SUBMIT_NUDGE: f64 = 2.0;
@@ -78,8 +82,10 @@ pub const NAME_PAD: f64 = 4.0;
 pub const NAME_SIZE: f32 = 40.0;
 pub const NAME_TRACKING_EM: f32 = -0.03;
 
-/// Rules board, "White card: it needs you now": radius 14, padding 16 18.
-pub const CARD_RADIUS: f64 = 14.0;
+/// Rules board, "White card: it needs you now": a popup's corners, padding 16 18.
+pub fn card_radius() -> f64 {
+    radius::popup().into()
+}
 pub const CARD_PAD_X: f64 = 18.0;
 pub const CARD_PAD_Y: f64 = 16.0;
 

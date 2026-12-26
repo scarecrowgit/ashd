@@ -133,7 +133,7 @@ fn control(id: &'static str, ic: Icon, size: f32, on: bool, enabled: bool, cx: &
         .relative()
         .size(px(40.))
         .flex_none()
-        .rounded_full()
+        .rounded(px(radius::round(40.)))
         .map(|d| if enabled { d.cursor_pointer() } else { d.opacity(0.4) })
         .child(hovered("glyph", move |p| {
             let p = if enabled { p } else { 0. };
@@ -153,7 +153,7 @@ fn art(player: &Player, cx: &gpui::App) -> Div {
     };
     let inner: AnyElement = match player.track.art_path.clone() {
         Some(path) => {
-            img(path).size_full().rounded(px(radius::ROW - 1.)).object_fit(ObjectFit::Cover).with_fallback(note).into_any_element()
+            img(path).size_full().rounded(px(radius::row() - 1.)).object_fit(ObjectFit::Cover).with_fallback(note).into_any_element()
         }
         None => note(),
     };
@@ -163,7 +163,7 @@ fn art(player: &Player, cx: &gpui::App) -> Div {
         .bg(t.bg)
         .border_1()
         .border_color(t.line_2)
-        .rounded(px(radius::ROW))
+        .rounded(px(radius::row()))
         .overflow_hidden()
         .child(inner)
 }
@@ -265,7 +265,7 @@ impl MediaPanel {
             .flex()
             .items_center()
             .justify_center()
-            .rounded_full()
+            .rounded(px(radius::round(48.)))
             .bg(t.light())
             .child(icon(if playing { Icon::Pause } else { Icon::Play }, 20.).text_color(t.on_accent))
             .map(|d| {
@@ -313,7 +313,7 @@ impl MediaPanel {
                 .items_center()
                 .gap(px(12.))
                 // The plate under the pointer is 8 px wider than the text on both sides.
-                .child(div().absolute().top_0().bottom_0().left(px(-8.)).right(px(-8.)).child(hover_wash(t.surface_2, None, px(radius::ROW))))
+                .child(div().absolute().top_0().bottom_0().left(px(-8.)).right(px(-8.)).child(hover_wash(t.surface_2, None, px(radius::row()))))
                 .child(kit::clip(kit::body(format::title(track), cx)).flex_1())
                 .when(!track.artists.is_empty(), |d| d.child(kit::clip(kit::meta(track.artist_line(), cx)).max_w(px(120.))))
                 .children(track.length.map(|l| kit::num(format::clock(l), cx).text_color(t.subtle)))

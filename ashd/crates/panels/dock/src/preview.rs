@@ -795,7 +795,7 @@ const FADE: Timing = Timing::new(motion::lumen::HOVER, motion::EASE_MOVE);
 fn plate(on: bool, cx: &App) -> impl IntoElement + use<> {
     let line = theme(cx).line;
     follow("plate", if on { 1. } else { 0. }, FADE, move |p| {
-        div().absolute().top_0().left_0().size_full().rounded(px(radius::ROW)).bg(alpha(line, p))
+        div().absolute().top_0().left_0().size_full().rounded(px(radius::row())).bg(alpha(line, p))
     })
     .fade()
 }

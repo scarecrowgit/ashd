@@ -4,12 +4,13 @@
 //! Ash its accent frame.
 
 use gpui::{Bounds, Corners, Edges, Hsla, IntoElement, Pixels, Styled as _, Window, canvas, fill, point, px, size};
+use ashd_tokens::metrics::radius;
 use ashd_ui::{Theme, alpha};
 
 pub const W: f32 = 190.;
 pub const H: f32 = 108.;
 
-/// Strokes with round ends: x, y, length.
+/// Strokes, half their width longer at both ends: x, y, length.
 type Strokes = &'static [(f32, f32, f32)];
 const TEXT: Strokes = &[(86., 18., 38.), (86., 26., 52.), (94., 34., 40.), (94., 42., 58.), (86., 58., 30.)];
 const DIM: Strokes = &[(20., 18., 30.), (20., 26., 22.), (20., 34., 36.), (86., 50., 46.), (94., 66., 44.)];
@@ -58,7 +59,7 @@ fn paint(b: Bounds<Pixels>, inks: &Inks, window: &mut Window) {
     let at = |x: f32, y: f32, w: f32, h: f32| {
         Bounds::new(point(b.left() + px(x * k), b.top() + px(y * k)), size(px(w * k), px(h * k)))
     };
-    let r = px(4.);
+    let r = px(radius::by([4., 3., 2.]));
     window.paint_quad(fill(b, inks.bg).corner_radii(r));
     // A stroke of an outline lies half on each side of it.
     let mut frame = |x: f32, y: f32, w: f32, h: f32, line: Hsla| {
@@ -72,9 +73,11 @@ fn paint(b: Bounds<Pixels>, inks: &Inks, window: &mut Window) {
             .border_widths(Edges { top: px(k), ..Default::default() })
             .border_color(inks.line),
     );
+    // The marks of the dock stay round, the lines of text end as the level says.
+    let ends = |w: f32| if w > 2. { w / 2. } else { radius::node(w) };
     let mut strokes = |list: Strokes, w: f32, color: Hsla| {
         for (x, y, len) in list {
-            window.paint_quad(fill(at(x - w / 2., y - w / 2., len + w, w), color).corner_radii(px(w * k / 2.)));
+            window.paint_quad(fill(at(x - w / 2., y - w / 2., len + w, w), color).corner_radii(px(ends(w) * k)));
         }
     };
     strokes(TEXT, 1.5, alpha(inks.text, 0.8));

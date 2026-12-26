@@ -31,7 +31,7 @@ use ashd_tokens::{SPECTRUM_ANGLE, SPECTRUM_STOPS};
 use crate::{
     anim::{self, motion},
     fx::{follow, mix},
-    metrics::light as m,
+    metrics::{light as m, radius},
     presence::Timing,
     theme::{Theme, theme},
     ui::alpha,
@@ -765,7 +765,7 @@ impl LightLine {
         self
     }
 
-    /// End in a round node of this diameter.
+    /// End in a node of this size.
     pub fn node(mut self, d: f32) -> Self {
         self.node = d;
         self.from = 0.12;
@@ -836,7 +836,7 @@ impl RenderOnce for LightLine {
                                     .top(px((h - node) / 2.))
                                     .ml(px(-node / 2.))
                                     .size(px(node))
-                                    .rounded_full()
+                                    .rounded(px(radius::node(node)))
                                     .bg(light),
                             )
                         })
@@ -941,7 +941,8 @@ pub fn shares(parts: impl IntoIterator<Item = (f32, Hsla)>, dim: Option<usize>) 
     div().w_full().h(px(m::SHARES_H)).flex().flex_none().gap(px(m::SHARES_GAP)).children(parts.into_iter().enumerate().map(
         move |(i, (v, c))| {
             let c = if dim.is_some_and(|d| d != i) { alpha(c, c.a * 0.28) } else { c };
-            let (first, last) = (if i == 0 { 3. } else { 1. }, if i + 1 == n { 3. } else { 1. });
+            let (end, inner) = (radius::by([3., 1., 0.]), radius::by([1., 1., 0.]));
+            let (first, last) = (if i == 0 { end } else { inner }, if i + 1 == n { end } else { inner });
             div()
                 .h_full()
                 .min_w(px(4.))

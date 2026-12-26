@@ -172,7 +172,7 @@ fn card(p: &mut Painter<'_>, cx: &mut Ctx<'_>, c: &Palette, (x, y): (f64, f64), 
     let style = cx.sans(13.0, c.on_accent_muted).line_height(1.45);
     let text = cx.text.layout_wrapped(message, &style, cx.scale, Some(L::COL_W - 2.0 * L::CARD_PAD_X));
     let h = 2.0 * L::CARD_PAD_Y + title.height() + text.height();
-    p.fill_round_rect(x, y, L::COL_W, h, L::CARD_RADIUS, c.accent);
+    p.fill_round_rect(x, y, L::COL_W, h, L::card_radius(), c.accent);
     p.text(&title, x + L::CARD_PAD_X, y + L::CARD_PAD_Y);
     p.text(&text, x + L::CARD_PAD_X, y + L::CARD_PAD_Y + title.height());
 }

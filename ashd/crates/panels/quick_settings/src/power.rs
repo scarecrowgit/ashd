@@ -370,7 +370,7 @@ impl PowerCountdown {
             None => ashd_ui::spinner("power-spin", 16., t.fg_muted).into_any_element(),
         };
         let head = div().flex().items_center().gap(px(12.)).child(icon(kind.icon(), 20.).flex_none().text_color(t.strong)).child(name).child(right);
-        let block = div().flex().flex_col().flex_none().p(px(12.)).rounded(px(radius::ROW)).bg(t.line).child(head);
+        let block = div().flex().flex_col().flex_none().p(px(12.)).rounded(px(radius::row())).bg(t.line).child(head);
         let Some(left) = left else { return block.into_any_element() };
 
         // The line runs out over the second that begins now.

@@ -39,7 +39,7 @@ use ashd_shell_core::{hand::{self, Hand},
 };
 use ashd_svc_notifications::{Notification, NotificationImage};
 use ashd_tokens::{
-    metrics::popup,
+    metrics::{popup, radius},
     motion::{EASE_MOVE, lumen, timing},
 };
 use ashd_ui::{Icon, anim, fx::{flip, follow}, icon, kit, light_line, presence::Timing, theme};
@@ -358,7 +358,7 @@ impl ToastsPanel {
                 .mt(px(10.))
                 .size(px(PICTURE))
                 .flex_none()
-                .child(pic.size_full().object_fit(ObjectFit::Cover).rounded(px(8.)).border_1().border_color(edge))
+                .child(pic.size_full().object_fit(ObjectFit::Cover).rounded(px(radius::row())).border_1().border_color(edge))
                 .into_any_element(),
         )
     }

@@ -11,7 +11,7 @@
 //! | [`gtk_css`] | `@import` from gtk.css (adw-gtk3, libadwaita) | tests (declaration shape) |
 //! | [`niri_kdl`] (+ [`niri_cursor_kdl`]) | `include` in niri's config | `niri validate` (ignored test, `NIRI_BIN`) |
 
-use crate::{Colors, Design, LayoutVariant, Rgba, ThemeName, Tokens, WindowMode, app_glyphs::APP_GLYPHS, metrics};
+use crate::{Colors, Design, LayoutVariant, Rgba, ThemeName, Tokens, WindowMode, app_glyphs::{APP_GLYPHS, other_app_svg}, metrics};
 
 /// One generated theme file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -627,9 +627,6 @@ fn niri_window_frame(t: &Tokens, light: bool) -> String {
     s
 }
 
-/// The glyph of every other app in the switcher; the overview has the same one built in.
-const OTHER_APP_SVG: &str = include_str!("../../../assets/icons/window.svg");
-
 /// The drawing of one of the shell's icons as one string of path data, which is all that niri
 /// takes. Knows the elements those files use; `None` for any other.
 fn svg_path_data(svg: &str) -> Option<String> {
@@ -669,7 +666,7 @@ fn svg_path_data(svg: &str) -> Option<String> {
 fn niri_app_icons() -> String {
     let mut s = String::new();
     for glyph in APP_GLYPHS {
-        if let Some(path) = svg_path_data(glyph.svg) {
+        if let Some(path) = svg_path_data(glyph.svg()) {
             s.push_str(&format!("        icon \"{path}\" app-id=\"{}\"\n", glyph.pattern()));
         }
     }
@@ -723,7 +720,8 @@ recent-windows {{
         active = t.roles.strong.hex(),
     );
     s.push_str(&niri_app_icons());
-    if let Some(path) = svg_path_data(OTHER_APP_SVG) {
+    // the overview has this one built in
+    if let Some(path) = svg_path_data(other_app_svg()) {
         s.push_str(&format!("        icon \"{path}\"\n"));
     }
     for (key, what) in SWITCHER_KEYS {
@@ -1587,13 +1585,17 @@ mod tests {
     fn niri_app_icons_are_the_shells_files() {
         let icons = niri_app_icons();
         assert_eq!(icons.lines().count(), APP_GLYPHS.len(), "a file has an element that svg_path_data does not know");
-        assert!(svg_path_data(OTHER_APP_SVG).is_some());
+        assert!(svg_path_data(other_app_svg()).is_some());
         assert!(!icons.contains('\\'));
+        assert!(icons.contains("        icon \"M3 4h18v16h-18zM7 9.5 10 12 7 14.5M12 15L16.5 15\" app-id=\"(?i)^(kitty)$\"\n"));
         // rect with round corners, polyline and line: the mock's own path for kitty
-        assert!(icons.contains(
-            "        icon \"M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z\
-             M7 9.5 10 12 7 14.5M12 15L16.5 15\" app-id=\"(?i)^(kitty)$\"\n"
-        ));
+        let kitty = APP_GLYPHS.iter().find(|g| g.icon == "app_kitty").unwrap();
+        assert_eq!(
+            svg_path_data(kitty.drawings[0]).unwrap(),
+            "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z\
+             M7 9.5 10 12 7 14.5M12 15L16.5 15"
+        );
+        assert!(APP_GLYPHS.iter().flat_map(|g| g.drawings).all(|svg| svg_path_data(svg).is_some()), "at every level");
         assert!(icons.contains("app-id=\"(?i)^(obsidian|md[.]obsidian[.]obsidian)$\""));
         assert_eq!(svg_path_data("<svg><circle cx=\"1\" cy=\"1\" r=\"1\"/></svg>"), None);
         for name in ThemeName::ALL {

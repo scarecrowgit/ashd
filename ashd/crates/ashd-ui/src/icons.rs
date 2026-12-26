@@ -1,4 +1,4 @@
-//! Stroke icons (24 grid, 1.6 stroke, round caps) from `ashd/assets/icons/*.svg`
+//! Stroke icons (24 grid, 1.6 stroke) from `ashd/assets/icons/*.svg`
 //! (fm's set + the glyphs of docs/design/pages/sys-07-icons.html, and the app glyphs of the
 //! dock: `App*`, mapped to app ids by `ashd_shell_core::apps::dock_glyph`, drawn as the Lumen
 //! boards draw them).
@@ -35,6 +35,8 @@ use gpui::{
     StyleRefinement, Styled, StyledImage as _, TransformationMatrix, Window, percentage, point, px, size,
 };
 
+use ashd_tokens::metrics::strict;
+
 use crate::theme::{Design, theme};
 
 macro_rules! icons {
@@ -50,6 +52,16 @@ macro_rules! icons {
             /// Where the Classic design keeps its own drawing of it, if it has one.
             fn classic_path(self) -> &'static str {
                 match self { $(Icon::$variant => concat!("icons/classic/", $file, ".svg")),* }
+            }
+            /// Its drawing in Lumen at a level of `metrics::strict`. The owner's app marks have one
+            /// file for all of them.
+            fn level_path(self, level: usize) -> &'static str {
+                let path = match (level, self) {
+                    $((0, Icon::$variant) => concat!("icons/level-0/", $file, ".svg"),
+                      (1, Icon::$variant) => concat!("icons/level-1/", $file, ".svg"),)*
+                    _ => return self.path(),
+                };
+                if crate::Assets::get(path).is_some() { path } else { self.path() }
             }
         }
     };
@@ -111,12 +123,12 @@ icons! {
 }
 
 impl Icon {
-    /// The file drawn in `design`. Classic has the drawings from before Lumen in
-    /// `icons/classic/`; an icon that came with Lumen has none there and looks the same in both.
+    /// The file drawn in `design`. Classic has a set of its own in `icons/classic/`: the drawings
+    /// from before Lumen, and of the few icons that came with it the round ones (level 0).
     pub fn path_in(self, design: Design) -> &'static str {
         match design {
             Design::Classic if crate::Assets::get(self.classic_path()).is_some() => self.classic_path(),
-            _ => self.path(),
+            _ => self.level_path(strict::level()),
         }
     }
 
@@ -346,6 +358,9 @@ pub fn app_icon(path: Option<&Path>, size: f32, cx: &App) -> AnyElement {
 mod tests {
     use super::*;
 
+    /// The owner's own app marks: one file, never touched by a level.
+    const OWN_MARKS: [&str; 6] = ["app_ayugram", "app_zen", "app_obsidian", "app_spotify", "app_claude", "app_discord"];
+
     #[test]
     fn the_speaker_keeps_its_size() {
         // Bar.png draws both waves at 62
@@ -366,10 +381,21 @@ mod tests {
     #[test]
     fn classic_keeps_its_own_drawings() {
         assert_eq!(Icon::BellOff.path_in(Design::Classic), "icons/classic/bell_off.svg");
-        assert_eq!(Icon::BellOff.path_in(Design::Lumen), "icons/bell_off.svg");
-        assert_eq!(Icon::Awake.path_in(Design::Classic), "icons/awake.svg", "came with Lumen: one drawing");
-        let own = Icon::ALL.iter().filter(|i| i.path_in(Design::Classic) != i.path()).count();
-        assert_eq!(own, 134, "every icon of 08ac11d");
+        // none falls back on a drawing of Lumen's, which follows the level
+        for i in Icon::ALL {
+            assert_eq!(i.path_in(Design::Classic), i.classic_path());
+        }
+    }
+
+    #[test]
+    fn a_level_has_its_own_drawings() {
+        assert_eq!([0, 1, 2].map(|l| Icon::Bell.level_path(l)), ["icons/level-0/bell.svg", "icons/level-1/bell.svg", "icons/bell.svg"]);
+        // the owner's marks are never redrawn
+        for level in [0, 1] {
+            let same: Vec<_> = Icon::ALL.iter().filter(|i| i.level_path(level) == i.path()).map(|i| i.path()).collect();
+            assert_eq!(same.len(), OWN_MARKS.len(), "{same:?}");
+            assert!(same.iter().all(|p| OWN_MARKS.iter().any(|m| p.ends_with(&format!("/{m}.svg")))), "{same:?}");
+        }
     }
 
     #[test]
@@ -377,19 +403,28 @@ mod tests {
         let used: std::collections::HashSet<_> = Icon::ALL.iter().map(|i| i.path()).collect();
         let mut seen = 0;
         for path in crate::Assets::iter().filter(|p| p.starts_with("icons/")) {
-            let classic = path.contains("/classic/");
-            assert!(used.contains(path.replace("/classic/", "/").as_str()), "{path} has no Icon variant");
+            let (set, name) = path.strip_prefix("icons/").unwrap().rsplit_once('/').unwrap_or(("", &path["icons/".len()..]));
+            assert!(["", "classic", "level-0", "level-1"].contains(&set), "{path}");
+            assert!(used.contains(format!("icons/{name}").as_str()), "{path} has no Icon variant");
             let data = crate::Assets::get(&path).unwrap().data;
             let src = std::str::from_utf8(&data).unwrap();
             assert!(src.starts_with("<svg ") && src.trim_end().ends_with("</svg>"), "{path}");
-            for needle in ["viewBox=\"0 0 24 24\"", "stroke=\"#000\"", "stroke-linecap=\"round\"", "stroke-linejoin=\"round\""] {
+            let round = ["classic", "level-0"].contains(&set) || OWN_MARKS.contains(&name.trim_end_matches(".svg"));
+            let (caps, join): (&[_], _) = match set {
+                _ if round => (&["round"], "round"),
+                "level-1" => (&["butt", "square"], "miter"),
+                _ => (&["square"], "miter"),
+            };
+            for needle in ["viewBox=\"0 0 24 24\"", "stroke=\"#000\"", &format!("stroke-linejoin=\"{join}\"")] {
                 assert!(src.contains(needle), "{path} lacks {needle}");
             }
+            assert!(caps.iter().any(|c| src.contains(&format!("stroke-linecap=\"{c}\""))), "{path}: line ends");
+            assert!(round || !src.contains("\"round\""), "{path}: a round end or join");
             let stroke = if path.ends_with("check_bold.svg") { "stroke-width=\"3.5\"" } else { "stroke-width=\"1.6\"" };
             assert!(src.contains(stroke), "{path} lacks {stroke}");
             assert!(!src.contains("<span") && !src.contains("<div"), "{path} contains HTML");
             assert_eq!(src.matches("<svg").count(), 1, "{path}");
-            seen += usize::from(!classic);
+            seen += usize::from(set.is_empty());
         }
         assert_eq!(seen, used.len());
         let unique: std::collections::HashSet<_> = Icon::ALL.iter().collect();

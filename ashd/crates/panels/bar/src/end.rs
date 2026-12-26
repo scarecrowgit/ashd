@@ -212,7 +212,7 @@ impl BarEndPanel {
                 .justify_center()
                 .child(
                     follow("plate", if pressed { 1. } else { 0. }, FADE, move |p| {
-                        div().absolute().top_0().left_0().size_full().rounded(px(radius::ROW)).bg(mix(gpui::transparent_black(), plate, p))
+                        div().absolute().top_0().left_0().size_full().rounded(px(radius::row())).bg(mix(gpui::transparent_black(), plate, p))
                     })
                     .fade(),
                 )

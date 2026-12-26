@@ -6,22 +6,45 @@
 //! Claude and AyuGram / Telegram have the marks of the owner's `rice-icons` pack, which he wanted
 //! back. An app without a row keeps its own icon in the shell and has a plain window in niri.
 
+use crate::metrics::strict;
+
 /// One glyph and every app id it stands for: desktop-file ids and window app ids, lower case,
 /// compared without regard to case. An id belongs to one row.
 #[derive(Clone, Copy, Debug)]
 pub struct AppGlyph {
     /// The file in `assets/icons`, without `.svg`.
     pub icon: &'static str,
-    /// Its contents.
-    pub svg: &'static str,
+    /// Its contents at each level of [`crate::metrics::strict`].
+    pub(crate) drawings: [&'static str; 3],
     pub ids: &'static [&'static str],
 }
 
+/// An icon file at the three levels; `own`: one of the owner's marks, the same file at all of them.
+macro_rules! drawings {
+    ($icon:literal own) => {
+        [include_str!(concat!("../../../assets/icons/", $icon, ".svg")); 3]
+    };
+    ($icon:literal) => {
+        [
+            include_str!(concat!("../../../assets/icons/level-0/", $icon, ".svg")),
+            include_str!(concat!("../../../assets/icons/level-1/", $icon, ".svg")),
+            include_str!(concat!("../../../assets/icons/", $icon, ".svg")),
+        ]
+    };
+}
+
+/// The glyph of every other app.
+const OTHER_APP: [&str; 3] = drawings!("window");
+
+pub(crate) fn other_app_svg() -> &'static str {
+    OTHER_APP[strict::level()]
+}
+
 macro_rules! rows {
-    ($($icon:literal: [$($id:literal),* $(,)?]),* $(,)?) => {
+    ($($icon:literal $($own:ident)?: [$($id:literal),* $(,)?]),* $(,)?) => {
         &[$(AppGlyph {
             icon: $icon,
-            svg: include_str!(concat!("../../../assets/icons/", $icon, ".svg")),
+            drawings: drawings!($icon $($own)?),
             ids: &[$($id),*],
         }),*]
     };
@@ -30,10 +53,10 @@ macro_rules! rows {
 pub const APP_GLYPHS: &[AppGlyph] = rows! {
     "folder": ["fm", "ashd-fm", "ashd-fm-picker"],
     "app_kitty": ["kitty"],
-    "app_zen": ["zen-browser", "zen", "app.zen_browser.zen", "zen-twilight", "zen-beta"],
-    "app_obsidian": ["obsidian", "md.obsidian.obsidian"],
+    "app_zen" own: ["zen-browser", "zen", "app.zen_browser.zen", "zen-twilight", "zen-beta"],
+    "app_obsidian" own: ["obsidian", "md.obsidian.obsidian"],
     "app_mail": ["mail", "thunderbird", "org.mozilla.thunderbird"],
-    "app_discord": [
+    "app_discord" own: [
         "discord", "com.discordapp.discord",
         "discord-ptb", "discordptb", "com.discordapp.discordptb",
         "discord-canary", "discordcanary", "com.discordapp.discordcanary",
@@ -44,9 +67,9 @@ pub const APP_GLYPHS: &[AppGlyph] = rows! {
         "legcord", "app.legcord.legcord",
         "webcord", "io.github.spacingbat3.webcord",
     ],
-    "app_spotify": ["spotify", "spotify-client", "com.spotify.client"],
-    "app_claude": ["claude", "claude-desktop", "com.anthropic.claude"],
-    "app_ayugram": [
+    "app_spotify" own: ["spotify", "spotify-client", "com.spotify.client"],
+    "app_claude" own: ["claude", "claude-desktop", "com.anthropic.claude"],
+    "app_ayugram" own: [
         "ayugram", "ayugram-desktop", "com.ayugram.desktop", "telegram", "telegram-desktop", "org.telegram.desktop",
     ],
     "app_player": ["mpv", "io.mpv.mpv", "vlc", "org.videolan.vlc"],
@@ -64,6 +87,11 @@ pub const APP_GLYPHS: &[AppGlyph] = rows! {
 };
 
 impl AppGlyph {
+    /// The drawing at the present level.
+    pub fn svg(&self) -> &'static str {
+        self.drawings[strict::level()]
+    }
+
     /// The row of an app id as it is written, in any case.
     pub fn of(id: &str) -> Option<&'static AppGlyph> {
         APP_GLYPHS.iter().find(|g| g.ids.iter().any(|x| x.eq_ignore_ascii_case(id)))
@@ -103,7 +131,7 @@ mod tests {
     #[test]
     fn every_path_starts_where_it_says() {
         for g in APP_GLYPHS {
-            for d in g.svg.split(" d=\"").skip(2) {
+            for d in g.drawings.iter().flat_map(|svg| svg.split(" d=\"").skip(2)) {
                 assert!(d.starts_with('M'), "{}: {}", g.icon, &d[..d.len().min(20)]);
             }
         }

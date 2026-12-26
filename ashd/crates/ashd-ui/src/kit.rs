@@ -898,6 +898,7 @@ pub fn pick(id: impl Into<ElementId>, chosen: usize) -> Pick {
         chosen,
         items: Vec::new(),
         bare: false,
+        in_row: false,
         focusable: true,
         on_pick: None,
         style: StyleRefinement::default(),
@@ -910,6 +911,7 @@ pub struct Pick {
     chosen: usize,
     items: Vec<(Option<Icon>, SharedString)>,
     bare: bool,
+    in_row: bool,
     focusable: bool,
     on_pick: Option<Set<usize>>,
     style: StyleRefinement,
@@ -937,6 +939,12 @@ impl Pick {
         self
     }
 
+    /// Segments 25 high: the control of a [`setting`], with as much room above it as below.
+    pub fn in_row(mut self) -> Self {
+        self.in_row = true;
+        self
+    }
+
     pub fn focusable(mut self, yes: bool) -> Self {
         self.focusable = yes;
         self
@@ -955,7 +963,8 @@ impl RenderOnce for Pick {
         let focus = self.focusable.then(|| handle_of(&self.id, window, cx));
         let t = theme(cx).clone();
         let (bare, chosen, n) = (self.bare, self.chosen, self.items.len());
-        let (h, r, pad) = if bare { (36., radius::ROW, 12.) } else { (control::PICK_H, 7., 10.) };
+        let seg_h = if self.in_row { control::PICK_ROW_H } else { control::PICK_H };
+        let (h, r, pad) = if bare { (36., radius::ROW, 12.) } else { (seg_h, 7., 10.) };
         let on_pick = self.on_pick;
         let segments = self.items.into_iter().enumerate().map(|(i, (ic, text))| {
             let (on, f) = (i == chosen, on_pick.clone());

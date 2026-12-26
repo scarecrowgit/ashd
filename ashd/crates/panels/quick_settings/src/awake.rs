@@ -37,6 +37,7 @@ impl QuickSettingsPanel {
         let choices = choices(&s);
         let at = choices.iter().position(|(m, _)| *m == s.mode).unwrap_or(0);
         let pick = kit::pick("awake-pick", at)
+            .in_row()
             .items(choices.iter().map(|(_, name)| *name))
             .w(px(SEGMENT_W * choices.len() as f32))
             .on_pick(cx.listener(move |this, i: &usize, _, _| {

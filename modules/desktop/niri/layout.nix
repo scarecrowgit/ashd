@@ -1,5 +1,5 @@
-# Layout of the session: the static (Ash) values of the fork's layout, window frame and
-# canvas. Sizes are those of the Lumen design (boards Main, DeskCanvas and Rules).
+# Layout of the session: what the two designs of the shell share, and Ash (the old look, "classic"
+# in tokens.json) as the fallback for the rest.
 #
 # How this file and the generated theme fragment combine. niri.nix ends the config with
 #
@@ -18,11 +18,15 @@
 # Things that do not merge as one would expect, and the generator accounts for them:
 #   - `struts` merges per side across includes, but a side set in both parts takes the
 #     later value (the fragment's). The fragment writes `struts { top }` for every theme
-#     (0 in both: the bar and the rail reserve their room themselves, nothing sits at the
-#     top), so there is none here.
+#     (39 px in Ash for the strip header and the focus ring, 0 in Lumen), so the one below
+#     is only the value used before the first `ashd theme apply`.
 #   - `off` on border / focus-ring is sticky unless `on` is written later: both blocks
 #     say `on` explicitly here and in the fragment.
 #   - `active-color` also drops an earlier `active-gradient`, so a plain theme is plain.
+#   - what a fragment leaves out comes from here, also when the theme before had written it:
+#     niri reads everything again. The sizes of the canvas captions (`title-labels-*`) and the
+#     movements in animations.nix are Lumen's values, which its fragment leaves out and Ash's
+#     (`niri_classic`) overrides.
 #   - `window-rule`s accumulate; for the same property the later rule wins, so the
 #     fragment's corner-radius rule (included last) overrides the one below.
 # Without the shell (no generated file) the Ash values below are the whole story.
@@ -33,12 +37,14 @@ let
   # apply` has written the fragment.
   ash = {
     bg = "#111110";
+    surface = "#161615";
+    surface2 = "#1B1B19";
     line = "#2A2A27";
+    frame = "#2A2A27";
+    fg = "#DAD7CF";
     muted = "#96938B";
-    subtle = "#8A877F";
     accent = "#E0A458";
     err = "#E07A62";
-    sans = "Inter";
     mono = "JetBrains Mono";
   };
 in
@@ -60,6 +66,8 @@ in
       // back there.
       fullscreen-workspaces
       background-color "${ash.bg}"
+      // Room for the shell's strip header and the ring of the topmost windows.
+      struts { top 39; }
       preset-column-widths {
           proportion 0.33333
           proportion 0.5
@@ -67,37 +75,36 @@ in
       }
       default-column-width { proportion 0.5; }
 
-      // A 1 px line around every window. On the focused one it is lit: the frame lies on the
-      // border, without a gap, and the ring adds the half pixel that stands outside it (1.5 px
-      // in the design; niri draws whole pixels, so it is one pixel at half strength).
+      // 1px window frame; on a canvas it turns accent (canvas-style "border" below).
       border {
           on
           width 1
-          active-color "${ash.accent}"
-          inactive-color "${ash.line}"
+          active-color "${ash.frame}"
+          inactive-color "${ash.frame}"
           urgent-color "${ash.err}"
       }
+      // 1px accent ring 4px outside the focused window (strip mode).
       focus-ring {
           on
-          width 0.5
-          gap 0
+          width 1
+          gap 4
           active-color "${ash.accent}"
-          active-gradient from="${ash.accent}80" to="${ash.accent}80" angle=100
-          // No ring while a panel of the shell has the keyboard.
-          inactive-color "#00000000"
-          urgent-color "#00000000"
-          // The same frame on a canvas.
-          canvas-style "ring"
+          inactive-color "${ash.frame}"
+          urgent-color "${ash.err}"
+          canvas-style "border"
       }
       shadow { off; }
 
-      // No title strips. The font and the colours are used by the captions above the windows
-      // of a canvas (`title-labels` below).
+      // Compositor-drawn title strip above every window (Lumen turns it off).
       title-bar {
-          off
-          font "${ash.sans} 13"
-          background-color "${ash.bg}"
-          text-color "${ash.subtle}"
+          height 28
+          font "${ash.mono} 11"
+          padding 12
+          background-color "${ash.surface2}"
+          text-color "${ash.fg}"
+          muted-color "${ash.muted}"
+          line-color "${ash.line}"
+          line-width 1
       }
 
       // The infinite canvas (mode of a workspace: strip or canvas).
@@ -119,16 +126,17 @@ in
           // the output scale.
           rescale-clients true
           // Window titles above canvas windows, at a constant size on the screen (px). They fade
-          // out over the last 0.1 below `title-labels-below`; 1.1 shows them at every zoom up to
-          // 1, because windows have no title strips that would name them.
+          // out over the last 0.1 below `title-labels-below`. These are Lumen's: 1.1 shows them at
+          // every zoom up to 1, because its windows have no title strips that would name them. Ash
+          // has 0.7 and 12, from its fragment.
           title-labels true
           title-labels-below 1.1
           title-labels-size 13
           pan-step 120
-          grid "dots"
-          grid-spacing 24
-          grid-color "${ash.line}"
-          grid-line-width 2
+          grid "lines"
+          grid-spacing 80
+          grid-color "${ash.surface}"
+          grid-line-width 1
           background-color "${ash.bg}"
           region-color "${ash.line}"
           region-label-color "${ash.muted}"
@@ -141,10 +149,9 @@ in
       clip-to-geometry true
   }
 
-  // The largest zoom of the overview: the fork makes it smaller where a monitor's workspaces and
-  // strips need it. The backdrop and the look of the workspace labels are in the theme fragment,
-  // and so is `rows { }`, the layout of the design, once the niri input has it
-  // (ashd-tokens, NIRI_FOCUS_LIGHT); neither of the two below does anything then.
+  // The largest zoom of the overview with one column of workspaces (Ash): the fork makes it smaller
+  // where a monitor's workspaces and strips need it. The backdrop, the look of the labels and
+  // Lumen's `rows { }`, for which neither of the two below does anything, are in the theme fragment.
   overview {
       zoom 0.5
       // Here so that a niri without it fails the build's config check, not the login.

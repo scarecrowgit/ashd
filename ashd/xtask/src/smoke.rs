@@ -18,6 +18,7 @@ use ashd_ipc::{Response, ShellStatus};
 use ashd_tokens::ThemeName;
 
 use crate::{
+    check::each_theme,
     harness::{self, Harness, AshdOut},
     nested::{StartOpts, parse_size},
     shot::Via,
@@ -26,6 +27,9 @@ use crate::{
 
 #[derive(Args)]
 pub struct SmokeArgs {
+    /// Theme to run in: ash, lumen, or `all` (one after the other, a session each).
+    #[arg(long, default_value = "all")]
+    pub theme: String,
     #[arg(long, default_value = "1920x1080")]
     pub size: String,
     /// Do not `cargo build -p ashd-shell -p ashd-cli` first.
@@ -50,7 +54,7 @@ pub struct SmokeArgs {
 
 impl SmokeArgs {
     pub fn defaults() -> Self {
-        Self { size: "1920x1080".into(), no_build: false, via: Via::Grim, include_lock: false, skip: vec![], keep: false, niri_config: None }
+        Self { theme: "all".into(), size: "1920x1080".into(), no_build: false, via: Via::Grim, include_lock: false, skip: vec![], keep: false, niri_config: None }
     }
 }
 
@@ -289,13 +293,17 @@ fn check_after(
 }
 
 pub fn run(args: &SmokeArgs) -> Result<bool> {
-    let (w, h) = parse_size(&args.size)?;
     if !args.no_build {
         harness::build_bins()?;
     }
+    each_theme(&args.theme, |theme| run_in(args, theme))
+}
+
+fn run_in(args: &SmokeArgs, theme: ThemeName) -> Result<bool> {
+    let (w, h) = parse_size(&args.size)?;
     // The built-in config has no hidden scratch workspace: `scratch hide` and `show` need one.
     let config = args.niri_config.clone().unwrap_or_else(|| util::workspace_root().join("crates/panels/scratchpad/tests/assets/nested-niri-scratch.kdl"));
-    let opts = StartOpts { size: (w, h), with_bus: true, theme: ThemeName::Ash, die_with_parent: true, niri_config: Some(config) };
+    let opts = StartOpts { size: (w, h), with_bus: true, theme, die_with_parent: true, niri_config: Some(config) };
     let mut hs = Harness::new(&opts, args.via)?;
     let notes = util::notes_dir();
     std::fs::create_dir_all(&notes)?;
@@ -316,7 +324,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     let mut dead = false;
     let mut seen_panics = [0usize; 2];
     let first = hs.status().ok();
-    let mut theme_now = first.as_ref().map(|s| s.theme).unwrap_or(ThemeName::Ash);
+    let mut theme_now = first.as_ref().map(|s| s.theme).unwrap_or(theme);
     let mut scratch_now = first.as_ref().is_some_and(|s| surfaces_of(s, "scratchpad") > 0);
     // A plain client window for `scratch hide|show` (and `app quit`).
     let client = start_client(&hs);
@@ -407,7 +415,7 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
             outcome = Outcome::Fail(format!("panic: {}", panics.join("; ")));
         }
         if alive {
-            let path = notes.join(format!("smoke-{}.png", s.name));
+            let path = notes.join(format!("smoke-{theme}-{}.png", s.name));
             if let Err(e) = hs.screenshot(&path) {
                 notes_txt.push(format!("screenshot failed: {e:#}"));
             }
@@ -443,12 +451,12 @@ pub fn run(args: &SmokeArgs) -> Result<bool> {
     let not_impl = rows.iter().filter(|r| matches!(r.outcome, Outcome::NotImplemented(_))).count();
     let ok = rows.iter().filter(|r| r.outcome == Outcome::Ok).count();
     println!(
-        "\nsmoke: {} steps: {ok} ok, {not_impl} not implemented yet, {failed} failed — screenshots smoke-*.png in {}",
+        "\nsmoke: {} steps: {ok} ok, {not_impl} not implemented yet, {failed} failed — screenshots smoke-{theme}-*.png in {}",
         rows.len(),
         notes.display()
     );
     if failed > 0 || final_panics > 0 {
-        hs.save_log("smoke-shell.log");
+        hs.save_log(&format!("smoke-{theme}-shell.log"));
     }
     if args.keep {
         hs.session.stop_keep();

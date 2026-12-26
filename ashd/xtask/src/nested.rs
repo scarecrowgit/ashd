@@ -76,7 +76,7 @@ pub enum Cmd {
         /// Also start a private `dbus-daemon --session` (exports DBUS_SESSION_BUS_ADDRESS).
         #[arg(long)]
         with_bus: bool,
-        /// Theme whose colours the nested niri uses for background / focus ring.
+        /// Theme of the shell, and whose colours the nested niri uses for background / focus ring.
         #[arg(long, default_value = "ash")]
         theme: ThemeName,
         /// Use this niri config instead of the built-in one (theme colours are still
@@ -333,6 +333,9 @@ impl Session {
         for d in ["home/.config", "home/.local/state", "home/.local/share", "ashd-state"] {
             fs::create_dir_all(root.join(d))?;
         }
+        // The shell's theme. Only its name: `ashd theme set` would also write the niri fragment, whose
+        // struts and title strips move the windows of the harness commands.
+        fs::write(root.join("ashd-state/theme"), format!("{}\n", opts.theme))?;
         let (w, h) = opts.size;
         fs::write(
             root.join("sway.conf"),
@@ -509,7 +512,7 @@ pub fn themed_niri_config(base: &str, theme: ThemeName) -> String {
 /// First line of [`overview_kdl`], to find it again in a running session's config.
 const OVERVIEW_MARK: &str = "// `overview` of the shell's niri fragment";
 
-/// The `overview` section (backdrop, rows) that `ashd theme apply` writes for `theme`.
+/// The `overview` section (backdrop; Lumen's rows, Ash's labels off) that `ashd theme apply` writes for `theme`.
 /// Only this one: the rest of the fragment (gaps, struts, title strips) would move the windows of
 /// every harness command.
 fn overview_kdl(theme: ThemeName) -> String {
@@ -851,7 +854,8 @@ mod tests {
         for theme in ThemeName::ALL {
             let kdl = overview_kdl(theme);
             assert!(kdl.contains(OVERVIEW_MARK), "{theme}: no overview section in the fragment");
-            assert!(kdl.contains("rows {") && kdl.contains("backdrop-color"), "{theme}: {kdl}");
+            assert!(kdl.contains("backdrop-color"), "{theme}: {kdl}");
+            assert_eq!(kdl.contains("rows {"), theme.design() == ashd_tokens::Design::Lumen, "{theme}: {kdl}");
             assert_eq!(kdl.matches('{').count(), kdl.matches('}').count(), "{theme}: {kdl}");
             assert!(!kdl.contains("window-rule") && !kdl.contains("layout"), "{theme}: {kdl}");
         }

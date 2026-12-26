@@ -30,6 +30,7 @@ mod motion;
 mod mru;
 mod nested;
 mod pointer;
+mod probes;
 mod scratchdnd;
 mod shot;
 mod smoke;

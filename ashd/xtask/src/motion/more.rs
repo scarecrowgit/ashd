@@ -1,5 +1,5 @@
 //! The second batch of `cargo xtask motion` scenarios: the shell crates (bar, launcher, OSD,
-//! canvas minimap) and the frame surfaces. Each one judges a *region*
+//! canvas minimap; in Ash also the strip header) and the frame surfaces. Each one judges a *region*
 //! of the screenshot (the whole picture changes for unrelated reasons: a clock, a window), with
 //! the same rules as the first batch: a burst of screenshots taken while the change runs must
 //! hold at least two frames that differ from both settled end states, and the settled end
@@ -20,10 +20,10 @@ use anyhow::{Context, Result, bail};
 use image::RgbaImage;
 
 use super::{Run, Table, between_crop, close_notification, count_diff, notify, pointer_to};
-use crate::{shot, util};
-
-/// x, y, width, height.
-pub(super) type Rect = (u32, u32, u32, u32);
+use crate::{
+    probes::{self, Rect},
+    shot, util,
+};
 
 /// (frames in between, pixels that must differ from each end state to count as one)
 const BIG: (usize, usize) = (2, 150);
@@ -37,20 +37,7 @@ const TWO_SMALL: (usize, usize) = (2, 12);
 const STATUS: Rect = (80, 1036, 540, 44);
 /// The whole bar.
 const BAR: Rect = (80, 1034, 1840, 46);
-/// The launcher card.
-const LAUNCHER: Rect = (620, 212, 680, 480);
-/// The launcher's list (below the input row).
-const LIST: Rect = (621, 273, 678, 370);
-/// The launcher's input row (mode glyph, query).
-const HEAD: Rect = (621, 213, 678, 59);
-/// The OSD card.
-const OSD: Rect = (800, 950, 320, 80);
-/// The bar's mode buttons and what stands left of them (the column map, on a strip only).
-const MODES: Rect = (1600, 1030, 220, 50);
-/// The minimap (224×126 and the line under it) at the bottom right of the main area.
-const MINIMAP: Rect = (1684, 868, 224, 148);
-
-fn crop(f: &RgbaImage, r: Rect) -> RgbaImage {
+pub(super) fn crop(f: &RgbaImage, r: Rect) -> RgbaImage {
     image::imageops::crop_imm(f, r.0, r.1, r.2, r.3).to_image()
 }
 
@@ -150,9 +137,10 @@ fn say(child: &mut Child, line: &str) -> Result<()> {
     Ok(())
 }
 
-/// Now-playing and the count of unread notifications come and go in the bar's status block.
+/// Now-playing and the mark of unread notifications come and go in the bar's status block.
 pub(super) fn bar_items(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== bar items ==");
+    let p = &probes::of(run.theme).motion;
     let before = run.settled(&run.path("bar-items", "before", 0), settle)?;
 
     if let Some(bin) = example(run, "mock_player") {
@@ -166,17 +154,21 @@ pub(super) fn bar_items(run: &Run<'_>, table: &mut Table, settle: Duration) -> R
         println!("  (skipped: the mock_player example is not built)");
     }
 
-    // The unread count (fixture `worst-read`: only real notifications set it).
+    // The mark of unread notifications (fixture `worst-read`: only real ones set it).
     let mut id = String::new();
-    let (with, _) = step(run, table, settle, "bar", "the unread count comes in", STATUS, &before, SMALL, &mut |r| {
+    let (with, _) = step(run, table, settle, "bar", "the unread mark comes in", p.unread, &before, SMALL, &mut |r| {
         id = notify(r, "Bell dot")?;
         Ok(())
     })?;
-    // (it leaves at once, like every value that is gone)
-    close_notification(run, &id)?;
-    let gone = run.settled(&run.path("bar", "count-gone", 0), settle)?;
-    table.add("bar: the unread count was there", same(&with, &gone, STATUS) >= 20, format!("{} px differ in the region", same(&with, &gone, STATUS)));
-    restored(table, "bar: the count is gone again", &before, &gone, STATUS);
+    let gone = if p.unread_leaves {
+        step(run, table, settle, "bar", "the unread mark shrinks away", p.unread, &with, SMALL, &mut |r| close_notification(r, &id))?.0
+    } else {
+        // (it leaves at once, like every value that is gone)
+        close_notification(run, &id)?;
+        run.settled(&run.path("bar", "count-gone", 0), settle)?
+    };
+    table.add("bar: the unread mark was there", same(&with, &gone, p.unread) >= 20, format!("{} px differ in the region", same(&with, &gone, p.unread)));
+    restored(table, "bar: the mark is gone again", &before, &gone, STATUS);
     Ok(())
 }
 
@@ -184,25 +176,27 @@ pub(super) fn bar_items(run: &Run<'_>, table: &mut Table, settle: Duration) -> R
 /// enters, and the card leaves with a command still running.
 pub(super) fn launcher(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== launcher ==");
+    let p = &probes::of(run.theme).motion;
+    let [low, top] = p.rows;
     pointer_to(run, 1700, 500)?;
     let closed = run.settled(&run.path("launcher-ui", "closed", 0), settle)?;
     ashd(run, &["launcher", "--open", "--mode", "emoji"])?;
     let open = run.settled(&run.path("launcher-ui", "emoji", 0), settle)?;
 
-    let (down, _) = step(run, table, settle, "launcher", "the selection plate glides to the hovered row", LIST, &open, BIG, &mut |r| pointer_to(r, 900, 391))?;
-    let (_, _) = step(run, table, settle, "launcher", "and glides back", LIST, &down, BIG, &mut |r| pointer_to(r, 900, 303))?;
+    let (down, _) = step(run, table, settle, "launcher", "the selection plate glides to the hovered row", p.list, &open, BIG, &mut |r| pointer_to(r, low.0, low.1))?;
+    let (_, _) = step(run, table, settle, "launcher", "and glides back", p.list, &down, BIG, &mut |r| pointer_to(r, top.0, top.1))?;
 
-    // a click on the mode's glyph leaves the mode
-    let (_, _) = step(run, table, settle, "launcher", "the mode glyph swaps when the mode is left", HEAD, &open, ONE, &mut |r| click(r, 650, 242))?;
+    // a click on the mode's mark (a glyph, in Ash a chip) leaves the mode
+    let (_, _) = step(run, table, settle, "launcher", "the mode mark swaps when the mode is left", p.head, &open, ONE, &mut |r| click(r, p.mode_mark.0, p.mode_mark.1))?;
     pointer_to(run, 1700, 500)?;
     ashd(run, &["launcher", "--close"])?;
     let closed2 = run.settled(&run.path("launcher-ui", "closed", 1), settle)?;
-    restored(table, "launcher: closing restores the start", &closed, &closed2, LAUNCHER);
+    restored(table, "launcher: closing restores the start", &closed, &closed2, p.launcher);
 
     // inline output
     ashd(run, &["launcher", "--open", "--mode", "run"])?;
     let run_open = run.settled(&run.path("launcher-ui", "run", 0), settle)?;
-    let (ran, _) = step(run, table, settle, "launcher", "an inline command's output enters", LAUNCHER, &run_open, BIG, &mut |r| {
+    let (ran, _) = step(run, table, settle, "launcher", "an inline command's output enters", p.launcher, &run_open, BIG, &mut |r| {
         util::sleep_ms(300);
         wlrctl(r, &["keyboard", "type", "echo hi\n"])
     })?;
@@ -218,8 +212,8 @@ pub(super) fn launcher(run: &Run<'_>, table: &mut Table, settle: Duration) -> Re
     let running_path = run.path("launcher-ui", "running", 0);
     shot::capture(&run.h.session, &running_path, run.h.via)?;
     let running = shot::load(&running_path)?;
-    let (gone, _) = step(run, table, settle, "launcher", "closing with a command running still animates", LAUNCHER, &running, BIG, &mut |r| ashd(r, &["launcher", "--close"]))?;
-    restored(table, "launcher: the card is gone after closing with a command running", &closed, &gone, LAUNCHER);
+    let (gone, _) = step(run, table, settle, "launcher", "closing with a command running still animates", p.launcher, &running, BIG, &mut |r| ashd(r, &["launcher", "--close"]))?;
+    restored(table, "launcher: the card is gone after closing with a command running", &closed, &gone, p.launcher);
     let alive = run.h.status().is_ok();
     let left = {
         let mut cmd = std::process::Command::new("pgrep");
@@ -239,17 +233,18 @@ pub(super) fn launcher(run: &Run<'_>, table: &mut Table, settle: Duration) -> Re
 /// when the kind changes (volume to brightness).
 pub(super) fn osd(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== osd ==");
+    let rect = probes::of(run.theme).motion.osd;
     let before = run.settled(&run.path("osd", "before", 0), settle)?;
     ashd(run, &["osd", "volume", "+5"])?;
     // one long burst: the fade in, the hold, the fade out
     let mut frames = Vec::new();
     let end = std::time::Instant::now() + Duration::from_secs(25);
-    let rb = crop(&before, OSD);
+    let rb = crop(&before, rect);
     let mut seen = false;
     while std::time::Instant::now() < end {
         let p = run.path("osd", "life", frames.len());
         shot::capture(&run.h.session, &p, run.h.via)?;
-        let f = crop(&shot::load(&p)?, OSD);
+        let f = crop(&shot::load(&p)?, rect);
         let on = count_diff(&f, &rb, 2) > 200;
         frames.push(f);
         if seen && count_diff(frames.last().unwrap_or(&rb), &rb, 2) < 20 {
@@ -265,7 +260,7 @@ pub(super) fn osd(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<
     table.add("osd: fades in", count_diff(&shown, &rb, 2) > 200 && fade_in >= 1, format!("{fade_in} in-between frames before it is fully there ({} frames)", frames.len()));
     table.add("osd: fades out", fade_out >= 1, format!("{fade_out} in-between frames after the hold"));
     let gone = run.settled(&run.path("osd", "gone", 0), settle)?;
-    restored(table, "osd: gone after the hold", &before, &gone, OSD);
+    restored(table, "osd: gone after the hold", &before, &gone, rect);
 
     // icon / card cross-fade: volume, then brightness while it is still up
     ashd(run, &["osd", "volume", "+5"])?;
@@ -273,7 +268,7 @@ pub(super) fn osd(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<
     for n in 0..30 {
         let p = run.path("osd", "volume", n);
         shot::capture(&run.h.session, &p, run.h.via)?;
-        let f = crop(&shot::load(&p)?, OSD);
+        let f = crop(&shot::load(&p)?, rect);
         if let Some(prev) = &a
             && count_diff(prev, &f, 0) == 0
             && count_diff(&f, &rb, 2) > 200
@@ -284,7 +279,7 @@ pub(super) fn osd(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<
     }
     let a = a.context("no OSD frame")?;
     ashd(run, &["osd", "brightness", "+5"])?;
-    let burst: Vec<RgbaImage> = grab(run, "osd", "kind")?.iter().map(|f| crop(f, OSD)).collect();
+    let burst: Vec<RgbaImage> = grab(run, "osd", "kind")?.iter().map(|f| crop(f, rect)).collect();
     let b = burst.iter().rev().find(|f| count_diff(f, &rb, 2) > 200).cloned().unwrap_or_else(|| a.clone());
     let mid = between_crop(&burst, &a, &b);
     table.add(
@@ -298,14 +293,16 @@ pub(super) fn osd(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<
     util::sleep_ms(300);
     ashd(run, &["osd", "volume", "-5"])?;
     let again = run.settled(&run.path("osd", "gone", 2), settle)?;
-    restored(table, "osd: two requests 300 ms apart settle back to nothing", &before, &again, OSD);
+    restored(table, "osd: two requests 300 ms apart settle back to nothing", &before, &again, rect);
     Ok(())
 }
 
-/// Strip to canvas and back with a window open: the bar's mode buttons swap and the minimap comes
-/// and goes. Also: a settled canvas draws no frames (the minimap is at 0 while hidden).
+/// Strip to canvas and back with a window open: what tells the mode swaps (the bar's buttons, in Ash
+/// the strip header) and the minimap comes and goes; Ash's minimap card collapses into its chip and
+/// expands again. Also: a settled canvas draws no frames (the minimap is at 0 while hidden).
 pub(super) fn mode(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<Option<std::process::Child>> {
     println!("== mode ==");
+    let p = &probes::of(run.theme).motion;
     let Some(kitty) = util::find_in_path("kitty") else {
         println!("  (skipped: no kitty on PATH)");
         return Ok(None);
@@ -318,12 +315,12 @@ pub(super) fn mode(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result
     let scroll = run.settled(&run.path("mode", "scroll", 0), settle)?;
 
     let (canvas, frames) =
-        step(run, table, settle, "mode", "the mode buttons swap for the canvas", MODES, &scroll, TWO_SMALL, &mut |r| ashd(r, &["canvas", "toggle"]))?;
+        step(run, table, settle, "mode", "what tells the mode swaps for the canvas", p.mode, &scroll, (2, p.mode_px), &mut |r| ashd(r, &["canvas", "toggle"]))?;
     // the minimap is shown around the switch and hidden again once it is idle
-    let rf: Vec<RgbaImage> = frames.iter().map(|f| crop(f, MINIMAP)).collect();
-    let shown = between_crop(&rf, &crop(&scroll, MINIMAP), &crop(&canvas, MINIMAP));
-    table.add("mode: the minimap shows around the switch", frames.iter().any(|f| same(f, &scroll, MINIMAP) > 400), format!("{shown} in-between frames, {} frames with it", frames.iter().filter(|f| same(f, &scroll, MINIMAP) > 400).count()));
-    restored(table, "mode: the minimap is hidden (0 frames) once the view is idle", &scroll, &canvas, MINIMAP);
+    let rf: Vec<RgbaImage> = frames.iter().map(|f| crop(f, p.minimap)).collect();
+    let shown = between_crop(&rf, &crop(&scroll, p.minimap), &crop(&canvas, p.minimap));
+    table.add("mode: the minimap shows around the switch", frames.iter().any(|f| same(f, &scroll, p.minimap) > 400), format!("{shown} in-between frames, {} frames with it", frames.iter().filter(|f| same(f, &scroll, p.minimap) > 400).count()));
+    restored(table, "mode: the minimap is hidden (0 frames) once the view is idle", &scroll, &canvas, p.minimap);
 
     // idle on a canvas: the (hidden) minimap draws nothing
     let mark = std::fs::read_to_string(&run.h.shell_log).unwrap_or_default().lines().count();
@@ -345,18 +342,38 @@ pub(super) fn mode(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result
         format!("{samples} one-second samples; max frames per second of the overlays, rail and scratchpad: {max_passive}"),
     );
 
+    // the card collapses into its chip (a click on its header) and expands again
+    if let Some([header, chip_at]) = p.minimap_fold {
+        ashd(run, &["canvas", "zoom-in"])?;
+        pointer_to(run, header.0, header.1)?;
+        util::sleep_ms(1800);
+        wlrctl(run, &["pointer", "move", "1", "0"])?;
+        wlrctl(run, &["pointer", "move", "-1", "0"])?;
+        let card_path = run.path("mode", "card", 0);
+        shot::capture(&run.h.session, &card_path, run.h.via)?;
+        let card = shot::load(&card_path)?;
+        let (chip, _) = step(run, table, settle, "mode", "the minimap card collapses into its chip", p.minimap, &card, ONE, &mut |r| {
+            wlrctl(r, &["pointer", "click", "left"])?;
+            pointer_to(r, chip_at.0, chip_at.1)
+        })?;
+        step(run, table, settle, "mode", "and the chip expands into the card", p.minimap, &chip, ONE, &mut |r| wlrctl(r, &["pointer", "click", "left"]))?;
+    }
+
     pointer_to(run, 1000, 300)?;
-    let (back, _) = step(run, table, settle, "mode", "and swap back for the strip", MODES, &canvas, TWO_SMALL, &mut |r| ashd(r, &["canvas", "toggle"]))?;
-    restored(table, "mode: the strip again looks like the start", &scroll, &back, MODES);
+    let (back, _) = step(run, table, settle, "mode", "and swap back for the strip", p.mode, &canvas, (2, p.mode_px), &mut |r| ashd(r, &["canvas", "toggle"]))?;
+    restored(table, "mode: the strip again looks like the start", &scroll, &back, p.mode);
     Ok(Some(child))
 }
 
-/// A theme switch crossfades the frame.
+/// A theme switch crossfades the frame, into the other design and back: the round trip restores
+/// every pixel of the bar.
 pub(super) fn theme(run: &Run<'_>, table: &mut Table, settle: Duration) -> Result<()> {
     println!("== theme ==");
     let before = run.settled(&run.path("theme", "before", 0), settle)?;
-    let (lumen, _) = step(run, table, settle, "theme", "the bar crossfades (ash to lumen)", BAR, &before, BIG, &mut |r| ashd(r, &["theme", "set", "lumen", "--no-reload"]))?;
-    let (back, _) = step(run, table, settle, "theme", "and back (lumen to ash)", BAR, &lumen, BIG, &mut |r| ashd(r, &["theme", "set", "ash", "--no-reload"]))?;
+    let (here, there) = (run.theme.to_string(), run.theme.next().to_string());
+    let set = |r: &Run<'_>, theme: &str| ashd(r, &["theme", "set", theme, "--no-reload"]);
+    let (other, _) = step(run, table, settle, "theme", &format!("the bar crossfades ({here} to {there})"), BAR, &before, BIG, &mut |r| set(r, &there))?;
+    let (back, _) = step(run, table, settle, "theme", &format!("and back ({there} to {here})"), BAR, &other, BIG, &mut |r| set(r, &here))?;
     restored(table, "theme: the bar is back as it was", &before, &back, BAR);
     Ok(())
 }

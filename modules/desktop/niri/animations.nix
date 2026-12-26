@@ -1,5 +1,8 @@
 # Nothing bounces: fixed curves that slow down, or critically damped springs.
 #
+# The six movements below that use `move` and `swipe` are those of the Lumen design. Ash has its own,
+# short springs, in its theme fragment (ashd-tokens, `niri_classic`), which is included later.
+#
 # What the design names (board Rules, "Movement"): windows and the light on them move in 420 ms
 # on the curve .22, 1, .36, 1, and so does the overview, in and out. One movement often takes
 # several of these animations at once, so they have the same time and curve.

@@ -6,6 +6,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Mutex,
     thread,
     time::{Duration, Instant},
 };
@@ -36,8 +37,21 @@ pub fn find_in_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Resolve an external tool: `$ENV_VAR`, then `$PATH`, then `nix-build '<nixpkgs>' -A attr`
-/// (how the nested session finds sway).
+/// (how the nested session finds sway). Looked up once per run: `nix-build` takes about a second,
+/// and `fullscreen` measures times that a pointer tool is started in.
 pub fn resolve_tool(env_var: &str, bin: &str, nix_attr: &str) -> Result<PathBuf> {
+    static FOUND: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
+    if let Some(p) = FOUND.lock().ok().and_then(|f| f.get(bin).cloned()) {
+        return Ok(p);
+    }
+    let path = look_up_tool(env_var, bin, nix_attr)?;
+    if let Ok(mut found) = FOUND.lock() {
+        found.insert(bin.to_string(), path.clone());
+    }
+    Ok(path)
+}
+
+fn look_up_tool(env_var: &str, bin: &str, nix_attr: &str) -> Result<PathBuf> {
     if let Some(v) = env::var_os(env_var) {
         let p = PathBuf::from(v);
         if is_executable(&p) {

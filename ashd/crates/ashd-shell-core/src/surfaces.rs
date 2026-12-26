@@ -313,6 +313,8 @@ pub(crate) struct DisplaySurfaces {
     /// Frame and passive panel instances for this display.
     pub panels: Vec<PanelInstance>,
     pub windows: HashMap<SurfaceKind, WindowHandle<SurfaceRoot>>,
+    /// The passive overlay was there before the modal's surface, so it lies under it.
+    pub passive_below: bool,
 }
 
 impl DisplaySurfaces {
@@ -660,6 +662,11 @@ pub(crate) fn open_surface_with(
     tracing::info!("opened {} on {id:?}", kind.name());
     shell.update(cx, |s, _| {
         if let Some(ds) = s.displays.get_mut(&display) {
+            match kind {
+                SurfaceKind::OverlayPassive => ds.passive_below = false,
+                SurfaceKind::OverlayModal => ds.passive_below = ds.windows.contains_key(&SurfaceKind::OverlayPassive),
+                _ => {}
+            }
             ds.windows.insert(kind, handle);
         }
     });
@@ -769,7 +776,7 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
         };
         let panels = registry.build(shell.read(cx).design, |p| !matches!(p, Placement::Modal(_)), &mut Vec::new(), &ctx, cx);
         shell.update(cx, |s, _| {
-            s.displays.insert(id, DisplaySurfaces { info, panels, windows: HashMap::new() });
+            s.displays.insert(id, DisplaySurfaces { info, panels, windows: HashMap::new(), passive_below: false });
         });
         changed = true;
         for kind in frame_kinds(scratch, theme(cx)) {

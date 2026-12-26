@@ -189,6 +189,12 @@ impl ShellHandle {
         self.0.upgrade().and_then(|s| s.read(cx).modal.clone())
     }
 
+    /// Chrome that is not on `display` may come up there although a modal is open: its surface lies
+    /// below the modal's.
+    pub fn room_below_modal(&self, display: gpui::DisplayId, cx: &App) -> bool {
+        self.0.upgrade().is_some_and(|s| crate::overlay::room_below_modal(s.read(cx), display, cx))
+    }
+
     /// The anchor the open modal was opened with, if `panel` is the open modal. While
     /// `panel` leaves (it was dismissed a moment ago and fades out) this is still the anchor
     /// it had, so a popup does not jump while it renders its exit.

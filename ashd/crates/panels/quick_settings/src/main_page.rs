@@ -119,7 +119,8 @@ impl QuickSettingsPanel {
         let values = self.values(window, cx);
         if !values.is_empty() {
             let line = theme(cx).line;
-            out.push(div().h(px(1.)).mx(px(popup::PAD)).mt(px(8.)).mb(px(8.)).bg(line).into_any_element());
+            // (no room above it: it is the lower line of the last row)
+            out.push(div().h(px(1.)).mx(px(popup::PAD)).mb(px(8.)).bg(line).into_any_element());
             out.extend(values.into_iter().map(|v| div().px(px(popup::PAD)).child(v).into_any_element()));
         }
         out

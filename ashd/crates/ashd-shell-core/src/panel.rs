@@ -281,6 +281,10 @@ impl<P: Panel> PanelVTable for VTable<P> {
 }
 
 impl PanelInstance {
+    /// It stays open when the shell goes over to another design (`overlay::design_closes`).
+    pub(crate) fn survives_design(&self) -> bool {
+        self.keeps_design || self.rank != ModalRank::Popup
+    }
     pub fn on_request(&self, req: &Request, cx: &mut App) -> Option<Response> {
         self.vtable.on_request(self.entity.as_ref(), req, cx)
     }

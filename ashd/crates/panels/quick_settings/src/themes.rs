@@ -51,7 +51,7 @@ impl QuickSettingsPanel {
     pub(crate) fn theme_row(&self, cx: &mut Context<Self>) -> kit::Setting {
         let now = ashd_ui::current_theme_name(cx);
         let at = PICK.iter().position(|t| *t == now).unwrap_or(0);
-        let pick = kit::pick("theme-pick", at).items(PICK.map(ThemeName::title)).w(px(PICK_W)).on_pick(move |i, _, cx| {
+        let pick = kit::pick("theme-pick", at).in_row().items(PICK.map(ThemeName::title)).w(px(PICK_W)).on_pick(move |i, _, cx| {
             if let Some(name) = PICK.get(*i).filter(|t| **t != now) {
                 select(*name, cx);
             }

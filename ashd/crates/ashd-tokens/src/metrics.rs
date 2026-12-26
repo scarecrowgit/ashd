@@ -145,6 +145,10 @@ pub mod control {
     pub const CHOICE_H: f32 = 44.0;
     pub const SLIDER_H: f32 = 44.0;
     pub const PICK_H: f32 = 30.0;
+    /// A segment of a pick in a settings row. With 2 px inside the box and its 1 px line the pick is
+    /// 31 high: 13 px to the hairline above and 13 to the one below (the owner, 2026-12-26: 30 stood
+    /// too close to them).
+    pub const PICK_ROW_H: f32 = 25.0;
     pub const FACT_H: f32 = 28.0;
     pub const CLOSE: f32 = 28.0;
     pub const TABS_H: f32 = 48.0;

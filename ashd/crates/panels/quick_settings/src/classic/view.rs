@@ -76,9 +76,9 @@ impl ClassicState {
         })
         .detach();
         Self {
-            lock_focus: cx.focus_handle(),
-            reboot_focus: cx.focus_handle(),
-            off_focus: cx.focus_handle(),
+            lock_focus: cx.focus_handle().tab_stop(true),
+            reboot_focus: cx.focus_handle().tab_stop(true),
+            off_focus: cx.focus_handle().tab_stop(true),
             identity: Identity::current(),
             uptime: None,
             night_open: false,

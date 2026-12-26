@@ -122,6 +122,8 @@ impl Run {
         let mut found = None;
         'stops: for stop in 1..=16 {
             self.kb.run("tab")?;
+            // the frame that shows the focus
+            util::sleep_ms(150);
             for (there, back) in [("right", "left"), ("left", "right")] {
                 self.kb.run(there)?;
                 util::sleep_ms(400);
@@ -153,14 +155,14 @@ impl Run {
         util::sleep_ms(500);
         let mut found = None;
         for stop in 1..=8 {
-            self.kb.run("tab @40 return")?;
+            self.kb.run("tab @200 return")?;
             util::sleep_ms(800);
             let now = says(self)?;
             if now != before {
                 let open = self.modal().is_some();
                 self.check("a pressed swatch leaves the popup open", open, if open { "open" } else { "closed" });
-                let back = if self.theme == ThemeName::ALL[0] { "shift+tab" } else { "tab" };
-                self.kb.run(&format!("{back} @40 return"))?;
+                let back = if self.theme == ThemeName::ALL[0] { "+shift tab -shift" } else { "tab" };
+                self.kb.run(&format!("{back} @200 return"))?;
                 util::sleep_ms(800);
                 found = Some((stop, now, says(self)?));
                 break;
@@ -249,6 +251,8 @@ fn panels(r: &mut Run, p: &probes::Keyboard) -> Result<()> {
         let net = if view == "wifi" { "wifi" } else { "nm" };
         r.shell(&[("ASHD_NET_MOCK", net), ("ASHD_BT_MOCK", "devices"), ("ASHD_QS_VIEW", view)])?;
         r.each(&format!("quick settings, {view}"), &QS, controls)?;
+        // a pressed theme swatch is a pick like any other
+        r.set_theme(r.theme)?;
     }
 
     println!("== picks in the rows ==");

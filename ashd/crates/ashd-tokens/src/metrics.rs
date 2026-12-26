@@ -48,16 +48,78 @@ pub mod type_scale {
 // ── Lumen (kit/mock/RULES.md): the measures shared by the panels. New names; the ones above
 // are what the panels used before and go when the last of them has moved. ────────────────────
 
-/// Corner radii, px. Windows, rail, bar and scratchpad are square.
+/// How strict the small elements of the Lumen design are: their corners ([`radius`]) and their
+/// icons (`assets/icons`). 0 is the mock as drawn (corners 14 / 10 / 8 / 5, round line ends), 1 is
+/// tighter, 2 is as strict as the square windows. The owner chose 2 on 2026-12-26 "for now", so it
+/// stays a switch: `ASHD_STRICT=0|1|2`, read once at start; anything else is 2.
+///
+/// The Classic design has its own numbers and drawings and must never ask for it.
+pub mod strict {
+    use std::sync::OnceLock;
+
+    pub const DEFAULT: usize = 2;
+
+    pub fn level() -> usize {
+        static LEVEL: OnceLock<usize> = OnceLock::new();
+        *LEVEL.get_or_init(|| parse(std::env::var("ASHD_STRICT").ok().as_deref()))
+    }
+
+    pub(super) fn parse(var: Option<&str>) -> usize {
+        match var.map(str::trim) {
+            Some("0") => 0,
+            Some("1") => 1,
+            _ => DEFAULT,
+        }
+    }
+}
+
+/// Corner radii of the Lumen design, px, at the present [`strict::level`]. Windows, rail, bar and
+/// scratchpad are square at every level. Round at every level: points of light and marks of a few
+/// px (dock, thread of the launcher, events, recording), the radio mark beside the square tick box.
 pub mod radius {
+    /// The value for the present level.
+    pub fn by(levels: [f32; 3]) -> f32 {
+        levels[super::strict::level()]
+    }
     /// Popups, dialogs, toasts, the OSD.
-    pub const POPUP: f32 = 14.0;
+    pub fn popup() -> f32 {
+        by([14.0, 8.0, 4.0])
+    }
     /// Buttons, fields, inner cards.
-    pub const CONTROL: f32 = 10.0;
+    pub fn control() -> f32 {
+        by([10.0, 6.0, 2.0])
+    }
     /// Rows, small buttons, tips.
-    pub const ROW: f32 = 8.0;
+    pub fn row() -> f32 {
+        by([8.0, 4.0, 2.0])
+    }
     /// Keycaps, footer buttons, thumbnails.
-    pub const KEY: f32 = 5.0;
+    pub fn key() -> f32 {
+        by([5.0, 3.0, 0.0])
+    }
+    /// A segment inside a segmented pick.
+    pub fn segment() -> f32 {
+        by([7.0, 3.0, 0.0])
+    }
+    /// A tick box.
+    pub fn check() -> f32 {
+        by([4.0, 2.0, 0.0])
+    }
+    /// The switch: its track and its knob.
+    pub fn toggle() -> f32 {
+        by([10.0, 4.0, 0.0])
+    }
+    pub fn knob() -> f32 {
+        by([8.0, 2.0, 0.0])
+    }
+    /// A button or a day `d` px large that the mock draws as a circle.
+    pub fn round(d: f32) -> f32 {
+        by([d / 2.0, control(), control()])
+    }
+    /// What one drags, `d` px large: the node of a slider, the handles of a selection.
+    pub fn node(d: f32) -> f32 {
+        by([d / 2.0, d / 2.0, 0.0])
+    }
 }
 
 /// Type scale, `(size, line height)`; `ashd_ui::kit::{display, title, …}` apply it.
@@ -292,3 +354,13 @@ pub const TOAST_CARD_W: f32 = 360.0;
 /// Keyboard focus ring: 1px outline, 2px offset.
 pub const FOCUS_RING_W: f32 = 1.0;
 pub const FOCUS_RING_OFFSET: f32 = 2.0;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn strict_is_the_default_and_zero_is_the_mock() {
+        use super::strict::parse;
+        assert_eq!([None, Some(""), Some("2"), Some("7"), Some("yes")].map(parse), [2; 5]);
+        assert_eq!([Some("0"), Some(" 1 ")].map(parse), [0, 1]);
+    }
+}

@@ -138,7 +138,7 @@ impl Gate {
         if self.submit {
             let [bx, by, w, h] = submit_rect((x, y));
             let lit = m.hover(Spot::Submit, now);
-            p.fill_round_rect(bx, by, w, h, L::SUBMIT_RADIUS, mix(c.accent, c.accent_hover, lit));
+            p.fill_round_rect(bx, by, w, h, L::submit_radius(), mix(c.accent, c.accent_hover, lit));
             let pad = (L::SUBMIT - L::SUBMIT_ICON) / 2.0;
             p.icon(&Icons::get().arrow, bx + pad + L::SUBMIT_NUDGE * f64::from(lit), by + pad, L::SUBMIT_ICON, c.on_accent);
             right = bx - L::ROW_GAP;

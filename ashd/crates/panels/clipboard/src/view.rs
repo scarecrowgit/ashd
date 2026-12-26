@@ -320,7 +320,7 @@ fn swatch(c: Hsla, t: &Theme) -> Div {
         .flex_none()
         .mb(px(14.))
         .when(c.a < 1., |d| d.child(checker(t.bg, t.surface_2)))
-        .child(div().absolute().top_0().left_0().size_full().rounded(px(radius::ROW)).bg(c))
+        .child(div().absolute().top_0().left_0().size_full().rounded(px(radius::row())).bg(c))
 }
 
 /// The whole text, mono, scrolled with the wheel.

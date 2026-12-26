@@ -4,6 +4,7 @@
 use std::{sync::OnceLock, time::Instant};
 
 use ashd_gfx::{Painter, icon::Icon};
+use ashd_tokens::metrics::strict;
 
 use crate::{
     Button, LockUi, Spot,
@@ -23,15 +24,26 @@ pub(crate) struct Icons {
 }
 
 /// The mock's battery: a body, a pole and three bars. It does not follow the level, the
-/// number beside it does.
-const BATTERY: &str = r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6"><path d="M4 7h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM22.5 11v2M6 10.5v3M9.5 10.5v3M13 10.5v3"/></svg>"##;
+/// number beside it does. One drawing for each level of [`strict`].
+const BATTERY: [&str; 3] = [
+    r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6"><path d="M4 7h14a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM22.5 11v2M6 10.5v3M9.5 10.5v3M13 10.5v3"/></svg>"##,
+    r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"><path d="M3 7h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM22.5 11v2M6 10.5v3M9.5 10.5v3M13 10.5v3"/></svg>"##,
+    r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linecap="square" stroke-linejoin="miter"><path d="M2 7h18v10H2zM22.5 11v2M6 10.5v3M9.5 10.5v3M13 10.5v3"/></svg>"##,
+];
 
 impl Icons {
     pub fn get() -> &'static Self {
         static ICONS: OnceLock<Icons> = OnceLock::new();
         macro_rules! icon {
             ($n:literal) => {
-                Icon::embedded($n, include_str!(concat!("../../../assets/icons/", $n, ".svg")))
+                Icon::embedded(
+                    $n,
+                    [
+                        include_str!(concat!("../../../assets/icons/level-0/", $n, ".svg")),
+                        include_str!(concat!("../../../assets/icons/level-1/", $n, ".svg")),
+                        include_str!(concat!("../../../assets/icons/", $n, ".svg")),
+                    ][strict::level()],
+                )
             };
         }
         ICONS.get_or_init(|| Self {
@@ -41,7 +53,7 @@ impl Icons {
             power_off: icon!("power"),
             pause: icon!("pause"),
             play: icon!("play"),
-            battery: Icon::embedded("battery", BATTERY),
+            battery: Icon::embedded("battery", BATTERY[strict::level()]),
         })
     }
 }

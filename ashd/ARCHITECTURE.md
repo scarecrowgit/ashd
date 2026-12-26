@@ -73,7 +73,7 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 | `crates/ashd-gfx`, `ashd-lockui`, `ashd-lock`, `ashd-greeter` | | lock screen and greetd greeter (no GPUI: ext-session-lock surfaces cannot be GPUI windows) |
 | `vendor/niri-ipc` | niri-ipc | vendored copy of the fork's IPC crate (§9) |
 | `xtask` | xtask | the test harness (§13) |
-| `tokens/tokens.json`, `assets/icons/*.svg` | | design tokens, icons (both embedded) |
+| `tokens/tokens.json`, `assets/icons/**/*.svg` | | design tokens, icons (both embedded) |
 | `target-notes/` | | screenshots / logs of verification runs |
 
 ## 4. Rules
@@ -119,6 +119,11 @@ pub fn tokens(ThemeName) -> &'static Tokens;  pub fn shared() -> &'static Shared
 - `metrics`: px of the boards, by what they measure: `radius`, `text`, `popup` (`LEFT 76`, `GAP 12`,
   `LAUNCHER_W 680`, `OSD_W/H 300/56`, …), `bar` (`DOCK_BUTTON_W 42`, `WORKSPACE_H 44`, …), `control`,
   `light`; plus `RAIL_W 64`, `BAR_H 52`, `SCRATCH_W 340`, `STRIP_GAP 12` and the sizes of the older kit.
+- `metrics::strict`, `metrics::radius`: how strict Lumen's small elements are, `strict::level()` 0 to 2, from
+  `ASHD_STRICT` read once at start, 2 unless it says otherwise. 0 is the mock. The level picks the corner radii
+  (`radius::popup()`, `control()`, `row()`, `key()`, `toggle()`, `round(d)`, `node(d)`, …; `radius::by([a, b, c])`
+  for a number of a panel's own) and the drawings (`assets/icons/level-0/`, `level-1/`; `assets/icons/*.svg` is
+  level 2; the owner's six app marks have one file for all). Classic never asks for it.
 - `metrics::classic`: what only the Classic design measures.
 - `motion`: durations, `timing::*`, Bézier curves, springs (TOKENS.md §9).
 - `render::Target { Kitty, Starship, StarshipConfig, Nvim, Gtk, Niri }` with `ALL`,
@@ -803,6 +808,7 @@ niri on `Request::Lock` and on the power bridge's lock events.
 | `ASHD_QS_VIEW=ethernet[-new]\|wifi[-end\|-password\|-hidden]\|bluetooth[-open]\|night\|sound\|battery` | quick settings opens on that page (needs `ASHD_NESTED=1`; screenshots) |
 | `ASHD_RECORDING_FIXTURE="name@x,y,w,h+seconds"`, `ASHD_DOCK_AGES="0,120,1860,-"` | a running recording in the bar / the ages of the dock's windows (needs `ASHD_NESTED=1`) |
 | `ASHD_FM_BIN`, `ASHD_LOCK_BIN`, `ASHD_TERMINAL`, `ASHD_KEYBINDS`, `ASHD_ICON_THEME`, `ASHD_SEARCH_URL`, `ASHD_CLIPBOARD_PRIMARY` | binaries / config overrides |
+| `ASHD_STRICT=0\|1\|2` | corners and icons of the Lumen design: 0 as the mock draws them, 1 tighter, 2 strict (default); read once at start by the shell, the CLI (niri's glyphs), lock and login |
 | `ASHD_REDUCE_MOTION=1` | reduce motion (also `"reduceMotion": true` in `shell.json`; the variable wins) |
 | `ASHD_MOTION_SCALE=N` | test aid: every tween / spring N× slower (`cargo xtask motion`) |
 | `ASHD_FRAME_LOG=1` | log frames drawn per second per surface kind (`frames/s bar=0 rail=0 …`); a settled desktop reads zeros |

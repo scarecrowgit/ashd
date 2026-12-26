@@ -191,7 +191,7 @@ fn mode_tag(text: &'static str, t: &Theme, cx: &App) -> Div {
         .justify_center()
         .border_1()
         .border_color(t.line_2)
-        .rounded(px(radius::KEY))
+        .rounded(px(radius::key()))
 }
 
 /// The mark of a key that works without Super.

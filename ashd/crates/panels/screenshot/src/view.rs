@@ -132,7 +132,7 @@ impl ScreenshotPanel {
                     let c = hd.point(&r);
                     root = root.child(
                         place(Rect::new(c.x - HANDLE / 2.0, c.y - HANDLE / 2.0, HANDLE, HANDLE))
-                            .rounded_full()
+                            .rounded(px(radius::node(HANDLE)))
                             .bg(t.light())
                             .cursor(handle_cursor(hd)),
                     );
@@ -185,7 +185,7 @@ impl ScreenshotPanel {
                 .bg(t.bg)
                 .border_1()
                 .border_color(t.line_2)
-                .rounded(px(radius::KEY))
+                .rounded(px(radius::key()))
                 .font_family(t.font_mono.clone())
                 .text_size(px(text::NUM.0))
                 .line_height(px(22.))

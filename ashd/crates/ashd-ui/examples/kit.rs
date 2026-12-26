@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, App, Bounds, Context, Div, FocusHandle, FontWeight, IntoElement, KeyDownEvent, ParentElement as _, Render,
     Styled as _, Window, WindowBounds, WindowOptions, div, point, prelude::*, px, size,
 };
-use ashd_tokens::ThemeName;
+use ashd_tokens::{ThemeName, metrics::radius};
 use ashd_ui::{
     Edge, Icon, TextInput, anim, icon,
     kit::{self, KeyTone},
@@ -58,7 +58,7 @@ fn sample(name: &str, text: &str, inside: impl IntoElement, cx: &App) -> Div {
                 .h(px(220.))
                 .border_1()
                 .border_color(t.line)
-                .rounded(px(14.))
+                .rounded(px(radius::popup()))
                 .overflow_hidden()
                 .child(inside),
         )
@@ -104,10 +104,10 @@ impl Kit {
             .bg(t.surface)
             .border_1()
             .border_color(gpui::transparent_black())
-            .rounded(px(14.))
+            .rounded(px(radius::popup()))
             .child(kit::heading("Delete 4 items for good?", cx))
             .child(kit::small("They skip the trash.", cx).mt(px(6.)))
-            .child(lit_edge(14.));
+            .child(lit_edge(radius::popup()));
         let now = at(86., 70.).child(
             kit::now_card(cx)
                 .w(px(360.))

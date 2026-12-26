@@ -214,7 +214,7 @@ impl CanvasMapPanel {
                         .bg(t.surface)
                         .border_1()
                         .border_color(t.line_2)
-                        .rounded(px(radius::POPUP)),
+                        .rounded(px(radius::popup())),
                 )
             }),
         )
@@ -279,7 +279,7 @@ impl CanvasMapPanel {
         let places = labels::names(&named, &texts, plane.right());
         texts.extend(places.iter().flatten());
 
-        let under = named.iter().map(|(r, _)| at(*r).border_1().border_color(t.line).rounded(px(radius::CONTROL)).into_any_element()).collect();
+        let under = named.iter().map(|(r, _)| at(*r).border_1().border_color(t.line).rounded(px(radius::control())).into_any_element()).collect();
         let mut over: Vec<AnyElement> = Vec::new();
         if let (Some(view), Some(visible)) = (&c.view, c.visible()) {
             let r = xf.rect(&visible);
@@ -418,7 +418,7 @@ fn view_row(key: String, name: String, detail: String, here: bool, cx: &App) -> 
         .cursor_pointer()
         // plate and tick stand outside the text, which has no padding of its own
         .child(
-            hover_wash(t.surface_2, None, px(radius::ROW))
+            hover_wash(t.surface_2, None, px(radius::row()))
                 .left(px(-geom::PLATE_OUT))
                 .w(px(geom::VIEWS_W + 2.0 * geom::PLATE_OUT))
                 .top(px(1.))

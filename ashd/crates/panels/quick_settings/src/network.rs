@@ -14,7 +14,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 use ashd_svc_network::{Duplex, IfKind, Interface, IpMethod, LinkStatus, NetworkState, Profile, ProfileKind, Sample, StaticConfig, StepStatus, Vpn, fmt, nm::parse_cidr, speed_text};
-use ashd_tokens::metrics::popup;
+use ashd_tokens::metrics::{popup, radius};
 use ashd_shell_core::Panel as _;
 use ashd_ui::{Design, Icon, TextInput, icon, kit, light_chart, light_line, theme};
 
@@ -277,7 +277,7 @@ impl QuickSettingsPanel {
         let back = p.revert_to.as_deref().unwrap_or("the previous settings").to_string();
         Some(
             kit::now_card(cx)
-                .rounded(px(10.))
+                .rounded(px(radius::control()))
                 .mx(px(12.))
                 .mb(px(8.))
                 // the first page has no header above the card
@@ -418,7 +418,7 @@ impl QuickSettingsPanel {
                         .min_w(px(0.))
                         .cursor_pointer()
                         .track_focus(&focus)
-                        .child(kit::focus_mark(&focus, 4.))
+                        .child(kit::focus_mark(&focus, radius::check()))
                         .child(value)
                         .child(
                             div()
@@ -542,7 +542,7 @@ impl QuickSettingsPanel {
         let mut out = Vec::new();
         if limited {
             let mut card = kit::now_card(cx)
-                .rounded(px(10.))
+                .rounded(px(radius::control()))
                 .mx(px(12.))
                 .pt(px(14.))
                 .px(px(16.))

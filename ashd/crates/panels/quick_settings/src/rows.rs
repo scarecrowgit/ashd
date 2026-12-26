@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use ashd_tokens::metrics::{control, popup, text as ts};
+use ashd_tokens::metrics::{control, popup, radius, text as ts};
 use ashd_ui::{
     icons::LEVEL_OUT,
     Icon, TextInput, anim, hovered, icon,
@@ -133,7 +133,7 @@ impl RenderOnce for Row {
                     .flex_1()
                     .min_w(px(0.))
                     .child(content)
-                    .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, 8.)))
+                    .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::row())))
                     .when_some(self.on_click, |d, f| d.cursor_pointer().on_click(move |ev, window, cx| f(ev, window, cx))),
             )
             .children(self.control)

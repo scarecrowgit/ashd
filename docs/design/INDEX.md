@@ -20,6 +20,11 @@ switcher), not only its colours. Behaviour is one for both.
 
 What holds for `lumen`:
 
+- **Corners and icons are stricter than the boards** (owner, 2026-12-26: "for now the third" of three drafts):
+  popups 4, buttons, fields, rows and days 2, key caps, tick boxes, segments, switches and slider nodes 0; icons
+  with square ends, sharp joins and no rounded corners, 25 of them redrawn from straight lines. Round stay the
+  radio mark, marks of a few px and what is a circle by nature. `ASHD_STRICT=0` shows the boards' own look,
+  1 the step between.
 - **Light**: one lit frame at a time (the focused window, or the popup or dialog over it; toasts and the
   hover card never). States are words, brightness or the white "needs you now" card; no red, green or
   amber.

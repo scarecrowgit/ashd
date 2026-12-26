@@ -95,7 +95,7 @@ impl DragGhost {
             .bg(t.surface)
             .border_1()
             .border_color(t.line_2)
-            .rounded(px(radius::ROW))
+            .rounded(px(radius::row()))
             .child(icon(self.icon, 16.).flex_none().text_color(t.fg_muted))
             .child(kit::clip(kit::small(self.text.clone(), cx).text_color(t.strong)))
             .children(self.hint.map(|h| kit::meta(h, cx).flex_none().whitespace_nowrap()))
@@ -275,7 +275,7 @@ fn row(id: impl Into<gpui::ElementId>, h: f32, selected: bool, t: &Theme) -> Sta
                     .bottom_0()
                     .left(px(-PLATE_OUT))
                     .right(px(-PLATE_OUT))
-                    .rounded(px(radius::ROW))
+                    .rounded(px(radius::row()))
                     .bg(t.surface_2),
             )
         })
@@ -457,7 +457,7 @@ impl ScratchpadPanel {
             .items_center()
             .border_1()
             .border_color(t.line)
-            .rounded(px(radius::ROW))
+            .rounded(px(radius::row()))
             .child(kit::meta("Drop files here to keep them at hand.", cx));
         out.push(div().pt(px(8.)).pb(px(18.)).child(drop), false);
     }
@@ -491,12 +491,12 @@ impl ScratchpadPanel {
                     Some(thumb) => div()
                         .size(px(20.))
                         .flex_none()
-                        .rounded(px(3.))
+                        .rounded(px(radius::by([3., 2., 0.])))
                         .overflow_hidden()
                         .child(
                             img(thumb)
                                 .size_full()
-                                .rounded(px(3.))
+                                .rounded(px(radius::by([3., 2., 0.])))
                                 .object_fit(ObjectFit::Cover)
                                 .with_fallback(move || icon(Icon::File, 20.).text_color(muted).into_any_element()),
                         )
@@ -555,7 +555,7 @@ impl ScratchpadPanel {
         let key = ItemKey::Shot(f.path.clone());
         let flash = self.flashing(&key);
         let muted = t.fg_muted;
-        let r = px(radius::KEY);
+        let r = px(radius::key());
         let when = taken(f.modified_ms);
         let tip = match f.dims {
             Some((w, h)) => format!("{when}, {w} × {h}"),
@@ -586,7 +586,7 @@ impl ScratchpadPanel {
             .child(
                 img(f.thumb.clone().unwrap_or_else(|| f.path.clone()))
                     .size_full()
-                    .rounded(px(radius::KEY - 1.))
+                    .rounded(px((radius::key() - 1.).max(0.)))
                     .object_fit(ObjectFit::Cover)
                     .with_fallback(move || {
                         div().size_full().flex().items_center().justify_center().child(icon(Icon::Image, 16.).text_color(muted)).into_any_element()

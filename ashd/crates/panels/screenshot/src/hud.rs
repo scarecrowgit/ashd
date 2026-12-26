@@ -365,7 +365,7 @@ fn pill(cx: &App) -> Div {
         .bg(t.surface)
         .border_1()
         .border_color(t.line_2)
-        .rounded(px(radius::ROW))
+        .rounded(px(radius::row()))
         .whitespace_nowrap()
         .occlude()
 }

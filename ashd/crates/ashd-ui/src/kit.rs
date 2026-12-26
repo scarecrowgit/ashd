@@ -202,6 +202,12 @@ fn focus_color(on_white: bool, t: &Theme) -> Hsla {
     if on_white { t.on_accent } else { t.strong }
 }
 
+/// Radius of the outline around a control with corners of `radius`: it stands 2 px off and is 2 px
+/// thick, but at the strictest level it is not rounder than the control.
+fn outline_radius(radius: f32) -> f32 {
+    radius::by([radius + 4., radius + 4., radius])
+}
+
 fn focus_outline(handle: &FocusHandle, radius: f32, on_white: bool) -> impl IntoElement + use<> {
     let handle = handle.clone();
     canvas(
@@ -210,7 +216,7 @@ fn focus_outline(handle: &FocusHandle, radius: f32, on_white: bool) -> impl Into
             if handle.is_focused(window) && window.last_input_was_keyboard() {
                 let color = focus_color(on_white, theme(cx));
                 window.paint_quad(
-                    fill(b.dilate(px(4.)), clear()).corner_radii(px(radius + 4.)).border_widths(px(2.)).border_color(color),
+                    fill(b.dilate(px(4.)), clear()).corner_radii(px(outline_radius(radius))).border_widths(px(2.)).border_color(color),
                 );
             }
         },
@@ -239,14 +245,14 @@ fn refined<E: Styled>(mut el: E, style: &StyleRefinement) -> E {
 
 // ── boxes ─────────────────────────────────────────────────────────────────────
 
-/// The popup box: `surface`, 1 px `line_2`, radius 14, a column, blocks the pointer, and the lit
+/// The popup box: `surface`, 1 px `line_2`, a column, blocks the pointer, and the lit
 /// frame around it (ring and glow, not clipped by the popup's own `overflow_hidden()`). Set the
 /// width and add children. `.lit(false)` for a box without the light. No shadow.
 #[track_caller]
 pub fn popup(cx: &App) -> Lit<Div> {
     let t = theme(cx);
     lit(
-        radius::POPUP,
+        radius::popup(),
         div()
             .relative()
             .flex()
@@ -255,7 +261,7 @@ pub fn popup(cx: &App) -> Lit<Div> {
             .bg(t.surface)
             .border_1()
             .border_color(t.line_2)
-            .rounded(px(radius::POPUP))
+            .rounded(px(radius::popup()))
             .font_family(t.font_sans.clone())
             .text_size(px(ts::BODY.0))
             .line_height(px(ts::BODY.1))
@@ -271,9 +277,9 @@ pub fn edge_card(r: f32, cx: &App) -> Div {
     div().relative().bg(t.surface).border_1().border_color(clear()).rounded(px(r)).text_color(t.fg).child(light::lit_edge(r))
 }
 
-/// "It needs you now": the one filled card, `accent` with `on_accent` text, radius 14. Use
+/// "It needs you now": the one filled card, `accent` with `on_accent` text. Use
 /// [`now_heading`], [`now_text`], `.on_white()` of buttons and light lines inside. For the card
-/// inside quick settings: `.rounded(px(10.))`.
+/// inside quick settings: `.rounded(px(radius::control()))`.
 pub fn now_card(cx: &App) -> Div {
     let t = theme(cx);
     div()
@@ -282,7 +288,7 @@ pub fn now_card(cx: &App) -> Div {
         .flex_col()
         .flex_none()
         .bg(t.accent)
-        .rounded(px(radius::POPUP))
+        .rounded(px(radius::popup()))
         .font_family(t.font_sans.clone())
         .text_size(px(ts::BODY.0))
         .line_height(px(ts::BODY.1))
@@ -355,7 +361,7 @@ pub enum KeyTone {
     Strong,
 }
 
-/// A keycap: mono 11/18, radius 5, padding 0 6.
+/// A keycap: mono 11/18, padding 0 6.
 pub fn keycap(text: impl Into<SharedString>, tone: KeyTone, cx: &App) -> Div {
     let t = theme(cx);
     let (fg, line) = match tone {
@@ -368,7 +374,7 @@ pub fn keycap(text: impl Into<SharedString>, tone: KeyTone, cx: &App) -> Div {
         .px(px(6.))
         .border_1()
         .border_color(line)
-        .rounded(px(radius::KEY))
+        .rounded(px(radius::key()))
         .font_family(t.font_mono.clone())
         .text_size(px(ts::LABEL.0))
         .line_height(px(18.))
@@ -406,13 +412,13 @@ enum Size {
     #[default]
     Full,
     Small,
-    /// 28 px, radius 8: back, close.
+    /// 28 px: back, close.
     Tiny,
-    /// 36 px, radius 8: the capture toolbar.
+    /// 36 px: the capture toolbar.
     Tool,
 }
 
-/// A button, 40 high, 14 medium, radius 10, `line_2` border. `.primary()` is the one filled
+/// A button, 40 high, 14 medium, `line_2` border. `.primary()` is the one filled
 /// button of a view.
 pub fn button(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Button {
     Button::new(id.into(), Some(text.into()), None)
@@ -474,25 +480,25 @@ impl Button {
         self
     }
 
-    /// 32 high, 13 px, radius 8.
+    /// 32 high, 13 px.
     pub fn small(mut self) -> Self {
         self.size = Size::Small;
         self
     }
 
-    /// 28 high, radius 8.
+    /// 28 high.
     pub fn tiny(mut self) -> Self {
         self.size = Size::Tiny;
         self
     }
 
-    /// 36 high, 13 px, radius 8.
+    /// 36 high, 13 px.
     pub fn tool(mut self) -> Self {
         self.size = Size::Tool;
         self
     }
 
-    /// A circle (media controls); set the size with `.size(px(48.))`.
+    /// A circle in the mock (media controls), `radius::round`; set the size with `.size(px(48.))`.
     pub fn round(mut self) -> Self {
         self.round = true;
         self
@@ -540,10 +546,10 @@ impl RenderOnce for Button {
         let focus = (self.focusable && !self.disabled).then(|| handle_of(&self.id, window, cx));
         let t = theme(cx).clone();
         let (h, r, font, pad, glyph) = match self.size {
-            Size::Full => (control::BUTTON_H, radius::CONTROL, ts::BODY.0, 16., 18.),
-            Size::Small => (control::BUTTON_SM_H, radius::ROW, ts::SMALL.0, 12., 16.),
-            Size::Tiny => (control::CLOSE, radius::ROW, ts::SMALL.0, 8., 16.),
-            Size::Tool => (36., radius::ROW, ts::SMALL.0, 12., 18.),
+            Size::Full => (control::BUTTON_H, radius::control(), ts::BODY.0, 16., 18.),
+            Size::Small => (control::BUTTON_SM_H, radius::row(), ts::SMALL.0, 12., 16.),
+            Size::Tiny => (control::CLOSE, radius::row(), ts::SMALL.0, 8., 16.),
+            Size::Tool => (36., radius::row(), ts::SMALL.0, 12., 18.),
         };
         // (fill, border, text) at rest and under the pointer
         let ink = t.on_accent;
@@ -558,7 +564,7 @@ impl RenderOnce for Button {
             (Face::Ghost, false) => ((clear(), clear(), t.fg_muted), (t.surface_2, clear(), t.strong)),
             (Face::Ghost, true) => ((clear(), clear(), t.now_muted), (alpha(ink, 0.06), clear(), ink)),
         };
-        let r = if self.round { 999. } else { r };
+        let r = if self.round { radius::by([999., radius::control(), radius::control()]) } else { r };
         let (icon_only, icon_size) = (self.text.is_none(), self.icon_size.unwrap_or(glyph));
         let (text, ic, sans) = (self.text, self.icon, t.font_sans.clone());
         let enabled = !self.disabled;
@@ -655,8 +661,8 @@ impl RenderOnce for Link {
 
 // ── toggle, check, choice, pick ───────────────────────────────────────────────
 
-/// The switch: 36×20, a 16 px knob; on is the light with a dark knob. `on_change` gets the new
-/// value.
+/// The switch: 36×20, a 16 px knob, corners by the level; on is the light with a dark knob.
+/// `on_change` gets the new value.
 pub fn toggle(id: impl Into<ElementId>, on: bool) -> Toggle {
     Toggle { id: id.into(), on, disabled: false, focusable: true, on_change: None, style: StyleRefinement::default() }
 }
@@ -697,7 +703,7 @@ impl RenderOnce for Toggle {
         let (off, on_bg, knob_off, knob_on) = (t.control_off, t.light(), t.control_knob, t.on_accent);
         let to = if self.on { 1. } else { 0. };
         // The knob glides (280 ms), the colours are there sooner (180 ms).
-        let track = follow("track", to, FADE, move |p| div().absolute().size_full().rounded_full().bg(mix(off, on_bg, p))).fade();
+        let track = follow("track", to, FADE, move |p| div().absolute().size_full().rounded(px(radius::toggle())).bg(mix(off, on_bg, p))).fade();
         let travel = control::TOGGLE_W - control::TOGGLE_KNOB - 4.;
         let knob = follow("knob", to, KNOB, move |p| {
             div()
@@ -705,7 +711,7 @@ impl RenderOnce for Toggle {
                 .top(px(2.))
                 .left(px(2. + travel * p))
                 .size(px(control::TOGGLE_KNOB))
-                .rounded_full()
+                .rounded(px(radius::knob()))
                 .bg(mix(knob_off, knob_on, (p * 1.5).min(1.)))
         });
         let next = !self.on;
@@ -717,7 +723,7 @@ impl RenderOnce for Toggle {
             .h(px(control::TOGGLE_H))
             .child(track)
             .child(knob)
-            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, 10.)))
+            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::toggle())))
             .when(self.disabled, |d| d.opacity(0.4).cursor_not_allowed())
             .when(!self.disabled, |d| d.cursor_pointer())
             .when_some(self.on_change.filter(|_| !self.disabled), |d, f| {
@@ -731,7 +737,7 @@ impl RenderOnce for Toggle {
     }
 }
 
-/// A tick box with its word (`.s-check`): 14 px box, radius 4, 13 px text.
+/// A tick box with its word (`.s-check`): 14 px box, 13 px text.
 pub fn check(id: impl Into<ElementId>, text: impl Into<SharedString>, on: bool) -> Check {
     Check { id: id.into(), text: text.into(), on, disabled: false, focusable: true, on_change: None, style: StyleRefinement::default() }
 }
@@ -780,13 +786,13 @@ impl RenderOnce for Check {
             .h(px(32.))
             .child(
                 follow("check", if self.on { 1. } else { 0. }, FADE, move |p| {
-                    div().h_full().flex().items_center().gap(px(9.)).text_color(mix(muted, strong, p)).child(ring_mark(14., 4., 4., p, line, light)).child(text)
+                    div().h_full().flex().items_center().gap(px(9.)).text_color(mix(muted, strong, p)).child(ring_mark(14., radius::check(), 4., p, line, light)).child(text)
                 }),
             )
             .font_family(t.font_sans.clone())
             .text_size(px(ts::SMALL.0))
             .line_height(px(ts::SMALL.1))
-            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, 4.)))
+            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::check())))
             .when(!self.disabled, |d| d.cursor_pointer())
             .when_some(self.on_change.filter(|_| !self.disabled), |d, f| d.on_click(move |_, window, cx| f(&next, window, cx)));
         refined(el, &self.style)
@@ -884,13 +890,13 @@ impl RenderOnce for Choice {
             .cursor_pointer()
             .child(row)
             .children(self.trailing)
-            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::ROW)))
+            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::row())))
             .when_some(self.on_choose, |d, f| d.on_click(move |ev, window, cx| f(ev, window, cx)));
         refined(el, &self.style)
     }
 }
 
-/// The segmented pick: 3 px inside a `line_2` box of radius 10, segments 30 high, the chosen one
+/// The segmented pick: 3 px inside a `line_2` box, segments 30 high, the chosen one
 /// on `line`. Left / Right change it when it has the focus.
 pub fn pick(id: impl Into<ElementId>, chosen: usize) -> Pick {
     Pick {
@@ -965,7 +971,7 @@ impl RenderOnce for Pick {
         let t = theme(cx).clone();
         let (bare, chosen, n) = (self.bare, self.chosen, self.items.len());
         let (seg_h, inside) = if self.in_row { (control::PICK_ROW_H, 2.) } else { (control::PICK_H, 3.) };
-        let (h, r, pad) = if bare { (36., radius::ROW, 12.) } else { (seg_h, 7., 10.) };
+        let (h, r, pad) = if bare { (36., radius::row(), 12.) } else { (seg_h, radius::segment(), 10.) };
         let on_pick = self.on_pick;
         let segments = self.items.into_iter().enumerate().map(|(i, (ic, text))| {
             let (on, f) = (i == chosen, on_pick.clone());
@@ -1004,13 +1010,13 @@ impl RenderOnce for Pick {
             .flex()
             .flex_none()
             .gap(px(2.))
-            .when(!bare, |d| d.p(px(inside)).border_1().border_color(t.line_2).rounded(px(radius::CONTROL)))
+            .when(!bare, |d| d.p(px(inside)).border_1().border_color(t.line_2).rounded(px(radius::control())))
             .font_family(t.font_sans.clone())
             .text_size(px(ts::SMALL.0))
             .line_height(px(ts::SMALL.1))
             .whitespace_nowrap()
             .children(segments)
-            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::CONTROL)))
+            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::control())))
             .when_some(keys, |d, f| {
                 d.on_key_down(move |ev, window, cx| {
                     let to = match ev.keystroke.key.as_str() {
@@ -1199,7 +1205,7 @@ impl RenderOnce for Slider {
                         .mt(px(-(node / 2. + 5.)))
                         .ml(px(-(node / 2. + 5.)))
                         .size(px(node + 10.))
-                        .rounded_full()
+                        .rounded(px(radius::node(node + 10.)))
                         .bg(halo_color),
                 )
                 // The outline of every control: 2 px, 2 px off the node.
@@ -1211,7 +1217,7 @@ impl RenderOnce for Slider {
                         .mt(px(-(node / 2. + 4.)))
                         .ml(px(-(node / 2. + 4.)))
                         .size(px(node + 8.))
-                        .rounded_full()
+                        .rounded(px(radius::node(node + 8.)))
                         .border_2()
                         .border_color(ring),
                 )
@@ -1341,7 +1347,7 @@ pub fn slider_row(ic: Icon, slider: Slider, value: impl Into<SharedString>, cx: 
 
 // ── field ─────────────────────────────────────────────────────────────────────
 
-/// The frame of a text field: 40 high, radius 10, `bg` fill, the border goes from `line_2` to
+/// The frame of a text field: 40 high, `bg` fill, the border goes from `line_2` to
 /// `line_3` with the focus. Put a [`crate::TextInput`] inside: `.child(div().flex_1().child(input))`.
 /// What is wrong is said in words under it ([`small`]), not by a colour.
 pub fn field(focused: bool, cx: &App) -> Div {
@@ -1358,7 +1364,7 @@ pub fn field(focused: bool, cx: &App) -> Div {
         .bg(t.bg)
         .border_1()
         .border_color(if focused { t.line_3 } else { t.line_2 })
-        .rounded(px(radius::CONTROL))
+        .rounded(px(radius::control()))
         .font_family(t.font_sans.clone())
         .text_size(px(ts::BODY.0))
         .line_height(px(ts::BODY.1))
@@ -1373,7 +1379,7 @@ pub fn field_small(focused: bool, cx: &App) -> Div {
 
 // ── rows ──────────────────────────────────────────────────────────────────────
 
-/// A row of a list one picks from (`.s-item`): 40 high, radius 8, the chosen one and the one under
+/// A row of a list one picks from (`.s-item`): 40 high, the chosen one and the one under
 /// the pointer on `line`. Glyph 20 px `fg_muted` (strong when chosen), text 14. Children go
 /// after the title. It has no tab stop (lists have a selection of their own) unless
 /// `.focusable(true)`.
@@ -1490,18 +1496,18 @@ impl RenderOnce for Item {
             .flex_none()
             .items_center()
             .gap(px(12.))
-            .rounded(px(radius::ROW))
+            .rounded(px(radius::row()))
             .font_family(t.font_sans.clone())
             .text_size(px(ts::BODY.0))
             .line_height(px(ts::BODY.1))
             .text_color(fg)
             .child(
                 follow("on", if self.on { 1. } else { 0. }, FADE, move |p| {
-                    div().absolute().top_0().left_0().size_full().rounded(px(radius::ROW)).bg(alpha(plate, p))
+                    div().absolute().top_0().left_0().size_full().rounded(px(radius::row())).bg(alpha(plate, p))
                 })
                 .fade(),
             )
-            .when(!self.disabled && !self.on, |d| d.child(hover_wash(plate, None, px(radius::ROW))).hover(move |s| s.text_color(strong)))
+            .when(!self.disabled && !self.on, |d| d.child(hover_wash(plate, None, px(radius::row()))).hover(move |s| s.text_color(strong)))
             .children(self.lead)
             .children(self.icon.map(|ic| icon(ic, self.icon_size).flex_none().text_color(glyph)))
             .children(self.title.map(|s| clip(div()).flex_1().child(s)))
@@ -1509,7 +1515,7 @@ impl RenderOnce for Item {
             .children(self.trailing.map(|s| meta(s, cx).flex_none()))
             .when(self.disabled, |d| d.opacity(0.4))
             .when(!self.disabled, |d| d.cursor_pointer())
-            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::ROW)))
+            .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::row())))
             .when_some(self.on_hover, |d, f| d.on_hover(move |on, window, cx| f(on, window, cx)))
             .when_some(self.on_click.filter(|_| !self.disabled), |d, f| d.on_click(move |ev, window, cx| f(ev, window, cx)));
         refined(el, &self.style)
@@ -1649,7 +1655,7 @@ impl RenderOnce for Setting {
                     .flex_1()
                     .min_w(px(0.))
                     .child(content)
-                    .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::ROW)))
+                    .when_some(focus.as_ref(), |d, f| d.track_focus(f).child(focus_mark(f, radius::row())))
                     .when_some(self.on_open, |d, f| d.cursor_pointer().on_click(move |ev, window, cx| f(ev, window, cx))),
             )
             .children(self.control);
@@ -1698,7 +1704,7 @@ pub fn menu(cx: &App) -> Lit<Div> {
     popup(cx).w(px(240.)).p(px(6.))
 }
 
-/// The tooltip (`.s-tip`): 32 high, `surface`, `line_2`, radius 8, 13 strong, a keycap after it.
+/// The tooltip (`.s-tip`): 32 high, `surface`, `line_2`, 13 strong, a keycap after it.
 pub fn tip(text: impl Into<SharedString>, key: Option<SharedString>, cx: &App) -> Div {
     let t = theme(cx);
     div()
@@ -1712,7 +1718,7 @@ pub fn tip(text: impl Into<SharedString>, key: Option<SharedString>, cx: &App) -
         .bg(t.surface)
         .border_1()
         .border_color(t.line_2)
-        .rounded(px(radius::ROW))
+        .rounded(px(radius::row()))
         .font_family(t.font_sans.clone())
         .text_size(px(ts::SMALL.0))
         .line_height(px(ts::SMALL.1))
@@ -1890,7 +1896,7 @@ impl RenderOnce for Toast {
             .bg(bg)
             .border_1()
             .border_color(border)
-            .rounded(px(radius::POPUP))
+            .rounded(px(radius::popup()))
             .font_family(t.font_sans.clone())
             .text_size(px(ts::BODY.0))
             .line_height(px(ts::BODY.1))
@@ -1931,7 +1937,7 @@ pub fn toast_line(
         .bg(t.surface)
         .border_1()
         .border_color(t.line_2)
-        .rounded(px(radius::POPUP))
+        .rounded(px(radius::popup()))
         .occlude()
         .child(div().flex_none().text_color(t.fg_muted).child(icon))
         .child(clip(body(text, cx).font_weight(FontWeight::MEDIUM).text_color(t.strong)).flex_1())
@@ -1953,12 +1959,12 @@ pub fn toast_tail(text: impl Into<SharedString>, cx: &App) -> Div {
         .bg(t.surface)
         .border_1()
         .border_color(t.line_2)
-        .rounded(px(radius::POPUP))
+        .rounded(px(radius::popup()))
         .occlude()
         .child(small(text, cx))
 }
 
-/// The OSD box (300×56, radius 14, 14 px apart): glyph 20, [`light_line`] with a 10 px node, the
+/// The OSD box (300×56, 14 px apart): glyph 20, [`light_line`] with a 10 px node, the
 /// number in mono 13.
 pub fn osd(cx: &App) -> Div {
     let t = theme(cx);
@@ -1973,7 +1979,7 @@ pub fn osd(cx: &App) -> Div {
         .bg(t.surface)
         .border_1()
         .border_color(t.line_2)
-        .rounded(px(radius::POPUP))
+        .rounded(px(radius::popup()))
         .font_family(t.font_sans.clone())
         .text_size(px(ts::BODY.0))
         .line_height(px(ts::BODY.1))

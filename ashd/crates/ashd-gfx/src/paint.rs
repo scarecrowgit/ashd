@@ -186,7 +186,7 @@ impl<'a> Painter<'a> {
                 self.scene.fill(Fill::NonZero, t, brush, None, &part.path);
             }
             if let Some(w) = part.stroke {
-                let stroke = Stroke::new(w).with_caps(Cap::Round).with_join(Join::Round);
+                let stroke = Stroke::new(w).with_caps(part.cap).with_join(part.join).with_miter_limit(4.0);
                 self.scene.stroke(&stroke, t, brush, None, &part.path);
             }
         }

@@ -7,18 +7,15 @@
 //! thumb while there is more. Needs NetworkManager (the service only reports Wi-Fi then).
 
 use gpui::{
-    Focusable as _,
     ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::*, px,
 };
 use ashd_svc_network::{AccessPoint, WifiState};
 use ashd_tokens::metrics;
-use ashd_ui::{Icon, TextInput, TextInputEvent, hover_wash, icon, label, theme};
+use ashd_ui::{Icon, hover_wash, icon, label, theme};
 
-use crate::{
-    QuickSettingsPanel,
-    network::{Tone, caps, card_with, field, tiny_icon_button, tone_color},
-};
+use super::network::{Tone, caps, card_with, field, tiny_icon_button, tone_color};
+use crate::{QuickSettingsPanel, wifi::scroll_thumb};
 
 /// Bar heights of the signal meter (px).
 const BAR_H: [f32; 4] = [4., 7., 10., 13.];
@@ -42,14 +39,13 @@ pub(crate) const LIST_MAX_H: f32 = MAX_ROWS as f32 * ROW_H + 2.0 * LIST_PAD_Y;
 /// before the first layout has measured it.
 const PASSWORD_BLOCK_H: f32 = 74.0;
 const THUMB_W: f32 = 2.0;
-const THUMB_MIN: f32 = 18.0;
 /// Width left for the network name in a row of the panel (panel padding 14 and the card's
 /// 1 px border on each side, lib.rs / network.rs `card_with`).
 #[cfg(test)]
 fn name_w() -> f32 {
     const PANEL_PAD: f32 = 14.0;
     const CARD_BORDER: f32 = 1.0;
-    metrics::QUICK_SETTINGS_W - 2.0 * (PANEL_PAD + CARD_BORDER + ROW_PAD_X) - BARS_W - TAG_W - LOCK_W - 3.0 * COL_GAP
+    metrics::classic::QUICK_SETTINGS_W - 2.0 * (PANEL_PAD + CARD_BORDER + ROW_PAD_X) - BARS_W - TAG_W - LOCK_W - 3.0 * COL_GAP
 }
 
 /// The state column of a row: connected / connecting, else saved (a profile exists) or open.
@@ -67,17 +63,6 @@ pub(crate) fn row_tag(ap: &AccessPoint, connecting: bool) -> Option<(&'static st
     }
 }
 
-/// The scrollbar thumb `(top, height)` over a viewport of `view` px showing `content` px
-/// scrolled by `offset` px; `None` when everything fits.
-pub(crate) fn scroll_thumb(view: f32, content: f32, offset: f32) -> Option<(f32, f32)> {
-    if content <= view + 0.5 || view <= 0.0 {
-        return None;
-    }
-    let h = (view * view / content).clamp(THUMB_MIN.min(view), view);
-    let max = content - view;
-    Some(((view - h) * (offset / max).clamp(0.0, 1.0), h))
-}
-
 /// Section title: `wi-fi · 5 networks`.
 pub(crate) fn wifi_title(w: &WifiState) -> String {
     if !w.enabled {
@@ -89,74 +74,15 @@ pub(crate) fn wifi_title(w: &WifiState) -> String {
     }
 }
 
-/// What a click on a row does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RowAction {
-    Disconnect,
-    Connect,
-    AskPassword,
-}
-
-pub(crate) fn row_action(ap: &AccessPoint) -> RowAction {
-    if ap.active {
-        RowAction::Disconnect
-    } else if ap.known || !ap.secured() {
-        RowAction::Connect
-    } else {
-        RowAction::AskPassword
-    }
-}
-
 impl QuickSettingsPanel {
-    fn pick_network(&mut self, ap: &AccessPoint, window: &mut Window, cx: &mut Context<Self>) {
-        let handle = self.ctx.services.network.handle.clone();
-        match row_action(ap) {
-            RowAction::Disconnect => handle.wifi_disconnect(),
-            RowAction::Connect => {
-                self.state.conn.wifi_pick = None;
-                handle.wifi_connect(&ap.ssid, None);
-            }
-            RowAction::AskPassword => {
-                let ssid = ap.ssid.clone();
-                let input = cx.new(|cx| {
-                    let mut i = TextInput::new("password", cx);
-                    i.set_masked(true, cx);
-                    i
-                });
-                let ssid2 = ssid.clone();
-                cx.subscribe_in(&input, window, move |this: &mut Self, input, ev: &TextInputEvent, _, cx| match ev {
-                    TextInputEvent::Submit => {
-                        let secret = input.update(cx, |i, cx| i.take_secret(cx));
-                        if !secret.is_empty() {
-                            this.ctx.services.network.handle.wifi_connect(&ssid2, Some(secret));
-                        }
-                        cx.notify();
-                    }
-                    TextInputEvent::Cancel => {
-                        this.state.conn.wifi_pick = None;
-                        this.state.conn.wifi_input = None;
-                        cx.notify();
-                    }
-                    _ => {}
-                })
-                .detach();
-                input.focus_handle(cx).focus(window, cx);
-                self.state.conn.wifi_pick = Some(ssid);
-                self.state.conn.wifi_input = Some(input);
-            }
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn wifi_section(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+    pub(crate) fn wifi_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let net = self.ctx.services.network.state.read(cx).clone();
         let w = net.wifi?;
         // Connected to the network the password field was open for: it has done its job.
         if let Some(pick) = self.state.conn.wifi_pick.clone()
             && w.active().is_some_and(|a| a.ssid == pick)
         {
-            self.state.conn.wifi_pick = None;
-            self.state.conn.wifi_input = None;
+            self.close_password(window, cx);
         }
         let t = theme(cx).clone();
         let s2 = t.surface_2;
@@ -288,7 +214,7 @@ impl QuickSettingsPanel {
 
 #[cfg(test)]
 mod tests {
-    use ashd_svc_network::{Security, mock::scenario};
+    use ashd_svc_network::mock::scenario;
 
     use super::*;
 
@@ -298,20 +224,6 @@ mod tests {
         assert_eq!(wifi_title(s.wifi.as_ref().unwrap()), "wi-fi · 4 networks");
         let off = scenario("nm").unwrap();
         assert_eq!(wifi_title(off.wifi.as_ref().unwrap()), "wi-fi · off");
-    }
-
-    #[test]
-    fn row_actions() {
-        let w = scenario("wifi").unwrap().wifi.unwrap();
-        assert_eq!(row_action(&w.aps[0]), RowAction::Disconnect);
-        // studio-5G: secured and unknown → password field.
-        assert_eq!(row_action(&w.aps[1]), RowAction::AskPassword);
-        // cafe-guest: open → connect straight away.
-        assert_eq!(w.aps[2].security, Security::Open);
-        assert_eq!(row_action(&w.aps[2]), RowAction::Connect);
-        let mut known = w.aps[1].clone();
-        known.known = true;
-        assert_eq!(row_action(&known), RowAction::Connect);
     }
 
     #[test]

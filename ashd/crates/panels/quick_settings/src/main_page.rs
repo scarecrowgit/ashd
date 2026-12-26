@@ -15,7 +15,7 @@ fn shown_value(level: f32, muted: bool) -> (f32, String) {
 }
 
 impl QuickSettingsPanel {
-    fn set_volume(&mut self, input: bool, v: f32, cx: &mut Context<Self>) {
+    pub(crate) fn set_volume(&mut self, input: bool, v: f32, cx: &mut Context<Self>) {
         let audio = &self.ctx.services.audio;
         let state = audio.state.read(cx);
         let (target, dev) = if input { (Target::DefaultSource, state.default_source()) } else { (Target::DefaultSink, state.default_sink()) };

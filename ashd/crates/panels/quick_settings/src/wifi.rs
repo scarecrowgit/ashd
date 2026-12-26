@@ -7,7 +7,8 @@
 
 use gpui::{AnyElement, ClickEvent, Context, Div, ElementId, Focusable as _, InteractiveElement as _, IntoElement as _, ParentElement as _, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px};
 use ashd_svc_network::{AccessPoint, NetworkState};
-use ashd_ui::{Icon, icon, kit, theme};
+use ashd_shell_core::Panel as _;
+use ashd_ui::{Design, Icon, icon, kit, theme};
 
 use crate::{
     QuickSettingsPanel, network,
@@ -106,7 +107,11 @@ impl QuickSettingsPanel {
             RowAction::AskPassword if again => {}
             RowAction::AskPassword => {
                 self.state.conn.hidden = None;
-                let input = self.text_input("", true, |this, window, cx| this.join(window, cx), |this, window, cx| this.close_password(window, cx), window, cx);
+                let hint = match self.ctx.shell.face(Self::ID, cx) {
+                    Design::Classic => "password",
+                    Design::Lumen => "",
+                };
+                let input = self.text_input(hint, true, |this, window, cx| this.join(window, cx), |this, window, cx| this.close_password(window, cx), window, cx);
                 input.focus_handle(cx).focus(window, cx);
                 self.state.conn.wifi_pick = Some(ap.ssid.clone());
                 self.state.conn.wifi_input = Some(input);
@@ -115,7 +120,7 @@ impl QuickSettingsPanel {
         cx.notify();
     }
 
-    fn close_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn close_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.conn.wifi_pick = None;
         if self.state.conn.wifi_input.take().is_some() {
             self.state.focus.focus(window, cx);

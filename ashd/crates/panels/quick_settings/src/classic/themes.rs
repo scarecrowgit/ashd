@@ -1,10 +1,6 @@
 //! The theme row of the quick-settings panel (det-13): "Theme", `{NAME} · {sans} + {mono}`,
 //! a 26×26 swatch per theme and a "more" button that opens the theme switcher.
-//!
-//! Picking a swatch crossfades the shell now and runs the one shared theme sequence
-//! (`ashd_theme::set`: persist → write the files of the consumers checked in the theme
-//! switcher's "apply to" → reload unless `ASHD_NO_RELOAD` / `ASHD_FAKE_POWER`) in the
-//! background — exactly what `ashd theme set` does.
+//! Picking a swatch is the pick of the Lumen row ([`crate::themes::select`]).
 
 use gpui::{
     App, ClickEvent, Div, ElementId, InteractiveElement as _, ParentElement as _, StatefulInteractiveElement as _,
@@ -15,41 +11,26 @@ use ashd_shell_core::ShellHandle;
 use ashd_tokens::ThemeName;
 use ashd_ui::{Icon, color, icon, icon_button_sized, theme};
 
-/// Apply `name`: crossfade the shell now; persist + write files + reload consumers in
-/// the background (`ashd_theme::set`, the persisted "apply to" selection).
-pub fn select_theme(name: ThemeName, cx: &mut App) {
-    ashd_ui::set_theme(name, true, cx);
-    let task = cx.background_executor().spawn(async move { ashd_theme::set(name, true) });
-    cx.spawn(async move |_| match task.await {
-        Ok(applied) => {
-            for w in applied.reload.iter().flat_map(|r| r.warnings()) {
-                tracing::warn!("theme {name}: {w}");
-            }
-        }
-        Err(e) => tracing::warn!("cannot persist theme {name}: {e}"),
-    })
-    .detach();
-}
-
 /// "More": the full theme switcher (cards, preview, "apply to").
-pub fn open_switcher(shell: &ShellHandle, cx: &mut App) {
+pub(crate) fn open_switcher(shell: &ShellHandle, cx: &mut App) {
     shell.request(Request::ThemeSwitcher { op: PanelOp::Open }, None, cx);
 }
 
 /// `{NAME} · {sans} + {mono}` for the row's subtitle.
-pub fn theme_caption(name: ThemeName) -> String {
+pub(crate) fn theme_caption(name: ThemeName) -> String {
     let fonts = &ashd_tokens::tokens(name).fonts;
     format!("{} · {} + {}", name.title(), fonts.sans, fonts.mono)
 }
 
 /// The row. `on_pick` receives the clicked theme, `on_more` the "more" click.
-pub fn theme_row(
+pub(crate) fn theme_row(
     current: ThemeName,
     on_pick: impl Fn(ThemeName, &mut App) + Clone + 'static,
     on_more: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> Div {
     let t = theme(cx).clone();
+    let fg = t.fg;
     let swatches = ThemeName::ALL.into_iter().enumerate().map(|(ix, name)| {
         let tokens = ashd_tokens::tokens(name);
         let selected = name == current;
@@ -66,6 +47,8 @@ pub fn theme_row(
             .rounded(t.radius_control)
             .cursor_pointer()
             .child(div().absolute().inset(px(4.)).bg(accent))
+            .tab_index(0)
+            .focus_visible(move |s| s.border_color(fg))
             .on_click(move |_: &ClickEvent, _, cx| on_pick(name, cx))
     });
     let more = icon_button_sized("theme-more", Icon::Dots, 26., 14., cx).on_click(move |_: &ClickEvent, _, cx| on_more(cx));

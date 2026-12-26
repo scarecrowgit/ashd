@@ -1,20 +1,16 @@
-//! The face of the Classic design (`ashd_ui::Design::Classic`): the panel's view as it was before
-//! Lumen (`08ac11d`), over today's state and services. Not built yet: each `render_classic`
-//! shows the Lumen face.
+//! The face of the Classic design (`ashd_ui::Design::Classic`): quick settings as they were before
+//! Lumen (`08ac11d`), over today's state and services.
 
-use gpui::{Context, IntoElement, Window};
+mod awake;
+mod battery;
+mod bluetooth;
+mod display;
+pub mod identity;
+mod network;
+mod power;
+mod sparkline;
+mod themes;
+mod view;
+mod wifi;
 
-use crate::QuickSettingsPanel;
-use crate::power::PowerCountdown;
-
-impl QuickSettingsPanel {
-    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        self.render_lumen(window, cx)
-    }
-}
-
-impl PowerCountdown {
-    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        self.render_lumen(window, cx)
-    }
-}
+pub(crate) use view::ClassicState;

@@ -49,7 +49,7 @@ pub const PROBES: Probes = Probes {
         minimap_fold: Some([(1680, 807), (1856, 1006)]),
     },
     scratch: Scratch { item: ScratchItem::Cards { top: 60 } },
-    keyboard: Keyboard { settings: &[("main", 12), ("wifi", 5), ("battery", 3)], picks: false },
+    keyboard: Keyboard { settings: &[("main", 6), ("ethernet", 6), ("wifi", 6), ("bluetooth", 6), ("night", 6), ("battery", 3)], theme_arrows: false },
 };
 
 /// Rail, bar and scratchpad in `surface` with a border towards the page, the status block with one

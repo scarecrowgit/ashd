@@ -136,9 +136,13 @@ pub fn note_text(windows: usize) -> String {
     }
 }
 
+pub(crate) fn blocking(kind: PowerKind, inhibitors: &[Inhibitor]) -> Vec<&Inhibitor> {
+    inhibitors.iter().filter(|i| kind != PowerKind::Logout && i.blocks() && i.affects("shutdown")).collect()
+}
+
 /// Who asks not to be interrupted; none for a log out, which nothing but niri does.
 pub fn blocker_text(kind: PowerKind, inhibitors: &[Inhibitor]) -> Option<String> {
-    let blockers: Vec<&Inhibitor> = inhibitors.iter().filter(|i| kind != PowerKind::Logout && i.blocks() && i.affects("shutdown")).collect();
+    let blockers = blocking(kind, inhibitors);
     let first = blockers.first()?;
     let why = if first.why.is_empty() { format!("{} is in the way", first.who) } else { format!("{}: {}", first.who, first.why) };
     Some(match blockers.len() {
@@ -196,16 +200,23 @@ impl Hold {
 }
 
 pub struct PowerCountdown {
-    ctx: PanelContext,
+    pub(crate) ctx: PanelContext,
     machine: Machine,
     hold: Hold,
+    /// Classic: in the narrow session menu, not in the footer of quick settings.
+    pub(crate) compact: bool,
 }
 
 impl PowerCountdown {
     pub fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
         cx.observe(&ctx.niri, |_, _, cx| cx.notify()).detach();
         cx.observe(&ctx.services.logind.state, |_, _, cx| cx.notify()).detach();
-        Self { ctx, machine: Machine::default(), hold: Hold::default() }
+        Self { ctx, machine: Machine::default(), hold: Hold::default(), compact: true }
+    }
+
+    /// For the footer of the Classic quick settings: the buttons stand beside the words.
+    pub(crate) fn wide(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
+        Self { compact: false, ..Self::new(ctx, cx) }
     }
 
     /// A countdown runs or its action was fired.
@@ -285,7 +296,7 @@ impl PowerCountdown {
         self.cancel(cx);
     }
 
-    fn fire(&mut self, kind: PowerKind, cx: &mut Context<Self>) {
+    pub(crate) fn fire(&mut self, kind: PowerKind, cx: &mut Context<Self>) {
         if let Some(kind) = self.machine.fire_now(kind) {
             run_power(&self.ctx, kind, cx);
         }

@@ -21,25 +21,26 @@ use ashd_svc_nightlight::{Mode, NightlightState};
 use ashd_tokens::metrics;
 use ashd_ui::{Icon, icon, label, theme};
 
-use crate::{QuickSettingsPanel, effective, percent, tile};
+use super::view::{Trailing, chevron_glyph, fold, tile};
+use crate::{QuickSettingsPanel, display::{MODES, mode_index, night_light_visible}, effective, percent};
 
 /// Coolest / warmest night temperatures the slider offers.
-pub const TEMP_MIN: u32 = 2000;
-pub const TEMP_MAX: u32 = 6000;
+pub(crate) const TEMP_MIN: u32 = 2000;
+pub(crate) const TEMP_MAX: u32 = 6000;
 const TEMP_STEP: u32 = 50;
 
 /// Slider position (0..=1, left = warm) -> Kelvin in `TEMP_STEP`s.
-pub fn temp_from_slider(v: f32) -> u32 {
+pub(crate) fn temp_from_slider(v: f32) -> u32 {
     let k = TEMP_MIN as f32 + v.clamp(0.0, 1.0) * (TEMP_MAX - TEMP_MIN) as f32;
     ((k / TEMP_STEP as f32).round() as u32 * TEMP_STEP).clamp(TEMP_MIN, TEMP_MAX)
 }
 
-pub fn slider_from_temp(k: u32) -> f32 {
+pub(crate) fn slider_from_temp(k: u32) -> f32 {
     (k.clamp(TEMP_MIN, TEMP_MAX) - TEMP_MIN) as f32 / (TEMP_MAX - TEMP_MIN) as f32
 }
 
 /// The tile's second line.
-pub fn night_light_label(s: &NightlightState) -> String {
+pub(crate) fn night_light_label(s: &NightlightState) -> String {
     if !s.available {
         return "unavailable".into();
     }
@@ -53,22 +54,10 @@ pub fn night_light_label(s: &NightlightState) -> String {
     }
 }
 
-/// Show the tile at all? Not when the compositor has no outputs to tint (service down,
-/// no gamma protocol).
-pub fn night_light_visible(s: &NightlightState) -> bool {
-    s.available || !s.outputs.is_empty()
-}
-
-/// Segment order of the mode selector.
-pub const MODES: [Mode; 4] = [Mode::Off, Mode::On, Mode::Fixed, Mode::Sun];
-pub const MODE_LABELS: [&str; 4] = ["off", "manual", "times", "sun"];
-
-pub fn mode_index(m: Mode) -> usize {
-    MODES.iter().position(|x| *x == m).unwrap_or(0)
-}
+pub(crate) const MODE_LABELS: [&str; 4] = ["off", "manual", "times", "sun"];
 
 /// A line explaining the selected mode.
-pub fn mode_hint(s: &NightlightState) -> String {
+pub(crate) fn mode_hint(s: &NightlightState) -> String {
     match s.mode {
         Mode::Off => "never tinted".into(),
         Mode::On => "stays on".into(),
@@ -79,7 +68,7 @@ pub fn mode_hint(s: &NightlightState) -> String {
 }
 
 /// Brightness icon (the design uses the sliders glyph for brightness).
-pub const BRIGHTNESS_ICON: Icon = Icon::Sliders;
+pub(crate) const BRIGHTNESS_ICON: Icon = Icon::Sliders;
 
 impl QuickSettingsPanel {
     /// The tile; `None` while hidden.
@@ -90,7 +79,7 @@ impl QuickSettingsPanel {
         }
         let t = theme(cx).clone();
         let on = s.enabled && s.available;
-        let open = self.state.night_open;
+        let open = self.classic.night_open;
         // Its own hit target: a click on the tile toggles night light, one on the chevron
         // opens the settings.
         let chevron = div()
@@ -104,11 +93,11 @@ impl QuickSettingsPanel {
             .cursor_pointer()
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                this.state.night_open = !this.state.night_open;
-                crate::fold::set(&mut this.state.night_view, this.state.night_open, std::time::Instant::now());
+                this.classic.night_open = !this.classic.night_open;
+                fold::set(&mut this.classic.night_view, this.classic.night_open, std::time::Instant::now());
                 cx.notify();
             }));
-        let trailing: crate::Trailing = Box::new(move |fg| chevron.child(crate::chevron_glyph(open, fg)).into_any_element());
+        let trailing: Trailing = Box::new(move |fg| chevron.child(chevron_glyph(open, fg)).into_any_element());
         let handle = self.ctx.services.nightlight.handle.clone();
         Some(tile("tile-night", Icon::Moon, "Night light", &night_light_label(&s), on, Some(trailing), cx).on_click(move |_, _, _| handle.toggle()))
     }
@@ -116,14 +105,14 @@ impl QuickSettingsPanel {
     /// The expanded settings under the tile grid.
     pub(crate) fn night_light_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let now = Instant::now();
-        if !crate::fold::alive(self.state.night_open, &self.state.night_view, now) {
+        if !fold::alive(self.classic.night_open, &self.classic.night_view, now) {
             return None;
         }
         let s = self.ctx.services.nightlight.state.read(cx).clone();
         if !night_light_visible(&s) {
             return None;
         }
-        let (unfold, fade) = crate::fold::progress(&self.state.night_view, now);
+        let (unfold, fade) = fold::progress(&self.classic.night_view, now);
         let t = theme(cx).clone();
         let slider_value = match self.state.pending_temp {
             Some((v, at)) if at.elapsed() < std::time::Duration::from_millis(crate::PENDING_MS) => v,
@@ -192,7 +181,7 @@ impl QuickSettingsPanel {
     }
 
     /// One row per display; empty when the service is unavailable.
-    pub(crate) fn brightness_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
+    pub(crate) fn classic_brightness_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<Div> {
         let b = self.ctx.services.brightness.state.read(cx).clone();
         if !b.available {
             return Vec::new();

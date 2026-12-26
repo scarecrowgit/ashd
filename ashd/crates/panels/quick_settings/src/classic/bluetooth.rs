@@ -9,7 +9,6 @@
 //! fed by the service's pairing agent. Hidden entirely while BlueZ is unavailable.
 
 use gpui::{
-    Focusable as _,
     ClickEvent, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, Window, div, prelude::*, px,
 };
@@ -17,18 +16,14 @@ use ashd_svc_bluetooth::{
     BluetoothState, Busy, Device, PairingKind, PairingReply, PairingRequest,
     battery::{self, Eta},
 };
-use ashd_ui::{BatteryTone, CheckState, Icon, TextInput, TextInputEvent, battery_level, checkbox_box, hover_wash, icon, label, theme};
+use ashd_ui::{BatteryTone, CheckState, Icon, battery_level, checkbox_box, hover_wash, icon, label, theme};
 
-use crate::{
-    QuickSettingsPanel, fold, sparkline, tile,
-    network::{ConnSection, Tone, caps, card_with, field, small_button, tone_color},
+use super::{
+    network::{Tone, caps, card_with, field, small_button, tone_color},
+    sparkline,
+    view::{chevron, fold, tile},
 };
-
-/// The glyph of a device (earbuds, headphones, mouse, keyboard, controller, phone …).
-pub(crate) fn device_icon(d: &Device) -> Icon {
-    let name = d.glyph();
-    Icon::ALL.iter().copied().find(|ic| ic.path().strip_prefix("icons/").and_then(|p| p.strip_suffix(".svg")) == Some(name)).unwrap_or(Icon::Bluetooth)
-}
+use crate::{Page, QuickSettingsPanel, bluetooth::{RowAction, device_icon, ordered, prompt_text, row_action}};
 
 /// The caps state under the name (`None` for a stranger in range).
 pub(crate) fn state_text(d: &Device) -> Option<(&'static str, Tone)> {
@@ -41,55 +36,6 @@ pub(crate) fn state_text(d: &Device) -> Option<(&'static str, Tone)> {
         (None, true, _) => Some(("connected", Tone::Ok)),
         (None, false, true) => Some(("paired · off", Tone::Muted)),
         _ => None,
-    }
-}
-
-/// What a click on a row does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RowAction {
-    /// A paired device: show / hide its details.
-    Expand,
-    Pair,
-    Nothing,
-}
-
-pub(crate) fn row_action(d: &Device) -> RowAction {
-    match (d.busy, d.paired) {
-        (Some(_), _) => RowAction::Nothing,
-        (None, true) => RowAction::Expand,
-        (None, false) => RowAction::Pair,
-    }
-}
-
-/// Row order: connected devices by type (audio, input, controllers, the rest) and name,
-/// then paired devices that are off, then strangers (in the service's order: signal).
-pub(crate) fn ordered(devices: &[Device]) -> Vec<&Device> {
-    let mut connected: Vec<&Device> = devices.iter().filter(|d| d.connected).collect();
-    connected.sort_by_key(|d| (d.type_rank(), d.label().to_lowercase()));
-    connected
-        .into_iter()
-        .chain(devices.iter().filter(|d| !d.connected && d.paired))
-        .chain(devices.iter().filter(|d| !d.connected && !d.paired))
-        .collect()
-}
-
-/// `482913` → `482 913`.
-pub(crate) fn format_passkey(p: u32) -> String {
-    let s = format!("{p:06}");
-    format!("{} {}", &s[..3], &s[3..])
-}
-
-/// Prompt wording: the question and, for codes, the code to show big.
-pub(crate) fn prompt_text(r: &PairingRequest) -> (String, Option<String>) {
-    let who = if r.name.is_empty() { r.address.clone() } else { r.name.clone() };
-    match &r.kind {
-        PairingKind::Confirm { passkey } => (format!("Does this code match the one on {who}?"), Some(format_passkey(*passkey))),
-        PairingKind::DisplayPasskey { passkey, .. } => (format!("Type this code on {who}, then press Enter."), Some(format_passkey(*passkey))),
-        PairingKind::DisplayPin { pin } => (format!("Type this PIN on {who}."), Some(pin.clone())),
-        PairingKind::RequestPin => (format!("Enter the PIN for {who}."), None),
-        PairingKind::RequestPasskey => (format!("Enter the 6-digit passkey for {who}."), None),
-        PairingKind::Authorize => (format!("{who} wants to pair or connect."), None),
-        PairingKind::AuthorizeService { .. } => (format!("{who} asks to use a service."), None),
     }
 }
 
@@ -135,31 +81,21 @@ impl QuickSettingsPanel {
             return None;
         }
         let on = bt.powered();
-        let open = self.state.conn.section == Some(ConnSection::Bluetooth);
+        let open = self.state.page == Page::Bluetooth;
         Some(
-            tile("tile-bluetooth", if on { Icon::Bluetooth } else { Icon::BluetoothOff }, "Bluetooth", &bt.tile_subtitle(), on, crate::chevron(open), cx)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    let next = if this.state.conn.section == Some(ConnSection::Bluetooth) { None } else { Some(ConnSection::Bluetooth) };
-                    this.set_section(next, cx);
-                })),
+            tile("tile-bluetooth", if on { Icon::Bluetooth } else { Icon::BluetoothOff }, "Bluetooth", &bt.tile_subtitle(), on, chevron(open), cx)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_section(Page::Bluetooth, cx))),
         )
     }
 
-    fn pick_device(&mut self, d: &Device, cx: &mut Context<Self>) {
-        match row_action(d) {
-            RowAction::Expand => {
-                let cs = &mut self.state.conn;
-                let open = cs.bt_open.as_deref() != Some(d.path.as_str());
-                cs.bt_open = open.then(|| d.path.clone());
-                cs.bt_view = None;
-                if open {
-                    fold::set(&mut cs.bt_view, true, std::time::Instant::now());
-                }
+    fn classic_pick_device(&mut self, d: &Device, cx: &mut Context<Self>) {
+        self.pick_device(d, cx);
+        if row_action(d) == RowAction::Expand {
+            self.classic.bt_view = None;
+            if self.state.conn.bt_open.is_some() {
+                fold::set(&mut self.classic.bt_view, true, std::time::Instant::now());
             }
-            RowAction::Pair => self.ctx.services.bluetooth.handle.pair(&d.path),
-            RowAction::Nothing => {}
         }
-        cx.notify();
     }
 
     /// The battery readout on the right of a row: one glyph, or L / R / case for earbuds.
@@ -192,7 +128,7 @@ impl QuickSettingsPanel {
     }
 
     /// The expanded part under a paired device's row.
-    fn device_details(&mut self, d: &Device, ix: usize, bt: &BluetoothState, cx: &mut Context<Self>) -> Div {
+    fn classic_device_details(&mut self, d: &Device, ix: usize, bt: &BluetoothState, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let mono = |text: SharedString, color| div().font_family(t.font_mono.clone()).text_size(px(PCT_SIZE)).text_color(color).child(text);
         let base = div().flex().flex_col().gap(px(10.)).pl(px(12. - RULE_W)).pr(px(12.)).pt(px(10.)).pb(px(12.)).bg(t.surface_2).border_l(px(RULE_W)).border_color(t.accent);
@@ -316,10 +252,10 @@ impl QuickSettingsPanel {
             // A pairing prompt for a device that is not listed (yet) goes first.
             let listed = bt.pairing.as_ref().is_some_and(|p| bt.device(&p.path).is_some());
             if let (Some(p), false) = (bt.pairing.as_ref(), listed) {
-                rows = rows.child(self.pairing_prompt(p, window, cx));
+                rows = rows.child(self.classic_pairing_prompt(p, window, cx));
             }
             let now = std::time::Instant::now();
-            let (reveal, fade) = fold::progress(&self.state.conn.bt_view, now);
+            let (reveal, fade) = fold::progress(&self.classic.bt_view, now);
             let devices: Vec<Device> = ordered(&bt.devices).into_iter().cloned().collect();
             for (ix, d) in devices.iter().enumerate() {
                 let open = self.state.conn.bt_open.as_deref() == Some(d.path.as_str()) && d.paired;
@@ -367,14 +303,14 @@ impl QuickSettingsPanel {
                             .children(state.filter(|_| d.busy.is_none()).map(|(txt, tone)| caps(txt, tone_color(&t, tone), cx).text_size(px(STATE_SIZE)).truncate())),
                     )
                     .children(right)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick_device(&dev, cx)));
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.classic_pick_device(&dev, cx)));
                 rows = rows.child(row);
                 if open {
-                    let details = self.device_details(d, ix, &bt, cx);
+                    let details = self.classic_device_details(d, ix, &bt, cx);
                     rows = rows.child(ashd_ui::reveal(ElementId::from(("bt-details", ix as u32)), reveal, move |_| details.opacity(fade)));
                 }
                 if let Some(p) = bt.pairing.as_ref().filter(|p| p.path == d.path) {
-                    rows = rows.child(self.pairing_prompt(p, window, cx));
+                    rows = rows.child(self.classic_pairing_prompt(p, window, cx));
                 }
             }
             body = body.child(rows).child(
@@ -402,27 +338,12 @@ impl QuickSettingsPanel {
     }
 
     /// The inline prompt under the device being paired.
-    fn pairing_prompt(&mut self, req: &PairingRequest, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn classic_pairing_prompt(&mut self, req: &PairingRequest, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let (text, code) = prompt_text(req);
         let seq = req.seq;
         let needs_input = matches!(req.kind, PairingKind::RequestPin | PairingKind::RequestPasskey);
-        let passkey_entry = matches!(req.kind, PairingKind::RequestPasskey);
-        if needs_input && self.state.conn.bt_input.is_none() {
-            let input = cx.new(|cx| TextInput::new(if passkey_entry { "000000" } else { "PIN" }, cx));
-            cx.subscribe_in(&input, window, move |this: &mut Self, input, ev: &TextInputEvent, _, cx| match ev {
-                TextInputEvent::Submit => this.answer_entry(seq, passkey_entry, input.read(cx).text().to_string(), cx),
-                TextInputEvent::Cancel => {
-                    this.ctx.services.bluetooth.handle.reply_pairing(seq, PairingReply::Reject);
-                    this.state.conn.bt_input = None;
-                    cx.notify();
-                }
-                _ => {}
-            })
-            .detach();
-            input.focus_handle(cx).focus(window, cx);
-            self.state.conn.bt_input = Some(input);
-        }
+        self.pairing_field(req, window, cx);
         let mut col = div()
             .flex()
             .flex_col()
@@ -466,36 +387,17 @@ impl QuickSettingsPanel {
                     .gap(px(6.))
                     .child(small_button("bt-prompt-yes", yes, true, false, cx).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if needs_input {
-                            let text = this.state.conn.bt_input.as_ref().map(|i| i.read(cx).text().to_string()).unwrap_or_default();
-                            this.answer_entry(seq, passkey_entry, text, cx);
+                            this.answer_typed(cx);
                         } else {
                             this.ctx.services.bluetooth.handle.reply_pairing(seq, PairingReply::Accept);
                         }
                     })))
-                    .child(small_button("bt-prompt-no", no, false, true, cx).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.ctx.services.bluetooth.handle.reply_pairing(seq, PairingReply::Reject);
-                        this.state.conn.bt_input = None;
-                        cx.notify();
-                    }))),
+                    .child(small_button("bt-prompt-no", no, false, true, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reject_pairing(cx)))),
             );
         }
         col
     }
 
-    fn answer_entry(&mut self, seq: u64, passkey: bool, text: String, cx: &mut Context<Self>) {
-        let h = &self.ctx.services.bluetooth.handle;
-        let reply = if passkey {
-            match text.trim().parse::<u32>() {
-                Ok(p) if p <= 999_999 => PairingReply::Passkey(p),
-                _ => return,
-            }
-        } else {
-            PairingReply::Pin(text.trim().to_string())
-        };
-        h.reply_pairing(seq, reply);
-        self.state.conn.bt_input = None;
-        cx.notify();
-    }
 }
 
 #[cfg(test)]
@@ -525,24 +427,6 @@ mod tests {
     }
 
     #[test]
-    fn connected_first_by_type_then_paired_then_strangers() {
-        let s = scenario("batteries").unwrap();
-        let names: Vec<&str> = ordered(&s.devices).iter().map(|d| d.label()).collect();
-        assert_eq!(names, ["Galaxy Buds2", "WH-1000XM5", "Keychron K3", "MX Master 3S", "DualSense", "Pixel 8"]);
-        assert_eq!(state_text(ordered(&s.devices)[0]), Some(("connected", Tone::Ok)), "earbuds: short");
-        let mixed = scenario("devices").unwrap();
-        let names: Vec<&str> = ordered(&mixed.devices).iter().map(|d| d.label()).collect();
-        assert_eq!(names, ["WH-1000XM5", "Keychron K3", "Pixel 8", "MX Anywhere 3"]);
-    }
-
-    #[test]
-    fn icons_by_kind() {
-        let s = scenario("batteries").unwrap();
-        let icons: Vec<Icon> = ordered(&s.devices).iter().map(|d| device_icon(d)).collect();
-        assert_eq!(icons, [Icon::Earbuds, Icon::Headphones, Icon::Keyboard, Icon::Mouse, Icon::Gamepad, Icon::Phone]);
-    }
-
-    #[test]
     fn eta_lines() {
         let s = scenario("batteries").unwrap();
         let now = battery::unix_now();
@@ -558,18 +442,6 @@ mod tests {
         let (buds, _) = eta_line(by("Galaxy Buds2"), &s, now);
         assert!(buds.starts_with("buds ≈") && buds.ends_with("· case charging"), "{buds}");
         assert_eq!(eta_line(by("Pixel 8"), &s, now).0, "");
-    }
-
-    #[test]
-    fn passkey_formatting_and_prompt_wording() {
-        assert_eq!(format_passkey(482_913), "482 913");
-        assert_eq!(format_passkey(42), "000 042");
-        let s = scenario("pairing").unwrap();
-        let (q, code) = prompt_text(s.pairing.as_ref().unwrap());
-        assert!(q.contains("match") && q.contains("MX Anywhere 3"));
-        assert_eq!(code.as_deref(), Some("482 913"));
-        let d = scenario("pairing-display").unwrap();
-        assert_eq!(prompt_text(d.pairing.as_ref().unwrap()).1.as_deref(), Some("118 204"));
     }
 
     #[test]

@@ -24,26 +24,24 @@ use ashd_svc_sysinfo::{
 };
 use ashd_ui::{BatteryTone, Icon, hover_wash, icon, label, theme};
 
-use crate::{QuickSettingsPanel, sparkline};
+use super::sparkline;
+use crate::{QuickSettingsPanel, battery::steady_w};
 
 /// The Battery view's chart window (the board: "10 min ago" … "now").
-pub const VIEW_WINDOW_MS: u64 = 600_000;
+pub(crate) const VIEW_WINDOW_MS: u64 = 600_000;
 /// The card's small chart: the last 4 minutes.
-pub const CARD_WINDOW_MS: u64 = 240_000;
+pub(crate) const CARD_WINDOW_MS: u64 = 240_000;
 /// Samples further apart than this break the line (the machine slept, or was on the charger
 /// without a platform counter).
-pub const GAP_MS: u64 = 7_000;
-/// Average used for time left: the last minute, so the figure does not jump with every sample.
-pub const STEADY_MS: u64 = 60_000;
-
+pub(crate) const GAP_MS: u64 = 7_000;
 /// Chart scale: at least 10 W, else the peak rounded up to 1 / 2 / 5 × 10ⁿ.
-pub fn chart_scale(peak: f32) -> f32 {
+pub(crate) fn chart_scale(peak: f32) -> f32 {
     sparkline::nice_ceil(peak.max(10.0))
 }
 
 /// The draw as line segments in chart fractions (x 0 = `window_ms` ago, 1 = `now_ms`;
 /// y 0 = 0 W, 1 = `scale`), split where samples are more than [`GAP_MS`] apart.
-pub fn chart_segments(samples: &[PowerSample], now_ms: u64, window_ms: u64, scale: f32) -> Vec<Vec<(f32, f32)>> {
+pub(crate) fn chart_segments(samples: &[PowerSample], now_ms: u64, window_ms: u64, scale: f32) -> Vec<Vec<(f32, f32)>> {
     let since = now_ms.saturating_sub(window_ms);
     let mut out: Vec<Vec<(f32, f32)>> = Vec::new();
     let mut last: Option<u64> = None;
@@ -59,7 +57,7 @@ pub fn chart_segments(samples: &[PowerSample], now_ms: u64, window_ms: u64, scal
 }
 
 /// What the card's second line and the view's line under the big number say.
-pub fn time_text(b: &BatteryInfo, steady_w: Option<f32>, long: bool) -> String {
+pub(crate) fn time_text(b: &BatteryInfo, steady_w: Option<f32>, long: bool) -> String {
     let pack = b.energy_full_wh.map(|wh| format!(" · {wh:.1} Wh pack")).unwrap_or_default();
     match b.status {
         BatteryStatus::Discharging => match steady_w.and_then(|w| b.time_left(w)) {
@@ -84,7 +82,7 @@ pub fn time_text(b: &BatteryInfo, steady_w: Option<f32>, long: bool) -> String {
 
 /// The big number: the machine's draw if known (battery discharge, else RAPL `psys`), else
 /// the charge rate. (`watts`, unit caption.)
-pub fn headline(b: &BatteryInfo, sys: &SysinfoState) -> Option<(f32, &'static str)> {
+pub(crate) fn headline(b: &BatteryInfo, sys: &SysinfoState) -> Option<(f32, &'static str)> {
     if let Some(w) = b.draw_w().or_else(|| sys.rapl.and_then(|r| r.psys_w)) {
         return Some((w, "W now"));
     }
@@ -93,7 +91,7 @@ pub fn headline(b: &BatteryInfo, sys: &SysinfoState) -> Option<(f32, &'static st
 
 /// One line under the power-mode segments: who holds the profile, why performance is
 /// degraded, a failed switch, or what the active profile means.
-pub fn profile_line(st: &PowerProfilesState) -> Option<(String, bool)> {
+pub(crate) fn profile_line(st: &PowerProfilesState) -> Option<(String, bool)> {
     let active = st.active?;
     if let Some(h) = st.holds.first() {
         let who = if h.application_id.is_empty() { "an app" } else { h.application_id.as_str() };
@@ -149,14 +147,8 @@ impl QuickSettingsPanel {
         sys.battery.clone().map(|b| (b, sys.clone()))
     }
 
-    /// Steady draw for time left: the last minute's mean, else the battery's watts now.
-    fn steady_w(b: &BatteryInfo, sys: &SysinfoState) -> Option<f32> {
-        let now = sys.power_history.last().map(|s| s.t_ms).unwrap_or(0);
-        power::avg_peak(&sys.power_history, now.saturating_sub(STEADY_MS)).map(|(avg, _)| avg).filter(|_| b.draw_w().is_some()).or(b.draw_w())
-    }
-
     pub(crate) fn open_battery_view(&mut self, open: bool, cx: &mut Context<Self>) {
-        self.state.battery_view = open;
+        self.classic.battery = open;
         cx.notify();
     }
 
@@ -167,7 +159,7 @@ impl QuickSettingsPanel {
         let head = headline(&b, &sys);
         let now_ms = sys.power_history.last().map(|s| s.t_ms).unwrap_or_else(power::unix_ms);
         let peak = power::avg_peak(&sys.power_history, now_ms.saturating_sub(CARD_WINDOW_MS)).map(|(_, p)| p).unwrap_or(0.0);
-        let short = time_text(&b, Self::steady_w(&b, &sys), false);
+        let short = time_text(&b, steady_w(&b, &sys), false);
         let numbers = div()
             .flex()
             .flex_col()
@@ -247,7 +239,7 @@ impl QuickSettingsPanel {
     }
 
     /// The Battery view (replaces the main view while open).
-    pub(crate) fn battery_view(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(crate) fn classic_battery_view(&mut self, cx: &mut Context<Self>) -> Option<Div> {
         let (b, sys) = self.battery_now(cx)?;
         let t = theme(cx).clone();
         let head = headline(&b, &sys);
@@ -288,7 +280,7 @@ impl QuickSettingsPanel {
                     .child(mono(head.map(|(w, _)| format_watts(w)).unwrap_or_else(|| "–".into()), 30., t.fg, cx).font_weight(FontWeight::MEDIUM).line_height(px(30.)))
                     .child(mono(head.map(|(_, u)| u).unwrap_or("W now"), 12., t.fg_muted, cx)),
             )
-            .child(sans(time_text(&b, Self::steady_w(&b, &sys), true), 12., t.fg_muted, cx));
+            .child(sans(time_text(&b, steady_w(&b, &sys), true), 12., t.fg_muted, cx));
         let axis = div()
             .flex()
             .justify_between()

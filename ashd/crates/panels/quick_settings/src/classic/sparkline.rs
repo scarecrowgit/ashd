@@ -10,16 +10,16 @@ use gpui::{Bounds, ContentMask, Hsla, IntoElement, PathBuilder, Pixels, Styled a
 use ashd_svc_network::Sample;
 
 /// Height of the chart.
-pub const HEIGHT: f32 = 48.0;
+pub(crate) const HEIGHT: f32 = 48.0;
 /// Samples that fit across the width (15 px apart at the mockup's 704 px, ~7.6 px here).
-pub const VISIBLE: usize = 46;
+pub(crate) const VISIBLE: usize = 46;
 /// Smallest scale (bytes/s): an idle link does not fill the chart with noise.
-pub const SCALE_FLOOR: f32 = 125_000.0;
+pub(crate) const SCALE_FLOOR: f32 = 125_000.0;
 /// The scale is latched once this many samples (2 s) exist.
-pub const LATCH_AFTER: usize = 4;
+pub(crate) const LATCH_AFTER: usize = 4;
 
 /// Round up to 1, 2 or 5 times a power of ten.
-pub fn nice_ceil(v: f32) -> f32 {
+pub(crate) fn nice_ceil(v: f32) -> f32 {
     if v <= 0.0 {
         return 1.0;
     }
@@ -38,12 +38,12 @@ pub fn nice_ceil(v: f32) -> f32 {
 }
 
 /// The latched scale for a view, from the window max at that moment.
-pub fn latch_scale(window_max: f32) -> f32 {
+pub(crate) fn latch_scale(window_max: f32) -> f32 {
     nice_ceil(window_max.max(SCALE_FLOOR))
 }
 
 /// Latch policy: `None` until enough samples exist, then fixed for the rest of the view.
-pub fn update_latch(latched: &mut Option<f32>, history_len: usize, window_max: f32) -> f32 {
+pub(crate) fn update_latch(latched: &mut Option<f32>, history_len: usize, window_max: f32) -> f32 {
     if latched.is_none() && history_len >= LATCH_AFTER {
         *latched = Some(latch_scale(window_max));
     }
@@ -53,7 +53,7 @@ pub fn update_latch(latched: &mut Option<f32>, history_len: usize, window_max: f
 /// Polyline in chart coordinates (x from the left edge, y from the top). `frac` is the
 /// fraction (0..=1) of the sample interval elapsed since the newest sample: the line has
 /// moved `frac` of a step to the left, which makes the scroll continuous.
-pub fn points(history: &[Sample], frac: f32, width: f32, height: f32, scale: f32, pick: impl Fn(&Sample) -> f32) -> Vec<(f32, f32)> {
+pub(crate) fn points(history: &[Sample], frac: f32, width: f32, height: f32, scale: f32, pick: impl Fn(&Sample) -> f32) -> Vec<(f32, f32)> {
     let n = history.len();
     let step = width / VISIBLE as f32;
     let frac = frac.clamp(0.0, 1.0);
@@ -88,21 +88,21 @@ fn stroke(points: &[(f32, f32)], origin: gpui::Point<Pixels>, width: f32, color:
 }
 
 /// Height of the battery chart.
-pub const BATTERY_HEIGHT: f32 = 36.0;
+pub(crate) const BATTERY_HEIGHT: f32 = 36.0;
 /// The guide line: the warning level, dashed 3 / 3.
-pub const BATTERY_GUIDE: f32 = 0.2;
+pub(crate) const BATTERY_GUIDE: f32 = 0.2;
 const DASH: f32 = 3.0;
 
 /// Battery chart points (x fraction of the window, level 0..=1, from
 /// `ashd_svc_bluetooth::battery::chart_points`) in chart pixels: 100 % at the top, the stroke
 /// kept inside the box.
-pub fn battery_px(points: &[(f32, f32)], width: f32, height: f32) -> Vec<(f32, f32)> {
+pub(crate) fn battery_px(points: &[(f32, f32)], width: f32, height: f32) -> Vec<(f32, f32)> {
     let inset = 0.75;
     points.iter().map(|(x, l)| (x * width, inset + (1.0 - l.clamp(0.0, 1.0)) * (height - 2.0 * inset))).collect()
 }
 
 /// The 24 h battery chart: fills its parent's width, [`BATTERY_HEIGHT`] high.
-pub fn battery_chart(points: Vec<(f32, f32)>, stroke_color: Hsla, guide: Hsla) -> impl IntoElement {
+pub(crate) fn battery_chart(points: Vec<(f32, f32)>, stroke_color: Hsla, guide: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds: Bounds<Pixels>, (), window, _| {
@@ -125,7 +125,7 @@ pub fn battery_chart(points: Vec<(f32, f32)>, stroke_color: Hsla, guide: Hsla) -
 /// The battery draw chart (quick settings, Battery view and card): line segments in
 /// fractions of the box (x left → right, y 0 at the bottom, 1 at the top), 1.3 px, filling
 /// the parent, `h` high.
-pub fn power_chart(segments: Vec<Vec<(f32, f32)>>, color: Hsla, h: f32) -> impl IntoElement {
+pub(crate) fn power_chart(segments: Vec<Vec<(f32, f32)>>, color: Hsla, h: f32) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds: Bounds<Pixels>, (), window, _| {
@@ -144,7 +144,7 @@ pub fn power_chart(segments: Vec<Vec<(f32, f32)>>, color: Hsla, h: f32) -> impl 
 }
 
 /// The chart element: fills its parent's width, [`HEIGHT`] high.
-pub fn chart(history: Vec<Sample>, frac: f32, scale: f32, rx: Hsla, tx: Hsla) -> impl IntoElement {
+pub(crate) fn chart(history: Vec<Sample>, frac: f32, scale: f32, rx: Hsla, tx: Hsla) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds: Bounds<Pixels>, (), window, _| {

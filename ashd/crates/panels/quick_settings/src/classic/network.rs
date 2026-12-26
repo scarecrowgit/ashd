@@ -12,62 +12,20 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Focusable as _,
     ClickEvent, Context, Div, ElementId, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
 };
 use ashd_svc_network::{
-    IfKind, Interface, LinkStatus, NetworkState, Profile, ProfileKind, StaticConfig, StepStatus, Vpn, fmt, nm::parse_cidr,
+    IfKind, Interface, LinkStatus, NetworkState, ProfileKind, StepStatus, Vpn, fmt,
 };
 use ashd_tokens::metrics;
-use ashd_ui::{Icon, TextInput, TextInputEvent, hover_wash, icon, label, theme};
+use ashd_ui::{Icon, TextInput, hover_wash, icon, label, theme};
 
-use crate::{QuickSettingsPanel, sparkline, tile};
-
-/// Which connectivity section is expanded under the tile grid (one at a time).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ConnSection {
-    Network,
-    Wifi,
-    Bluetooth,
-}
-
-/// Static-profile editor fields.
-pub(crate) struct Editor {
-    pub name: Entity<TextInput>,
-    pub address: Entity<TextInput>,
-    pub gateway: Entity<TextInput>,
-    pub dns: Entity<TextInput>,
-    pub error: Option<String>,
-}
-
-/// Everything the connectivity sections need to remember between frames.
-#[derive(Default)]
-pub(crate) struct ConnState {
-    pub section: Option<ConnSection>,
-    /// The section that was just closed and is folding away (it keeps being built).
-    pub closing: Option<ConnSection>,
-    /// How far the section has unfolded (`crate::fold`).
-    pub view: Option<ashd_ui::presence::Presence>,
-    /// Sparkline scale, latched per view.
-    pub scale: Option<f32>,
-    /// SSID whose inline password field is open.
-    pub wifi_pick: Option<String>,
-    pub wifi_input: Option<Entity<TextInput>>,
-    /// Scroll position of the Wi-Fi list (a fresh one each time the list opens).
-    pub wifi_scroll: gpui::ScrollHandle,
-    pub editor: Option<Editor>,
-    /// Copy button that was just used (flips its icon to a check for a moment).
-    pub copied: Option<(&'static str, Instant)>,
-    /// Bluetooth: device path whose row is expanded (history, profile, actions).
-    pub bt_open: Option<String>,
-    /// ... how far it has unfolded (`crate::fold`).
-    pub bt_view: Option<ashd_ui::presence::Presence>,
-    /// Bluetooth: PIN / passkey entry field of a pairing prompt.
-    pub bt_input: Option<Entity<TextInput>>,
-}
-
-const COPIED_MS: u64 = 1300;
+use super::{
+    sparkline,
+    view::{chevron, fold, tile},
+};
+use crate::{Page, QuickSettingsPanel, network::{COPIED_MS, seconds_left, wired_profiles}};
 
 // ── pure decisions ────────────────────────────────────────────────────────────
 
@@ -169,36 +127,6 @@ pub(crate) fn vpn_texts(v: &Vpn) -> (String, String) {
         "off".into()
     };
     (format!("VPN · {}", v.name), sub)
-}
-
-/// Wired profiles first for the Ethernet card.
-pub(crate) fn wired_profiles(net: &NetworkState, ifname: &str) -> Vec<Profile> {
-    net.profiles
-        .iter()
-        .filter(|p| p.kind == ProfileKind::Wired && p.ifname.as_deref().is_none_or(|n| n == ifname))
-        .cloned()
-        .collect()
-}
-
-/// Seconds left on the safe-apply banner.
-pub(crate) fn seconds_left(deadline: Instant, now: Instant) -> u64 {
-    deadline.saturating_duration_since(now).as_secs_f32().ceil() as u64
-}
-
-/// Parse the static editor into a config; `Err` is the message to show.
-pub(crate) fn parse_static(ifname: &str, name: &str, address: &str, gateway: &str, dns: &str) -> Result<StaticConfig, String> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Err("give the profile a name".into());
-    }
-    let (addr, prefix) = parse_cidr(address).ok_or("address must look like 10.0.0.5/24")?;
-    let gw = gateway.trim();
-    let gateway = if gw.is_empty() { None } else { Some(gw.parse().map_err(|_| "gateway is not an IPv4 address")?) };
-    let mut servers = Vec::new();
-    for part in dns.split([',', ' ']).filter(|s| !s.is_empty()) {
-        servers.push(part.parse().map_err(|_| format!("{part} is not an IPv4 address"))?);
-    }
-    Ok(StaticConfig { name: name.into(), ifname: ifname.into(), address: addr, prefix, gateway, dns: servers })
 }
 
 // ── small widgets shared with wifi.rs / bluetooth.rs ──────────────────────────
@@ -333,85 +261,18 @@ fn mono_text(text: impl Into<SharedString>, size: f32, color: gpui::Hsla, cx: &g
 // ── panel integration ─────────────────────────────────────────────────────────
 
 impl QuickSettingsPanel {
-    /// Expand / collapse a connectivity section (accordion). Sampling and the sparkline
-    /// scale follow the Ethernet section; leaving Bluetooth stops a running scan.
-    pub(crate) fn set_section(&mut self, section: Option<ConnSection>, cx: &mut Context<Self>) {
-        let cs = &mut self.state.conn;
-        let previous = cs.section;
-        cs.section = section;
-        // Folding: a section that closes folds away; one that replaces another unfolds
-        // from nothing (the old one is gone at once).
-        let now = Instant::now();
-        match (previous, section) {
-            (Some(p), None) => {
-                cs.closing = Some(p);
-                crate::fold::set(&mut cs.view, false, now);
-            }
-            (prev, Some(s)) => {
-                // Opened again while it was still folding away: turn around from there.
-                if !(prev.is_none() && cs.closing == Some(s) && cs.view.is_some()) {
-                    cs.view = None;
-                }
-                cs.closing = None;
-                crate::fold::set(&mut cs.view, true, now);
-            }
-            (None, None) => {}
-        }
-        cs.scale = None;
-        cs.wifi_pick = None;
-        cs.editor = None;
-        cs.bt_open = None;
-        cs.bt_view = None;
-        let net = &self.ctx.services.network.handle;
-        net.set_sampling(section == Some(ConnSection::Network));
-        // Opening the Wi-Fi list asks NetworkManager for a fresh scan (the service sends at
-        // most one every 10 s and re-reads the list either way).
-        if section == Some(ConnSection::Wifi) && previous != Some(ConnSection::Wifi) {
-            net.wifi_scan();
-            cs.wifi_scroll = gpui::ScrollHandle::new();
-        }
-        if previous == Some(ConnSection::Bluetooth) && section != Some(ConnSection::Bluetooth) {
-            self.ctx.services.bluetooth.handle.stop_discovery();
-        }
-        cx.notify();
-    }
-
-    fn toggle_section(&mut self, s: ConnSection, cx: &mut Context<Self>) {
-        let next = if self.state.conn.section == Some(s) { None } else { Some(s) };
-        self.set_section(next, cx);
-    }
-
-    /// Panel closed: nothing stays expanded and the fast sampler stops.
-    pub(crate) fn connectivity_on_close(&mut self, cx: &mut Context<Self>) {
-        if self.state.conn.section.is_some() {
-            self.set_section(None, cx);
-        }
-        self.state.conn = ConnState::default();
-    }
-
-    fn copy(&mut self, key: &'static str, text: String, cx: &mut Context<Self>) {
-        self.ctx.shell.spawn(["wl-copy".to_string(), text], cx);
-        self.state.conn.copied = Some((key, Instant::now()));
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(COPIED_MS + 30)).await;
-            this.update(cx, |_, cx| cx.notify()).ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
     /// The network tile (and the Wi-Fi tile when there is a Wi-Fi device besides it).
     pub(crate) fn network_tiles(&mut self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let net = self.ctx.services.network.state.read(cx).clone();
         if !net.available {
             return Vec::new();
         }
-        let section = self.state.conn.section;
+        let section = self.state.page;
         let wifi_primary = net.primary.as_ref().is_some_and(|p| p.kind == IfKind::Wifi) && net.wifi.is_some();
-        let target = if wifi_primary { ConnSection::Wifi } else { ConnSection::Network };
+        let target = if wifi_primary { Page::Wifi } else { Page::Ethernet };
         let on = tile_on(&net);
         let mut out = vec![
-            tile("tile-network", tile_icon(&net), net.tile_title(), &net.tile_subtitle(), on, crate::chevron(section == Some(target)), cx)
+            tile("tile-network", tile_icon(&net), net.tile_title(), &net.tile_subtitle(), on, chevron(section == target), cx)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_section(target, cx))),
         ];
         if let (Some(w), false) = (net.wifi.as_ref(), wifi_primary) {
@@ -424,8 +285,8 @@ impl QuickSettingsPanel {
             };
             let ic = if w.enabled { Icon::wifi(w.active().map(|a| f32::from(a.strength) / 100.0).or(Some(1.0))) } else { Icon::WifiOff };
             out.push(
-                tile("tile-wifi", ic, "Wi-Fi", &sub, wifi_on, crate::chevron(section == Some(ConnSection::Wifi)), cx)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_section(ConnSection::Wifi, cx))),
+                tile("tile-wifi", ic, "Wi-Fi", &sub, wifi_on, chevron(section == Page::Wifi), cx)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_section(Page::Wifi, cx))),
             );
         }
         out
@@ -433,7 +294,7 @@ impl QuickSettingsPanel {
 
     /// "Keep these network settings?" — shown above everything while a manual profile is
     /// being tried.
-    pub(crate) fn apply_banner(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+    pub(crate) fn classic_apply_banner(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let net = self.ctx.services.network.state.read(cx).clone();
         let p = net.pending_apply?;
         let t = theme(cx).clone();
@@ -503,18 +364,19 @@ impl QuickSettingsPanel {
     /// rows under the network ones.
     pub(crate) fn connectivity_section(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let now = Instant::now();
-        let open = self.state.conn.section.is_some();
-        if !crate::fold::alive(open, &self.state.conn.view, now) {
-            self.state.conn.closing = None;
+        let open = matches!(self.state.page, Page::Ethernet | Page::Wifi | Page::Bluetooth);
+        if !fold::alive(open, &self.classic.view, now) {
+            self.classic.closing = None;
             return None;
         }
-        let which = self.state.conn.section.or(self.state.conn.closing)?;
+        let which = if open { self.state.page } else { self.classic.closing? };
         let content = match which {
-            ConnSection::Network => self.network_section(window, cx),
-            ConnSection::Wifi => self.wifi_section(window, cx),
-            ConnSection::Bluetooth => self.bluetooth_section(window, cx),
+            Page::Ethernet => self.network_section(window, cx),
+            Page::Wifi => self.wifi_section(window, cx),
+            Page::Bluetooth => self.bluetooth_section(window, cx),
+            _ => None,
         }?;
-        let (unfold, fade) = crate::fold::progress(&self.state.conn.view, now);
+        let (unfold, fade) = fold::progress(&self.classic.view, now);
         Some(div().child(ashd_ui::reveal("qs-conn-reveal", unfold, move |_| content.opacity(fade))))
     }
 
@@ -550,12 +412,12 @@ impl QuickSettingsPanel {
             ));
         }
         for v in &net.vpns {
-            out = out.child(self.vpn_row(v, cx));
+            out = out.child(self.classic_vpn_row(v, cx));
         }
         Some(out)
     }
 
-    fn vpn_row(&self, v: &Vpn, cx: &gpui::App) -> Div {
+    fn classic_vpn_row(&self, v: &Vpn, cx: &gpui::App) -> Div {
         let t = theme(cx).clone();
         let (title, sub) = vpn_texts(v);
         div()
@@ -595,7 +457,7 @@ impl QuickSettingsPanel {
 
         // Sparkline: scale latched per view; frames only while it is on screen.
         let th = &net.throughput;
-        let scale = sparkline::update_latch(&mut self.state.conn.scale, th.history.len(), th.window_max_bps);
+        let scale = sparkline::update_latch(&mut self.classic.scale, th.history.len(), th.window_max_bps);
         let frac = th.sampled_at.map(|at| at.elapsed().as_secs_f32() / th.interval.as_secs_f32().max(0.001)).unwrap_or(0.0);
         if net.sampling {
             window.request_animation_frame();
@@ -641,7 +503,7 @@ impl QuickSettingsPanel {
         body = body.child(grid);
 
         if net.can_configure {
-            body = self.profiles_block(body, net, &iface.name, window, cx);
+            body = self.classic_profiles_block(body, net, &iface.name, window, cx);
             body = body.child(
                 div()
                     .flex()
@@ -662,7 +524,7 @@ impl QuickSettingsPanel {
     }
 
     /// Profile radio list + "New profile…" + the static editor (NetworkManager only).
-    fn profiles_block(&mut self, body: Div, net: &NetworkState, ifname: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn classic_profiles_block(&mut self, body: Div, net: &NetworkState, ifname: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let profiles = wired_profiles(net, ifname);
         let mut list = div().flex().flex_col().gap(px(2.)).child(label("profile", cx));
@@ -736,49 +598,12 @@ impl QuickSettingsPanel {
         }
         let mut body = body.child(list);
         if self.state.conn.editor.is_some() {
-            body = body.child(self.editor_view(ifname, window, cx));
+            body = body.child(self.classic_editor_view(ifname, window, cx));
         }
         body
     }
 
-    fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mk = |ph: &'static str, cx: &mut Context<Self>| {
-            let input = cx.new(|cx| TextInput::new(ph, cx));
-            cx.subscribe_in(&input, window, |this: &mut Self, _, ev: &TextInputEvent, window, cx| match ev {
-                TextInputEvent::Tab | TextInputEvent::Down => window.focus_next(cx),
-                TextInputEvent::Up => window.focus_prev(cx),
-                TextInputEvent::Submit => this.submit_editor(cx),
-                TextInputEvent::Cancel => {
-                    this.state.conn.editor = None;
-                    cx.notify();
-                }
-                _ => {}
-            })
-            .detach();
-            input
-        };
-        let editor = Editor { name: mk("name", cx), address: mk("10.0.0.5/24", cx), gateway: mk("gateway · 10.0.0.1", cx), dns: mk("dns · 1.1.1.1, 9.9.9.9", cx), error: None };
-        editor.name.focus_handle(cx).focus(window, cx);
-        self.state.conn.editor = Some(editor);
-        cx.notify();
-    }
-
-    fn submit_editor(&mut self, cx: &mut Context<Self>) {
-        let net = self.ctx.services.network.state.read(cx).clone();
-        let Some(ifname) = net.primary.as_ref().map(|p| p.ifname.clone()) else { return };
-        let Some(ed) = self.state.conn.editor.as_mut() else { return };
-        let (name, addr, gw, dns) = (ed.name.read(cx).text().to_string(), ed.address.read(cx).text().to_string(), ed.gateway.read(cx).text().to_string(), ed.dns.read(cx).text().to_string());
-        match parse_static(&ifname, &name, &addr, &gw, &dns) {
-            Ok(cfg) => {
-                self.ctx.services.network.handle.apply_static(cfg);
-                self.state.conn.editor = None;
-            }
-            Err(e) => ed.error = Some(e),
-        }
-        cx.notify();
-    }
-
-    fn editor_view(&mut self, ifname: &str, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn classic_editor_view(&mut self, ifname: &str, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let ed = self.state.conn.editor.as_ref().expect("editor open");
         let rows = [("name", ed.name.clone()), ("address", ed.address.clone()), ("gateway", ed.gateway.clone()), ("dns", ed.dns.clone())];
@@ -799,9 +624,10 @@ impl QuickSettingsPanel {
                 div()
                     .flex()
                     .gap(px(6.))
-                    .child(small_button("net-editor-apply", "Apply", true, false, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit_editor(cx))))
-                    .child(small_button("net-editor-cancel", "Cancel", false, true, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .child(small_button("net-editor-apply", "Apply", true, false, cx).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.submit_editor(window, cx))))
+                    .child(small_button("net-editor-cancel", "Cancel", false, true, cx).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.state.conn.editor = None;
+                        this.state.focus.focus(window, cx);
                         cx.notify();
                     }))),
             )
@@ -894,7 +720,7 @@ impl QuickSettingsPanel {
                     .child(sub),
             );
         if net.can_configure && net.wifi.is_some() && !wifi {
-            col = col.child(small_button("net-use-wifi", "Use Wi-Fi instead", false, false, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_section(Some(ConnSection::Wifi), cx))));
+            col = col.child(small_button("net-use-wifi", "Use Wi-Fi instead", false, false, cx).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.enter(Page::Wifi, cx))));
         }
         div().child(col)
     }
@@ -980,35 +806,9 @@ mod tests {
     }
 
     #[test]
-    fn vpn_row_texts() {
+    fn classic_vpn_row_texts() {
         let v = scenario("vpn").unwrap();
         assert_eq!(vpn_texts(&v.vpns[1]), ("VPN · wg0".to_string(), "connected · 10.8.0.2".to_string()));
         assert_eq!(vpn_texts(&v.vpns[0]).0, "VPN · tailscale0");
-    }
-
-    #[test]
-    fn profiles_listed_for_the_interface() {
-        let n = scenario("nm").unwrap();
-        let p = wired_profiles(&n, "enp5s0");
-        assert_eq!(p.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["Home", "Lab"]);
-        assert!(wired_profiles(&n, "eth9").is_empty());
-    }
-
-    #[test]
-    fn countdown_seconds_round_up() {
-        let now = Instant::now();
-        assert_eq!(seconds_left(now + Duration::from_millis(12_300), now), 13);
-        assert_eq!(seconds_left(now, now + Duration::from_secs(1)), 0);
-    }
-
-    #[test]
-    fn static_editor_validation() {
-        let ok = parse_static("enp5s0", "Lab", "10.0.0.5/24", "10.0.0.1", "1.1.1.1, 9.9.9.9").unwrap();
-        assert_eq!((ok.prefix, ok.dns.len(), ok.gateway.is_some()), (24, 2, true));
-        assert!(parse_static("e", "", "10.0.0.5/24", "", "").is_err());
-        assert_eq!(parse_static("e", "x", "10.0.0.5", "", "").unwrap_err(), "address must look like 10.0.0.5/24");
-        assert!(parse_static("e", "x", "10.0.0.5/24", "nope", "").is_err());
-        assert!(parse_static("e", "x", "10.0.0.5/24", "", "1.1.1").unwrap_err().contains("1.1.1"));
-        assert!(parse_static("e", "x", "10.0.0.5/24", "", "").unwrap().gateway.is_none());
     }
 }

@@ -89,8 +89,9 @@ pub enum ScratchItem {
 pub struct Keyboard {
     /// The views of quick settings (`ASHD_QS_VIEW`) and how many stops of the Tab key to press in each.
     pub settings: &'static [(&'static str, usize)],
-    /// Quick settings has picks in its rows ("Stay awake", the theme) that the arrow keys move.
-    pub picks: bool,
+    /// The theme row of quick settings is a pick that the arrow keys move; else it has a swatch per
+    /// theme that is pressed.
+    pub theme_arrows: bool,
 }
 
 /// The probes of `theme`'s design.

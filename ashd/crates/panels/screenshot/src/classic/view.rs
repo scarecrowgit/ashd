@@ -1,11 +1,11 @@
-//! The capture overlay's layout (det-08): the frozen still as the backdrop, a 58 % dim
-//! everywhere except the selection (four strips around it — GPUI has no clipped shadow), a
-//! 1 px accent outline, four 8×8 accent corner handles, the size chip above the selection,
-//! and the toolbar at the bottom centre (bottom 80).
+//! The old capture overlay (det-08): the frozen still as the backdrop, a 58 % dim everywhere except
+//! the selection (four strips around it: GPUI has no clipped shadow), a 1 px accent outline, four
+//! 8×8 accent corner handles, the size chip above the selection, and the toolbar at the bottom
+//! centre (bottom 80).
 
 use gpui::{
     AnyElement, Context, CursorStyle, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
 };
 use ashd_ipc::CaptureMode;
 use ashd_tokens::metrics;
@@ -13,7 +13,7 @@ use ashd_ui::{Icon, Segment, alpha, keycap, label, segmented_icons, theme};
 
 use crate::{
     ScreenshotPanel,
-    capture::{Handle, Kind, Rect, label_pos, mode_from_index, mode_index, size_label},
+    capture::{Delay, Handle, Kind, Pt, Rect, mode_from_index, mode_index},
 };
 
 /// Dim outside the selection (the mockup's `rgba(0,0,0,.58)`; colour from the scrim token).
@@ -36,23 +36,42 @@ fn handle_cursor(h: Handle) -> CursorStyle {
     }
 }
 
-impl Render for ScreenshotPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.overlay(cx)
+/// `760 × 480 · 520, 200`.
+fn size_label(r: Rect) -> String {
+    format!("{} × {} · {}, {}", r.w.round() as i64, r.h.round() as i64, r.x.round() as i64, r.y.round() as i64)
+}
+
+/// Where the size label goes: 8 px above the selection (the chip is 22 high), or inside its top
+/// edge when there is no room above.
+fn label_pos(sel: Rect) -> Pt {
+    const CHIP_H: f32 = 22.0;
+    const GAP: f32 = 8.0;
+    let above = sel.y - CHIP_H - GAP;
+    if above >= 0.0 { Pt::new(sel.x, above) } else { Pt::new(sel.x + GAP, sel.y + GAP) }
+}
+
+/// `delay 3s`.
+fn delay_label(d: Delay) -> String {
+    format!("delay {}s", d.secs())
+}
+
+impl ScreenshotPanel {
+    pub(crate) fn render_classic(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        self.classic_overlay(cx)
     }
 }
 
 impl ScreenshotPanel {
-    fn overlay(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_overlay(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
         let Some(s) = self.session.as_ref() else { return div().into_any_element() };
         let (bounds, mode) = (s.bounds, self.prefs.mode);
 
-        // What is highlighted: the region being dragged, the window under the pointer, or
-        // the whole output.
+        // What is highlighted: the region being dragged, the picked window, or the
+        // whole output.
         let target: Option<Rect> = match mode {
             CaptureMode::Region => s.selection.filter(|r| r.w > 0.0 || r.h > 0.0),
-            CaptureMode::Window => s.hover_window().map(|w| w.rect),
+            CaptureMode::Window => s.picked_window().map(|w| w.rect),
             CaptureMode::Output => Some(Rect::full(bounds)),
         };
         let dim = alpha(t.scrim(), DIM_ALPHA);
@@ -152,10 +171,10 @@ impl ScreenshotPanel {
             }
         }
 
-        root.child(self.toolbar(cx)).into_any_element()
+        root.child(self.classic_toolbar(cx)).into_any_element()
     }
 
-    fn toolbar(&mut self, cx: &mut Context<Self>) -> Div {
+    fn classic_toolbar(&mut self, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let prefs = self.prefs;
         let s_has_selection = self.session.as_ref().is_some_and(|s| s.selection.is_some_and(|r| r.is_usable()));
@@ -194,7 +213,7 @@ impl ScreenshotPanel {
             .py(px(3.))
             .child(ashd_ui::hover_wash(t.surface_2, None, t.radius_control))
             .on_click(cx.listener(|this, _, _, cx| this.cycle_delay(cx)))
-            .child(label(prefs.delay.label(), cx));
+            .child(label(delay_label(prefs.delay), cx));
 
         let key_hint = |key: &str, text: SharedString, cx: &gpui::App| {
             div()
@@ -238,5 +257,18 @@ impl ScreenshotPanel {
         let toolbar = toolbar.child(key_hint("esc", "cancel".into(), cx));
 
         div().absolute().left_0().right_0().bottom(px(TOOLBAR_BOTTOM)).flex().justify_center().child(toolbar)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels() {
+        assert_eq!(size_label(Rect::new(520.0, 200.0, 760.0, 480.0)), "760 × 480 · 520, 200");
+        assert_eq!(delay_label(Delay::Off), "delay 0s");
+        assert_eq!(label_pos(Rect::new(520.0, 200.0, 760.0, 480.0)), Pt::new(520.0, 170.0));
+        assert_eq!(label_pos(Rect::new(0.0, 10.0, 50.0, 50.0)), Pt::new(8.0, 18.0), "no room above: inside");
     }
 }

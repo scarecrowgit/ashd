@@ -1,79 +1,39 @@
-//! Pure panel logic: the four lists (hidden windows, shelf, images, clipboard), the instant
-//! search, the item order used by the keyboard, and the scratch window ops against a niri
-//! snapshot. No GPUI beyond the `Icon` enum.
+//! What the old view shows of today's lists, and in which words: cards of the hidden windows with
+//! where they came from, the images (screenshots and copied ones together), the instant search over
+//! all four lists, the old ages and sizes. The lists themselves are `crate::model`'s.
 
 use std::{
-    collections::{HashMap, HashSet},
-    path::{Path, PathBuf},
-    time::{Duration, Instant},
+    collections::HashMap,
+    path::PathBuf,
+    time::Instant,
 };
 
-use ashd_ipc::ScratchOp;
-use ashd_niri::{
-    NiriState,
-    niri_ipc::{Action, Window},
-};
+use ashd_niri::NiriState;
 use ashd_shell_core::apps::{app_for_app_id, app_glyph};
 use ashd_svc_apps::App;
 use ashd_svc_clipboard::{Entry, Kind};
 use ashd_ui::Icon;
 
-use crate::{images::ImageFile, shelf::ShelfFile};
+use crate::{
+    images::ImageFile,
+    model::{self, ItemKey},
+    shelf::ShelfFile,
+};
 
 /// Images shown (clipboard images and screenshots together).
 pub const MAX_IMAGES: usize = 12;
 /// Clipboard rows rendered (the search still looks through the whole history).
 pub const MAX_CLIPS: usize = 40;
 
-/// Shown when the compositor has no hidden workspace (stock niri, or the config lacks it).
-pub const NO_HIDDEN_WORKSPACE: &str = "the compositor has no hidden workspace: add `workspace \"scratch\" { hidden }` \
-     to the niri config (needs the ashd niri fork)";
-
-// ── items ─────────────────────────────────────────────────────────────────────
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum ImageKey {
-    /// A clipboard history entry.
-    Clip(u64),
-    /// A screenshot file.
-    File(PathBuf),
-}
-
-/// One selectable thing in the panel.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum ItemKey {
-    Window(u64),
-    /// A file on the shelf.
-    Shelf(PathBuf),
-    Image(ImageKey),
-    Clip(u64),
-}
-
-// ── hidden windows ────────────────────────────────────────────────────────────
-
+/// A hidden window as its card shows it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct HiddenWindow {
-    pub id: u64,
-    pub title: String,
-    pub app_id: String,
-    pub app_name: Option<String>,
+pub struct Card {
+    pub window: model::HiddenWindow,
     pub icon_path: Option<PathBuf>,
+    /// Without an icon of its own.
     pub glyph: Icon,
     /// `02 code` — the workspace the window was hidden from, when it still exists.
     pub origin: Option<String>,
-    /// Since when it has been hidden, if the panel saw it happen.
-    pub age: Option<Duration>,
-}
-
-/// Ids of the hidden workspaces.
-pub fn hidden_workspace_ids(niri: &NiriState) -> HashSet<u64> {
-    niri.workspaces.values().filter(|w| w.is_hidden).map(|w| w.id).collect()
-}
-
-/// Windows on a hidden workspace.
-pub fn hidden_window_ids(niri: &NiriState) -> HashSet<u64> {
-    let hidden = hidden_workspace_ids(niri);
-    niri.windows.values().filter(|w| w.workspace_id.is_some_and(|id| hidden.contains(&id))).map(|w| w.id).collect()
 }
 
 /// `02 code` / `02` for a workspace (the rail's naming).
@@ -84,114 +44,35 @@ pub fn workspace_label(idx: u8, name: Option<&str>) -> String {
     }
 }
 
-/// Every window on a hidden workspace, most recently hidden first (windows whose hiding
-/// the panel did not see, e.g. at startup, follow, most recently focused first).
-pub fn hidden_windows(niri: &NiriState, apps: &[App], since: &HashMap<u64, Instant>, now: Instant) -> Vec<HiddenWindow> {
-    let ids = hidden_window_ids(niri);
-    let mut windows: Vec<&Window> = niri.windows.values().filter(|w| ids.contains(&w.id)).collect();
-    windows.sort_by(|a, b| {
-        let (ta, tb) = (since.get(&a.id), since.get(&b.id));
-        tb.cmp(&ta)
-            .then_with(|| {
-                let key = |w: &Window| w.focus_timestamp.as_ref().map(|t| (t.secs, t.nanos));
-                key(b).cmp(&key(a))
-            })
-            .then(a.id.cmp(&b.id))
-    });
-    windows
+pub fn cards(niri: &NiriState, apps: &[App], since: &HashMap<u64, Instant>, now: Instant) -> Vec<Card> {
+    model::hidden_windows(niri, apps, since, now)
         .into_iter()
-        .map(|w| {
-            let app_id = w.app_id.clone().unwrap_or_default();
-            let app = app_for_app_id(apps, &app_id);
-            let origin = w
-                .hidden_from_workspace_id
+        .map(|window| {
+            let app = app_for_app_id(apps, &window.app_id);
+            let origin = niri
+                .windows
+                .get(&window.id)
+                .and_then(|w| w.hidden_from_workspace_id)
                 .and_then(|id| niri.desk(id).or_else(|| niri.workspaces.get(&id)))
                 .map(|ws| {
                     let n = niri.visible_number(ws.id).map_or(ws.idx.max(1), |n| n.min(u8::MAX as usize) as u8);
                     workspace_label(n, ws.name.as_deref())
                 });
-            HiddenWindow {
-                id: w.id,
-                title: w.title.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| app_id.clone()),
-                app_name: app.map(|a| a.name.clone()),
+            Card {
                 icon_path: app.and_then(|a| a.icon_path.clone()),
-                glyph: app_glyph(app, &app_id),
-                app_id,
+                glyph: app_glyph(app, &window.app_id),
                 origin,
-                age: since.get(&w.id).map(|t| now.saturating_duration_since(*t)),
+                window,
             }
         })
         .collect()
-}
-
-/// Keep `since` in step with the windows that are hidden now: new ones get `now` (unless
-/// this is the first snapshot, when their age is unknown), gone ones are dropped.
-pub fn track_hidden(since: &mut HashMap<u64, Instant>, hidden: &HashSet<u64>, first_snapshot: bool, now: Instant) {
-    since.retain(|id, _| hidden.contains(id));
-    if !first_snapshot {
-        for id in hidden {
-            since.entry(*id).or_insert(now);
-        }
-    }
-}
-
-// ── scratch window ops ────────────────────────────────────────────────────────
-
-/// The niri action for `ashd scratch hide|show [--id N]`, or the reason it cannot be done.
-/// `fallback_focus`: the window to hide when niri reports no focused one (the panel itself
-/// has the keyboard).
-pub fn plan_scratch_window(op: ScratchOp, niri: &NiriState, fallback_focus: Option<u64>) -> Result<Action, String> {
-    if !niri.connected {
-        return Err("niri is not connected".into());
-    }
-    if !niri.workspaces.values().any(|w| w.is_hidden) {
-        return Err(NO_HIDDEN_WORKSPACE.into());
-    }
-    let hidden = hidden_window_ids(niri);
-    match op {
-        ScratchOp::Hide | ScratchOp::HideWindow(_) => {
-            let id = match op {
-                ScratchOp::HideWindow(id) => {
-                    if !niri.windows.contains_key(&id) {
-                        return Err(format!("no window with id {id}"));
-                    }
-                    id
-                }
-                _ => niri
-                    .focused_window()
-                    .map(|w| w.id)
-                    .or_else(|| fallback_focus.filter(|id| niri.windows.contains_key(id)))
-                    .ok_or("no focused window to hide")?,
-            };
-            if hidden.contains(&id) {
-                return Err(format!("window {id} is already hidden"));
-            }
-            Ok(Action::HideWindow { id: Some(id) })
-        }
-        ScratchOp::Show => {
-            if hidden.is_empty() {
-                Err("no hidden windows".into())
-            } else {
-                // niri's default: the most recently hidden one.
-                Ok(Action::UnhideWindow { id: None })
-            }
-        }
-        ScratchOp::ShowWindow(id) => {
-            if hidden.contains(&id) {
-                Ok(Action::UnhideWindow { id: Some(id) })
-            } else {
-                Err(format!("window {id} is not hidden"))
-            }
-        }
-        ScratchOp::Toggle | ScratchOp::Open | ScratchOp::Close => Err("not a window operation".into()),
-    }
 }
 
 // ── images ────────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageItem {
-    pub key: ImageKey,
+    pub key: ItemKey,
     pub name: String,
     /// The original (preview, open).
     pub path: PathBuf,
@@ -211,7 +92,7 @@ pub fn merge_images(clips: &[Entry], files: &[ImageFile], cap: usize) -> Vec<Ima
         .filter_map(|e| {
             let info = e.image.as_ref()?;
             Some(ImageItem {
-                key: ImageKey::Clip(e.id),
+                key: ItemKey::ClipImage(e.id),
                 name: format!("clip {}", clock_label(e.copied_at)),
                 path: info.path.clone(),
                 thumb: info.thumb.clone().unwrap_or_else(|| info.path.clone()),
@@ -221,7 +102,7 @@ pub fn merge_images(clips: &[Entry], files: &[ImageFile], cap: usize) -> Vec<Ima
             })
         })
         .chain(files.iter().map(|f| ImageItem {
-            key: ImageKey::File(f.path.clone()),
+            key: ItemKey::Shot(f.path.clone()),
             name: f.name.clone(),
             path: f.path.clone(),
             thumb: f.thumb.clone().unwrap_or_else(|| f.path.clone()),
@@ -242,16 +123,6 @@ pub fn image_meta(item: &ImageItem) -> String {
     [dims, size].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
-/// The MIME type `wl-copy --type` gets for an image file.
-pub fn image_mime(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("webp") => "image/webp",
-        Some("gif") => "image/gif",
-        _ => "image/png",
-    }
-}
-
 // ── clipboard ─────────────────────────────────────────────────────────────────
 
 /// The row text: first line, or a description for images.
@@ -262,59 +133,6 @@ pub fn clip_text(e: &Entry) -> String {
         (Kind::Colour, _) => e.colour.map(|c| c.hex()).unwrap_or_else(|| e.first_line()),
         _ => e.first_line(),
     }
-}
-
-/// `text · 34 chars` — the selected card's header.
-pub fn clip_meta(e: &Entry) -> String {
-    match e.kind {
-        Kind::Image => match e.image.as_ref() {
-            Some(i) if i.width > 0 => format!("image · {}×{}", i.width, i.height),
-            _ => "image".to_string(),
-        },
-        k => {
-            let chars = if e.truncated { e.size as usize } else { e.preview.chars().count() };
-            let lines = if e.lines > 1 { format!(" · {} lines", e.lines) } else { String::new() };
-            format!("{} · {chars} chars{lines}", k.label())
-        }
-    }
-}
-
-/// Could this entry be a command line worth offering "Run" for? Conservative on purpose:
-/// one short line of plain text whose first word looks like a program and which has
-/// arguments (or a path-like first word).
-pub fn looks_like_command(e: &Entry) -> bool {
-    if !matches!(e.kind, Kind::Text | Kind::Code) || e.truncated || e.lines > 1 || e.size > 400 {
-        return false;
-    }
-    let line = e.preview.trim();
-    if line.is_empty() || line.contains('\n') || line.starts_with(['#', '-', '=', '"', '\'']) {
-        return false;
-    }
-    let mut words = line.split_whitespace();
-    let Some(first) = words.next() else { return false };
-    let args: Vec<&str> = words.collect();
-    let pathlike = first.starts_with("./") || first.starts_with("~/") || first.starts_with('/');
-    if pathlike {
-        // A bare path is not a command; a path followed by arguments is.
-        return !args.is_empty();
-    }
-    let word = !first.is_empty()
-        && first.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-        && first.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+'));
-    if !word || args.is_empty() {
-        return false;
-    }
-    const KNOWN: &[&str] = &[
-        "niri", "ashd", "git", "sudo", "nix", "nix-shell", "nixos-rebuild", "cargo", "systemctl", "journalctl", "ls", "cd",
-        "cat", "grep", "rg", "fd", "curl", "wget", "wl-copy", "wl-paste", "grim", "slurp", "ssh", "scp", "rsync", "make",
-        "npm", "pnpm", "yarn", "python", "python3", "pip", "docker", "podman", "kubectl", "pacman", "apt", "dnf", "brew",
-        "tar", "unzip", "mv", "cp", "rm", "mkdir", "touch", "chmod", "chown", "echo", "printf", "kill", "pkill", "killall",
-        "xdg-open", "notify-send", "playerctl", "wpctl", "pactl", "brightnessctl", "nmcli", "bluetoothctl", "kitty",
-        "foot", "nvim", "vim", "ffmpeg", "mpv", "jq", "sed", "awk", "find", "xargs", "tmux", "env", "export", "go", "node",
-    ];
-    let flaggy = args.iter().any(|a| a.starts_with('-'));
-    let shelly = line.contains(" | ") || line.contains(" && ") || line.contains(" > ") || line.contains(" ; ");
-    KNOWN.contains(&first) || flaggy || shelly
 }
 
 /// `now` / `5m` / `3h` / `2d` / `6w`.
@@ -360,12 +178,13 @@ pub fn matches(query: &str, haystack: &str) -> bool {
     query.split_whitespace().all(|term| hay.contains(&term.to_lowercase()))
 }
 
-fn window_haystack(w: &HiddenWindow) -> String {
-    format!("{} {} {} {}", w.title, w.app_id, w.app_name.as_deref().unwrap_or(""), w.origin.as_deref().unwrap_or(""))
+fn window_haystack(c: &Card) -> String {
+    let w = &c.window;
+    format!("{} {} {} {}", w.title, w.app_id, w.app_name.as_deref().unwrap_or(""), c.origin.as_deref().unwrap_or(""))
 }
 
 fn shelf_haystack(f: &ShelfFile) -> String {
-    let kind = if f.is_dir { "folder" } else if f.is_image() { "image file" } else { "file" };
+    let kind = if f.is_dir { "folder" } else if crate::images::is_image(&f.path) { "image file" } else { "file" };
     format!("{} {kind} {}", f.name, f.path.parent().map(|p| p.display().to_string()).unwrap_or_default())
 }
 
@@ -387,10 +206,10 @@ fn clip_haystack(e: &Entry) -> String {
     format!("{} {} {}", head, e.kind.label(), e.mime)
 }
 
-/// The four lists after the search (and, for the clipboard, the ordering).
+/// The four lists after the search.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lists {
-    pub windows: Vec<HiddenWindow>,
+    pub windows: Vec<Card>,
     pub shelf: Vec<ShelfFile>,
     pub images: Vec<ImageItem>,
     pub clips: Vec<Entry>,
@@ -401,29 +220,14 @@ pub struct Lists {
     pub total_clips: usize,
 }
 
-/// Filter all four lists by `query`; with `pinned_first` the clipboard puts pinned entries
-/// first (stable: newest first inside each group).
-pub fn filter(
-    query: &str,
-    windows: Vec<HiddenWindow>,
-    shelf: Vec<ShelfFile>,
-    images: Vec<ImageItem>,
-    clips: &[Entry],
-    pinned_first: bool,
-) -> Lists {
+/// Filter all four lists by `query`.
+pub fn filter(query: &str, windows: Vec<Card>, shelf: Vec<ShelfFile>, images: Vec<ImageItem>, clips: &[Entry]) -> Lists {
     let (total_windows, total_shelf, total_images, total_clips) = (windows.len(), shelf.len(), images.len(), clips.len());
-    let windows = windows.into_iter().filter(|w| matches(query, &window_haystack(w))).collect();
-    let shelf = shelf.into_iter().filter(|f| matches(query, &shelf_haystack(f))).collect();
-    let images = images.into_iter().filter(|i| matches(query, &image_haystack(i))).collect();
-    let mut kept: Vec<&Entry> = clips.iter().filter(|e| matches(query, &clip_haystack(e))).collect();
-    if pinned_first {
-        kept.sort_by_key(|e| !e.pinned);
-    }
     Lists {
-        windows,
-        shelf,
-        images,
-        clips: kept.into_iter().take(MAX_CLIPS).cloned().collect(),
+        windows: windows.into_iter().filter(|w| matches(query, &window_haystack(w))).collect(),
+        shelf: shelf.into_iter().filter(|f| matches(query, &shelf_haystack(f))).collect(),
+        images: images.into_iter().filter(|i| matches(query, &image_haystack(i))).collect(),
+        clips: clips.iter().filter(|e| matches(query, &clip_haystack(e))).take(MAX_CLIPS).cloned().collect(),
         total_windows,
         total_shelf,
         total_images,
@@ -433,78 +237,26 @@ pub fn filter(
 
 // ── keyboard order ────────────────────────────────────────────────────────────
 
-/// What the Tabs variant shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tab {
-    #[default]
-    Clipboard,
-    Images,
-    Windows,
-    Shelf,
+/// The items Up / Down walk through, in display order.
+pub fn items(lists: &Lists) -> Vec<ItemKey> {
+    let windows = lists.windows.iter().map(|w| ItemKey::Window(w.window.id));
+    let shelf = lists.shelf.iter().map(|f| ItemKey::Shelf(f.path.clone()));
+    let images = lists.images.iter().map(|i| i.key.clone());
+    let clips = lists.clips.iter().map(|e| ItemKey::Clip(e.id));
+    windows.chain(shelf).chain(images).chain(clips).collect()
 }
 
-impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Clipboard, Tab::Images, Tab::Windows, Tab::Shelf];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Tab::Clipboard => "Clipboard",
-            Tab::Images => "Images",
-            Tab::Windows => "Windows",
-            Tab::Shelf => "Shelf",
-        }
-    }
-
-    pub fn index(self) -> usize {
-        Self::ALL.iter().position(|t| *t == self).unwrap_or(0)
-    }
-
-    pub fn next(self) -> Tab {
-        Self::ALL[(self.index() + 1) % Self::ALL.len()]
-    }
-}
-
-/// The items Up / Down walk through, in display order: Stack shows all four sections,
-/// Tabs only the selected tab.
-pub fn items(lists: &Lists, tab: Option<Tab>) -> Vec<ItemKey> {
-    let mut out = Vec::new();
-    if tab.is_none_or(|t| t == Tab::Windows) {
-        out.extend(lists.windows.iter().map(|w| ItemKey::Window(w.id)));
-    }
-    if tab.is_none_or(|t| t == Tab::Shelf) {
-        out.extend(lists.shelf.iter().map(|f| ItemKey::Shelf(f.path.clone())));
-    }
-    if tab.is_none_or(|t| t == Tab::Images) {
-        out.extend(lists.images.iter().map(|i| ItemKey::Image(i.key.clone())));
-    }
-    if tab.is_none_or(|t| t == Tab::Clipboard) {
-        out.extend(lists.clips.iter().map(|e| ItemKey::Clip(e.id)));
-    }
-    out
-}
-
-/// Index of the selection in `items`: the chosen item if it is still there; otherwise the
-/// first item when `default_first` (a search is running, or the Tabs card needs one).
-pub fn selection(items: &[ItemKey], chosen: Option<&ItemKey>, default_first: bool) -> Option<usize> {
-    chosen.and_then(|k| items.iter().position(|i| i == k)).or_else(|| (default_first && !items.is_empty()).then_some(0))
-}
-
-/// Move the selection by `delta` (wrapping); from no selection Down goes to the first item,
-/// Up to the last.
-pub fn step(len: usize, current: Option<usize>, delta: isize) -> Option<usize> {
-    if len == 0 {
-        return None;
-    }
-    Some(match current {
-        Some(c) => (c as isize + delta).rem_euclid(len as isize) as usize,
-        None if delta >= 0 => 0,
-        None => len - 1,
-    })
+/// Index of the selection in `items`: the chosen item if it is still there; otherwise the first
+/// item while a search is running.
+pub fn selection(items: &[ItemKey], chosen: Option<&ItemKey>, searching: bool) -> Option<usize> {
+    chosen.and_then(|k| items.iter().position(|i| i == k)).or_else(|| (searching && !items.is_empty()).then_some(0))
 }
 
 #[cfg(test)]
 mod tests {
-    use ashd_niri::niri_ipc::Workspace;
+    use std::time::Duration;
+
+    use ashd_niri::niri_ipc::{Window, Workspace};
     use ashd_svc_clipboard::ImageInfo;
 
     use super::*;
@@ -554,10 +306,6 @@ mod tests {
         }
     }
 
-    fn p(op: ScratchOp, n: &NiriState, fb: Option<u64>) -> Result<String, String> {
-        plan_scratch_window(op, n, fb).map(|a| serde_json::to_string(&a).unwrap())
-    }
-
     #[test]
     fn hidden_windows_come_with_origin_and_age() {
         let n = niri(
@@ -574,59 +322,11 @@ mod tests {
         let mut since = HashMap::new();
         since.insert(2, now - Duration::from_secs(120));
         since.insert(4, now - Duration::from_secs(5));
-        let list = hidden_windows(&n, &[], &since, now);
+        let list = cards(&n, &[], &since, now);
         // 4 was hidden last, then 2, then the unknown 3.
-        assert_eq!(list.iter().map(|w| w.id).collect::<Vec<_>>(), vec![4, 2, 3]);
+        assert_eq!(list.iter().map(|w| w.window.id).collect::<Vec<_>>(), vec![4, 2, 3]);
         assert_eq!(list[1].origin.as_deref(), Some("02 code"));
-        assert_eq!(list[1].age, Some(Duration::from_secs(120)));
         assert_eq!(list[0].origin, None, "the origin workspace is gone");
-        assert_eq!(list[2].title, "foot", "no title falls back to the app id");
-        assert_eq!(list[2].age, None);
-    }
-
-    #[test]
-    fn tracking_when_windows_were_hidden() {
-        let now = Instant::now();
-        let mut since = HashMap::new();
-        track_hidden(&mut since, &HashSet::from([1, 2]), true, now);
-        assert!(since.is_empty(), "windows already hidden at the first snapshot have an unknown age");
-        track_hidden(&mut since, &HashSet::from([1, 2, 3]), false, now);
-        assert_eq!(since.len(), 3);
-        track_hidden(&mut since, &HashSet::from([3]), false, now + Duration::from_secs(1));
-        assert_eq!(since.keys().copied().collect::<Vec<_>>(), vec![3]);
-    }
-
-    #[test]
-    fn scratch_window_plans() {
-        let n = niri(
-            vec![ws(1, 1, None, false), ws(9, 0, Some("scratch"), true)],
-            vec![win(1, 1, true, None, "a", "a"), win(2, 1, false, None, "b", "b"), win(3, 9, false, Some(1), "c", "c")],
-        );
-        assert_eq!(p(ScratchOp::Hide, &n, None), Ok(r#"{"HideWindow":{"id":1}}"#.to_string()));
-        assert_eq!(p(ScratchOp::HideWindow(2), &n, None), Ok(r#"{"HideWindow":{"id":2}}"#.to_string()));
-        assert_eq!(p(ScratchOp::Show, &n, None), Ok(r#"{"UnhideWindow":{"id":null}}"#.to_string()));
-        assert_eq!(p(ScratchOp::ShowWindow(3), &n, None), Ok(r#"{"UnhideWindow":{"id":3}}"#.to_string()));
-        assert!(p(ScratchOp::HideWindow(3), &n, None).unwrap_err().contains("already hidden"));
-        assert!(p(ScratchOp::HideWindow(8), &n, None).unwrap_err().contains("no window"));
-        assert!(p(ScratchOp::ShowWindow(2), &n, None).unwrap_err().contains("not hidden"));
-    }
-
-    #[test]
-    fn scratch_window_errors() {
-        // No hidden workspace: stock niri / missing config.
-        let n = niri(vec![ws(1, 1, None, false)], vec![win(1, 1, true, None, "a", "a")]);
-        for op in [ScratchOp::Hide, ScratchOp::Show, ScratchOp::HideWindow(1), ScratchOp::ShowWindow(1)] {
-            assert_eq!(p(op, &n, None), Err(NO_HIDDEN_WORKSPACE.to_string()), "{op:?}");
-        }
-        // Nothing focused: the panel's remembered window is used if it still exists.
-        let n = niri(vec![ws(1, 1, None, false), ws(9, 0, None, true)], vec![win(1, 1, false, None, "a", "a")]);
-        assert_eq!(p(ScratchOp::Hide, &n, None), Err("no focused window to hide".into()));
-        assert_eq!(p(ScratchOp::Hide, &n, Some(1)), Ok(r#"{"HideWindow":{"id":1}}"#.to_string()));
-        assert_eq!(p(ScratchOp::Hide, &n, Some(55)), Err("no focused window to hide".into()));
-        assert_eq!(p(ScratchOp::Show, &n, None), Err("no hidden windows".into()));
-        let mut off = n.clone();
-        off.connected = false;
-        assert_eq!(p(ScratchOp::Show, &off, None), Err("niri is not connected".into()));
     }
 
     #[test]
@@ -642,36 +342,11 @@ mod tests {
         let items = merge_images(&[clip.clone(), entry(6, Kind::Text, "x")], &files, 12);
         assert_eq!(items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>().len(), 3);
         assert_eq!(items[0].name, "a.png");
-        assert_eq!(items[1].key, ImageKey::Clip(5));
+        assert_eq!(items[1].key, ItemKey::ClipImage(5));
         assert_eq!(items[1].thumb, PathBuf::from("/c/5.thumb.png"));
         assert_eq!(items[0].thumb, PathBuf::from("/p/a.png"), "no thumbnail yet: the file itself");
         assert_eq!(image_meta(&items[1]), "1920×1080 · 412 KB");
         assert_eq!(merge_images(&[clip], &files, 1).len(), 1);
-    }
-
-    #[test]
-    fn mime_by_extension() {
-        assert_eq!(image_mime(Path::new("/a/b.PNG")), "image/png");
-        assert_eq!(image_mime(Path::new("/a/b.jpeg")), "image/jpeg");
-        assert_eq!(image_mime(Path::new("/a/b.webp")), "image/webp");
-        assert_eq!(image_mime(Path::new("/a/b")), "image/png");
-    }
-
-    #[test]
-    fn command_lines() {
-        let yes = ["niri msg action focus-column-right", "ls -la ~/Pictures", "foo --bar baz", "cat a | grep b", "/usr/bin/x --y", "./configure --prefix=/usr"];
-        let no = ["hello", "hello world", "https://example.com/a b", "#E0A458", "/home/me/file.txt", "~/dots/niri/config.kdl", "", "Niri msg action x"];
-        for s in yes {
-            assert!(looks_like_command(&entry(1, Kind::Text, s)), "{s:?} should be a command");
-        }
-        for s in no {
-            assert!(!looks_like_command(&entry(1, Kind::Text, s)), "{s:?} should not be a command");
-        }
-        assert!(!looks_like_command(&entry(1, Kind::Link, "git status")));
-        assert!(!looks_like_command(&entry(1, Kind::Text, "ls -l\nrm -rf x")), "multi-line text is never offered");
-        let mut long = entry(1, Kind::Text, "ls -la");
-        long.truncated = true;
-        assert!(!looks_like_command(&long), "a truncated preview is not the whole command");
     }
 
     #[test]
@@ -683,79 +358,39 @@ mod tests {
     }
 
     #[test]
-    fn filter_orders_and_counts() {
-        let mut pinned = entry(1, Kind::Text, "pinned note");
-        pinned.pinned = true;
-        let clips = vec![entry(3, Kind::Text, "newest"), entry(2, Kind::Link, "https://a.b"), pinned];
-        let all = filter("", Vec::new(), Vec::new(), Vec::new(), &clips, false);
+    fn filter_counts() {
+        let clips = vec![entry(3, Kind::Text, "newest"), entry(2, Kind::Link, "https://a.b"), entry(1, Kind::Text, "note")];
+        let all = filter("", Vec::new(), Vec::new(), Vec::new(), &clips);
         assert_eq!(all.clips.iter().map(|e| e.id).collect::<Vec<_>>(), vec![3, 2, 1]);
-        let pf = filter("", Vec::new(), Vec::new(), Vec::new(), &clips, true);
-        assert_eq!(pf.clips.iter().map(|e| e.id).collect::<Vec<_>>(), vec![1, 3, 2]);
-        let q = filter("link", Vec::new(), Vec::new(), Vec::new(), &clips, false);
+        let q = filter("link", Vec::new(), Vec::new(), Vec::new(), &clips);
         assert_eq!(q.clips.iter().map(|e| e.id).collect::<Vec<_>>(), vec![2], "the kind is searchable");
         assert_eq!((q.total_clips, q.clips.len()), (3, 1));
     }
 
     #[test]
     fn keyboard_order_and_selection() {
-        let lists = Lists {
-            windows: vec![HiddenWindow {
-                id: 4,
-                title: "t".into(),
-                app_id: "a".into(),
-                app_name: None,
-                icon_path: None,
-                glyph: Icon::Grid,
-                origin: None,
-                age: None,
-            }],
-            images: vec![ImageItem {
-                key: ImageKey::Clip(7),
-                name: "n".into(),
-                path: "/p".into(),
-                thumb: "/p".into(),
-                dims: None,
-                bytes: 0,
-                at_ms: 0,
-            }],
-            clips: vec![entry(1, Kind::Text, "x"), entry(2, Kind::Text, "y")],
-            shelf: vec![ShelfFile {
-                path: "/s/a.pdf".into(),
-                name: "a.pdf".into(),
-                is_dir: false,
-                bytes: 2048,
-                added_ms: 0,
-                thumb: None,
-                dims: None,
-            }],
-            ..Lists::default()
+        let pdf = ShelfFile { path: "/s/a.pdf".into(), name: "a.pdf".into(), is_dir: false, bytes: 2048, added_ms: 0, thumb: None, dims: None };
+        let image = ImageItem {
+            key: ItemKey::ClipImage(7),
+            name: "n".into(),
+            path: "/p".into(),
+            thumb: "/p".into(),
+            dims: None,
+            bytes: 0,
+            at_ms: 0,
         };
-        let stack = items(&lists, None);
-        assert_eq!(
-            stack,
-            vec![
-                ItemKey::Window(4),
-                ItemKey::Shelf("/s/a.pdf".into()),
-                ItemKey::Image(ImageKey::Clip(7)),
-                ItemKey::Clip(1),
-                ItemKey::Clip(2)
-            ]
-        );
-        assert_eq!(items(&lists, Some(Tab::Shelf)), vec![ItemKey::Shelf("/s/a.pdf".into())]);
-        assert_eq!(shelf_meta(&lists.shelf[0]), "2 KB");
-        assert_eq!(filter("pdf", Vec::new(), lists.shelf.clone(), Vec::new(), &[], false).shelf.len(), 1);
-        assert_eq!(filter("zzz", Vec::new(), lists.shelf.clone(), Vec::new(), &[], false).shelf.len(), 0);
-        assert_eq!(items(&lists, Some(Tab::Clipboard)), vec![ItemKey::Clip(1), ItemKey::Clip(2)]);
-        assert_eq!(items(&lists, Some(Tab::Windows)), vec![ItemKey::Window(4)]);
-        assert_eq!(selection(&stack, Some(&ItemKey::Clip(1)), false), Some(3));
-        assert_eq!(selection(&stack, Some(&ItemKey::Clip(99)), false), None);
-        assert_eq!(selection(&stack, None, true), Some(0));
+        let clips = [entry(7, Kind::Image, ""), entry(2, Kind::Text, "y")];
+        let lists = filter("", Vec::new(), vec![pdf.clone()], vec![image], &clips);
+        let all = items(&lists);
+        // A copied image stands in both places, each with a selection of its own.
+        assert_eq!(all, vec![ItemKey::Shelf("/s/a.pdf".into()), ItemKey::ClipImage(7), ItemKey::Clip(7), ItemKey::Clip(2)]);
+        assert_eq!(shelf_meta(&pdf), "2 KB");
+        assert_eq!(filter("pdf", Vec::new(), vec![pdf.clone()], Vec::new(), &[]).shelf.len(), 1);
+        assert_eq!(filter("zzz", Vec::new(), vec![pdf], Vec::new(), &[]).shelf.len(), 0);
+        assert_eq!(selection(&all, Some(&ItemKey::Clip(2)), false), Some(3));
+        assert_eq!(selection(&all, Some(&ItemKey::Clip(99)), false), None);
+        assert_eq!(selection(&all, None, true), Some(0), "a search chooses the first match");
         assert_eq!(selection(&[], None, true), None);
-        assert_eq!(step(4, None, 1), Some(0));
-        assert_eq!(step(4, None, -1), Some(3));
-        assert_eq!(step(4, Some(3), 1), Some(0));
-        assert_eq!(step(4, Some(0), -1), Some(3));
-        assert_eq!(step(0, None, 1), None);
     }
 
     #[test]
@@ -763,13 +398,8 @@ mod tests {
         assert_eq!(workspace_label(2, Some("code")), "02 code");
         assert_eq!(workspace_label(11, None), "11");
         assert_eq!(workspace_label(1, Some("  ")), "01");
-        assert_eq!(age_secs(30), "now");
-        assert_eq!(age_secs(120), "2m");
-        assert_eq!(age_secs(7200), "2h");
-        assert_eq!(age_secs(200_000), "2d");
+        assert_eq!([30, 120, 7200, 200_000].map(age_secs), ["now", "2m", "2h", "2d"]);
         assert_eq!(human_size(412 * 1024), "412 KB");
         assert_eq!(human_size(10), "10 B");
-        assert_eq!(Tab::Windows.next(), Tab::Shelf);
-        assert_eq!(Tab::Shelf.next(), Tab::Clipboard);
     }
 }

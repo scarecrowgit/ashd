@@ -1,35 +1,28 @@
-//! Layout (docs/design/pages/desk-05 "stack", desk-06 / desk-08 "tabs"): a fixed top block
-//! (title, search field, and in Tabs the tab strip) above one scrolling column of rows.
-//! Every direct child of the column is one row (a section header, a divider, a card row, a
-//! thumbnail row, a clipboard row), so the keyboard selection can be scrolled into view by
-//! child index and the first five rows can fade in with a 60 ms stagger.
+//! The old scratchpad (docs/design/pages/desk-05 "stack"): a fixed top block (title, search field)
+//! above one scrolling column of rows. Every direct child of the column is one row (a section
+//! header, a divider, a card row, a thumbnail row, a clipboard row), so the keyboard selection can
+//! be scrolled into view by child index and the first five rows can fade in with a 60 ms stagger.
 
-use std::{
-    path::PathBuf,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, Div, DragMoveEvent, ExternalDragPayload,
-    ExternalPaths, FileDragPaths, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
-    ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Window, div, img, px,
+    Animation, AnimationExt as _, AnyElement, App, Context, Div, DragMoveEvent, ExternalPaths, InteractiveElement as _,
+    IntoElement, MouseButton, ObjectFit, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Window, div, img, px,
 };
 use ashd_svc_clipboard::{Entry, Kind};
-use ashd_tokens::{ScratchpadVariant, metrics, motion};
+use ashd_tokens::{metrics, motion};
 use ashd_ui::{
-    ButtonKind, Icon, Theme, TooltipExt as _, alpha, anim, app_icon, button_small, color, follow, hline, hover_ring,
-    hover_wash, icon, label, mix, presence::Timing, rich_row, rich_row_text, theme, title,
+    Icon, Theme, alpha, anim, app_icon, color, hline, hover_ring, hover_wash, icon, label, rich_row, rich_row_text, theme, title,
 };
 
+use super::model::{self, Card, ImageItem, Lists, age_label, age_secs, clip_text, image_meta, shelf_meta};
 use crate::{
     FlashKind, ScratchpadPanel,
-    model::{
-        self, HiddenWindow, ImageItem, ItemKey, Lists, Tab, age_label, age_secs, clip_meta, clip_text,
-        image_meta, looks_like_command, shelf_meta,
-    },
+    model::ItemKey,
     shelf::ShelfFile,
+    view::{DragGhost, WindowDrag, file_drag, ghost},
 };
 
 const PAD: f32 = 16.0;
@@ -39,41 +32,19 @@ const ROW_GAP: f32 = 8.0;
 const LIST_GAP: f32 = 2.0;
 const FIELD_H: f32 = metrics::INPUT_H;
 const THUMB_H: f32 = 60.0;
-const PREVIEW_H: f32 = 170.0;
 /// The first rows fade in one after the other (docs/design TOKENS.md §9: scratchpad stagger 60).
 const STAGGER_MS: u64 = 60;
 const STAGGER_ROWS: usize = 5;
 
 // ── drag and drop ─────────────────────────────────────────────────────────────
 
-/// A file (shelf entry, image) being dragged; past the panel's edge it becomes a Wayland
-/// file drag (`text/uri-list`).
-#[derive(Clone)]
-pub(crate) struct FileDrag {
-    path: PathBuf,
-    is_dir: bool,
-    name: String,
-}
-
-impl FileDrag {
-    fn payload(&self) -> Option<ExternalDragPayload> {
-        Some(ExternalDragPayload::Files(FileDragPaths::new([(self.path.clone(), self.is_dir)])))
-    }
-}
-
-/// A hidden window's card being dragged (released outside the panel = unhide).
-#[derive(Clone)]
-pub(crate) struct WindowDrag(u64);
-
-/// What follows the pointer inside the panel while something is dragged.
-pub(crate) struct DragGhost {
-    icon: Icon,
-    text: SharedString,
-}
-
-impl Render for DragGhost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl DragGhost {
+    pub(crate) fn render_classic(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx);
+        let text = match self.hint {
+            Some(hint) => SharedString::from(format!("{} — {hint}", self.text)),
+            None => self.text.clone(),
+        };
         div()
             .max_w(px(220.))
             .h(px(26.))
@@ -90,28 +61,15 @@ impl Render for DragGhost {
             .text_size(px(metrics::type_scale::LABEL.0))
             .text_color(t.fg)
             .child(icon(self.icon, 12.).text_color(t.fg_muted))
-            .child(div().min_w_0().truncate().child(self.text.clone()))
+            .child(div().min_w_0().truncate().child(text))
     }
-}
-
-fn ghost(ic: Icon, text: impl Into<SharedString>, cx: &mut App) -> gpui::Entity<DragGhost> {
-    let text = text.into();
-    cx.new(|_| DragGhost { icon: ic, text })
-}
-
-/// Make `el` a file drag source: a ghost inside the panel, a real file drag outside it.
-fn file_drag(el: Stateful<Div>, path: PathBuf, is_dir: bool, name: String) -> Stateful<Div> {
-    let ic = if is_dir { Icon::Folder } else if crate::images::is_image(&path) { Icon::Image } else { Icon::File };
-    el.on_drag(FileDrag { path, is_dir, name }, move |d: &FileDrag, _, _, cx| ghost(ic, d.name.clone(), cx))
-        .external_drag_payload(|d: &FileDrag, _, _| d.payload())
 }
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// What one render works from: the three lists after the search, the keyboard order and
-/// the selection.
+/// What one render works from: the lists after the search, the keyboard order and the selection.
 pub(crate) struct Data {
     pub lists: Lists,
     pub items: Vec<ItemKey>,
@@ -158,37 +116,34 @@ impl Rows {
 }
 
 impl ScratchpadPanel {
-    /// The lists, order and selection for the current search, theme variant and tab.
-    pub(crate) fn data(&self, cx: &App) -> Data {
-        let tabs = self.is_tabs(cx);
+    /// The lists, order and selection for the current search.
+    pub(crate) fn classic_data(&self, cx: &App) -> Data {
         let niri = self.ctx.services.niri.state.read(cx);
         let apps = self.ctx.services.apps.state.read(cx);
         let clip = self.ctx.services.clipboard.state.read(cx);
-        let query = self.input.read(cx).text().to_string();
-        let windows = model::hidden_windows(niri, &apps.apps, &self.hidden_since, std::time::Instant::now());
+        let query = self.classic.search.read(cx).text().to_string();
+        let windows = model::cards(niri, &apps.apps, &self.hidden_since, std::time::Instant::now());
         let images = model::merge_images(&clip.entries, &self.files, model::MAX_IMAGES);
-        let lists = model::filter(&query, windows, self.shelf_files.clone(), images, &clip.entries, tabs);
-        let items = model::items(&lists, tabs.then_some(self.tab));
-        let selected = model::selection(&items, self.selected.as_ref(), tabs || !query.trim().is_empty());
+        let lists = model::filter(&query, windows, self.shelf_files.clone(), images, &clip.entries);
+        let items = model::items(&lists);
+        let selected = model::selection(&items, self.selected.as_ref(), !query.trim().is_empty());
         Data { lists, items, selected, query }
     }
-}
 
-impl Render for ScratchpadPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         self.ensure_open(window, cx);
+        self.tips.begin();
         let t = theme(cx).clone();
-        let tabs = t.scratchpad == ScratchpadVariant::Tabs;
-        let d = self.data(cx);
-        let focused = self.input.read(cx).is_focused(window);
+        let d = self.classic_data(cx);
+        let focused = self.classic.search.read(cx).is_focused(window);
 
-        let Rows { rows, selected } = if tabs { self.tab_rows(&d, &t, cx) } else { self.stack_rows(&d, &t, cx) };
+        let Rows { rows, selected } = self.stack_rows(&d, &t, cx);
         if std::mem::take(&mut self.scroll_pending)
             && let Some(ix) = selected
         {
             self.scroll.scroll_to_item(ix);
         }
-        let seq = self.open_seq;
+        let seq = self.classic.open_seq;
         let rows = rows.into_iter().enumerate().map(|(ix, (row, gap))| stagger(row, gap, ix, seq));
 
         let top = div()
@@ -200,7 +155,7 @@ impl Render for ScratchpadPanel {
             .gap(px(SECTION_GAP))
             .child(self.render_title(cx))
             .child(self.render_search(&t, focused, cx))
-            .child(if tabs { self.render_tabs(&d, &t, cx).into_any_element() } else { divider(cx).into_any_element() });
+            .child(divider(cx));
 
         div()
             .id("scratchpad")
@@ -215,7 +170,7 @@ impl Render for ScratchpadPanel {
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     use gpui::Focusable as _;
-                    this.input.focus_handle(cx).focus(window, cx);
+                    this.classic.search.focus_handle(cx).focus(window, cx);
                 }),
             )
             // A window card dragged past the panel's edge and released there comes back.
@@ -233,7 +188,6 @@ impl Render for ScratchpadPanel {
                     .flex_1()
                     .min_h_0()
                     .px(px(PAD))
-                    .pt(px(if tabs { SECTION_GAP } else { 0. }))
                     .pb(px(PAD))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
@@ -241,7 +195,7 @@ impl Render for ScratchpadPanel {
                     .flex_col()
                     .children(rows),
             )
-            .child(self.drop_zone(&t, cx))
+            .child(self.classic_drop_zone(&t, cx))
     }
 }
 
@@ -325,7 +279,7 @@ impl ScratchpadPanel {
 
     /// The whole panel takes files dragged in from other applications. Invisible until
     /// files hover it; it does not block the pointer (no listeners but the drop ones).
-    fn drop_zone(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_drop_zone(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let (accent, bg) = (t.accent, alpha(t.bg, 0.86));
         div()
             .id("scratchpad-drop")
@@ -390,142 +344,45 @@ impl ScratchpadPanel {
                     .text_size(px(11.5))
                     .line_height(px(16.))
                     .text_color(t.fg)
-                    .child(self.input.clone()),
+                    .child(self.classic.search.clone()),
             )
             .children(self.hints.clipboard.clone().map(|k| label(k, cx)))
     }
 
-    /// Tabs variant: Clipboard / Images / Windows, 30 high in a 3 px padded frame.
-    fn render_tabs(&self, d: &Data, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let searching = !d.query.trim().is_empty();
-        let count = |tab: Tab| match tab {
-            Tab::Clipboard if searching => d.lists.clips.len(),
-            Tab::Clipboard => d.lists.total_clips,
-            Tab::Images => d.lists.images.len(),
-            Tab::Windows => d.lists.windows.len(),
-            Tab::Shelf => d.lists.shelf.len(),
-        };
-        div()
-            .flex()
-            .flex_none()
-            .gap(px(2.))
-            .p(px(3.))
-            .border_1()
-            .border_color(t.line)
-            .rounded(t.radius_control)
-            .children(Tab::ALL.map(|tab| {
-                let active = self.tab == tab;
-                let (fg, hover_fg, s2) = (if active { t.on_accent } else { t.fg_muted }, t.fg, t.surface_2);
-                let (accent, radius) = (t.accent, t.radius_control);
-                div()
-                    .id(("scratchpad-tab", tab.index() as u32))
-                    .flex_1()
-                    .h(px(30.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(6.))
-                    .rounded((t.radius_control - px(1.)).max(px(0.)))
-                    .cursor_pointer()
-                    .text_size(px(metrics::type_scale::UI.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(fg)
-                    .child(
-                        // The active tab's accent fill cross-fades between tabs.
-                        follow(
-                            ("scratchpad-tab-fill", tab.index() as u32),
-                            if active { 1.0 } else { 0.0 },
-                            Timing::new(motion::timing::SWAP, anim::EASE_STANDARD),
-                            move |p| {
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .size_full()
-                                    .rounded((radius - gpui::px(1.)).max(gpui::px(0.)))
-                                    .bg(mix(gpui::transparent_black(), accent, p))
-                            },
-                        )
-                        .fade(),
-                    )
-                    .when(!active, move |d| {
-                        d.hover(move |s| s.text_color(hover_fg)).child(hover_wash(s2, None, (radius - gpui::px(1.)).max(gpui::px(0.))))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx)))
-                    .child(tab.label())
-                    .child(
-                        div()
-                            .font_family(t.font_mono.clone())
-                            .text_size(px(metrics::type_scale::LABEL.0))
-                            .opacity(0.75)
-                            .child(count(tab).to_string()),
-                    )
-            }))
-    }
-
-    // ── Stack: three sections ─────────────────────────────────────────────────
+    // ── the four sections ─────────────────────────────────────────────────
 
     fn stack_rows(&self, d: &Data, t: &Theme, cx: &mut Context<Self>) -> Rows {
         let mut out = Rows::new();
-        self.windows_section(d, t, false, &mut out, cx);
+        self.classic_windows(d, t, &mut out, cx);
         out.push(section_divider(cx), false);
-        self.shelf_section(d, t, &mut out, cx);
+        self.classic_shelf(d, t, &mut out, cx);
         out.push(section_divider(cx), false);
-        self.images_section(d, t, false, &mut out, cx);
+        self.classic_images(d, t, &mut out, cx);
         out.push(section_divider(cx), false);
-        self.clipboard_section(d, t, false, &mut out, cx);
-        out
-    }
-
-    // ── Tabs: the selected tab ────────────────────────────────────────────────
-
-    fn tab_rows(&self, d: &Data, t: &Theme, cx: &mut Context<Self>) -> Rows {
-        let mut out = Rows::new();
-        match self.tab {
-            Tab::Clipboard => {
-                if let Some(ItemKey::Clip(id)) = d.selected_key()
-                    && let Some(e) = d.lists.clips.iter().find(|e| e.id == *id)
-                {
-                    out.push(self.clip_card(e, t, cx), false);
-                }
-                self.clipboard_section(d, t, true, &mut out, cx);
-            }
-            Tab::Images => {
-                if let Some(ItemKey::Image(key)) = d.selected_key()
-                    && let Some(item) = d.lists.images.iter().find(|i| i.key == *key)
-                {
-                    out.push(self.image_preview(item, t, cx), false);
-                }
-                self.images_section(d, t, true, &mut out, cx);
-            }
-            Tab::Windows => self.windows_section(d, t, true, &mut out, cx),
-            Tab::Shelf => self.shelf_section(d, t, &mut out, cx),
-        }
+        self.classic_clipboard(d, t, &mut out, cx);
         out
     }
 
     // ── Windows ───────────────────────────────────────────────────────────────
 
-    fn windows_section(&self, d: &Data, t: &Theme, tabs: bool, out: &mut Rows, cx: &mut Context<Self>) {
+    fn classic_windows(&self, d: &Data, t: &Theme, out: &mut Rows, cx: &mut Context<Self>) {
         let n = d.lists.windows.len();
-        let plus = ghost_icon("scratchpad-hide-focused", Icon::Plus, t.fg_muted, cx)
-            .ashd_tooltip("Hide the focused window here", self.hints.hide.as_deref())
+        let plus = self
+            .tip(ghost_icon("scratchpad-hide-focused", Icon::Plus, t.fg_muted, cx), "hide-focused", "Hide the focused window here", self.hints.hide.as_deref())
             .on_click(cx.listener(|this, _, _, cx| this.hide_last_window(cx)))
             .into_any_element();
         let count = if d.lists.total_windows == n { n.to_string() } else { format!("{n} of {}", d.lists.total_windows) };
-        let (name, sub) = if tabs { ("Hidden windows", count) } else { ("Windows", format!("{count} hidden")) };
-        out.push(section_header(name, sub, vec![plus], cx), false);
+        out.push(section_header("Windows", format!("{count} hidden"), vec![plus], cx), false);
         if d.lists.windows.is_empty() {
             out.push(self.windows_empty(d, cx), false);
             return;
         }
-        // Stack: two columns; Tabs: one.
-        let cols = if tabs { 1 } else { 2 };
+        let cols = 2;
         for chunk in d.lists.windows.chunks(cols) {
-            let holds = chunk.iter().any(|w| d.is_selected(&ItemKey::Window(w.id)));
+            let holds = chunk.iter().any(|w| d.is_selected(&ItemKey::Window(w.window.id)));
             let mut row = div().flex().gap(px(ROW_GAP));
             for w in chunk {
-                row = row.child(self.window_card(w, d.is_selected(&ItemKey::Window(w.id)), t, cx));
+                row = row.child(self.window_card(w, d.is_selected(&ItemKey::Window(w.window.id)), t, cx));
             }
             for _ in chunk.len()..cols {
                 row = row.child(div().flex_1().min_w_0());
@@ -539,7 +396,7 @@ impl ScratchpadPanel {
             return empty_row("No matches", Some(format!("nothing hidden matches “{}”", d.query.trim())), cx);
         }
         let how = match &self.hints.hide {
-            Some(keys) => format!("hide the focused window with {keys}"),
+            Some(keys) => format!("hide the focused window with {}", keys.to_lowercase()),
             None => "hide the focused window with the + button".to_string(),
         };
         empty_row("No hidden windows", Some(how), cx)
@@ -547,14 +404,15 @@ impl ScratchpadPanel {
 
     /// A hidden window: app icon, title, app id, where it came from and for how long, and
     /// the faint three-line stand-in for a live thumbnail. Click = unhide and focus.
-    fn window_card(&self, w: &HiddenWindow, selected: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn window_card(&self, card: &Card, selected: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let w = &card.window;
         let id = w.id;
         let (accent, line) = (t.accent, t.line);
-        let glyph = match &w.icon_path {
+        let glyph = match &card.icon_path {
             Some(p) => app_icon(Some(p), 14., cx),
-            None => icon(w.glyph, 14.).text_color(t.fg_muted).into_any_element(),
+            None => icon(card.glyph, 14.).text_color(t.fg_muted).into_any_element(),
         };
-        let origin = match (&w.origin, w.age) {
+        let origin = match (&card.origin, w.age) {
             (Some(o), Some(a)) => Some(format!("from {o} · {}", age_secs(a.as_secs()))),
             (Some(o), None) => Some(format!("from {o}")),
             (None, Some(a)) => Some(format!("hidden {}", age_secs(a.as_secs()))),
@@ -562,9 +420,8 @@ impl ScratchpadPanel {
         };
         let bar = |pct: f32| div().h(px(3.)).w(gpui::relative(pct)).bg(t.line);
         let dragged = self.window_drag.filter(|(w, _)| *w == id).map(|(_, outside)| outside);
-        let close = ghost_icon(("scratchpad-win-close", id), Icon::Close, t.fg_muted, cx)
-            .size(px(18.))
-            .ashd_tooltip("Close this window", None)
+        let close = self
+            .tip(ghost_icon(("scratchpad-win-close", id), Icon::Close, t.fg_muted, cx).size(px(18.)), ("win-close", id), "Close this window", None)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
@@ -585,11 +442,11 @@ impl ScratchpadPanel {
             .cursor_pointer()
             .when(!selected, |d| d.child(hover_ring(alpha(accent, 0.55), px(1.), t.radius_control)))
             .active(move |s| s.border_color(line))
-            .ashd_tooltip(format!("{} — click or drag out of the panel to bring it back", w.title), None)
+            .map(|d| self.tip(d, ("win", id), format!("{} — click or drag out of the panel to bring it back", w.title), None))
             .on_click(cx.listener(move |this, _, _, cx| this.activate(ItemKey::Window(id), cx)))
             .on_drag(WindowDrag(id), {
                 let title = w.title.clone();
-                move |_: &WindowDrag, _, _, cx| ghost(Icon::Window, format!("{title} — release outside"), cx)
+                move |_: &WindowDrag, _, _, cx| ghost(Icon::Window, title.clone(), Some("release outside"), cx)
             })
             .when_some(dragged, |d, outside| d.opacity(if outside { 0.35 } else { 0.6 }))
             .child(
@@ -623,7 +480,7 @@ impl ScratchpadPanel {
 
     // ── Shelf ─────────────────────────────────────────────────────────────────
 
-    fn shelf_section(&self, d: &Data, t: &Theme, out: &mut Rows, cx: &mut Context<Self>) {
+    fn classic_shelf(&self, d: &Data, t: &Theme, out: &mut Rows, cx: &mut Context<Self>) {
         let n = d.lists.shelf.len();
         let count = if d.lists.total_shelf == n { n.to_string() } else { format!("{n} of {}", d.lists.total_shelf) };
         out.push(section_header("Shelf", count, Vec::new(), cx), false);
@@ -639,13 +496,13 @@ impl ScratchpadPanel {
         let now = now_ms();
         for f in &d.lists.shelf {
             let selected = d.is_selected(&ItemKey::Shelf(f.path.clone()));
-            out.push_tight(self.shelf_row(f, selected, now, t, cx), selected);
+            out.push_tight(self.classic_shelf_row(f, selected, now, t, cx), selected);
         }
     }
 
     /// A shelf file: thumbnail or glyph, name, size, age; click = copy, right click = open
     /// the folder, drag = the file, the cross = forget it.
-    fn shelf_row(&self, f: &ShelfFile, selected: bool, now: u64, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_shelf_row(&self, f: &ShelfFile, selected: bool, now: u64, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let key = ItemKey::Shelf(f.path.clone());
         let flash = self.flash.as_ref().filter(|(k, _)| *k == key).map(|(_, kind)| *kind);
         let muted = t.fg_muted;
@@ -677,10 +534,10 @@ impl ScratchpadPanel {
         let id = ("scratchpad-shelf", crate::images::fnv_id(&f.path));
         file_drag(rich_row(id, selected, cx), f.path.clone(), f.is_dir, f.name.clone())
             .when(selected, |d| d.border_color(t.line))
-            .ashd_tooltip(
-                format!("{} — click to copy, drag out to use it, right click opens the folder", f.path.display()),
-                None,
-            )
+            .map(|d| {
+                let text = format!("{} — click to copy, drag out to use it, right click opens the folder", f.path.display());
+                self.tip(d, ("shelf", crate::images::fnv_id(&f.path)), text, None)
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.activate(click_key.clone(), cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.open_shelf_location(&open_path, cx)))
             .child(div().flex().flex_none().child(glyph))
@@ -689,7 +546,7 @@ impl ScratchpadPanel {
             .child(
                 ghost_icon(("scratchpad-shelf-rm", crate::images::fnv_id(&f.path)), Icon::Close, t.fg_muted, cx)
                     .size(px(20.))
-                    .ashd_tooltip("Take it off the shelf (the file stays)", None)
+                    .map(|d| self.tip(d, ("shelf-rm", crate::images::fnv_id(&f.path)), "Take it off the shelf (the file stays)", None))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -701,9 +558,9 @@ impl ScratchpadPanel {
 
     // ── Images ────────────────────────────────────────────────────────────────
 
-    fn images_section(&self, d: &Data, t: &Theme, tabs: bool, out: &mut Rows, cx: &mut Context<Self>) {
-        let folder = ghost_icon("scratchpad-open-shots", Icon::Folder, t.fg_muted, cx)
-            .ashd_tooltip("Open the screenshots folder", None)
+    fn classic_images(&self, d: &Data, t: &Theme, out: &mut Rows, cx: &mut Context<Self>) {
+        let folder = self
+            .tip(ghost_icon("scratchpad-open-shots", Icon::Folder, t.fg_muted, cx), "open-shots", "Open the screenshots folder", None)
             .on_click(cx.listener(|this, _, _, cx| this.open_screenshots_folder(cx)))
             .into_any_element();
         out.push(section_header("Images", d.lists.images.len().to_string(), vec![folder], cx), false);
@@ -716,12 +573,11 @@ impl ScratchpadPanel {
             out.push(empty_row(text, Some(hint), cx), false);
             return;
         }
-        let _ = tabs;
         for (row_ix, chunk) in d.lists.images.chunks(3).enumerate() {
-            let holds = chunk.iter().any(|i| d.is_selected(&ItemKey::Image(i.key.clone())));
+            let holds = chunk.iter().any(|i| d.is_selected(&i.key));
             let mut row = div().flex().gap(px(ROW_GAP));
             for (col, item) in chunk.iter().enumerate() {
-                let selected = d.is_selected(&ItemKey::Image(item.key.clone()));
+                let selected = d.is_selected(&item.key);
                 row = row.child(self.image_cell(row_ix * 3 + col, item, selected, t, cx));
             }
             for _ in chunk.len()..3 {
@@ -735,7 +591,7 @@ impl ScratchpadPanel {
     /// the file.
     fn image_cell(&self, ix: usize, item: &ImageItem, selected: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let (open_key, copy_key) = (item.key.clone(), item.key.clone());
-        let flash = self.flash.as_ref().filter(|(k, _)| *k == ItemKey::Image(item.key.clone())).map(|(_, kind)| *kind);
+        let flash = self.flash.as_ref().filter(|(k, _)| *k == item.key).map(|(_, kind)| *kind);
         let (accent, line) = (t.accent, t.line);
         let muted = t.fg_muted;
         let tip = {
@@ -749,8 +605,8 @@ impl ScratchpadPanel {
             .flex_col()
             .gap(px(5.))
             .cursor_pointer()
-            .ashd_tooltip(tip, None)
-            .on_click(cx.listener(move |this, _, _, cx| this.activate(ItemKey::Image(copy_key.clone()), cx)))
+            .map(|d| self.tip(d, ("img", ix as u32), tip, None))
+            .on_click(cx.listener(move |this, _, _, cx| this.activate(copy_key.clone(), cx)))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, _, cx| this.open_image_location(&open_key, cx)),
@@ -798,67 +654,25 @@ impl ScratchpadPanel {
             .into_any_element()
     }
 
-    /// Tabs: the selected image, large, with its name and size.
-    fn image_preview(&self, item: &ImageItem, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let muted = t.fg_muted;
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(
-                div()
-                    .h(px(PREVIEW_H))
-                    .w_full()
-                    .border_1()
-                    .border_color(t.accent)
-                    .rounded(t.radius_control)
-                    .overflow_hidden()
-                    .bg(t.bg)
-                    .child(
-                        img(item.path.clone())
-                            .size_full()
-                            .object_fit(ObjectFit::Contain)
-                            .with_fallback(move || icon(Icon::Image, 22.).text_color(muted).into_any_element()),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_family(t.font_mono.clone())
-                            .text_size(px(metrics::type_scale::LABEL.0))
-                            .text_color(t.fg)
-                            .child(SharedString::from(item.name.clone())),
-                    )
-                    .child(label(image_meta(item), cx)),
-            )
-            .into_any_element()
-    }
-
     // ── Clipboard ─────────────────────────────────────────────────────────────
 
-    fn clipboard_section(&self, d: &Data, t: &Theme, tabs: bool, out: &mut Rows, cx: &mut Context<Self>) {
+    fn classic_clipboard(&self, d: &Data, t: &Theme, out: &mut Rows, cx: &mut Context<Self>) {
         let armed = self.clear_armed;
-        let more = ghost_icon("scratchpad-clip-more", Icon::External, t.fg_muted, cx)
-            .ashd_tooltip("Open the clipboard manager", self.hints.clipboard.as_deref())
+        let more = self
+            .tip(ghost_icon("scratchpad-clip-more", Icon::External, t.fg_muted, cx), "clip-more", "Open the clipboard manager", self.hints.clipboard.as_deref())
             .on_click(cx.listener(|this, _, _, cx| this.open_clipboard_manager(cx)))
             .into_any_element();
-        let clear = ghost_icon("scratchpad-clip-clear", Icon::Trash, if armed { t.err } else { t.fg_muted }, cx)
-            .ashd_tooltip(if armed { "Click again to clear the unpinned history" } else { "Clear clipboard history" }, None)
+        let clear = self
+            .tip(
+                ghost_icon("scratchpad-clip-clear", Icon::Trash, if armed { t.err } else { t.fg_muted }, cx),
+                "clip-clear",
+                if armed { "Click again to clear the unpinned history" } else { "Clear clipboard history" },
+                None,
+            )
             .on_click(cx.listener(|this, _, _, cx| this.clear_history(cx)))
             .into_any_element();
-        let (name, sub) = if tabs {
-            ("History", "pinned first".to_string())
-        } else {
-            ("Clipboard", d.lists.total_clips.to_string())
-        };
-        let sub = if armed { "click again to clear".to_string() } else { sub };
-        out.push(section_header(name, sub, vec![more, clear], cx), false);
+        let sub = if armed { "click again to clear".to_string() } else { d.lists.total_clips.to_string() };
+        out.push(section_header("Clipboard", sub, vec![more, clear], cx), false);
         if d.lists.clips.is_empty() {
             out.push(self.clipboard_empty(d, cx), false);
             return;
@@ -866,7 +680,7 @@ impl ScratchpadPanel {
         let now = now_ms();
         for e in &d.lists.clips {
             let selected = d.is_selected(&ItemKey::Clip(e.id));
-            out.push_tight(self.clip_row(e, selected, tabs, now, t, cx), selected);
+            out.push_tight(self.classic_clip_row(e, selected, now, t, cx), selected);
         }
     }
 
@@ -882,7 +696,7 @@ impl ScratchpadPanel {
     }
 
     /// A 40 px history row. Click = copy it (the row says "copied" for a moment).
-    fn clip_row(&self, e: &Entry, selected: bool, tabs: bool, now: u64, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_clip_row(&self, e: &Entry, selected: bool, now: u64, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let id = e.id;
         let flash = self.flash.as_ref().filter(|(k, _)| *k == ItemKey::Clip(id)).map(|(_, kind)| *kind);
         let glyph: AnyElement = match (e.kind, e.colour) {
@@ -900,15 +714,15 @@ impl ScratchpadPanel {
             Some(kind) => label(flash_text(kind), cx).text_color(t.accent).into_any_element(),
             None => label(age_label(now, e.copied_at), cx).into_any_element(),
         };
-        // The selected Stack row offers pin and delete in place; Tabs has the card.
-        let actions = (selected && !tabs).then(|| {
+        // The selected row offers pin and delete in place.
+        let actions = selected.then(|| {
             div()
                 .flex()
                 .flex_none()
                 .child(
                     ghost_icon(("scratchpad-clip-pin", id), Icon::Pin, if pinned { t.accent } else { t.fg_muted }, cx)
                         .size(px(22.))
-                        .ashd_tooltip(if pinned { "Unpin" } else { "Pin" }, None)
+                        .map(|d| self.tip(d, ("clip-pin", id), if pinned { "Unpin" } else { "Pin" }, None))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -918,7 +732,7 @@ impl ScratchpadPanel {
                 .child(
                     ghost_icon(("scratchpad-clip-del", id), Icon::Trash, t.fg_muted, cx)
                         .size(px(22.))
-                        .ashd_tooltip("Remove from history", None)
+                        .map(|d| self.tip(d, ("clip-del", id), "Remove from history", None))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -932,121 +746,14 @@ impl ScratchpadPanel {
             .child(div().flex().flex_none().child(glyph))
             .child(rich_row_text(clip_text(e), cx))
             .children(actions)
-            .when(pinned && !(selected && !tabs), |d| d.child(icon(Icon::Pin, 12.).text_color(t.fg)))
+            .when(pinned && !selected, |d| d.child(icon(Icon::Pin, 12.).text_color(t.fg)))
             .child(trailing)
             .into_any_element()
     }
 
-    /// Tabs: the selected entry as a card — what it is, its text, Paste / Pin / Run / Delete.
-    fn clip_card(&self, e: &Entry, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let id = e.id;
-        let pinned = e.pinned;
-        let can_run = looks_like_command(e);
-        let armed = self.run_armed == Some(id);
-        let body: AnyElement = match (e.kind, e.image.as_ref()) {
-            (Kind::Image, Some(info)) => {
-                let muted = t.fg_muted;
-                div()
-                    .h(px(110.))
-                    .w_full()
-                    .border_1()
-                    .border_color(t.line)
-                    .overflow_hidden()
-                    .bg(t.bg)
-                    .child(
-                        img(info.thumb.clone().unwrap_or_else(|| info.path.clone()))
-                            .size_full()
-                            .object_fit(ObjectFit::Contain)
-                            .with_fallback(move || icon(Icon::Image, 18.).text_color(muted).into_any_element()),
-                    )
-                    .into_any_element()
-            }
-            (Kind::Colour, _) if e.colour.is_some() => {
-                let c = e.colour.unwrap_or_default();
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .size(px(32.))
-                            .border_1()
-                            .border_color(t.line)
-                            .bg(color(ashd_tokens::Rgba { r: c.r, g: c.g, b: c.b, a: c.a })),
-                    )
-                    .child(div().font_family(t.font_mono.clone()).text_size(px(13.)).child(c.hex()))
-                    .into_any_element()
-            }
-            _ => div()
-                .max_h(px(80.))
-                .overflow_hidden()
-                .font_family(t.font_mono.clone())
-                .text_size(px(13.))
-                .line_height(px(20.))
-                .text_color(t.fg)
-                .child(SharedString::from(card_text(e)))
-                .into_any_element(),
-        };
-        let terminal = self.terminal_argv(cx);
-        let run_note = armed.then(|| {
-            let term = terminal.first().cloned().unwrap_or_else(|| "a terminal".into());
-            label(format!("again to run in {term} · esc cancels"), cx).text_color(t.warn)
-        });
-        div()
-            .flex_none()
-            .p(px(12.))
-            .flex()
-            .flex_col()
-            .gap(px(10.))
-            .border_1()
-            .border_color(t.accent)
-            .bg(t.surface_2)
-            .rounded(t.radius_control)
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .gap(px(8.))
-                    .child(label(format!("selected · {}", clip_meta(e)), cx).min_w_0().truncate())
-                    .child(label(age_label(now_ms(), e.copied_at), cx)),
-            )
-            .child(body)
-            .child(
-                div()
-                    .flex()
-                    .gap(px(6.))
-                    .child(
-                        button_small(("scratchpad-paste", id), "Paste", ButtonKind::Primary, cx)
-                            .flex_1()
-                            .ashd_tooltip("Make it the clipboard, then paste as usual", None)
-                            .on_click(cx.listener(move |this, _, _, cx| this.activate(ItemKey::Clip(id), cx))),
-                    )
-                    .child(
-                        button_small(("scratchpad-pin", id), if pinned { "Unpin" } else { "Pin" }, ButtonKind::Secondary, cx)
-                            .flex_1()
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_pin(id, pinned, cx))),
-                    )
-                    .when(can_run, |d| {
-                        d.child(
-                            button_small(
-                                ("scratchpad-run", id),
-                                if armed { "Run?" } else { "Run" },
-                                if armed { ButtonKind::Danger } else { ButtonKind::Secondary },
-                                cx,
-                            )
-                            .flex_1()
-                            .ashd_tooltip("Run this command line in a terminal (asks twice)", None)
-                            .on_click(cx.listener(move |this, _, _, cx| this.run_clip(id, cx))),
-                        )
-                    })
-                    .child(
-                        button_small(("scratchpad-delete", id), "Delete", ButtonKind::Secondary, cx)
-                            .flex_1()
-                            .on_click(cx.listener(move |this, _, _, cx| this.delete_clip(id, cx))),
-                    ),
-            )
-            .children(run_note)
-            .into_any_element()
+    /// A tooltip in the old look; it goes when its element moves away.
+    fn tip(&self, el: Stateful<Div>, id: impl Into<gpui::ElementId>, text: impl Into<SharedString>, key: Option<&str>) -> Stateful<Div> {
+        self.tips.on(el.relative(), id, text, key.map(str::to_lowercase).as_deref())
     }
 }
 
@@ -1055,12 +762,6 @@ fn flash_text(kind: FlashKind) -> &'static str {
         FlashKind::Copied => "copied",
         FlashKind::Opened => "opened",
     }
-}
-
-/// The card's text: the preview, a few hundred characters of it.
-fn card_text(e: &Entry) -> String {
-    let text: String = e.preview.chars().take(320).collect();
-    if e.truncated || text.len() < e.preview.len() { format!("{text}…") } else { text }
 }
 
 fn kind_icon(kind: Kind) -> Icon {

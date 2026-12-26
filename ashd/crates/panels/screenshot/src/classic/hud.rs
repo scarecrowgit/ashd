@@ -1,202 +1,56 @@
-//! The passive half of the screenshot panel: what stays on screen *after* the capture
-//! overlay is gone — the delay countdown, the REC indicator and the result toast. The modal
-//! [`crate::ScreenshotPanel`] owns the state ([`Hud`], an entity shared through a global) and
-//! its timers; one [`ScreenshotHudPanel`] per display draws the parts that belong to its
-//! output (mockup det-08: REC chip 30 high, `err` border, blinking 8 px dot, "REC 00:14"
-//! mono, stop hint).
+//! The old passive half (det-08): the REC chip (30 high, `err` border, blinking 8 px dot, "REC
+//! 00:14" mono, stop hint) and the countdown at the top, the result card at the right edge.
 
-use std::{path::PathBuf, sync::Arc, time::Instant};
+use std::time::{Duration, Instant};
 
 use gpui::{
-    App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FontWeight, Global, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, SharedString, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, div, img, px,
+    ClickEvent, Context, FontWeight, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, div, img, px,
 };
-use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
-use ashd_tokens::{LayoutVariant, metrics};
-use ashd_ui::{
-    Icon,
-    anim::{EASE_OUT_EXPO, EASE_OUT_QUAD, timing},
-    fx::fade_slide,
-    icon, label,
-    presence::{PresenceList, Timing},
-    theme,
+use ashd_shell_core::{
+    hit_area,
+    recording::Recording,
+};
+use ashd_tokens::metrics;
+use ashd_ui::{Icon, fx::fade_slide, icon, label, theme};
+
+use crate::{
+    capture::clock,
+    human_size,
+    hud::{Countdown, Facts, HudEvent, HudItem, ScreenshotHudPanel, Toast, ToastBody},
 };
 
-use crate::capture::clock;
+/// The dot is lit for 600 ms, dim for 600 ms (the mockup's `1.2s steps(1)` keyframes).
+const BLINK_MS: u64 = 600;
 
-/// The countdown before a delayed capture.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Countdown {
-    pub output: String,
-    pub left: u32,
-    pub record: bool,
+fn dot_lit(elapsed_ms: u128) -> bool {
+    (elapsed_ms / u128::from(BLINK_MS)).is_multiple_of(2)
 }
 
-/// A recording in progress.
-#[derive(Clone, Debug)]
-pub struct Recording {
-    pub output: String,
-    pub started: Instant,
-    /// Stop was requested; waiting for the recorder to finalize the file.
-    pub stopping: bool,
-}
-
-/// What a toast says.
-#[derive(Clone)]
-pub enum ToastBody {
-    Saved { path: PathBuf, thumb: Option<Arc<RenderImage>>, video: bool, detail: String },
-    Failed { title: String, message: String },
-}
-
-#[derive(Clone)]
-pub struct Toast {
-    pub id: u64,
-    pub output: String,
-    pub body: ToastBody,
-    /// The pointer is over it: the timer waits.
-    pub hovered: bool,
-}
-
-/// State shared by the capture controller and the per-display HUD panels.
+/// What only this face has.
 #[derive(Default)]
-pub struct Hud {
-    pub countdown: Option<Countdown>,
-    pub recording: Option<Recording>,
-    pub toast: Option<Toast>,
-}
-
-/// What the HUD asks the controller to do.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HudEvent {
-    StopRecording,
-    CancelCountdown,
-}
-
-impl EventEmitter<HudEvent> for Hud {}
-
-impl Hud {
-    /// Anything to draw on `output`?
-    pub fn visible_on(&self, output: &str) -> bool {
-        self.countdown.as_ref().is_some_and(|c| c.output == output)
-            || self.recording.as_ref().is_some_and(|r| r.output == output)
-            || self.toast.as_ref().is_some_and(|t| t.output == output)
-    }
-}
-
-struct HudGlobal(Entity<Hud>);
-
-impl Global for HudGlobal {}
-
-/// The shared [`Hud`] entity (created by whichever panel is built first).
-pub fn shared(cx: &mut App) -> Entity<Hud> {
-    if let Some(g) = cx.try_global::<HudGlobal>() {
-        return g.0.clone();
-    }
-    let hud = cx.new(|_| Hud::default());
-    cx.set_global(HudGlobal(hud.clone()));
-    hud
-}
-
-/// Blink phase of the REC dot: lit for 600 ms, dim for 600 ms (the mockup's
-/// `1.2s steps(1)` keyframes).
-pub fn dot_lit(elapsed_ms: u128) -> bool {
-    (elapsed_ms / 600).is_multiple_of(2)
-}
-
-/// What the HUD shows, kept while it leaves (the shared [`Hud`] state is already `None`).
-#[derive(Clone)]
-enum HudItem {
-    Rec(Recording),
-    Countdown(Countdown),
-    Toast(Toast),
-}
-
-/// Passive overlay panel: one per display.
-pub struct ScreenshotHudPanel {
-    ctx: PanelContext,
-    hud: Entity<Hud>,
-    /// What is drawn: each part fades in and out (the passive surface stays until the last
-    /// one has left).
-    items: PresenceList<&'static str, HudItem>,
-    /// The surface was live at the last render (to tell the host when the exit is over).
-    was_live: bool,
+pub(crate) struct ClassicHud {
+    /// Wakes the panel for the dot's next step; asked for by a frame that shows the dot, so
+    /// nothing runs without one.
+    blink: Option<Task<()>>,
 }
 
 impl ScreenshotHudPanel {
-    /// The niri output name (else the display id) this instance lives on.
-    fn output(&self, cx: &App) -> Option<String> {
-        let d = self.ctx.display.as_ref()?;
-        Some(self.ctx.shell.display(d.id, cx).unwrap_or_else(|| d.clone()).output_label())
-    }
-}
-
-impl Panel for ScreenshotHudPanel {
-    const ID: PanelId = PanelId("screenshot-hud");
-    const PLACEMENT: Placement = Placement::Passive;
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let hud = shared(cx);
-        cx.observe(&hud, |_, _, cx| cx.notify()).detach();
-        let items = PresenceList::new(
-            Timing::new(timing::ITEM_IN, EASE_OUT_EXPO),
-            Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD),
-        )
-        .animate_first();
-        Self { ctx, hud, items, was_live: false }
-    }
-
-    fn is_live(&self, cx: &App) -> bool {
-        // Parts that are still leaving keep the surface.
-        !self.items.is_empty() || self.output(cx).is_some_and(|o| self.hud.read(cx).visible_on(&o))
-    }
-}
-
-impl Render for ScreenshotHudPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
-        let Some(output) = self.output(cx) else { return div() };
-        let hud = self.hud.read(cx);
-        let mut current: Vec<(&'static str, HudItem)> = Vec::new();
-        if let Some(r) = hud.recording.clone().filter(|r| r.output == output) {
-            current.push(("rec", HudItem::Rec(r)));
-        }
-        if let Some(c) = hud.countdown.clone().filter(|c| c.output == output) {
-            current.push(("countdown", HudItem::Countdown(c)));
-        }
-        if let Some(x) = hud.toast.clone().filter(|x| x.output == output) {
-            current.push(("toast", HudItem::Toast(x)));
-        }
-        let now = std::time::Instant::now();
-        self.items.sync(now, current);
-        let shown: Vec<_> = self.items.entries(now).to_vec();
-        if self.items.is_animating(now) {
-            window.request_animation_frame();
-        }
-        // The last part has left: tell the overlay host, which then drops the surface.
-        let live = !shown.is_empty();
-        if self.was_live && !live {
-            self.ctx.shell.refresh_overlays(cx);
-        }
-        self.was_live = live;
+        let now = Instant::now();
+        let Some(shown) = self.shown(now, window, cx) else { return div() };
 
-        let margin = match t.layout {
-            LayoutVariant::Floating => f32::from(t.gap),
-            LayoutVariant::Attached => 0.0,
-        };
-        let scratch = self
-            .ctx
-            .shell
-            .entity()
-            .is_some_and(|s| s.read(cx).scratch_visible);
-        // The mockup parks the REC chip 20 px from the top and 20 px left of the scratchpad.
-        let right = 20.0 + if scratch { metrics::SCRATCH_W + margin } else { 0.0 };
+        // The mockup parks the REC chip 20 px left of the scratchpad.
+        let scratch = self.ctx.shell.entity().is_some_and(|s| s.read(cx).scratch_visible);
+        let right = 20.0 + if scratch { metrics::SCRATCH_W } else { 0.0 };
 
-        let mut root = div().size_full().relative().font_family(t.font_sans.clone()).text_color(t.fg);
+        let mut root = div().size_full().relative().child(self.pointer(cx)).font_family(t.font_sans.clone()).text_color(t.fg);
         for entry in shown {
             let (fade, travel) = (entry.presence.value(now), entry.presence.movement(now));
             match entry.value {
                 HudItem::Rec(rec) => {
+                    self.blink(&rec, cx);
                     let chip = self.rec_chip(&rec, cx);
                     root = root.child(fade_slide(div().absolute().top(px(20.)).right(px(right)).child(hit_area(chip)), fade, travel, -6.0));
                 }
@@ -210,14 +64,15 @@ impl Render for ScreenshotHudPanel {
                     ));
                 }
                 HudItem::Toast(toast) => {
+                    // (`fade_slide` sets the `top` of the two chips: they end at the very top)
                     // The result toast comes in from the right edge it sits at.
                     root = root.child(
                         div()
                             .absolute()
-                            .right(px(right.max(14.0 + margin) - 16.0 * (1.0 - travel)))
-                            .bottom(px(f32::from(t.bar_h) + margin + 14.0))
+                            .right(px(right.max(14.0) - 16.0 * (1.0 - travel)))
+                            .bottom(px(f32::from(t.bar_h) + 14.0))
                             .opacity(fade)
-                            .child(hit_area(self.toast_card(&toast, cx))),
+                            .child(hit_area(self.classic_card(&toast, cx))),
                     );
                 }
             }
@@ -227,9 +82,22 @@ impl Render for ScreenshotHudPanel {
 }
 
 impl ScreenshotHudPanel {
+    /// One more frame when the dot changes.
+    fn blink(&mut self, rec: &Recording, cx: &mut Context<Self>) {
+        if rec.stopping {
+            self.classic.blink = None;
+            return;
+        }
+        let wait = BLINK_MS - rec.started.elapsed().as_millis() as u64 % BLINK_MS;
+        self.classic.blink = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(wait.max(15))).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        }));
+    }
+
     fn rec_chip(&self, rec: &Recording, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let t = theme(cx).clone();
-        let elapsed = rec.started.elapsed();
+        let elapsed = self.hud.read(cx).stopped_at.unwrap_or_else(|| rec.started.elapsed());
         let lit = dot_lit(elapsed.as_millis());
         let hud_entity = self.hud.clone();
         div()
@@ -286,12 +154,12 @@ impl ScreenshotHudPanel {
 }
 
 impl ScreenshotHudPanel {
-    fn toast_card(&self, toast: &Toast, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    fn classic_card(&self, toast: &Toast, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let t = theme(cx).clone();
         let failed = matches!(toast.body, ToastBody::Failed { .. });
         let shell = self.ctx.shell.clone();
-        let hud = self.hud.clone();
-        let hud2 = self.hud.clone();
+        let id = toast.id;
+        let close = self.emit(HudEvent::CloseToast);
         let card = div()
             .id(SharedString::from(format!("shot-toast-{}", toast.id)))
             .w(px(metrics::TOAST_W))
@@ -304,15 +172,9 @@ impl ScreenshotHudPanel {
             .border_color(if failed { t.err } else { t.line })
             .rounded(t.radius_panel)
             .shadow(t.shadow_overlay())
-            .on_hover(move |hovered, _, cx| {
-                hud2.update(cx, |h, _| {
-                    if let Some(x) = h.toast.as_mut() {
-                        x.hovered = *hovered;
-                    }
-                });
-            });
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| this.card_hovered(id, *over, cx)));
         match &toast.body {
-            ToastBody::Saved { path, thumb, video, detail } => {
+            ToastBody::Saved { path, thumb, video, facts, .. } => {
                 let open_dir = path.parent().map(|p| p.to_string_lossy().into_owned());
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let dir = path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -332,15 +194,11 @@ impl ScreenshotHudPanel {
                         None => icon(if *video { Icon::Video } else { Icon::Image }, 18.).text_color(t.fg_muted).into_any_element(),
                     });
                 card.cursor_pointer()
-                    .on_click(move |_: &ClickEvent, _, cx| {
+                    .on_click(move |ev: &ClickEvent, window, cx| {
                         if let Some(dir) = &open_dir {
                             shell.spawn(["xdg-open".to_string(), dir.clone()], cx);
                         }
-                        hud.update(cx, |h, cx| {
-                            h.toast = None;
-                            cx.notify();
-                        });
-                        shell.refresh_overlays(cx);
+                        close(ev, window, cx);
                     })
                     .child(preview)
                     .child(
@@ -365,7 +223,7 @@ impl ScreenshotHudPanel {
                                     .font_family(t.font_mono.clone())
                                     .text_size(px(10.5))
                                     .text_color(t.fg_muted)
-                                    .child(SharedString::from(if detail.is_empty() { dir } else { format!("{detail} · {dir}") })),
+                                    .child(SharedString::from(format!("{} · {dir}", facts_line(facts)))),
                             ),
                     )
             }
@@ -392,28 +250,29 @@ impl ScreenshotHudPanel {
     }
 }
 
+/// `1920 × 1080 · 412 kB` of a picture, `00:14 · 3.5 MB` of a video.
+fn facts_line(f: &Facts) -> String {
+    let size = human_size(f.bytes);
+    match (f.ran, f.dims) {
+        (Some(ran), _) => format!("{} · {size}", clock(ran.as_secs())),
+        (None, Some((w, h))) => format!("{w} × {h} · {size}"),
+        (None, None) => size,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn the_dot_steps_every_600_ms() {
-        assert!(dot_lit(0));
-        assert!(dot_lit(599));
-        assert!(!dot_lit(600));
-        assert!(!dot_lit(1199));
-        assert!(dot_lit(1200));
+        assert_eq!([0, 599, 600, 1199, 1200].map(dot_lit), [true, true, false, false, true]);
     }
 
     #[test]
-    fn visibility_is_per_output() {
-        let mut h = Hud::default();
-        assert!(!h.visible_on("DP-1"));
-        h.countdown = Some(Countdown { output: "DP-1".into(), left: 3, record: false });
-        assert!(h.visible_on("DP-1"));
-        assert!(!h.visible_on("HDMI-A-1"));
-        h.countdown = None;
-        h.recording = Some(Recording { output: "HDMI-A-1".into(), started: Instant::now(), stopping: false });
-        assert!(h.visible_on("HDMI-A-1"));
+    fn what_a_card_says_about_its_file() {
+        let shot = Facts { dims: Some((1920, 1080)), ran: None, bytes: 412 * 1024 };
+        assert_eq!(facts_line(&shot), "1920 × 1080 · 412 kB");
+        assert_eq!(facts_line(&Facts { dims: None, ran: Some(Duration::from_secs(14)), bytes: 7 << 19 }), "00:14 · 3.5 MB");
     }
 }

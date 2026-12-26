@@ -199,6 +199,7 @@ fn encode_png(img: &image::RgbaImage) -> Result<Vec<u8>, String> {
 pub struct Saved {
     pub path: PathBuf,
     pub size: (u32, u32),
+    pub bytes: u64,
     pub thumb: Option<std::sync::Arc<RenderImage>>,
 }
 
@@ -218,7 +219,7 @@ pub fn save_shot(still: &Still, logical: crate::capture::Dim, sel: Rect, dir: &P
     std::fs::write(&path, &png).map_err(|e| format!("writing {}: {e}", path.display()))?;
     let (tw, th) = fit(cropped.width(), cropped.height(), THUMB.0, THUMB.1);
     let thumb = Some(bgra_image(image::imageops::thumbnail(&cropped, tw, th)));
-    Ok(Saved { path, size: (cropped.width(), cropped.height()), thumb })
+    Ok(Saved { path, size: (cropped.width(), cropped.height()), bytes: png.len() as u64, thumb })
 }
 
 /// `w`×`h` scaled down to fit `max_w`×`max_h`, aspect kept, at least 1×1, never enlarged.

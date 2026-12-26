@@ -89,8 +89,11 @@ pub struct ShelfFile {
     pub name: String,
     pub is_dir: bool,
     pub bytes: u64,
-    /// Images: the cached thumbnail.
+    /// When it was dropped (Unix milliseconds).
+    pub added_ms: u64,
+    /// Images: the cached thumbnail, and the size of the picture.
     pub thumb: Option<PathBuf>,
+    pub dims: Option<(u32, u32)>,
 }
 
 /// Stat every stored path (and thumbnail the images): the files that still exist, and the
@@ -121,7 +124,8 @@ pub fn resolve(stored: &[Stored], cache: &Path) -> (Vec<ShelfFile>, Vec<Stored>)
         } else {
             None
         };
-        files.push(ShelfFile { path: s.path.clone(), name, is_dir, bytes, thumb });
+        let dims = thumb.as_ref().and_then(|_| image::image_dimensions(&s.path).ok());
+        files.push(ShelfFile { path: s.path.clone(), name, is_dir, bytes, added_ms: s.added_ms, thumb, dims });
     }
     (files, kept)
 }
@@ -183,6 +187,7 @@ mod tests {
         assert_eq!(kept.len(), 3, "the missing file is forgotten");
         assert_eq!(files[0].name, "shot one.png");
         assert!(files[0].thumb.is_some());
+        assert_eq!((files[0].dims, files[0].added_ms), (Some((40, 20)), 3));
         assert_eq!((files[1].bytes, files[1].thumb.is_none()), (5, true));
         assert!(files[2].is_dir && files[2].thumb.is_none());
         fs::write(&file, "{ not json").unwrap();

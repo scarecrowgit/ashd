@@ -188,14 +188,18 @@ pub struct TooltipView {
 
 impl Render for TooltipView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // 120 ms fade-in (the tooltip view only exists while it is shown, so it restarts
-        // each time).
-        tooltip(self.text.clone(), self.shortcut.clone(), cx).with_animation(
-            "tooltip-in",
-            anim::tween(motion::timing::TOOLTIP_IN, motion::EASE_STANDARD),
-            |el, p| el.opacity(p),
-        )
+        tooltip_view(self.text.clone(), self.shortcut.clone(), cx)
     }
+}
+
+/// [`tooltip`] with its 120 ms fade-in (the view around it only exists while it is shown, so it
+/// restarts each time).
+pub(crate) fn tooltip_view(text: SharedString, shortcut: Option<SharedString>, cx: &App) -> impl IntoElement + use<> {
+    tooltip(text, shortcut, cx).with_animation(
+        "tooltip-in",
+        anim::tween(motion::timing::TOOLTIP_IN, motion::EASE_STANDARD),
+        |el, p| el.opacity(p),
+    )
 }
 
 /// `.ashd_tooltip("Fit all windows", Some("mod+0"))` on any element with an id.

@@ -51,7 +51,7 @@ use capture::{
     nudge, nudge_step, rec_target, recording_file_name, shot_detail, unique_path, window_at, windows_in_view,
 };
 pub use hud::ScreenshotHudPanel;
-use hud::{Countdown, Hud, HudEvent, Stay, Toast, ToastBody};
+use hud::{Countdown, Facts, Hud, HudEvent, Stay, Toast, ToastBody};
 use kept::Pushed;
 use output::Still;
 
@@ -677,8 +677,9 @@ impl ScreenshotPanel {
                 Ok((saved, title, folder)) => {
                     // wl-copy reads the file we just wrote; niri spawns it (its environment).
                     this.ctx.shell.niri_action(ashd_niri::spawn_sh_action(output::copy_command(&saved.path)), cx);
+                    let facts = Facts { dims: Some(saved.size), ran: None, bytes: saved.bytes };
                     let detail = shot_detail(&subject, saved.size, &folder);
-                    this.show_toast(name, ToastBody::Saved { path: saved.path, thumb: saved.thumb, video: false, title, detail }, cx);
+                    this.show_toast(name, ToastBody::Saved { path: saved.path, thumb: saved.thumb, video: false, title, detail, facts }, cx);
                 }
                 Err(e) => this.show_toast(name, failed(SHOT_FAILED, &e), cx),
             })
@@ -772,7 +773,8 @@ impl ScreenshotPanel {
             let folder = exit.file.parent().map(|d| output::folder_name(d, "Recordings")).unwrap_or_default();
             let detail = format!("{}, {}, in {folder}", capture::clock(ran.as_secs()), human_size(exit.bytes));
             let title = "Recording saved";
-            self.show_toast(output, ToastBody::Saved { path: exit.file, thumb: None, video: true, title, detail }, cx);
+            let facts = Facts { dims: None, ran: Some(ran), bytes: exit.bytes };
+            self.show_toast(output, ToastBody::Saved { path: exit.file, thumb: None, video: true, title, detail, facts }, cx);
         } else {
             let why = recorder::error_line(&exit.stderr, exit.code);
             self.show_toast(output, failed(REC_FAILED, &why), cx);

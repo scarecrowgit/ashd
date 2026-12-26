@@ -66,7 +66,7 @@ use gpui::{
 use ashd_ipc::{PanelOp, Request, Response, ScratchOp};
 use ashd_niri::niri_ipc::Action;
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, config};
-use ashd_ui::{TextInput, TextInputEvent};
+use ashd_ui::{Design, TextInput, TextInputEvent};
 
 use binds::Hints;
 use images::ImageFile;
@@ -96,8 +96,10 @@ pub struct ScratchpadPanel {
     pub(crate) ctx: PanelContext,
     /// The panel's own keyboard focus: what it has when it opens.
     pub(crate) focus: FocusHandle,
-    /// The command row.
+    /// The command row (Lumen).
     pub(crate) input: Entity<TextInput>,
+    /// What only the Classic face has.
+    pub(crate) classic: classic::ClassicState,
     /// Characters are put into the command row by hand until the next frame: the field takes
     /// them itself only after it was painted with the focus.
     routing: bool,
@@ -163,6 +165,7 @@ impl Panel for ScratchpadPanel {
             ctx,
             focus: cx.focus_handle(),
             input,
+            classic: classic::ClassicState::new(cx),
             routing: false,
             note: None,
             selected: None,
@@ -190,6 +193,19 @@ impl Panel for ScratchpadPanel {
             clear_armed: false,
             arm_seq: 0,
         }
+    }
+
+    /// Another face: from the top, nothing chosen, and the keyboard where that face has it. What was
+    /// typed stays in the field it was typed into.
+    fn on_design(&mut self, _: Design, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.selected = None;
+        self.clear_armed = false;
+        self.routing = false;
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        if self.shown && let Some(window) = window {
+            self.take_keyboard(window, cx);
+        }
+        cx.notify();
     }
 
     fn on_request(&mut self, request: &Request, cx: &mut Context<Self>) -> Option<Response> {
@@ -237,13 +253,22 @@ impl ScratchpadPanel {
             if !self.input.read(cx).text().is_empty() {
                 self.input.update(cx, |i, cx| i.clear(cx));
             }
+            self.classic.open(cx);
             self.refocus = Some(Refocus::Panel);
             self.refresh(cx);
         }
         match self.refocus.take() {
-            Some(Refocus::Panel) => self.focus.focus(window, cx),
+            Some(Refocus::Panel) => self.take_keyboard(window, cx),
             Some(Refocus::Next) => window.focus_next(cx),
             None => {}
+        }
+    }
+
+    /// The panel's own place for the keyboard: the search field in Classic.
+    fn take_keyboard(&self, window: &mut Window, cx: &mut Context<Self>) {
+        match ashd_ui::theme(cx).design {
+            Design::Classic => self.classic.search.focus_handle(cx).focus(window, cx),
+            Design::Lumen => self.focus.focus(window, cx),
         }
     }
 
@@ -253,7 +278,7 @@ impl ScratchpadPanel {
         self.scan_seq += 1;
         let seq = self.scan_seq;
         let task = cx.background_spawn(async move {
-            let files = images::scan(&images::screenshots_dir(), model::MAX_SHOTS, &images::cache_dir());
+            let files = images::scan(&images::screenshots_dir(), classic::MAX_IMAGES, &images::cache_dir());
             let hints = binds::load(&binds::keybinds_path());
             let terminal = ashd_svc_apps::terminal_command();
             let wl_copy = which::which("wl-copy").is_ok();
@@ -461,7 +486,7 @@ impl ScratchpadPanel {
                 let kind = self.copy_file(path.clone(), cx);
                 self.flash(key.clone(), kind, cx);
             }
-            ItemKey::Clip(id) => {
+            ItemKey::Clip(id) | ItemKey::ClipImage(id) => {
                 self.ctx.services.clipboard.handle.activate(*id);
                 self.flash(key.clone(), FlashKind::Copied, cx);
             }

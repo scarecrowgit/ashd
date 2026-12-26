@@ -40,6 +40,8 @@ pub enum ItemKey {
     /// A screenshot file.
     Shot(PathBuf),
     Clip(u64),
+    /// A copied image among the images of the Classic face (it is a [`Self::Clip`] there too).
+    ClipImage(u64),
 }
 
 // ── hidden windows ────────────────────────────────────────────────────────────
@@ -493,7 +495,9 @@ mod tests {
                 name: "a.pdf".into(),
                 is_dir: false,
                 bytes: 2048,
+                added_ms: 0,
                 thumb: None,
+                dims: None,
             }],
             shots: vec![shot("/1.png"), shot("/2.png"), shot("/3.png")],
             clips: vec![entry(1, Kind::Text, "x"), entry(2, Kind::Text, "y")],

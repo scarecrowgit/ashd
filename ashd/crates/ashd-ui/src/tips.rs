@@ -17,7 +17,7 @@ use gpui::{
     StatefulInteractiveElement, Styled as _, Window, canvas, div, prelude::FluentBuilder as _,
 };
 
-use crate::kit;
+use crate::{Design, kit, overlays};
 
 /// Where the elements with a tip are in the frame being drawn. One per panel; `Tips::begin` at
 /// the start of its render.
@@ -88,7 +88,11 @@ impl Render for Tip {
         if !self.tips.holds(&self.id, self.at, window.mouse_position()) {
             self.gone.set(true);
         }
-        div().when(!self.gone.get(), |d| d.child(kit::tip(self.text.clone(), self.key.clone(), cx)))
+        let (text, key) = (self.text.clone(), self.key.clone());
+        div().when(!self.gone.get(), |d| match crate::design(cx) {
+            Design::Classic => d.child(overlays::tooltip_view(text, key, cx)),
+            Design::Lumen => d.child(kit::tip(text, key, cx)),
+        })
     }
 }
 

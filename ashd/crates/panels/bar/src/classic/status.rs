@@ -476,7 +476,8 @@ impl BarPanel {
         let label_room = (media_room - self.classic_media_width(media_room)).max(0.0);
         let vpn_label_w = geom::vpn_label_width(label_room);
         let media = if media_present { self.classic_media_section(&t, media_room, cx) } else { None };
-        if self.classic.np.animating {
+        // (and once more when the control has just gone: this frame was laid out with it)
+        if self.classic.np.animating || (media_present && !self.classic_media_present()) {
             window.request_animation_frame();
         }
         let net_el = div()

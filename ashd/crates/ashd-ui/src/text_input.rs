@@ -188,6 +188,12 @@ impl TextInput {
         &self.content
     }
 
+    /// The Tab key comes to the field, in a form of several controls
+    /// (`window.focus_next(cx)` on [`TextInputEvent::Tab`] leaves it).
+    pub fn set_tab_stop(&mut self) {
+        self.focus_handle = self.focus_handle.clone().tab_stop(true);
+    }
+
     /// Masked (password) mode: typed text goes into a wiped-on-drop [`MaskedText`], the
     /// field renders one [`MASK_CHAR`] per character, and [`Self::text`], the input method
     /// / accessibility (`text_for_range`) and copy / cut only ever see the bullets. No

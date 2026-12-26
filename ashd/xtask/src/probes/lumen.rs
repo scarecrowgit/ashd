@@ -55,7 +55,7 @@ pub const PROBES: Probes = Probes {
     scratch: Scratch { item: ScratchItem::Rows { top: 56 + 1 + 14 + 28, height: 44 } },
     keyboard: Keyboard {
         settings: &[("main", 12), ("ethernet", 4), ("wifi", 5), ("bluetooth", 7), ("battery", 3), ("night", 5), ("sound", 3)],
-        picks: true,
+        theme_arrows: true,
     },
 };
 

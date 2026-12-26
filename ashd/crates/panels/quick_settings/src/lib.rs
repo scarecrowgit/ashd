@@ -14,6 +14,9 @@
 //! `wifi`, `bluetooth`, `display` night light and brightness, `sound`, `battery`, `rows` the
 //! shared pieces.
 //!
+//! [`classic`] is the face of the theme `ash`: the one page of tiles from before Lumen, over the same
+//! state (a [`Page`] is the section unfolded there) and the same actions.
+//!
 //! This crate also hosts what the session panel shares with it: [`power`] (countdown and
 //! hold) and [`identity`].
 //!
@@ -22,7 +25,7 @@
 //! `wifi-password`, `wifi-hidden`, `bluetooth`, `bluetooth-open` (first device unfolded),
 //! `night`, `sound`, `battery`.
 
-mod classic;
+pub mod classic;
 mod awake;
 mod battery;
 mod bluetooth;
@@ -48,7 +51,7 @@ use gpui::{
 use ashd_ipc::{PanelOp, Request, Response};
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement, Spot};
 use ashd_tokens::metrics::popup;
-use ashd_ui::{TextInput, TextInputEvent, kit};
+use ashd_ui::{Design, TextInput, TextInputEvent, kit};
 
 /// A slider value the user just set stays on screen for this long, so the node does not
 /// jump back to a stale snapshot while the server catches up.
@@ -111,6 +114,7 @@ pub struct QuickSettingsPanelState {
 pub struct QuickSettingsPanel {
     pub ctx: PanelContext,
     pub state: QuickSettingsPanelState,
+    classic: classic::ClassicState,
 }
 
 impl Panel for QuickSettingsPanel {
@@ -154,7 +158,8 @@ impl Panel for QuickSettingsPanel {
             pending_brightness: HashMap::new(),
             conn: network::ConnState::default(),
         };
-        Self { ctx, state }
+        let classic = classic::ClassicState::new(&ctx, cx);
+        Self { ctx, state, classic }
     }
 
     fn on_request(&mut self, request: &Request, cx: &mut Context<Self>) -> Option<Response> {
@@ -191,8 +196,15 @@ impl Panel for QuickSettingsPanel {
             && let Ok(v) = std::env::var("ASHD_QS_VIEW")
             && let Some((page, extra)) = view_of(&v)
         {
-            self.enter(page, cx);
+            match (page, self.ctx.shell.face(Self::ID, cx)) {
+                (Page::Battery, Design::Classic) => self.classic.battery = true,
+                (Page::Night, Design::Classic) => self.classic.night_open = true,
+                _ => self.enter(page, cx),
+            }
             self.open_extra(page, extra, window, cx);
+        }
+        if self.ctx.shell.face(Self::ID, cx) == Design::Classic {
+            self.classic_open(cx);
         }
         let task = cx.background_executor().spawn(async { themes::follows(&ashd_theme::ApplyTo::load_saved()) });
         cx.spawn(async move |this, cx| {
@@ -209,6 +221,13 @@ impl Panel for QuickSettingsPanel {
     }
 
     fn on_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ctx.shell.face(Self::ID, cx) == Design::Classic {
+            // One page: only the Battery view has a way back.
+            return std::mem::take(&mut self.classic.battery) && {
+                cx.notify();
+                true
+            };
+        }
         if self.shown(cx) == Page::Main {
             return false;
         }
@@ -222,6 +241,7 @@ impl Panel for QuickSettingsPanel {
         self.state.pending_temp = None;
         self.state.pending_brightness.clear();
         self.enter(Page::Main, cx);
+        self.classic_close(cx);
     }
 }
 
@@ -264,6 +284,7 @@ impl QuickSettingsPanel {
         let input = cx.new(|cx| {
             let mut i = TextInput::new(hint, cx);
             i.set_masked(masked, cx);
+            i.set_tab_stop();
             i
         });
         cx.subscribe_in(&input, window, move |this, _, ev: &TextInputEvent, window, cx| match ev {
@@ -309,6 +330,7 @@ impl QuickSettingsPanel {
     /// throughput samples, the search for devices, whatever was unfolded.
     fn enter(&mut self, page: Page, cx: &mut Context<Self>) {
         let previous = std::mem::replace(&mut self.state.page, page);
+        self.classic.page_changed(previous, page);
         let asked = self.state.conn.asked;
         self.state.conn = network::ConnState { asked, ..Default::default() };
         self.state.scroll = ScrollHandle::new();
@@ -359,8 +381,8 @@ impl QuickSettingsPanel {
 impl Render for QuickSettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match ashd_ui::design(cx) {
-            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
-            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+            Design::Classic => self.render_classic(window, cx).into_any_element(),
+            Design::Lumen => self.render_lumen(window, cx).into_any_element(),
         }
     }
 }

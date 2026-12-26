@@ -57,7 +57,7 @@ pub fn dispatch(args: DesignSwitchArgs) -> Result<ExitCode> {
 }
 
 /// The popups that look the same whenever they are opened, and how to open them.
-const POPUPS: [(&str, &[&str]); 7] = [
+const POPUPS: [(&str, &[&str]); 8] = [
     ("launcher", &["launcher", "--open"]),
     ("quick-settings", &["quick-settings", "--open"]),
     ("notification-center", &["notifications", "--open"]),
@@ -65,6 +65,7 @@ const POPUPS: [(&str, &[&str]); 7] = [
     ("calendar", &["calendar", "--open"]),
     ("media", &["media", "--open"]),
     ("cheatsheet", &["cheatsheet", "--open"]),
+    ("session", &["session", "--open"]),
 ];
 
 const PARTS: [&str; 7] = ["frame", "popups", "passive", "password", "switcher", "storm", "idle"];
@@ -94,8 +95,19 @@ fn other(name: ThemeName) -> ThemeName {
     }
 }
 
-/// Differing pixels outside of the clock and the pointer.
-fn differing(a: &RgbaImage, b: &RgbaImage) -> usize {
+/// Where a popup says how long the machine has been up (x, y from the bottom, width, height): a minute
+/// may pass between the two pictures.
+fn uptime(popup: &str, theme: ThemeName, width: u32) -> Option<[u32; 4]> {
+    match (popup, theme.design()) {
+        ("quick-settings", Design::Classic) => Some([360, 90, 130, 14]),
+        ("session", Design::Classic) => Some([width - 130, 240, 120, 18]),
+        ("session", Design::Lumen) => Some([width - 260, 276, 200, 16]),
+        _ => None,
+    }
+}
+
+/// Differing pixels outside of the clock, the pointer and `skip`.
+fn differing(a: &RgbaImage, b: &RgbaImage, skip: Option<[u32; 4]>) -> usize {
     if a.dimensions() != b.dimensions() {
         return usize::MAX;
     }
@@ -105,7 +117,8 @@ fn differing(a: &RgbaImage, b: &RgbaImage) -> usize {
         .filter(|((x, y, p), q)| {
             let clock = *x < CLOCK_W && *y + BAR_H >= h;
             let pointer = x.abs_diff(PARK.0 as u32) < 24 && y.abs_diff(PARK.1 as u32) < 24;
-            !clock && !pointer && p != q
+            let skipped = skip.is_some_and(|[l, up, w, t]| (l..l + w).contains(x) && (h - up..h - up + t).contains(y));
+            !clock && !pointer && !skipped && p != q
         })
         .count()
 }
@@ -169,7 +182,7 @@ impl Run {
             self.check(what, false, format!("no picture of a fresh {theme} shell"));
             return Ok(());
         };
-        let n = differing(want, &got);
+        let n = differing(want, &got, uptime(name, theme, got.width()));
         if n > 0 {
             let dir = util::notes_dir();
             fs::create_dir_all(&dir)?;
@@ -312,7 +325,7 @@ impl Run {
             let says = self.hs.ashd(&["theme", "get"])?.stdout;
             let (still, now) = (self.modal().as_deref() == Some("screenshot"), self.shot()?);
             self.fresh.insert((from, "capture".into()), before);
-            let n = differing(&self.fresh[&(from, "capture".to_string())], &now);
+            let n = differing(&self.fresh[&(from, "capture".to_string())], &now, None);
             let what = format!("a capture holds the theme, {from}");
             self.check(&what, up && still, format!("the shell says {}", says.trim()));
             if n > 0 {
@@ -543,10 +556,10 @@ mod tests {
         let a = RgbaImage::from_pixel(1920, 1080, Rgba([0, 0, 0, 255]));
         let mut b = a.clone();
         b.put_pixel(30, 1050, Rgba([255; 4]));
-        assert_eq!(differing(&a, &b), 0);
+        assert_eq!(differing(&a, &b, None), 0);
         b.put_pixel(30, 1000, Rgba([255; 4]));
         b.put_pixel(200, 1050, Rgba([255; 4]));
-        assert_eq!(differing(&a, &b), 2);
-        assert_eq!(differing(&a, &RgbaImage::new(1, 1)), usize::MAX);
+        assert_eq!(differing(&a, &b, None), 2);
+        assert_eq!(differing(&a, &RgbaImage::new(1, 1), None), usize::MAX);
     }
 }

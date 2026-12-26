@@ -16,7 +16,8 @@ use ashd_svc_bluetooth::{
     battery::{self, HISTORY_SECS},
 };
 use ashd_svc_nightlight::local_now;
-use ashd_ui::{Icon, kit, light_chart, light_line, theme};
+use ashd_shell_core::Panel as _;
+use ashd_ui::{Design, Icon, kit, light_chart, light_line, theme};
 
 use crate::{
     QuickSettingsPanel,
@@ -153,7 +154,7 @@ pub(crate) fn error_text(e: &str) -> String {
 }
 
 impl QuickSettingsPanel {
-    fn pick_device(&mut self, d: &Device, cx: &mut Context<Self>) {
+    pub(crate) fn pick_device(&mut self, d: &Device, cx: &mut Context<Self>) {
         match row_action(d) {
             RowAction::Expand => {
                 let open = &mut self.state.conn.bt_open;
@@ -295,6 +296,21 @@ impl QuickSettingsPanel {
         }))))
     }
 
+    /// The field for a PIN or a passkey, with the keyboard in it, once the question needs one.
+    pub(crate) fn pairing_field(&mut self, req: &PairingRequest, window: &mut Window, cx: &mut Context<Self>) {
+        let hint = match (&req.kind, self.ctx.shell.face(Self::ID, cx)) {
+            (PairingKind::RequestPasskey, _) => "000000",
+            (PairingKind::RequestPin, Design::Classic) => "PIN",
+            (PairingKind::RequestPin, Design::Lumen) => "",
+            _ => return,
+        };
+        if self.state.conn.bt_input.is_none() {
+            let input = self.text_input(hint, false, |this, _, cx| this.answer_typed(cx), |this, _, cx| this.reject_pairing(cx), window, cx);
+            input.focus_handle(cx).focus(window, cx);
+            self.state.conn.bt_input = Some(input);
+        }
+    }
+
     /// The agent's question, at the top of the page (SettingsPages, "Pairing").
     fn pairing_prompt(&mut self, req: &PairingRequest, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
@@ -302,11 +318,7 @@ impl QuickSettingsPanel {
         let seq = req.seq;
         let passkey = matches!(req.kind, PairingKind::RequestPasskey);
         let needs_input = passkey || matches!(req.kind, PairingKind::RequestPin);
-        if needs_input && self.state.conn.bt_input.is_none() {
-            let input = self.text_input(if passkey { "000000" } else { "" }, false, |this, _, cx| this.answer_typed(cx), |this, _, cx| this.reject_pairing(cx), window, cx);
-            input.focus_handle(cx).focus(window, cx);
-            self.state.conn.bt_input = Some(input);
-        }
+        self.pairing_field(req, window, cx);
         let mut col = sec().pb(px(20.)).child(kit::body(text, cx).text_color(t.fg_muted));
         if let Some(code) = code {
             let typed = match &req.kind {
@@ -344,7 +356,7 @@ impl QuickSettingsPanel {
         )
     }
 
-    fn reject_pairing(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reject_pairing(&mut self, cx: &mut Context<Self>) {
         let bt = &self.ctx.services.bluetooth;
         if let Some(p) = &bt.state.read(cx).pairing {
             bt.handle.reply_pairing(p.seq, PairingReply::Reject);
@@ -354,7 +366,7 @@ impl QuickSettingsPanel {
     }
 
     /// The PIN or passkey that was typed; an impossible passkey stays in the field.
-    fn answer_typed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn answer_typed(&mut self, cx: &mut Context<Self>) {
         let bt = &self.ctx.services.bluetooth;
         let (Some(p), Some(input)) = (&bt.state.read(cx).pairing, &self.state.conn.bt_input) else { return };
         let text = input.read(cx).text().trim().to_string();

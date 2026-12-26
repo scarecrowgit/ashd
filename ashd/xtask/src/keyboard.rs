@@ -122,6 +122,8 @@ impl Run {
         let mut found = None;
         'stops: for stop in 1..=16 {
             self.kb.run("tab")?;
+            // the frame that shows the focus
+            util::sleep_ms(150);
             for (there, back) in [("right", "left"), ("left", "right")] {
                 self.kb.run(there)?;
                 util::sleep_ms(400);
@@ -144,10 +146,43 @@ impl Run {
         Ok(())
     }
 
+    /// The swatches of the old theme row: a press changes the theme and leaves the popup open, a press on
+    /// the one beside it goes back.
+    fn swatches(&mut self) -> Result<()> {
+        let says = |r: &Self| r.hs.ashd(&["theme", "get"]).map(|o| o.stdout.trim().to_string());
+        let before = says(self)?;
+        self.hs.ashd(&["quick-settings", "--open"])?;
+        util::sleep_ms(500);
+        let mut found = None;
+        for stop in 1..=8 {
+            self.kb.run("tab @200 return")?;
+            util::sleep_ms(800);
+            let now = says(self)?;
+            if now != before {
+                let open = self.modal().is_some();
+                self.check("a pressed swatch leaves the popup open", open, if open { "open" } else { "closed" });
+                let back = if self.theme == ThemeName::ALL[0] { "+shift tab -shift" } else { "tab" };
+                self.kb.run(&format!("{back} @200 return"))?;
+                util::sleep_ms(800);
+                found = Some((stop, now, says(self)?));
+                break;
+            }
+        }
+        let ok = found.as_ref().is_some_and(|f| f.2 == before);
+        self.check("the theme swatches", ok, found.map_or("no stop of the Tab key changes the theme".into(), |(stop, now, after)| format!("stop {stop}: {before} -> {now} -> {after}")));
+        let took = self.escape(4)?;
+        self.check("the theme swatches, then Escape", took.is_some(), took.map_or("Escape is dead".into(), |n| format!("closed after {n} × Escape")));
+        Ok(())
+    }
+
     /// The theme pick in quick settings, and with it the design. The popup stays, in the design it was
     /// opened in (`Panel::KEEPS_DESIGN`): closed by the switch it would leave no way to pick back.
-    fn theme_pick(&mut self) -> Result<()> {
-        self.pick("the theme pick", &["theme", "get"])?;
+    fn theme_pick(&mut self, arrows: bool) -> Result<()> {
+        if arrows {
+            self.pick("the theme pick", &["theme", "get"])?;
+        } else {
+            self.swatches()?;
+        }
         let other = if self.theme == ThemeName::Ash { ThemeName::Lumen } else { ThemeName::Ash };
         self.set_theme(other)?;
         self.leaves("quick settings in the other design, after Tab", &["quick-settings", "--open"], "tab tab")?;
@@ -216,14 +251,14 @@ fn panels(r: &mut Run, p: &probes::Keyboard) -> Result<()> {
         let net = if view == "wifi" { "wifi" } else { "nm" };
         r.shell(&[("ASHD_NET_MOCK", net), ("ASHD_BT_MOCK", "devices"), ("ASHD_QS_VIEW", view)])?;
         r.each(&format!("quick settings, {view}"), &QS, controls)?;
+        // a pressed theme swatch is a pick like any other
+        r.set_theme(r.theme)?;
     }
 
-    if p.picks {
-        println!("== picks in the rows ==");
-        r.shell(&[("ASHD_NET_MOCK", "nm"), ("ASHD_AWAKE_MOCK", "lid")])?;
-        r.pick("the Stay awake pick", &["caffeine", "status"])?;
-        r.theme_pick()?;
-    }
+    println!("== picks in the rows ==");
+    r.shell(&[("ASHD_NET_MOCK", "nm"), ("ASHD_AWAKE_MOCK", "lid")])?;
+    r.pick("the Stay awake pick", &["caffeine", "status"])?;
+    r.theme_pick(p.theme_arrows)?;
 
     println!("== the others ==");
     r.shell(&[("ASHD_NET_MOCK", "nm")])?;

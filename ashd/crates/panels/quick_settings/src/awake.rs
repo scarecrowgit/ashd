@@ -21,12 +21,12 @@ fn line(s: &AwakeState) -> String {
     }
 }
 
-fn icon(mode: Awake) -> Icon {
+pub(crate) fn icon(mode: Awake) -> Icon {
     if mode.lid() { Icon::AwakeLid } else { Icon::Awake }
 }
 
 /// What can be picked: without a lid there is no word of one.
-fn choices(s: &AwakeState) -> &'static [(Awake, &'static str)] {
+pub(crate) fn choices(s: &AwakeState) -> &'static [(Awake, &'static str)] {
     const ALL: [(Awake, &str); 3] = [(Awake::Off, "Off"), (Awake::Idle, "On"), (Awake::Lid, "Lid")];
     if s.lid.is_some() { &ALL } else { &ALL[..2] }
 }

@@ -15,7 +15,8 @@ use gpui::{
 };
 use ashd_svc_network::{Duplex, IfKind, Interface, IpMethod, LinkStatus, NetworkState, Profile, ProfileKind, Sample, StaticConfig, StepStatus, Vpn, fmt, nm::parse_cidr, speed_text};
 use ashd_tokens::metrics::popup;
-use ashd_ui::{Icon, TextInput, icon, kit, light_chart, light_line, theme};
+use ashd_shell_core::Panel as _;
+use ashd_ui::{Design, Icon, TextInput, icon, kit, light_chart, light_line, theme};
 
 use crate::{
     Page, QuickSettingsPanel,
@@ -61,7 +62,7 @@ impl ConnState {
     }
 }
 
-const COPIED_MS: u64 = 1300;
+pub(crate) const COPIED_MS: u64 = 1300;
 /// The chart does not blow the whisper of an idle link up to its full height (bytes/s).
 const CHART_FLOOR: f32 = 125_000.0;
 
@@ -253,7 +254,7 @@ pub(crate) fn parse_static(ifname: &str, name: &str, address: &str, gateway: &st
 // ── panel integration ─────────────────────────────────────────────────────────
 
 impl QuickSettingsPanel {
-    fn copy(&mut self, key: &'static str, text: String, cx: &mut Context<Self>) {
+    pub(crate) fn copy(&mut self, key: &'static str, text: String, cx: &mut Context<Self>) {
         self.ctx.shell.spawn(["wl-copy".to_string(), text], cx);
         self.state.conn.copied = Some((key, Instant::now()));
         cx.spawn(async move |this, cx| {
@@ -476,14 +477,18 @@ impl QuickSettingsPanel {
     }
 
     pub(crate) fn open_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let hints = match self.ctx.shell.face(Self::ID, cx) {
+            Design::Classic => ["name", "10.0.0.5/24", "gateway · 10.0.0.1", "dns · 1.1.1.1, 9.9.9.9"],
+            Design::Lumen => ["Lab", "10.0.0.5/24", "10.0.0.1", "1.1.1.1, 9.9.9.9"],
+        };
         let mut field = |hint, cx: &mut Context<Self>| self.text_input(hint, false, |this, window, cx| this.submit_editor(window, cx), |this, _, _| this.state.conn.editor = None, window, cx);
-        let editor = Editor { name: field("Lab", cx), address: field("10.0.0.5/24", cx), gateway: field("10.0.0.1", cx), dns: field("1.1.1.1, 9.9.9.9", cx), error: None };
+        let editor = Editor { name: field(hints[0], cx), address: field(hints[1], cx), gateway: field(hints[2], cx), dns: field(hints[3], cx), error: None };
         editor.name.focus_handle(cx).focus(window, cx);
         self.state.conn.editor = Some(editor);
         cx.notify();
     }
 
-    fn submit_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn submit_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let net = self.ctx.services.network.state.read(cx).clone();
         let Some(ifname) = wired(&net).map(|l| l.iface.name.clone()) else { return };
         let Some(ed) = self.state.conn.editor.as_mut() else { return };

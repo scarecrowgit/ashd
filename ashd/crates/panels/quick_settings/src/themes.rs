@@ -27,7 +27,7 @@ pub(crate) fn follows(to: &ApplyTo) -> String {
 /// The sequence of `ashd theme set`: the shell crossfades now; saving, the other programs' files
 /// and their reload follow in the background, one at a time, and a pick that a later one has
 /// overtaken is not saved: the file ends as the shell looks.
-fn select(name: ThemeName, cx: &mut App) {
+pub(crate) fn select(name: ThemeName, cx: &mut App) {
     static LAST: AtomicU32 = AtomicU32::new(0);
     static SAVING: Mutex<()> = Mutex::new(());
     ashd_ui::set_theme(name, true, cx);

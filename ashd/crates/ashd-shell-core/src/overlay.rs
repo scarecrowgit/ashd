@@ -412,6 +412,34 @@ pub(crate) fn repaint_passive(display: gpui::DisplayId, cx: &mut App) {
     }
 }
 
+// ── room for chrome under a modal ─────────────────────────────────────────────
+//
+// Surfaces of one layer are stacked in the order they are created. A modal that stays open when
+// the theme changes the design (quick settings, the theme switcher, a request, an alarm) must have
+// the passive overlay under it: the other design may have chrome (the strip header) that this one
+// has not. So the overlay is created first, empty and click-through, and stays as long as the modal.
+
+/// Such a modal is open on `display`, or still leaving (its exit can be reversed).
+fn holds_passive(s: &Shell, display: gpui::DisplayId, cx: &App) -> bool {
+    let open = s.modal.as_ref().filter(|m| m.display == display);
+    open.is_some_and(|m| s.modal_panels.iter().any(|p| p.id == m.panel && p.survives_design()))
+        || cx.try_global::<Closing>().is_some_and(|c| c.list.iter().any(|c| c.display == display && c.instance.survives_design()))
+}
+
+/// Chrome that is away may come up on `display`: below the modal that is open there.
+pub(crate) fn room_below_modal(s: &Shell, display: gpui::DisplayId, cx: &App) -> bool {
+    holds_passive(s, display, cx) && s.displays.get(&display).is_some_and(|d| d.passive_below && d.windows.contains_key(&SurfaceKind::OverlayPassive))
+}
+
+/// A modal's surface is gone: the overlay it held goes too, if nothing is on it.
+fn release_passive(cx: &mut App) {
+    cx.defer(|cx| {
+        if let Some(shell) = cx.try_global::<crate::ShellGlobal>().map(|s| s.0.clone()) {
+            refresh_passive(&shell, cx);
+        }
+    });
+}
+
 /// Create / destroy passive overlays (and the desk surfaces) according to `Panel::is_live`.
 pub(crate) fn refresh_passive(shell: &Entity<Shell>, cx: &mut App) {
     if shell.read(cx).shutting_down {
@@ -428,7 +456,7 @@ fn refresh_on_demand(shell: &Entity<Shell>, placement: Placement, kind: SurfaceK
             .iter()
             .map(|(id, d)| {
                 let live = d.panels.iter().any(|p| p.placement == placement && p.is_live(cx));
-                (*id, live, d.windows.contains_key(&kind))
+                (*id, live || (kind == SurfaceKind::OverlayPassive && holds_passive(s, *id, cx)), d.windows.contains_key(&kind))
             })
             .collect()
     };
@@ -452,7 +480,9 @@ fn close_after_frame(shell: &Entity<Shell>, id: gpui::DisplayId, placement: Plac
         cx.update(|cx| {
             let Some(shell) = shell.upgrade() else { return };
             // Something may have come up on it in the meantime.
-            let live = shell.read(cx).displays.get(&id).is_some_and(|d| d.panels.iter().any(|p| p.placement == placement && p.is_live(cx)));
+            let s = shell.read(cx);
+            let live = s.displays.get(&id).is_some_and(|d| d.panels.iter().any(|p| p.placement == placement && p.is_live(cx)))
+                || (kind == SurfaceKind::OverlayPassive && holds_passive(s, id, cx));
             if !live {
                 surfaces::close_surface(&shell, id, kind, cx);
             }
@@ -665,6 +695,7 @@ impl ClosingModal {
             // It was not told while it was open; the next time it is in the shell's design.
             self.instance.on_design(now, None, cx);
         }
+        release_passive(cx);
     }
 }
 
@@ -859,6 +890,11 @@ pub(crate) fn open_modal(
         shell.update(cx, |_, cx| cx.notify());
         return;
     }
+    if instance.survives_design()
+        && let Err(e) = surfaces::open_surface(shell, display, SurfaceKind::OverlayPassive, cx)
+    {
+        tracing::warn!("no overlay under {panel}: {e:#}");
+    }
     match surfaces::open_surface(shell, display, SurfaceKind::OverlayModal, cx) {
         Ok(handle) => {
             if let Some(keys) = cx.try_global::<ModalKeys>()
@@ -882,6 +918,7 @@ pub(crate) fn open_modal(
         Err(e) => {
             tracing::error!("cannot open modal overlay: {e:#}");
             shell.update(cx, |s, _| s.modal = None);
+            release_passive(cx);
             // Each try takes one out of the queue, so this ends.
             resume_waiting(shell, cx);
         }
@@ -927,7 +964,7 @@ pub(crate) fn design_closes(shell: &Entity<Shell>, cx: &mut App) {
         let s = shell.read(cx);
         s.modal.as_ref().and_then(|m| s.modal_panels.iter().find(|p| p.id == m.panel)).cloned()
     };
-    if open.is_some_and(|p| p.rank == crate::ModalRank::Popup && !p.keeps_design) {
+    if open.is_some_and(|p| !p.survives_design()) {
         close_open(shell, false, cx);
     }
     for done in std::mem::take(&mut cx.default_global::<Closing>().list) {
@@ -1019,6 +1056,7 @@ pub(crate) fn close_open(shell: &Entity<Shell>, aside: bool, cx: &mut App) {
                 tracing::info!("closed {} on {:?}", SurfaceKind::OverlayModal.name(), prev.display);
                 retire_modal_surface(h, cx);
             }
+            release_passive(cx);
         }
     }
     hold_theme(shell, cx);

@@ -128,7 +128,16 @@ const KEYS: [(&[&str], &str); 5] =
     [(&["Enter"], "Go there"), (&["0"], "Fit everything"), (&["P"], "Pin to the screen"), (&["Tab"], "All windows"), (&["Esc"], "Back")];
 
 impl Render for CanvasMapPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl CanvasMapPanel {
+    pub(crate) fn render_lumen(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let (w, h) = out_size(&self.ctx, cx);
         let area = common::main_area(size(px(w), px(h)), &t, false);

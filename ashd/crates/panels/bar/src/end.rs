@@ -244,6 +244,15 @@ impl Panel for BarEndPanel {
 
 impl Render for BarEndPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl BarEndPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let view = self.model.as_ref().map(|m| m.view.clone());
         let nw = |s: &str| num_width(s, &t, window);

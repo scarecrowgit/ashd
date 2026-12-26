@@ -13,10 +13,12 @@
 //! - `dock-menu`: pin / unpin dock apps by right click and by `ashd dock`, real pointer events
 //! - `dock-preview`: the dock's window groups (indicator, hover preview, cards, list), real pointer and keys
 //! - `scratch-dnd`: drag and drop into and out of the scratchpad panel (ashd niri fork, dragon-drop)
+//! - `design-switch`: the theme switches a running shell between the two designs and leaves nothing of the old one
 //! - `ci`: check, clippy, test, shot-check, smoke, fullscreen
 
 mod check;
 mod ci;
+mod design_switch;
 mod dock;
 mod dockmenu;
 mod dockpreview;
@@ -74,6 +76,8 @@ enum Task {
     DockPreview(dockpreview::DockPreviewArgs),
     /// Drag and drop into and out of the scratchpad (real pointer, dragon-drop, ashd niri fork).
     ScratchDnd(scratchdnd::ScratchDndArgs),
+    /// Switch a running shell between the two designs: frame, open panels, idle, against fresh shells.
+    DesignSwitch(design_switch::DesignSwitchArgs),
     /// check + clippy + test + shot-check + smoke + fullscreen.
     Ci(ci::CiArgs),
 }
@@ -92,6 +96,7 @@ fn main() -> ExitCode {
         Task::Keyboard(a) => keyboard::dispatch(a),
         Task::DockPreview(a) => dockpreview::dispatch(a),
         Task::ScratchDnd(a) => scratchdnd::dispatch(a),
+        Task::DesignSwitch(a) => design_switch::dispatch(a),
         Task::Ci(a) => ci::dispatch(a),
     };
     match result {

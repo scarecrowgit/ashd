@@ -32,8 +32,9 @@ use gpui::{
 };
 use ashd_tokens::{LayoutVariant, metrics};
 use ashd_ui::{
-    Edge, Theme,
+    Design, Edge, Theme,
     anim::{SPRING_SCRATCHPAD, SpringValue},
+    faced,
     lined,
     presence::{Presence, Timing},
     theme,
@@ -329,6 +330,17 @@ impl DisplaySurfaces {
         out
     }
 
+    /// The panel views of a frame surface, per slot.
+    fn slots(&self, kind: SurfaceKind) -> Vec<(Slot, Vec<AnyView>)> {
+        let slots: &[Slot] = match kind {
+            SurfaceKind::Rail => &[Slot::Rail],
+            SurfaceKind::Scratchpad => &[Slot::Scratchpad],
+            SurfaceKind::Bar => &[Slot::BarStart, Slot::BarCenter, Slot::BarEnd],
+            _ => &[],
+        };
+        slots.iter().map(|s| (*s, self.slot_views(*s))).collect()
+    }
+
     fn slot_views(&self, slot: Slot) -> Vec<AnyView> {
         self.panels.iter().filter(|p| p.placement == Placement::Frame(slot)).map(|p| p.view.clone()).collect()
     }
@@ -365,6 +377,9 @@ pub struct SurfaceRoot {
     /// Modal overlay only: the panel this surface shows (it keeps showing it while it
     /// leaves, after `Shell::modal` has moved on).
     pub(crate) modal_panel: Option<PanelId>,
+    /// Modal overlay only: the design its panel is drawn in (`None`: not shown yet). The theme's,
+    /// but for a panel that keeps the one it was opened in.
+    pub(crate) design: Option<Design>,
     /// Scratchpad only: 0 = beyond the screen edge, 1 = in place (spring 1.0 / 700).
     pub(crate) slide: SpringValue,
     /// Scratchpad only: leaving; the surface goes when the slide is done.
@@ -382,8 +397,11 @@ fn appear_timings() -> (Timing, Timing) {
 }
 
 impl SurfaceRoot {
-    fn slot(&self, slot: Slot) -> Vec<AnyView> {
-        self.slots.iter().find(|(s, _)| *s == slot).map(|(_, v)| v.clone()).unwrap_or_default()
+    /// The panels of `slot`. Their contents dip while the theme changes to one of another design
+    /// ([`Theme::content`]); the fill of the surface does not.
+    fn slot(&self, slot: Slot, t: &Theme) -> Vec<ashd_ui::design::Faced> {
+        let views = self.slots.iter().find(|(s, _)| *s == slot).map(|(_, v)| v.as_slice()).unwrap_or_default();
+        views.iter().map(|v| faced(None, t.content, v.clone())).collect()
     }
 
     /// The strip beside the scratchpad panel that only holds its glow (`glow` wide) lets the
@@ -399,27 +417,51 @@ impl SurfaceRoot {
 
     /// The bottom row (see [`crate::frame`]).
     fn render_bar(&self, t: &Theme) -> gpui::AnyElement {
+        if t.design == Design::Classic {
+            return self.render_classic_bar(t);
+        }
         let floating = t.layout == LayoutVariant::Floating;
-        let start = || self.slot(Slot::BarStart);
         let base = div().size_full().text_color(t.fg).font_family(t.font_sans.clone());
         // One bar: status block at the left edge, dock in the middle of the output, end group at
         // the right edge. The hairline is a child, not the border: a border is painted over
         // the children, and a button's "my popup is open" line stands on it (`light::open_line`).
-        let slot = |views: Vec<AnyView>| {
+        let slot = |at: Slot| {
+            let views = self.slot(at, t);
             div().h_full().flex().flex_row().children(views.into_iter().map(|v| div().flex_none().h_full().child(v)))
         };
-        base.bg(t.bg)
+        base.bg(t.ground)
             .relative()
             .when(floating, |d| d.border_1().border_color(t.frame).rounded(t.radius_panel))
-            .child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(t.line))
+            .child(div().absolute().top_0().left_0().right_0().h(px(1.)).bg(t.edge))
             .child(
-                frame::bar_row(self.display, slot(start()), slot(self.slot(Slot::BarCenter)), slot(self.slot(Slot::BarEnd)))
+                frame::bar_row(self.display, slot(Slot::BarStart), slot(Slot::BarCenter), slot(Slot::BarEnd))
                     .absolute()
                     .top(px(1.))
                     .left_0()
                     .right_0()
                     .bottom_0(),
             )
+            .into_any_element()
+    }
+
+    /// The bottom row before Lumen: a bar with a border on top; the status block hugs its content
+    /// (at most `STATUS_W`) inside a wrapper of a fixed width, so that the dock, which places
+    /// itself by `DOCK_CENTER_X`, stands where the board puts it; the end group.
+    fn render_classic_bar(&self, t: &Theme) -> gpui::AnyElement {
+        let status_w = px(metrics::classic::STATUS_W);
+        let row = || div().h_full().flex().flex_row();
+        row()
+            .w_full()
+            .text_color(t.fg)
+            .font_family(t.font_sans.clone())
+            .bg(t.ground)
+            .border_color(t.edge)
+            .border_t_1()
+            .child(row().flex_none().w(status_w).child(
+                row().max_w(status_w).border_r_1().border_color(t.line).children(self.slot(Slot::BarStart, t)),
+            ))
+            .child(row().flex_1().min_w_0().relative().children(self.slot(Slot::BarCenter, t)))
+            .child(row().flex_none().children(self.slot(Slot::BarEnd, t)))
             .into_any_element()
     }
 }
@@ -430,12 +472,13 @@ impl Render for SurfaceRoot {
         crate::framelog::frame(self.kind);
         let t = theme(cx).clone();
         let floating = t.layout == LayoutVariant::Floating;
+        let classic = t.design == Design::Classic;
         let frame = |d: gpui::Div| {
             d.size_full()
-                .bg(t.bg)
+                .bg(t.ground)
                 .text_color(t.fg)
                 .font_family(t.font_sans.clone())
-                .border_color(t.line)
+                .border_color(t.edge)
                 .when(floating, |d| d.border_1().rounded(t.radius_panel))
         };
         let now = std::time::Instant::now();
@@ -444,10 +487,18 @@ impl Render for SurfaceRoot {
         }
         let fade = self.appear.value(now);
         let el = match self.kind {
+            // The bar is opaque and lies over the lower end: the old rail ended above it.
+            SurfaceKind::Rail if classic => frame(div())
+                .border_r_1()
+                .pb(t.bar_h)
+                .flex()
+                .flex_col()
+                .children(self.slot(Slot::Rail, &t))
+                .into_any_element(),
             SurfaceKind::Rail => {
                 // The hairline is a child: the current workspace's tick stands on it.
                 let rail = if floating { frame(div()) } else { lined(frame(div()), Edge::Right, cx) };
-                rail.flex().flex_col().children(self.slot(Slot::Rail)).into_any_element()
+                rail.flex().flex_col().children(self.slot(Slot::Rail, &t)).into_any_element()
             }
             SurfaceKind::Scratchpad => {
                 // Slides in from (and back out to) the right screen edge: the surface is
@@ -472,18 +523,20 @@ impl Render for SurfaceRoot {
                             .absolute()
                             .top_0()
                             .left(width - panel_w + px(f32::from(width) * (1.0 - at)))
+                            // Classic: a plain border, and no light.
+                            .when(classic, |d| d.border_l_1())
                             // The lit frame lies over this line, so it is a child too.
-                            .when(!floating, |d| {
+                            .when(!floating && !classic, |d| {
                                 d.border_color(gpui::transparent_black())
                                     .pl(px(1.))
                                     .child(div().absolute().left_0().top_0().bottom_0().w(px(1.)).bg(t.line_2))
                             })
                             .flex()
                             .flex_col()
-                            .children(self.slot(Slot::Scratchpad))
+                            .children(self.slot(Slot::Scratchpad, &t))
                             // Only the left edge is lit: the other three stand on the edges of the
                             // screen and the bar, so the ring there lies outside the surface.
-                            .when(lit, |d| {
+                            .when(lit && !classic, |d| {
                                 d.child(ashd_ui::lit_frame(0.).key("scratchpad-light").flush().top(px(-2.)).right(px(-2.)).bottom(px(-2.)))
                             }),
                     )
@@ -568,14 +621,7 @@ pub(crate) fn open_surface_with(
             return Ok(*h);
         }
         let opts = layer_options(kind, &ds.info, theme(cx));
-        let slots: Vec<(Slot, Vec<AnyView>)> = match kind {
-            SurfaceKind::Rail => vec![(Slot::Rail, ds.slot_views(Slot::Rail))],
-            SurfaceKind::Scratchpad => vec![(Slot::Scratchpad, ds.slot_views(Slot::Scratchpad))],
-            SurfaceKind::Bar => {
-                [Slot::BarStart, Slot::BarCenter, Slot::BarEnd].into_iter().map(|s| (s, ds.slot_views(s))).collect()
-            }
-            _ => Vec::new(),
-        };
+        let slots = ds.slots(kind);
         (opts, slots)
     };
     let weak = shell.downgrade();
@@ -595,9 +641,10 @@ pub(crate) fn open_surface_with(
                 focus: (kind == SurfaceKind::OverlayModal).then(|| cx.focus_handle()),
                 keyboard: Default::default(),
                 lingering: false,
-                presence: overlay::initial_presence(),
+                presence: overlay::initial_presence(theme(cx).design),
                 closing: false,
                 modal_panel: None,
+                design: None,
                 slide: slide_start(kind, animate),
                 leaving: false,
                 appear: {
@@ -720,7 +767,7 @@ pub(crate) fn sync_displays(shell: &Entity<Shell>, cx: &mut App) {
             };
             (s.registry.clone(), ctx, s.scratch_visible)
         };
-        let panels = registry.build(|p| !matches!(p, Placement::Modal(_)), &ctx, cx);
+        let panels = registry.build(shell.read(cx).design, |p| !matches!(p, Placement::Modal(_)), &mut Vec::new(), &ctx, cx);
         shell.update(cx, |s, _| {
             s.displays.insert(id, DisplaySurfaces { info, panels, windows: HashMap::new() });
         });
@@ -767,6 +814,90 @@ pub(crate) fn sync_shape(shell: &Entity<Shell>, cx: &mut App) {
         }
     }
     shell.update(cx, |_, cx| cx.notify());
+}
+
+/// The theme is of another design now: called once, at the middle of the crossfade, while the
+/// contents of every surface are invisible ([`Theme::content`]) and before the first frame that
+/// draws the other layout. No layer surface is recreated.
+///
+/// - ordinary popups close, without a fade; a request or an alarm stays and gets `on_design` and
+///   `on_open`; a panel with `KEEPS_DESIGN` stays as it is (`overlay.rs`);
+/// - panels of the old design alone are dropped, those of the new one alone are built;
+/// - every other panel is told ([`crate::Panel::on_design`]).
+pub(crate) fn sync_design(shell: &Entity<Shell>, cx: &mut App) {
+    let design = theme(cx).design;
+    if shell.read(cx).design == design || shell.read(cx).shutting_down {
+        return;
+    }
+    tracing::info!("design: {}", design.label());
+    overlay::design_closes(shell, cx);
+    let (registry, base, displays) = {
+        let s = shell.read(cx);
+        let ctx = PanelContext {
+            shell: crate::ShellHandle(shell.downgrade()),
+            services: s.services.clone(),
+            niri: s.services.niri.state.clone(),
+            niri_handle: s.services.niri.handle.clone(),
+            display: None,
+        };
+        (s.registry.clone(), ctx, s.displays.values().map(|d| d.info.clone()).collect::<Vec<_>>())
+    };
+    // Dropped at the end, when no surface draws them any more.
+    let mut gone = Vec::new();
+
+    let mut have = shell.update(cx, |s, _| {
+        s.design = design;
+        s.modal_panels.clone()
+    });
+    let kept = have.clone();
+    let modals = registry.build(design, |p| matches!(p, Placement::Modal(_)), &mut have, &base, cx);
+    gone.append(&mut have);
+    shell.update(cx, |s, _| s.modal_panels = modals.clone());
+    overlay::design_changed(shell, design, &modals, &kept, cx);
+
+    for info in displays {
+        let id = info.id;
+        let ctx = PanelContext { display: Some(info), ..base.clone() };
+        let Some(mut have) = shell.read(cx).displays.get(&id).map(|d| d.panels.clone()) else { continue };
+        let kept = have.clone();
+        let panels = registry.build(design, |p| !matches!(p, Placement::Modal(_)), &mut have, &ctx, cx);
+        gone.append(&mut have);
+        let windows = shell.update(cx, |s, _| {
+            let Some(d) = s.displays.get_mut(&id) else { return Vec::new() };
+            d.panels = panels.clone();
+            d.windows.iter().map(|(k, h)| (*k, *h, d.slots(*k))).collect()
+        });
+        for (_, h, slots) in &windows {
+            let slots = slots.clone();
+            let _ = h.update(cx, |root, _, cx| {
+                root.slots = slots;
+                cx.notify();
+            });
+        }
+        for p in panels.iter().filter(|p| kept.iter().any(|k| k.same(p))) {
+            let on = match p.placement {
+                Placement::Frame(Slot::Rail) => SurfaceKind::Rail,
+                Placement::Frame(Slot::Scratchpad) => SurfaceKind::Scratchpad,
+                Placement::Frame(_) => SurfaceKind::Bar,
+                Placement::Desk => SurfaceKind::Desk,
+                Placement::Passive | Placement::Modal(_) => SurfaceKind::OverlayPassive,
+            };
+            let window = windows.iter().find(|(k, _, _)| *k == on).map(|(_, h, _)| *h);
+            tell_design(p, design, window, cx);
+        }
+    }
+    drop(gone);
+    overlay::refresh_passive(shell, cx);
+    shell.update(cx, |_, cx| cx.notify());
+    overlay::resume_waiting(shell, cx);
+}
+
+/// `on_design`, with the window the panel is drawn in when it can be had.
+pub(crate) fn tell_design(p: &PanelInstance, design: Design, window: Option<WindowHandle<SurfaceRoot>>, cx: &mut App) {
+    let told = window.is_some_and(|h| h.update(cx, |_, window, cx| p.on_design(design, Some(window), cx)).is_ok());
+    if !told {
+        p.on_design(design, None, cx);
+    }
 }
 
 // ── the scratchpad slides ─────────────────────────────────────────────────────

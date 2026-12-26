@@ -66,10 +66,10 @@ gpui uses its own git wgpu — no binary links both (GPUI-NOTES §1).
 | `crates/ashd-niri` | ashd-niri | niri event-stream reducer `NiriState`, `NiriHandle`, strip / canvas helpers, live views, blocking helpers (§9) |
 | `crates/ashd-theme` | ashd-theme | the one theme-apply sequence + "apply to" consumers + `ashd fm` argv (§8) |
 | `crates/ashd-shell-core` | ashd-shell-core | `Shell`, `Panel`, surfaces, overlay host, named anchors, IPC dispatch, service bridges, notices, power bridge (§11) |
-| `crates/ashd-shell` | ashd-shell | `main.rs` registers 31 panels; `examples/spike.rs` (M0 gate) |
+| `crates/ashd-shell` | ashd-shell | `main.rs` registers 32 panels (31 in each design); `examples/spike.rs` (M0 gate) |
 | `crates/ashd-cli` | ashd-cli (bin `ashd`) | clap CLI (§7) |
 | `crates/services/<x>` | ashd-svc-<x> | §10 |
-| `crates/panels/<x>` | ashd-panel-<x> | rail, bar (+ now-playing), dock, launcher, toasts, osd, quick_settings, session, scratchpad, canvas_hud, empty_desk, minimap, calendar, media, clipboard, cheatsheet, notification_center, screenshot, polkit_dialog, battery, theme_switcher, overview (+ canvas edge hints) |
+| `crates/panels/<x>` | ashd-panel-<x> | rail, bar (+ now-playing), dock, launcher, toasts, osd, quick_settings, session, scratchpad, canvas_hud, empty_desk (Lumen only), strip_header (Classic only), minimap, calendar, media, clipboard, cheatsheet, notification_center, screenshot, polkit_dialog, battery, theme_switcher, overview (+ canvas edge hints) |
 | `crates/ashd-gfx`, `ashd-lockui`, `ashd-lock`, `ashd-greeter` | | lock screen and greetd greeter (no GPUI: ext-session-lock surfaces cannot be GPUI windows) |
 | `vendor/niri-ipc` | niri-ipc | vendored copy of the fork's IPC crate (§9) |
 | `xtask` | xtask | the test harness (§13) |
@@ -119,6 +119,7 @@ pub fn tokens(ThemeName) -> &'static Tokens;  pub fn shared() -> &'static Shared
 - `metrics`: px of the boards, by what they measure: `radius`, `text`, `popup` (`LEFT 76`, `GAP 12`,
   `LAUNCHER_W 680`, `OSD_W/H 300/56`, …), `bar` (`DOCK_BUTTON_W 42`, `WORKSPACE_H 44`, …), `control`,
   `light`; plus `RAIL_W 64`, `BAR_H 52`, `SCRATCH_W 340`, `STRIP_GAP 12` and the sizes of the older kit.
+- `metrics::classic`: what only the Classic design measures.
 - `motion`: durations, `timing::*`, Bézier curves, springs (TOKENS.md §9).
 - `render::Target { Kitty, Starship, StarshipConfig, Nvim, Gtk, Niri }` with `ALL`,
   `file_name()`, `render(&Tokens)`.
@@ -254,7 +255,9 @@ The themes are the `ashd-cursors` package (`packages/ashd-cursors`).
 
 `ashd_theme::set(name, reload)` uses the persisted selection; `reapply_current(reload)` is
 `ashd theme apply`. The shell part (crossfade) is the caller's: `ashd_ui::set_theme` in the
-shell, `Request::Theme(Set)` from the CLI. `<state>` = `$ASHD_STATE_DIR`, else
+shell, `Request::Theme(Set)` from the CLI. A theme that is only tried on (the theme switcher) goes to
+niri alone: `preview(name, Turn::take())` writes `generated/niri.kdl` and reloads niri, nothing else; the
+shell calls `restore_kept` at its start, for the case that the last one ended meanwhile. `<state>` = `$ASHD_STATE_DIR`, else
 `$XDG_STATE_HOME/ashd` (`~/.local/state/ashd`):
 
 | file | consumer | the NixOS side must |
@@ -404,6 +407,10 @@ pub trait Panel: Render + Sized + 'static {
     const ID: PanelId;  const PLACEMENT: Placement;
     const ANCHORS: &'static [&'static str] = &[];                        // named anchors a popup grows from
     const RANK: ModalRank = ModalRank::Popup;                            // Popup, Request, Alarm: who waits for whom
+    const DESIGNS: &'static [Design] = &Design::ALL;                      // one of the two: built and dropped with it
+    const CLASSIC_STYLE: Option<ModalStyle> = None;                      // modal: another scrim in Classic
+    const KEEPS_DESIGN: bool = false;                                    // modal: open through a switch, unchanged
+    fn on_design(&mut self, Design, Option<&mut Window>, &mut Context<Self>) {}  // the shell is in another design now
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self;
     fn on_request(&mut self, &Request, &mut Context<Self>) -> Option<Response> { None }
     fn is_live(&self, &App) -> bool { false }                            // passive panels
@@ -421,6 +428,28 @@ and request-offer order. Requests: shell-core answers `Ping`, `Status`, `Quit`, 
 `Theme(..)`, `Lock`; everything else is offered to the modal panels, then the focused
 display's panels; first `Some` wins; nothing → `Error("no panel handles `x` yet")`
 (`Scratch` falls back to showing/hiding the scratchpad surface).
+
+### Two designs
+
+A theme says in which layout the shell is drawn: `shape.design` in `tokens.json`, `Design::Classic` (the
+shell before Lumen: `ash`) or `Design::Lumen`. Nothing asks for a theme's name.
+
+- **One panel, two faces.** The panel entity, its model, services, requests and timers exist once.
+  `render` branches on `ashd_ui::design(cx)`: `render_classic` in the crate's `src/classic/`,
+  `render_lumen` beside the panel. A behaviour is fixed in the shared part; a fix of a view says in its
+  commit whether the other face has the same fault.
+- A panel that exists in one design only says so in `Panel::DESIGNS` (`strip-header`: Classic,
+  `empty-desk`: Lumen). It is built when its design comes on and dropped when it goes.
+- `Panel::CLASSIC_STYLE`: a scrim or none where Classic differs (launcher, session menu).
+- **The switch** (`surfaces::sync_design`) happens once, in the middle of the crossfade. No layer
+  surface is recreated. Colours and the fill of rail and bar (`Theme::ground`, `Theme::edge`) glide; the
+  contents of the panels go out in 150 ms and come back in 150 ms (`Theme::content`, applied by the
+  surfaces with `ashd_ui::faced`), so the layout changes while it cannot be seen.
+- What is open: a popup closes; a request or an alarm changes its face (`on_design`, then `on_open`); the
+  theme switcher keeps the design it was opened in (`KEEPS_DESIGN`); toasts, the OSD and the scratchpad
+  go on. While the capture overlay is open the theme waits (`ashd_ui::theme::hold_theme`).
+- Classic has its own measures (`metrics::classic`) and drawings (`assets/icons/classic/`): changing
+  Lumen's does not touch it.
 
 ### Shell / ShellHandle / Services
 
@@ -741,6 +770,7 @@ niri on `Request::Lock` and on the power bridge's lock events.
   scratch hide/show on a client window; asserts no panic in the shell log), `ci [--fast] [--niri-config F]` (check, clippy
   -D warnings, test, build, shot-check all themes, smoke; summary table).
 - `keyboard`: Escape works in every popup after each of its controls was pressed, real keys.
+- `design-switch [--only PART]`: the theme switches a running shell between the two designs and back, against freshly started shells (`xtask/README.md`).
 - `dock-menu [--evidence DIR]`: right-click pin / unpin menu and `ashd dock` against a running shell, real pointer (virtual pointer on the parent) and keys, own state dir (`xtask/README.md`).
 - `dock-preview [--evidence DIR]`: the dock's window groups (indicator, hover preview cards and list, cycling) with real pointer and keys (`xtask/README.md`).
 - `motion [--scale 10] [--only NAME] [--reduce-motion]`: slow-motion burst screenshots of every

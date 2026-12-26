@@ -13,6 +13,7 @@
 //!
 //! Owner: shell frame.
 
+mod classic;
 mod flyout;
 pub mod geom;
 mod hover;
@@ -299,6 +300,15 @@ fn fullscreen_entry(ws: &RailWorkspace, own_icon: Option<PathBuf>, glyph: Icon, 
 
 impl Render for RailPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl RailPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let output = self.output(cx);
         let niri = self.ctx.niri.read(cx);

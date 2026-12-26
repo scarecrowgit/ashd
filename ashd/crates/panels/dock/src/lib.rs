@@ -30,6 +30,7 @@
 
 use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc, time::Instant};
 
+mod classic;
 pub mod binds;
 pub mod cycle;
 pub mod menu;
@@ -654,6 +655,15 @@ impl Panel for DockPanel {
 
 impl Render for DockPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl DockPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let mut items = self.items(cx);
         let current = model::current_window(self.ctx.niri.read(cx));

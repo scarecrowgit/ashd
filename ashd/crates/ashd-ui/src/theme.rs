@@ -59,6 +59,11 @@ pub struct Theme {
     pub control_knob: Hsla,
     /// Secondary text on the "needs you now" card.
     pub now_muted: Hsla,
+    // ── the frame (rail, bar, scratchpad) in this theme's design ──
+    /// Its fill: `bg` in Lumen, `surface` in Classic.
+    pub ground: Hsla,
+    /// Its hairlines: `line` in Lumen, `frame` in Classic.
+    pub edge: Hsla,
     // ── fonts / radii ──
     pub font_sans: SharedString,
     pub font_mono: SharedString,
@@ -105,6 +110,10 @@ fn shadow(s: Shadow) -> BoxShadow {
 impl Theme {
     pub fn from_tokens(t: &Tokens) -> Self {
         let c = &t.colors;
+        let (ground, edge) = match t.shape.design {
+            Design::Classic => (c.surface, c.frame),
+            Design::Lumen => (c.bg, c.line),
+        };
         Theme {
             name: t.name,
             design: t.shape.design,
@@ -134,6 +143,8 @@ impl Theme {
             control_off: color(t.roles.control_off),
             control_knob: color(t.roles.control_knob),
             now_muted: color(t.roles.now_muted),
+            ground: color(ground),
+            edge: color(edge),
             font_sans: t.fonts.sans.clone().into(),
             font_mono: t.fonts.mono.clone().into(),
             radius_panel: px(t.radius.panel),
@@ -323,6 +334,8 @@ impl Theme {
             control_off: mix(self.control_off, to.control_off),
             control_knob: mix(self.control_knob, to.control_knob),
             now_muted: mix(self.now_muted, to.now_muted),
+            ground: mix(self.ground, to.ground),
+            edge: mix(self.edge, to.edge),
             // a switch that interrupts another one starts from the content it finds
             content: match (self.design == to.design, swap < 0.5) {
                 (true, _) => self.content + (to.content - self.content) * swap,
@@ -356,14 +369,49 @@ struct ThemeTarget {
 
 impl Global for ThemeTarget {}
 
+/// Switches wait while a picture of the screen is on the screen ([`hold_theme`]).
+#[derive(Default)]
+struct ThemeHold {
+    held: bool,
+    /// The last switch asked for meanwhile, and whether it is animated.
+    waiting: Option<(ThemeName, bool)>,
+}
+
+impl Global for ThemeHold {}
+
+/// While `on`, [`set_theme`] only takes note; the last theme asked for comes when it is off
+/// again. The overlay host holds the theme while the capture overlay is open.
+pub fn hold_theme(on: bool, cx: &mut App) {
+    if cx.try_global::<ThemeHold>().is_some_and(|h| h.held) == on {
+        return;
+    }
+    let hold = cx.default_global::<ThemeHold>();
+    hold.held = on;
+    if let Some((name, animate)) = hold.waiting.take() {
+        set_theme(name, animate, cx);
+    }
+}
+
+/// Whether [`hold_theme`] is on.
+pub fn theme_is_held(cx: &App) -> bool {
+    cx.try_global::<ThemeHold>().is_some_and(|h| h.held)
+}
+
 /// The current target theme name (what `ashd theme get` reports).
 pub fn current_theme_name(cx: &App) -> ThemeName {
+    if let Some((name, _)) = cx.try_global::<ThemeHold>().and_then(|h| h.waiting) {
+        return name;
+    }
     cx.try_global::<ThemeTarget>().map(|t| t.to.name).unwrap_or_else(|| theme(cx).name)
 }
 
 /// Switch every surface to `name`. With `animate`, crossfades over 300 ms (colour
 /// interpolation, refreshing all windows each frame); without, switches at once.
 pub fn set_theme(name: ThemeName, animate: bool, cx: &mut App) {
+    if cx.try_global::<ThemeHold>().is_some_and(|h| h.held) {
+        cx.global_mut::<ThemeHold>().waiting = Some((name, animate));
+        return;
+    }
     let to = Theme::resolved(name, cx);
     let from = theme(cx).clone();
     let generation = cx.try_global::<ThemeTarget>().map(|t| t.generation + 1).unwrap_or(0);

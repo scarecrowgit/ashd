@@ -20,6 +20,7 @@
 //! while this panel was the open modal (`BarPanel::seen_seq`), so nothing needs persisting
 //! here.
 
+mod classic;
 pub mod groups;
 pub mod schedule;
 
@@ -849,6 +850,15 @@ fn small_send(id: ElementId, on_white: bool) -> kit::Button {
 
 impl Render for NotificationCenterPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl NotificationCenterPanel {
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         // The keyboard: where a text field sent it, and a time field that lost it takes its time.
         if let Some(next) = self.state.focus_next.take() {
             let panel = self.state.focus.clone();

@@ -73,7 +73,16 @@ impl Panel for RailFlyoutPanel {
 }
 
 impl Render for RailFlyoutPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl RailFlyoutPanel {
+    pub(crate) fn render_lumen(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let root = div().size_full().relative();
         let h = self.hover.read(cx);
         let (Some((ws_id, top)), closing, generation) = (h.shown, h.closing, h.generation) else {

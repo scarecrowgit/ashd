@@ -15,6 +15,7 @@
 //! [`ics`] is the RFC 5545 reader (read on a background thread when the popup opens),
 //! [`model`] the date arithmetic; both are unit-tested without a display.
 
+mod classic;
 pub mod ics;
 pub mod model;
 
@@ -426,7 +427,16 @@ impl CalendarPanel {
 }
 
 impl Render for CalendarPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl CalendarPanel {
+    pub(crate) fn render_lumen(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let place = self.ctx.shell.popup_place(Spot::Left, popup::CALENDAR_W, cx);
         let card = kit::popup(cx)
             .track_focus(&self.state.focus)

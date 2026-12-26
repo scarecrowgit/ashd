@@ -107,7 +107,7 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
             dock_pins::start(cx);
             overlay::bind_keys(cx);
             let services = start_services(options.services, cx);
-            let shell = cx.new(|_| Shell {
+            let shell = cx.new(|cx| Shell {
                 services: services.clone(),
                 registry: registry.clone(),
                 modal_panels: Vec::new(),
@@ -117,6 +117,7 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
                 scratch_visible: options.scratch_visible,
                 request_anchor: None,
                 shape: None,
+                design: ashd_ui::theme(cx).design,
                 socket,
                 niri_connected: false,
                 shutting_down: false,
@@ -129,7 +130,8 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
                 niri_handle: services.niri.handle.clone(),
                 display: None,
             };
-            let modal_panels = registry.build(|p| matches!(p, Placement::Modal(_)), &ctx, cx);
+            let design = ashd_ui::theme(cx).design;
+            let modal_panels = registry.build(design, |p| matches!(p, Placement::Modal(_)), &mut Vec::new(), &ctx, cx);
             shell.update(cx, |s, _| s.modal_panels = modal_panels);
             surfaces::sync_displays(&shell, cx);
             surfaces::sync_shape(&shell, cx);
@@ -165,6 +167,14 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
                 surfaces::sync_displays(&s, cx);
             })
             .detach();
+            // A theme that was only tried when the last shell ended is still in niri's file.
+            cx.background_executor()
+                .spawn(async {
+                    if let Err(e) = ashd_theme::restore_kept(true) {
+                        tracing::warn!("cannot give niri the kept theme back: {e}");
+                    }
+                })
+                .detach();
             // Theme switch: a different frame Shape (rail width, bar height, floating
             // gap) needs new frame surfaces. `set_theme` swaps the shape at the
             // crossfade midpoint; recreate outside the global update.
@@ -172,7 +182,12 @@ pub fn run(options: ShellOptions, register: impl FnOnce(&mut PanelRegistry)) -> 
             cx.observe_global::<ashd_ui::Theme>(move |cx| {
                 let Some(s) = weak.upgrade() else { return };
                 if s.read(cx).shape != Some(ShapeKey::of(ashd_ui::theme(cx))) {
+                    let s = s.clone();
                     cx.defer(move |cx| surfaces::sync_shape(&s, cx));
+                }
+                // Another design: before the next frame, which draws the other layout.
+                if s.read(cx).design != ashd_ui::theme(cx).design {
+                    cx.defer(move |cx| surfaces::sync_design(&s, cx));
                 }
             })
             .detach();

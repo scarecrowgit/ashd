@@ -8,6 +8,7 @@
 //!
 //! Owner: cheatsheet. Data (loading, keycaps, filter, columns): `keys.rs`; layout: `view.rs`.
 
+mod classic;
 pub mod keys;
 mod view;
 

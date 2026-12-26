@@ -125,7 +125,16 @@ impl Panel for DockTooltipPanel {
 }
 
 impl Render for DockTooltipPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl DockTooltipPanel {
+    pub(crate) fn render_lumen(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let root = div().size_full().relative();
         let Some(tip) = self.tip(cx) else { return root };
         let Some(display) = self.ctx.display.as_ref().map(|d| d.id) else { return root };

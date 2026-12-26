@@ -18,8 +18,9 @@ use gpui::{
     App, Bounds, Context, Div, Entity, Global, IntoElement, KeyBinding, MouseButton, ParentElement as _, Pixels,
     Styled as _, Window, WindowId, actions, canvas, div, prelude::*,
 };
-use ashd_tokens::motion::{EASE_MOVE, EASE_OUT_QUAD, lumen};
+use ashd_tokens::motion::{EASE_MOVE, EASE_OUT_EXPO, EASE_OUT_QUAD, lumen, timing};
 use ashd_ui::{
+    Design, faced,
     presence::{Presence, Timing},
     theme,
 };
@@ -377,10 +378,11 @@ pub(crate) fn render_passive(root: &mut SurfaceRoot, _window: &mut Window, cx: &
         .unwrap_or_default();
     let hit = root.hit.clone();
     let display = root.display;
+    let content = theme(cx).content;
     div()
         .size_full()
         .relative()
-        .children(views.into_iter().map(|v| div().absolute().top_0().left_0().size_full().child(v)))
+        .children(views.into_iter().map(|v| div().absolute().top_0().left_0().size_full().child(faced(None, content, v))))
         // Last child: its prepaint runs after every hit_area's, so the region is complete.
         .child(
             canvas(
@@ -512,21 +514,17 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
     if !closing {
         crate::keyboard::watch(window, cx);
     }
-    let (panel, style, slide) = root
+    let design = root.design.unwrap_or(t.design);
+    let (panel, style) = root
         .shell
         .upgrade()
         .and_then(|s| {
             let s = s.read(cx);
             let id = root.modal_panel.or_else(|| s.modal.as_ref().map(|m| m.panel))?;
             let p = s.modal_panels.iter().find(|p| p.id == id)?;
-            let style = match p.placement {
-                Placement::Modal(style) => style,
-                _ => ModalStyle::default(),
-            };
-            let slide = p.motion == PanelMotion::Auto;
-            Some((Some(p.clone()), style, slide))
+            Some((Some(p.clone()), p.style(design)))
         })
-        .unwrap_or((None, ModalStyle::default(), false));
+        .unwrap_or((None, ModalStyle::default()));
     let shell = root.shell.clone();
     // Deferred: these handlers run inside this very window's event dispatch, where
     // `remove_window` on it cannot run (the window is checked out) — closing inline left a
@@ -540,8 +538,16 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
         });
     };
     let dismiss2 = dismiss.clone();
-    // Up on the way in; on the way out it only fades, where it stands.
-    let dy = if slide && !closing { lumen::POPUP_RISE } else { 0.0 };
+    let dy = rise(design, panel.as_ref().map_or(PanelMotion::Fade, |p| p.motion), style.scrim, closing);
+    // On the way to another design the contents go out. What stays (a picker that keeps its
+    // design) does not dip, and the scrim goes only with a popup that will be closed.
+    let content = if panel.as_ref().is_some_and(|p| p.keeps_design) { 1.0 } else { t.content };
+    let stays = panel.as_ref().is_some_and(|p| p.rank != crate::ModalRank::Popup);
+    let scrim_fade = if stays { fade } else { fade * content };
+    let scrim = match design {
+        Design::Classic => t.scrim_power(),
+        Design::Lumen => t.scrim_screen(),
+    };
     let view = panel.as_ref().map(|p| p.view.clone());
     div()
         .size_full()
@@ -562,7 +568,7 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
                 .top_0()
                 .left_0()
                 .size_full()
-                .when(style.scrim, |d| d.bg(t.scrim_screen()).opacity(fade))
+                .when(style.scrim, |d| d.bg(scrim).opacity(scrim_fade))
                 // With `Hits` a click outside goes to what is below: nothing to dismiss on.
                 .when(style.input == ModalInput::Full, |d| {
                     d.on_mouse_down(MouseButton::Left, move |_, _, cx| dismiss2(cx))
@@ -570,28 +576,48 @@ pub(crate) fn render_modal(root: &mut SurfaceRoot, window: &mut Window, cx: &mut
                 }),
         )
         .children(view.map(|v| {
-            ashd_ui::fx::fade_slide(div().absolute().left_0().size_full().child(v), fade, travel, dy)
+            let view = faced(Some(design), 1.0, v);
+            ashd_ui::fx::fade_slide(div().absolute().left_0().size_full().child(view), fade * content, travel, dy)
         }))
         .child(modal_input_region(root, style.input, closing))
         .into_any_element()
 }
 
-/// Timings of a modal surface: the same for popups and dialogs (kit/mock/RULES.md "Movement").
-fn timings() -> (Timing, Timing) {
-    (Timing::new(lumen::POPUP_IN, EASE_MOVE), Timing::new(lumen::POPUP_OUT, EASE_OUT_QUAD))
+/// Timings of a modal surface. Lumen: the same for popups and dialogs (kit/mock/RULES.md
+/// "Movement"). Classic: dialogs over a scrim, and popups out of the bar.
+fn timings(design: Design, scrim: bool) -> (Timing, Timing) {
+    let (enter, exit, ease) = match (design, scrim) {
+        (Design::Lumen, _) => (lumen::POPUP_IN, lumen::POPUP_OUT, EASE_MOVE),
+        (Design::Classic, true) => (timing::MODAL_IN, timing::MODAL_OUT, EASE_OUT_EXPO),
+        (Design::Classic, false) => (timing::POPUP_IN, timing::POPUP_OUT, EASE_OUT_EXPO),
+    };
+    (Timing::new(enter, ease), Timing::new(exit, EASE_OUT_QUAD))
+}
+
+/// How far a panel travels while it appears or leaves. Lumen: up on the way in; on the way out it
+/// only fades, where it stands. Classic: a popup slides both ways, a dialog over a scrim fades.
+fn rise(design: Design, motion: PanelMotion, scrim: bool, closing: bool) -> f32 {
+    match design {
+        _ if motion != PanelMotion::Auto => 0.0,
+        Design::Lumen if closing => 0.0,
+        Design::Lumen => lumen::POPUP_RISE,
+        Design::Classic if scrim => 0.0,
+        Design::Classic => timing::POPUP_SLIDE,
+    }
 }
 
 /// What a fresh modal surface starts with, before it knows its panel: entering, popup timings.
-pub(crate) fn initial_presence() -> Presence {
-    let (enter, exit) = timings();
+pub(crate) fn initial_presence(design: Design) -> Presence {
+    let (enter, exit) = timings(design, false);
     Presence::entering(enter, exit, Instant::now())
 }
 
 /// Set up a freshly created modal surface for `instance`: which panel it shows, how it
 /// moves. The first frame was already drawn (entering, at 0).
-fn configure_modal(root: &mut SurfaceRoot, instance: &PanelInstance) {
+fn configure_modal(root: &mut SurfaceRoot, instance: &PanelInstance, design: Design) {
     root.modal_panel = Some(instance.id);
-    let (enter, exit) = timings();
+    root.design = Some(design);
+    let (enter, exit) = timings(design, instance.style(design).scrim);
     root.presence = if instance.motion == PanelMotion::Instant {
         Presence::present(enter, exit, Instant::now())
     } else {
@@ -623,6 +649,8 @@ struct ClosingModal {
     display: gpui::DisplayId,
     anchor: Option<ModalAnchor>,
     token: u64,
+    /// The design it is drawn in.
+    design: Design,
     /// Set aside for a modal of a higher rank: it comes back, so no `on_close`.
     aside: bool,
 }
@@ -632,7 +660,18 @@ impl ClosingModal {
         if !self.aside {
             self.instance.on_close(cx);
         }
+        let now = theme(cx).design;
+        if self.instance.keeps_design && self.design != now {
+            // It was not told while it was open; the next time it is in the shell's design.
+            self.instance.on_design(now, None, cx);
+        }
     }
+}
+
+/// The design a leaving panel is drawn in.
+pub(crate) fn closing_design(panel: PanelId, cx: &App) -> Option<Design> {
+    let c = cx.try_global::<Closing>()?;
+    c.list.iter().rev().find(|c| c.instance.id == panel).map(|c| c.design)
 }
 
 /// A leaving panel's own anchor (while it renders its exit).
@@ -666,7 +705,7 @@ fn begin_closing(
                 f.focus(window, cx);
             }
             cx.notify();
-            root.presence.remaining(now)
+            (root.presence.remaining(now), root.design)
         })
         .ok();
     if started.is_none() && !exists(h, cx) {
@@ -677,15 +716,16 @@ fn begin_closing(
         end_linger(h, cx);
         return;
     }
-    let Some(wait) = started else {
+    let Some((wait, design)) = started else {
         // Checked out (dismissed from inside its own dispatch): decide again afterwards.
         cx.defer(move |cx| begin_closing(h, instance, display, anchor, aside, cx));
         return;
     };
+    let design = design.unwrap_or(theme(cx).design);
     let token = {
         let c = cx.default_global::<Closing>();
         c.next += 1;
-        c.list.push(ClosingModal { handle: h, instance, display, anchor, token: c.next, aside });
+        c.list.push(ClosingModal { handle: h, instance, display, anchor, token: c.next, design, aside });
         c.next
     };
     tracing::debug!("modal surface {:?} leaves ({} ms)", h.window_id(), wait.as_millis());
@@ -790,7 +830,7 @@ pub(crate) fn open_modal(
         if prev.panel == panel && prev.display == display {
             // Already open: only the anchor may change.
             shell.update(cx, |s, cx| {
-                s.modal = Some(ModalState { panel, display, anchor });
+                s.modal = Some(ModalState { panel, display, anchor, design: prev.design });
                 cx.notify();
             });
             return;
@@ -809,10 +849,12 @@ pub(crate) fn open_modal(
 
     // The same panel is still leaving on this display (closed a moment ago): turn that exit
     // around instead of starting a second surface.
+    let design = closing_design(panel, cx).unwrap_or(theme(cx).design);
     shell.update(cx, |s, _| {
         s.waiting.remove(panel);
-        s.modal = Some(ModalState { panel, display, anchor });
+        s.modal = Some(ModalState { panel, display, anchor, design });
     });
+    hold_theme(shell, cx);
     if revive_closing(shell, panel, display, cx) {
         shell.update(cx, |_, cx| cx.notify());
         return;
@@ -825,7 +867,7 @@ pub(crate) fn open_modal(
                 cx.global_mut::<ModalKeys>().opened(handle.window_id());
             }
             let _ = handle.update(cx, |root, window, cx| {
-                configure_modal(root, &instance);
+                configure_modal(root, &instance, design);
                 window.activate_window();
                 instance.on_open(window, cx);
                 // Key-ups must reach the surface root (they end a linger) even when the
@@ -845,6 +887,82 @@ pub(crate) fn open_modal(
         }
     }
     shell.update(cx, |_, cx| cx.notify());
+}
+
+/// The theme waits while the capture overlay is open: it is a picture of the screen
+/// ([`PanelMotion::Instant`]), in the colours and the design of the moment it was taken.
+fn hold_theme(shell: &Entity<Shell>, cx: &mut App) {
+    if capturing(shell, cx) {
+        ashd_ui::theme::hold_theme(true, cx);
+    } else if ashd_ui::theme::theme_is_held(cx) {
+        // Not at once: a capture is taken when the overlay is off the screen.
+        let shell = shell.downgrade();
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(THEME_AFTER_CAPTURE).await;
+            cx.update(|cx| {
+                if !shell.upgrade().is_some_and(|s| capturing(&s, cx)) {
+                    ashd_ui::theme::hold_theme(false, cx);
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+fn capturing(shell: &Entity<Shell>, cx: &App) -> bool {
+    let s = shell.read(cx);
+    let open = s.modal.as_ref().and_then(|m| s.modal_panels.iter().find(|p| p.id == m.panel));
+    open.is_some_and(|p| p.motion == PanelMotion::Instant)
+}
+
+/// How long after the capture overlay went a theme asked for meanwhile comes.
+const THEME_AFTER_CAPTURE: std::time::Duration = std::time::Duration::from_millis(600);
+
+// ── another design ────────────────────────────────────────────────────────────
+
+/// Before the panels change to another design: an ordinary popup closes, and exits still running
+/// are over. Their contents are invisible by now, so nothing is seen of it.
+pub(crate) fn design_closes(shell: &Entity<Shell>, cx: &mut App) {
+    let open = {
+        let s = shell.read(cx);
+        s.modal.as_ref().and_then(|m| s.modal_panels.iter().find(|p| p.id == m.panel)).cloned()
+    };
+    if open.is_some_and(|p| p.rank == crate::ModalRank::Popup && !p.keeps_design) {
+        close_open(shell, false, cx);
+    }
+    for done in std::mem::take(&mut cx.default_global::<Closing>().list) {
+        done.gone(cx);
+        // (waits, empty, for the release of keys still down)
+        retire_modal_surface(done.handle, cx);
+    }
+}
+
+/// Tell the modal panels that were there before (`kept`) about the new design. The open one, if it
+/// is a request or an alarm, changes its face and gets the focus again.
+pub(crate) fn design_changed(shell: &Entity<Shell>, design: Design, panels: &[PanelInstance], kept: &[PanelInstance], cx: &mut App) {
+    let open = shell.read(cx).modal.clone();
+    for p in panels.iter().filter(|p| kept.iter().any(|k| k.same(p))) {
+        let Some(m) = open.as_ref().filter(|m| m.panel == p.id) else {
+            p.on_design(design, None, cx);
+            continue;
+        };
+        if p.keeps_design {
+            continue; // `ClosingModal::gone` tells it
+        }
+        shell.update(cx, |s, _| {
+            if let Some(m) = &mut s.modal {
+                m.design = design;
+            }
+        });
+        let handle = shell.read(cx).displays.get(&m.display).and_then(|d| d.windows.get(&SurfaceKind::OverlayModal).copied());
+        surfaces::tell_design(p, design, handle, cx);
+        let Some(h) = handle else { continue };
+        let _ = h.update(cx, |root, window, cx| {
+            root.design = Some(design);
+            p.on_open(window, cx);
+            cx.notify();
+        });
+    }
 }
 
 /// Close the open modal; the one that waited for it opens.
@@ -903,6 +1021,7 @@ pub(crate) fn close_open(shell: &Entity<Shell>, aside: bool, cx: &mut App) {
             }
         }
     }
+    hold_theme(shell, cx);
     shell.update(cx, |_, cx| cx.notify());
 }
 
@@ -910,8 +1029,20 @@ pub(crate) fn close_open(shell: &Entity<Shell>, aside: bool, cx: &mut App) {
 mod tests {
     use gpui::{Bounds, Keystroke, WindowId, point, px, size};
 
-    use super::{ModalKeys, modal_region};
-    use crate::ModalInput;
+    use super::{ModalKeys, modal_region, rise, timings};
+    use crate::{ModalInput, PanelMotion};
+    use ashd_ui::Design;
+
+    #[test]
+    fn each_design_moves_its_popups_in_its_own_way() {
+        let ms = |d, scrim| (timings(d, scrim).0.ms, timings(d, scrim).1.ms);
+        assert_eq!((ms(Design::Lumen, false), ms(Design::Lumen, true)), ((180, 120), (180, 120)));
+        assert_eq!((ms(Design::Classic, false), ms(Design::Classic, true)), ((120, 100), (140, 100)));
+        let px = |d, scrim, closing| rise(d, PanelMotion::Auto, scrim, closing);
+        assert_eq!((px(Design::Lumen, true, false), px(Design::Lumen, false, true)), (8., 0.));
+        assert_eq!((px(Design::Classic, false, false), px(Design::Classic, false, true), px(Design::Classic, true, false)), (4., 4., 0.));
+        assert_eq!(rise(Design::Classic, PanelMotion::Fade, false, false), 0.);
+    }
 
     fn key(k: &'static str) -> Keystroke {
         Keystroke::parse(k).unwrap()

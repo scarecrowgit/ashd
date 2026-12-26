@@ -337,7 +337,16 @@ pub fn run_power(ctx: &PanelContext, kind: PowerKind, cx: &gpui::App) {
 }
 
 impl Render for PowerCountdown {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl PowerCountdown {
+    pub(crate) fn render_lumen(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let (kind, left) = match self.machine.phase {
             Phase::Idle => return div().into_any_element(),

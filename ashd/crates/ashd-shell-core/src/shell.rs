@@ -51,6 +51,8 @@ pub struct ModalState {
     pub panel: PanelId,
     pub display: DisplayId,
     pub anchor: Option<ModalAnchor>,
+    /// The design it is drawn in: the theme's, but for a panel that keeps the one it was opened in.
+    pub design: ashd_ui::Design,
 }
 
 /// Root state. One per process. Panels never hold it strongly (use [`ShellHandle`]).
@@ -71,6 +73,8 @@ pub struct Shell {
     pub(crate) request_anchor: Option<ModalAnchor>,
     /// Frame geometry the current frame surfaces were created with.
     pub(crate) shape: Option<ShapeKey>,
+    /// The design the panels are built for ([`crate::surfaces::sync_design`]).
+    pub(crate) design: ashd_ui::Design,
     /// IPC socket path (removed on shutdown).
     pub(crate) socket: Option<PathBuf>,
     /// Last seen `NiriState::connected` (logged on change).
@@ -193,6 +197,17 @@ impl ShellHandle {
             .filter(|m| m.panel == panel)
             .and_then(|m| m.anchor)
             .or_else(|| crate::overlay::closing_anchor(panel, cx))
+    }
+
+    /// The design `panel` is drawn in: the theme's, but for an open (or leaving) panel that keeps
+    /// the design it was opened in ([`crate::Panel::KEEPS_DESIGN`]). For listeners; a `render`
+    /// asks `ashd_ui::design(cx)`.
+    pub fn face(&self, panel: PanelId, cx: &App) -> ashd_ui::Design {
+        self.modal(cx)
+            .filter(|m| m.panel == panel)
+            .map(|m| m.design)
+            .or_else(|| crate::overlay::closing_design(panel, cx))
+            .unwrap_or_else(|| ashd_ui::theme(cx).design)
     }
 
     /// The display the open modal is shown on (or the one a modal is leaving from, or the

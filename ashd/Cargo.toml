@@ -46,6 +46,7 @@ members = [
     "crates/panels/quick_settings",
     "crates/panels/session",
     "crates/panels/scratchpad",
+    "crates/panels/strip_header",
     "crates/panels/empty_desk",
     "crates/panels/canvas_hud",
     "crates/panels/minimap",
@@ -118,6 +119,7 @@ ashd-panel-osd = { path = "crates/panels/osd" }
 ashd-panel-quick-settings = { path = "crates/panels/quick_settings" }
 ashd-panel-session = { path = "crates/panels/session" }
 ashd-panel-scratchpad = { path = "crates/panels/scratchpad" }
+ashd-panel-strip-header = { path = "crates/panels/strip_header" }
 ashd-panel-empty-desk = { path = "crates/panels/empty_desk" }
 ashd-panel-canvas-hud = { path = "crates/panels/canvas_hud" }
 ashd-panel-minimap = { path = "crates/panels/minimap" }

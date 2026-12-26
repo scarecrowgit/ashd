@@ -19,6 +19,9 @@ pub mod timing {
     /// Rail submenu: 120 in / 100 out.
     pub const SUBMENU_IN: u64 = 120;
     pub const SUBMENU_OUT: u64 = 100;
+    /// Launcher of the Classic design: 140 out-expo, scale .98 → 1.
+    pub const LAUNCHER_IN: u64 = 140;
+    pub const LAUNCHER_SCALE_FROM: f32 = 0.98;
     /// Toast: 180 in, linear timer.
     pub const TOAST_IN: u64 = 180;
     pub const TOAST_OUT: u64 = 120;

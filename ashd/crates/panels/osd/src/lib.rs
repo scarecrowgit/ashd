@@ -1,4 +1,4 @@
-//! OSD (board `Osd`): volume / microphone / brightness, 300×56 in the middle of the output,
+//! OSD. In the Classic design: `classic`. In Lumen (board `Osd`): volume / microphone / brightness, 300×56 in the middle of the output,
 //! 12 px above the bar (over a fullscreen window above the edge of the screen, until the bar comes
 //! in); in 180 ms and 8 px up, `OSD_HOLD` 1200, out by fading, 200 ms. Claims
 //! `Request::Osd`: performs the change through the audio service handle and then shows the
@@ -15,6 +15,7 @@
 //! shows the first display's level (sun, line, value); with no controllable display it answers
 //! `Response::Error("brightness unavailable")` and shows nothing.
 
+mod classic;
 mod model;
 
 use std::time::Duration;
@@ -28,7 +29,7 @@ use ashd_tokens::{
     motion::{EASE_MOVE, EASE_STANDARD, lumen, timing},
 };
 use ashd_ui::{
-    Icon, anim::duration_ms, fx::fade_slide, icon, kit, light_line,
+    Design, Icon, anim::duration_ms, fx::fade_slide, icon, kit, light_line,
     presence::{Presence, Timing},
     swap, theme,
 };
@@ -39,8 +40,11 @@ use model::{Bar, Kind, battery_text, brightness_bar, volume_bar};
 /// have been a no-op at a limit, or the service may not be running).
 const REVEAL_FALLBACK: Duration = Duration::from_millis(150);
 
-fn osd_in() -> Timing {
-    Timing::new(lumen::POPUP_IN, EASE_MOVE)
+fn osd_in(design: Design) -> Timing {
+    match design {
+        Design::Classic => Timing::new(timing::OSD_IN, EASE_STANDARD),
+        Design::Lumen => Timing::new(lumen::POPUP_IN, EASE_MOVE),
+    }
 }
 
 fn osd_out() -> Timing {
@@ -152,6 +156,7 @@ impl OsdPanel {
     fn reveal(&mut self, kind: Kind, cx: &mut Context<Self>) {
         let was_visible = self.state.showing.is_some();
         let now = std::time::Instant::now();
+        let enter = osd_in(theme(cx).design);
         match self.state.presence.as_mut() {
             Some(p) if was_visible => {
                 // A held key repeats while it is still rising: let it rise.
@@ -159,7 +164,7 @@ impl OsdPanel {
                 p.set_present(true, now);
             }
             _ => {
-                self.state.presence = Some(Presence::entering(osd_in(), osd_out(), now));
+                self.state.presence = Some(Presence::entering(enter, osd_out(), now));
                 self.state.rising = true;
             }
         }
@@ -167,7 +172,7 @@ impl OsdPanel {
         self.state.showing = Some(kind);
         // Replacing the task cancels the previous hold.
         self.state.hide = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(duration_ms(lumen::POPUP_IN) + timing::OSD_HOLD)).await;
+            cx.background_executor().timer(Duration::from_millis(duration_ms(enter.ms) + timing::OSD_HOLD)).await;
             if this.update(cx, |this, cx| {
                 this.state.leaving = true;
                 this.state.rising = false;
@@ -305,6 +310,15 @@ impl OsdPanel {
 
 impl Render for OsdPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl OsdPanel {
+    fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (Some(kind), Some(display)) = (self.state.showing.clone(), self.ctx.display.as_ref().map(|d| d.id)) else {
             return div();
         };

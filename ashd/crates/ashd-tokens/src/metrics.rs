@@ -176,6 +176,66 @@ pub mod light {
     pub const SHARES_GAP: f32 = 3.0;
 }
 
+/// What the Classic design measures and Lumen does not: word for word from before Lumen (`08ac11d`),
+/// boards `docs/design/pages/desk-05*` and the details pages. The constants above that Classic
+/// uses as well (`RAIL_W`, `BAR_H`, `SCRATCH_W`, `CALENDAR_W`, `TOAST_W`, `OSD_W`, `OSD_H` ...) have
+/// the same value in both. Never change a value here for Lumen's sake.
+pub mod classic {
+    use super::BAR_H;
+
+    /// Rail header cell (output name) height.
+    pub const RAIL_HEADER_H: f32 = 52.0;
+    /// First workspace button top offset inside the rail.
+    pub const RAIL_BUTTONS_TOP: f32 = 64.0;
+    /// Workspace button height of the `num` rail (desk-05 l.22: `width: 64px; height: 56px`;
+    /// the width is the rail width) and the gap between buttons. The `thumb` (74) and `pill`
+    /// (48) rails have their own heights (ashd-panel-rail `geom`).
+    pub const RAIL_BUTTON: f32 = 56.0;
+    pub const RAIL_BUTTON_GAP: f32 = 6.0;
+    /// Rail hover flyout card width (desk-05 l.79: `width: 268px`), every theme.
+    pub const RAIL_FLYOUT_W: f32 = 268.0;
+    /// Status bar block at the bottom-left (clock, meters, network, volume, battery, layout, bell).
+    pub const STATUS_W: f32 = 560.0;
+    /// Dock centre x (desk-05: `left 822px; transform: translateX(-50%)`), from the left edge.
+    pub const DOCK_CENTER_X: f32 = 822.0;
+    /// Dock launcher button and app buttons.
+    pub const DOCK_BUTTON: f32 = 36.0;
+    /// Bottom-right group (workspace label + Scroll|Canvas segmented control) right inset.
+    pub const BAR_END_INSET: f32 = 14.0;
+    /// The strip header row inside the main area (desk-05 `top 10px; height 24px`).
+    pub const STRIP_HEADER_TOP: f32 = 10.0;
+    pub const STRIP_HEADER_H: f32 = 24.0;
+    /// A window's focus ring as niri draws it (`focus-ring { gap 4; width 1 }` in the generated
+    /// fragment): it sticks out of the window by `gap + width`.
+    pub const WINDOW_RING_GAP: f32 = 4.0;
+    pub const WINDOW_RING_W: f32 = 1.0;
+    /// Height the shell's strip header reserves at the top of niri's working area (`struts { top }`)
+    /// in the attached layout (Ash): header top + header height + the focus ring's reach (39). The
+    /// mockup's 30 left the focused window's ring 3 px under the header's key chips (the windows
+    /// start 8 px below them, the ring is 5 px outside the window); with the ring's reach included
+    /// the chips clear the topmost ring by exactly the layout gap (12). Floating themes reserve
+    /// more, see `render::niri_top_strut`.
+    pub const STRIP_HEADER_STRUT: f32 = STRIP_HEADER_TOP + STRIP_HEADER_H + WINDOW_RING_GAP + WINDOW_RING_W;
+    /// Popups that grow upward from the status bar: gap between bar top and popup bottom.
+    pub const POPUP_GAP: f32 = 8.0;
+    pub const QUICK_SETTINGS_W: f32 = 400.0;
+    pub const NOTIFICATION_CENTER_W: f32 = 400.0;
+    /// Launcher (centred).
+    pub const LAUNCHER_W: f32 = 620.0;
+    /// Launcher top offset from the top of the usable area.
+    pub const LAUNCHER_TOP: f32 = 180.0;
+    /// Compact toast of shell notices (det-12 network toasts: 340, padding 12 14).
+    pub const TOAST_COMPACT_W: f32 = 340.0;
+    pub const OSD_BOTTOM: f32 = BAR_H + 24.0;
+    /// Clipboard picker panel (det-10 l.21: `width: 860px`; the 980×620 is the board around
+    /// it). Height = header 50 + list/preview body 380 + footer 36.
+    pub const CLIPBOARD_W: f32 = 860.0;
+    pub const CLIPBOARD_H: f32 = 466.0;
+    /// Session buttons (det-13): 40×40 with a 17px icon.
+    pub const SESSION_BUTTON: f32 = 40.0;
+    pub const SESSION_ICON: f32 = 17.0;
+}
+
 /// Icon sizes (TOKENS.md §8): 13–14 dense rows/buttons, 16 status/menus, 18 dock, 22 empty states.
 pub mod icon_size {
     pub const DENSE: f32 = 14.0;

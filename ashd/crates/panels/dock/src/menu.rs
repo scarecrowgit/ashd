@@ -301,7 +301,16 @@ impl Panel for DockMenuPanel {
 }
 
 impl Render for DockMenuPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match ashd_ui::design(cx) {
+            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
+            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+        }
+    }
+}
+
+impl DockMenuPanel {
+    pub(crate) fn render_lumen(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let root = div().size_full().relative().track_focus(&self.focus).on_key_down(cx.listener(Self::on_key_down));
         let Some(shown) = self.shown.clone() else { return root };
         let spot = self.ctx.shell.modal_anchor(Self::ID, cx).map_or(Spot::Middle, Spot::Over);

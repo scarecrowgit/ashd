@@ -18,6 +18,10 @@
 //!
 //! Adding an icon (additive edit, list it in your report): drop `name.svg` into
 //! `ashd/assets/icons/` (stroke `#000`, it is recoloured) and add a line below.
+//!
+//! The Classic design draws `ashd/assets/icons/classic/<name>.svg`, the whole set as it was
+//! before Lumen (commit `08ac11d`): a new drawing in `assets/icons/` changes Lumen alone. An icon
+//! without a file there is the same in both.
 
 use std::{
     collections::HashMap,
@@ -31,7 +35,7 @@ use gpui::{
     StyleRefinement, Styled, StyledImage as _, TransformationMatrix, Window, percentage, point, px, size,
 };
 
-use crate::theme::theme;
+use crate::theme::{Design, theme};
 
 macro_rules! icons {
     ($($variant:ident => $file:literal),* $(,)?) => {
@@ -42,6 +46,10 @@ macro_rules! icons {
             /// Asset path (`icons/<file>.svg`).
             pub fn path(self) -> &'static str {
                 match self { $(Icon::$variant => concat!("icons/", $file, ".svg")),* }
+            }
+            /// Where the Classic design keeps its own drawing of it, if it has one.
+            fn classic_path(self) -> &'static str {
+                match self { $(Icon::$variant => concat!("icons/classic/", $file, ".svg")),* }
             }
         }
     };
@@ -103,6 +111,15 @@ icons! {
 }
 
 impl Icon {
+    /// The file drawn in `design`. Classic has the drawings from before Lumen in
+    /// `icons/classic/`; an icon that came with Lumen has none there and looks the same in both.
+    pub fn path_in(self, design: Design) -> &'static str {
+        match design {
+            Design::Classic if crate::Assets::get(self.classic_path()).is_some() => self.classic_path(),
+            _ => self.path(),
+        }
+    }
+
     /// The plain circle of a copied colour and of the theme row (same as [`Icon::Swatch`]).
     pub const CIRCLE: Icon = Icon::Swatch;
     /// The strip and the canvas in the bar's mode switch.
@@ -202,19 +219,20 @@ impl IconElement {
     }
 }
 
-/// `(atlas key, hinted SVG)` of `icon` for an `n`×`n` device pixel box, built once.
-fn hinted(icon: Icon, n: u32) -> Option<(SharedString, Arc<[u8]>)> {
-    type Cache = HashMap<(Icon, u32), Option<(SharedString, Arc<[u8]>)>>;
+/// `(atlas key, hinted SVG)` of `icon` in `design` for an `n`×`n` device pixel box, built once.
+fn hinted(icon: Icon, design: Design, n: u32) -> Option<(SharedString, Arc<[u8]>)> {
+    type Cache = HashMap<(Icon, Design, u32), Option<(SharedString, Arc<[u8]>)>>;
     static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     cache
-        .entry((icon, n))
+        .entry((icon, design, n))
         .or_insert_with(|| {
-            let src = crate::Assets::get(icon.path())?.data;
+            let path = icon.path_in(design);
+            let src = crate::Assets::get(path)?.data;
             let src = std::str::from_utf8(&src).ok()?;
             // a glyph outside the hinter's subset is drawn as it is, scaled
             let svg = crate::hint::hint(src, n).unwrap_or_else(|| src.to_string());
-            Some((SharedString::from(format!("{}#{n}", icon.path())), Arc::from(svg.into_bytes())))
+            Some((SharedString::from(format!("{path}#{n}")), Arc::from(svg.into_bytes())))
         })
         .clone()
 }
@@ -286,7 +304,7 @@ impl Element for IconElement {
             }
             let x = l + ((r - l - n) / 2.0).floor();
             let y = t + ((b - t - n) / 2.0).floor();
-            let Some((key, data)) = hinted(glyph, n as u32) else { return };
+            let Some((key, data)) = hinted(glyph, crate::design(cx), n as u32) else { return };
             let device = Bounds::new(point(px(x / sf), px(y / sf)), size(px(n / sf), px(n / sf)));
             let transformation = rotation
                 .map(|angle| {
@@ -346,11 +364,21 @@ mod tests {
     }
 
     #[test]
+    fn classic_keeps_its_own_drawings() {
+        assert_eq!(Icon::BellOff.path_in(Design::Classic), "icons/classic/bell_off.svg");
+        assert_eq!(Icon::BellOff.path_in(Design::Lumen), "icons/bell_off.svg");
+        assert_eq!(Icon::Awake.path_in(Design::Classic), "icons/awake.svg", "came with Lumen: one drawing");
+        let own = Icon::ALL.iter().filter(|i| i.path_in(Design::Classic) != i.path()).count();
+        assert_eq!(own, 134, "every icon of 08ac11d");
+    }
+
+    #[test]
     fn no_orphan_or_malformed_assets() {
         let used: std::collections::HashSet<_> = Icon::ALL.iter().map(|i| i.path()).collect();
         let mut seen = 0;
         for path in crate::Assets::iter().filter(|p| p.starts_with("icons/")) {
-            assert!(used.contains(path.as_ref()), "{path} has no Icon variant");
+            let classic = path.contains("/classic/");
+            assert!(used.contains(path.replace("/classic/", "/").as_str()), "{path} has no Icon variant");
             let data = crate::Assets::get(&path).unwrap().data;
             let src = std::str::from_utf8(&data).unwrap();
             assert!(src.starts_with("<svg ") && src.trim_end().ends_with("</svg>"), "{path}");
@@ -361,7 +389,7 @@ mod tests {
             assert!(src.contains(stroke), "{path} lacks {stroke}");
             assert!(!src.contains("<span") && !src.contains("<div"), "{path} contains HTML");
             assert_eq!(src.matches("<svg").count(), 1, "{path}");
-            seen += 1;
+            seen += usize::from(!classic);
         }
         assert_eq!(seen, used.len());
         let unique: std::collections::HashSet<_> = Icon::ALL.iter().collect();

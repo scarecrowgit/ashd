@@ -15,6 +15,11 @@
 //!    or `ASHD_FAKE_POWER` is set (nested session, tests: signalling would hit the user's
 //!    real kitty / niri).
 //!
+//! **Trying a theme** (the theme switcher): [`preview`] writes and reloads niri's file alone, so
+//! that the windows match the shell while nothing is kept: the two designs differ in what niri
+//! draws and leaves room for. "Go back" previews the kept theme. If the shell ends meanwhile, the
+//! next one gives niri the kept theme back ([`restore_kept`]).
+//!
 //! Switching the shell's own surfaces (`ashd_ui::set_theme`, or `Request::Theme(Set)` from
 //! the CLI) is the caller's part.
 //!
@@ -31,6 +36,10 @@ use std::{
     fs, io,
     os::unix::fs::MetadataExt as _,
     path::{Path, PathBuf},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use ashd_tokens::{ThemeName, render::Target, state};
@@ -288,6 +297,9 @@ pub struct Applied {
 /// Persist `name`, write the files of `sel`, and (if `reload` and [`reload_enabled`])
 /// reload the consumers. Blocking: call it off the GPUI main thread.
 pub fn apply(name: ThemeName, sel: &ApplyTo, reload: bool) -> io::Result<Applied> {
+    // A preview still on its way is overtaken.
+    let _one = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    ORDER.fetch_add(1, Ordering::Relaxed);
     let written = state::apply_selected(name, &sel.targets())?;
     let reload = (reload && reload_enabled()).then(|| self::reload(reload_plan(true, sel, name, state::cursor_follows_theme())));
     Ok(Applied { theme: name, written, reload })
@@ -296,6 +308,68 @@ pub fn apply(name: ThemeName, sel: &ApplyTo, reload: bool) -> io::Result<Applied
 /// [`apply`] with the persisted "apply to" selection — what every entry point uses.
 pub fn set(name: ThemeName, reload: bool) -> io::Result<Applied> {
     apply(name, &ApplyTo::load_saved(), reload)
+}
+
+/// One writer of niri's file at a time in this process; the last one asked for wins.
+static WRITING: Mutex<()> = Mutex::new(());
+static ORDER: AtomicU64 = AtomicU64::new(0);
+
+/// The place of a [`preview`] in the order they were asked for. Take it where the user acts (the
+/// main thread), not in the background task that does the work.
+#[derive(Clone, Copy, Debug)]
+pub struct Turn(u64);
+
+impl Turn {
+    pub fn take() -> Self {
+        Self(ORDER.fetch_add(1, Ordering::Relaxed) + 1)
+    }
+
+    fn is_last(self) -> bool {
+        ORDER.load(Ordering::Relaxed) == self.0
+    }
+}
+
+/// Dress niri in `name` without keeping it: only `generated/niri.kdl` is written, and niri
+/// reloads. `false`: overtaken by a later turn, nothing was done. Blocking.
+pub fn preview(name: ThemeName, turn: Turn) -> io::Result<bool> {
+    let _one = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    if !turn.is_last() {
+        return Ok(false);
+    }
+    write_niri(name, &state::generated_dir(), &state::etc_dir(), true)?;
+    Ok(true)
+}
+
+fn write_niri(name: ThemeName, dir: &Path, etc: &Path, reload: bool) -> io::Result<()> {
+    state::apply_selected_to_in(name, dir, etc, &[Target::Niri])?;
+    if reload && reload_enabled() {
+        let plan = ReloadPlan { niri: true, kitty: false, gtk_cursor: None };
+        if let Some(e) = self::reload(plan).niri_error {
+            return Err(io::Error::other(format!("niri did not reload its config: {e}")));
+        }
+    }
+    Ok(())
+}
+
+/// At the start of the shell: if niri's file is of another theme than the kept one (a shell ended
+/// while a theme was tried), write it again. `true`: it was. Without a file there is nothing to
+/// repair.
+pub fn restore_kept(reload: bool) -> io::Result<bool> {
+    let _one = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    restore_kept_in(state::current_theme(), &state::generated_dir(), &state::etc_dir(), reload)
+}
+
+fn restore_kept_in(kept: ThemeName, dir: &Path, etc: &Path, reload: bool) -> io::Result<bool> {
+    let Ok(text) = fs::read_to_string(dir.join(Target::Niri.file_name())) else { return Ok(false) };
+    match named_theme(&text) {
+        Some(name) if name != kept => write_niri(kept, dir, etc, reload).map(|()| true),
+        _ => Ok(false),
+    }
+}
+
+/// The theme a generated file says it is of (`ashd_tokens::render`, first line).
+fn named_theme(text: &str) -> Option<ThemeName> {
+    text.lines().next()?.split_once("ashd theme `")?.1.split_once('`').and_then(|(name, _)| ThemeName::from_label(name))
 }
 
 /// `ashd theme apply` (login, after a rebuild): rewrite the files of the current theme
@@ -393,6 +467,34 @@ mod tests {
         assert_eq!(read(Target::Nvim), nvim_ash, "nvim kept Ash");
         write_files_in(ThemeName::Ash, state_dir.path(), etc.path(), &ApplyTo::default()).unwrap();
         assert_eq!(read(Target::Kitty), kitty_ash);
+    }
+
+    #[test]
+    fn a_theme_left_tried_on_is_taken_off_niri_again() {
+        let (state_dir, etc) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let gen_dir = state_dir.path().join("generated");
+        let niri = || fs::read_to_string(gen_dir.join("niri.kdl")).unwrap();
+        let restore = |kept| restore_kept_in(kept, &gen_dir, etc.path(), false).unwrap();
+        assert!(!restore(ThemeName::Ash), "no file: niri runs on its own config");
+        write_files_in(ThemeName::Ash, state_dir.path(), etc.path(), &ApplyTo::default()).unwrap();
+        let (kept, kitty) = (niri(), fs::read_to_string(gen_dir.join("kitty.conf")).unwrap());
+        assert_eq!(named_theme(&kept), Some(ThemeName::Ash));
+        assert!(!restore(ThemeName::Ash));
+        // tried, not kept
+        write_niri(ThemeName::Lumen, &gen_dir, etc.path(), false).unwrap();
+        assert_eq!(named_theme(&niri()), Some(ThemeName::Lumen));
+        assert_eq!(fs::read_to_string(state_dir.path().join("theme")).unwrap(), "ash\n", "nothing is kept");
+        assert_eq!(fs::read_to_string(gen_dir.join("kitty.conf")).unwrap(), kitty, "nobody else changes");
+        assert!(restore(ThemeName::Ash));
+        assert_eq!(niri(), kept);
+        assert_eq!(named_theme("binds {}"), None);
+    }
+
+    #[test]
+    fn the_last_preview_wins() {
+        let (first, second) = (Turn::take(), Turn::take());
+        assert!(!first.is_last() && second.is_last());
+        assert!(!preview(ThemeName::Lumen, first).unwrap(), "overtaken: nothing is written");
     }
 
     #[test]

@@ -47,6 +47,7 @@
 //! logic: `model.rs`; screenshots and thumbnails: `images.rs`; the shelf file: `shelf.rs`;
 //! key hints: `binds.rs`.
 
+mod classic;
 mod binds;
 mod images;
 mod model;

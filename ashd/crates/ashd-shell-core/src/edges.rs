@@ -4,11 +4,17 @@
 //! `ASHD-FORK.md`). The cards then stand in the corner of the screen and make room when a panel
 //! comes in.
 //!
-//! niri says over IPC that a window is fullscreen, but not that a panel is revealed. The shell
-//! sees it all the same: a covered panel never has the pointer and a revealed one slides in under
-//! it, so the pointer entering the bar's or the rail's surface *is* the reveal. [`Edges`] then
-//! follows the compositor's own rule for hiding: [`HIDE_DELAY`] after no layer surface has the
-//! pointer or the keyboard any more.
+//! niri says over IPC which edges are revealed (`EdgeRevealChanged`) and, apart from that, whether a
+//! fullscreen window covers the panels at all. Uncovered panels are in sight without being revealed,
+//! so the two are read together, and as they come in events of their own, a reveal that ends counts
+//! only after [`SETTLE`]: the cards do not start for the corner when it ended because the window
+//! left fullscreen.
+//!
+//! An older niri does not tell the edges, and [`Edges`] guesses: a covered panel never has the
+//! pointer and a revealed one slides in under it, so the pointer entering the bar's or the rail's
+//! surface is a reveal, which ends [`HIDE_DELAY`] after no layer surface has the pointer or the
+//! keyboard any more. That misses a reveal without an event for the panel: under a hidden cursor,
+//! under another surface, or when the pointer never left a panel that turned back.
 //!
 //! [`ShellHandle::passive_place`] and [`offset`] read it; the way there takes the rules' move
 //! timing (420 ms).
@@ -22,6 +28,7 @@ use gpui::{
     AnyElement, App, Bounds, DisplayId, Element, ElementId, Entity, Global, GlobalElementId, InspectorElementId,
     IntoElement, LayoutId, MouseExitEvent, MouseMoveEvent, Pixels, Point, Styled as _, Task, Window, canvas, point, px,
 };
+use ashd_niri::niri_ipc::Edge;
 use ashd_tokens::motion::{EASE_MOVE, lumen};
 use ashd_ui::presence::{Timing, Tween};
 
@@ -29,6 +36,10 @@ use crate::{Shell, Spot, SurfaceKind, frame, overlay, place::Place};
 
 /// `edge-reveal { hide-delay-ms }` of the generated niri config (`modules/desktop/niri/layout.nix`).
 const HIDE_DELAY: Duration = Duration::from_millis(400);
+
+/// How long niri's other events (workspaces, windows, the overview) may take to say that the panels
+/// are not covered any more, after it said that no edge is revealed. Too short to be seen.
+const SETTLE: Duration = Duration::from_millis(50);
 
 /// How much of the bar and the rail is in sight: 1 in place, 0 out.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -46,21 +57,32 @@ impl Sight {
 struct Edges {
     /// A fullscreen window covers the panels.
     covered: bool,
+    /// What niri says is revealed over it, (bar, rail). `None`: it does not say.
+    told: Option<(bool, bool)>,
     /// Revealed over it.
     bar: bool,
     rail: bool,
     /// The shell's surfaces that have the pointer / the keyboard.
     pointer: HashSet<SurfaceKind>,
     keyboard: HashSet<SurfaceKind>,
-    /// Since when nothing holds the revealed panels.
+    /// Since when nothing holds the revealed panels, or niri has taken one back.
     left_at: Option<Instant>,
 }
 
 impl Edges {
     fn cover(&mut self, covered: bool, now: Instant) {
         if self.covered != covered {
-            (self.covered, self.bar, self.rail) = (covered, false, false);
+            self.covered = covered;
+            (self.bar, self.rail) = self.told.unwrap_or_default();
         }
+        self.hold(now);
+    }
+
+    fn tell(&mut self, told: Option<(bool, bool)>, now: Instant) {
+        self.told = told;
+        let (bar, rail) = told.unwrap_or_default();
+        self.bar |= bar;
+        self.rail |= rail;
         self.hold(now);
     }
 
@@ -70,7 +92,7 @@ impl Edges {
             self.pointer.remove(&kind);
         }
         // A covered panel cannot be entered: it has slid in.
-        if entered && self.covered {
+        if entered && self.covered && self.told.is_none() {
             match kind {
                 SurfaceKind::Bar => self.bar = true,
                 SurfaceKind::Rail => self.rail = true,
@@ -91,7 +113,10 @@ impl Edges {
 
     /// The hide delay starts when the last hold is gone, and is forgotten with a new one.
     fn hold(&mut self, now: Instant) {
-        let held = !self.pointer.is_empty() || !self.keyboard.is_empty();
+        let held = match self.told {
+            Some(told) => told == (self.bar, self.rail),
+            None => !self.pointer.is_empty() || !self.keyboard.is_empty(),
+        };
         self.left_at = match (self.bar || self.rail) && !held {
             true => self.left_at.or(Some(now)),
             false => None,
@@ -100,12 +125,13 @@ impl Edges {
 
     /// When [`Self::tick`] has something to do.
     fn deadline(&self) -> Option<Instant> {
-        self.left_at.map(|t| t + HIDE_DELAY)
+        self.left_at.map(|t| t + if self.told.is_some() { SETTLE } else { HIDE_DELAY })
     }
 
     fn tick(&mut self, now: Instant) {
         if self.deadline().is_some_and(|d| now >= d) {
-            (self.bar, self.rail, self.left_at) = (false, false, None);
+            (self.bar, self.rail) = self.told.unwrap_or_default();
+            self.left_at = None;
         }
     }
 
@@ -148,7 +174,7 @@ fn apply(display: DisplayId, cx: &mut App, change: &mut dyn FnMut(&mut Edges, In
     let deadline = d.edges.deadline();
     change(&mut d.edges, now);
     let (bar, rail) = d.edges.shown();
-    tracing::debug!("edges: covered {}, bar {bar}, rail {rail}, pointer {:?}, keyboard {:?}", d.edges.covered, d.edges.pointer, d.edges.keyboard);
+    tracing::debug!("edges: covered {}, bar {bar}, rail {rail}, told {:?}, pointer {:?}, keyboard {:?}", d.edges.covered, d.edges.told, d.edges.pointer, d.edges.keyboard);
     let timing = Timing::new(lumen::MOVE, EASE_MOVE);
     let moved = [(&mut d.bar, bar), (&mut d.rail, rail)].into_iter().fold(false, |moved, (tween, shown)| {
         let to = if shown { 1. } else { 0. };
@@ -179,22 +205,26 @@ fn look(shell: &Entity<Shell>, cx: &mut App) {
     let s = shell.read(cx);
     let niri = s.services.niri.state.read(cx);
     let modal = s.modal.is_some();
-    let displays: Vec<(DisplayId, bool)> = s
+    let displays: Vec<(DisplayId, bool, Option<(bool, bool)>)> = s
         .displays
         .values()
         .map(|d| {
             // The overview shows the panels, also from a fullscreen workspace.
-            let covered = !niri.overview_open && d.info.output.as_deref().is_some_and(|o| frame::is_fullscreen(niri, o));
-            (d.info.id, covered)
+            let output = d.info.output.as_deref();
+            let covered = !niri.overview_open && output.is_some_and(|o| frame::is_fullscreen(niri, o));
+            let told = output.and_then(|o| niri.revealed_edges(o)).map(|e| (e.contains(&Edge::Bottom), e.contains(&Edge::Left)));
+            (d.info.id, covered, told)
         })
         .collect();
-    for (id, covered) in displays {
+    for (id, covered, told) in displays {
         let known = cx.try_global::<AllEdges>().and_then(|e| e.0.get(&id));
-        let (was_covered, was_modal) =
-            known.map_or((false, false), |d| (d.edges.covered, d.edges.keyboard.contains(&SurfaceKind::OverlayModal)));
-        if (covered, modal) != (was_covered, was_modal) {
+        let was = known.map_or((false, false, None), |d| {
+            (d.edges.covered, d.edges.keyboard.contains(&SurfaceKind::OverlayModal), d.edges.told)
+        });
+        if (covered, modal, told) != was {
             update(id, cx, |e, now| {
                 e.keyboard(SurfaceKind::OverlayModal, modal, now);
+                e.tell(told, now);
                 e.cover(covered, now);
             });
         }
@@ -395,6 +425,64 @@ mod tests {
         assert_eq!(e.deadline(), None);
         e.keyboard(SurfaceKind::OverlayModal, false, t + ms(100));
         assert_eq!(e.deadline(), Some(t + ms(500)));
+    }
+
+    /// niri tells the reveals: the pointer and the keyboard say nothing about them then.
+    #[test]
+    fn what_niri_tells_counts() {
+        let t = Instant::now();
+        let mut e = Edges::default();
+        e.pointer(SurfaceKind::Bar, true, t);
+        e.tell(Some((false, false)), t);
+        e.cover(true, t);
+        assert_eq!(e.shown(), (false, false));
+        // the bar turned back under the pointer, which never left it
+        e.tell(Some((true, false)), t);
+        assert_eq!(e.shown(), (true, false));
+        e.pointer(SurfaceKind::Bar, false, t);
+        e.tick(t + ms(5000));
+        assert_eq!((e.shown(), e.deadline()), ((true, false), None), "a hidden cursor at the edge holds it");
+        // the rail in the corner, where the bar has the pointer
+        e.tell(Some((true, true)), t);
+        assert_eq!(e.shown(), (true, true));
+        e.pointer(SurfaceKind::OverlayPassive, true, t);
+        e.tell(Some((true, false)), t);
+        assert_eq!(e.deadline(), Some(t + SETTLE), "one of them goes, whatever has the pointer");
+        e.tick(t + SETTLE);
+        assert_eq!((e.shown(), e.deadline()), ((true, false), None));
+        e.pointer(SurfaceKind::Rail, true, t);
+        assert_eq!(e.shown(), (true, false), "nothing is guessed");
+    }
+
+    /// "Not revealed" and "not covered" are two events: in both orders the panels stay in sight.
+    #[test]
+    fn leaving_fullscreen_is_no_way_into_the_corner() {
+        let t = Instant::now();
+        let revealed = || {
+            let mut e = Edges::default();
+            e.cover(true, t);
+            e.tell(Some((true, true)), t);
+            e
+        };
+        let mut e = revealed();
+        e.tell(Some((false, false)), t);
+        assert_eq!(e.shown(), (true, true));
+        e.tick(t + ms(49));
+        e.cover(false, t + ms(49));
+        assert_eq!((e.shown(), e.deadline()), ((true, true), None));
+        let mut e = revealed();
+        e.cover(false, t);
+        assert_eq!(e.shown(), (true, true));
+        e.tell(Some((false, false)), t + ms(20));
+        e.tick(t + ms(500));
+        assert_eq!((e.shown(), e.deadline()), ((true, true), None));
+        // and the next window covers them from the start
+        e.cover(true, t + ms(600));
+        assert_eq!(e.shown(), (false, false));
+        // an older niri behind the same socket again
+        e.tell(None, t + ms(700));
+        e.pointer(SurfaceKind::Rail, true, t + ms(700));
+        assert_eq!(e.shown(), (false, true));
     }
 
     /// A window that goes fullscreen under the pointer on the bar: the bar leaves, and only an

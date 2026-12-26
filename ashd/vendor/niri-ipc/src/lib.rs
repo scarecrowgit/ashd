@@ -125,6 +125,8 @@ pub enum Request {
     Casts,
     /// Request the view state of every canvas-mode workspace (ashd fork).
     CanvasViews,
+    /// Request the screen edges whose panels are revealed over a fullscreen window (ashd fork).
+    EdgeReveal,
 }
 
 /// Reply from niri to client.
@@ -173,6 +175,10 @@ pub enum Response {
     Casts(Vec<Cast>),
     /// View state of every canvas-mode workspace (ashd fork).
     CanvasViews(Vec<CanvasViewState>),
+    /// The revealed screen edges of every output, by output name (ashd fork).
+    ///
+    /// See [`Event::EdgeRevealChanged`].
+    EdgeReveal(HashMap<String, Vec<Edge>>),
 }
 
 /// Overview information.
@@ -1258,6 +1264,20 @@ pub enum Action {
     ConfirmOverview {},
 }
 
+/// ashd: an edge of a screen.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub enum Edge {
+    /// The left edge.
+    Left,
+    /// The right edge.
+    Right,
+    /// The top edge.
+    Top,
+    /// The bottom edge.
+    Bottom,
+}
+
 /// ashd: where to move the aim of the overview.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
@@ -2193,6 +2213,20 @@ pub enum Event {
         /// Strip x of every column, in column order.
         #[serde(default)]
         column_xs: Vec<f64>,
+    },
+    /// ashd: other edge panels of an output are revealed over a fullscreen window (`edge-reveal`).
+    ///
+    /// Sent when a panel starts to slide in or out, not when it has arrived. You will always
+    /// receive this event for every output when connecting to the event stream, and for an output
+    /// that is new; a niri that does not send it then does not know the event.
+    ///
+    /// While no fullscreen window covers the panels of an output (also: while the overview shows
+    /// them), they are in sight without being revealed, and `edges` is empty.
+    EdgeRevealChanged {
+        /// Name of the output.
+        output: String,
+        /// The edges whose panels are revealed, all of them; empty if there are none.
+        edges: Vec<Edge>,
     },
 }
 

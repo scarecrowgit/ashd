@@ -130,6 +130,8 @@ struct Run<'a> {
     /// Where the pointer is (relative moves from here: going through a corner would rest it at an edge).
     pos: (i32, i32),
     rows: Vec<(String, bool, String)>,
+    /// Steps that this niri is too old for.
+    known: usize,
 }
 
 impl Run<'_> {
@@ -223,6 +225,21 @@ impl Run<'_> {
     }
 }
 
+/// Steps that need niri to say which edges are revealed (`EdgeRevealChanged`): the panel comes or
+/// stays without any event for the shell. With an older niri the toast may stand wrong there.
+const NEEDS_NIRI: [&str; 10] = [
+    "bar then rail, the toast",
+    "the bottom left corner, the toast",
+    "bar, fullscreen under a hidden cursor at the edge",
+    "rail, fullscreen under a hidden cursor at the edge",
+    "bar, a popup came and went under a hidden cursor",
+    "rail, a popup came and went under a hidden cursor",
+    "bar, the overview closed over it",
+    "rail, the overview closed over it",
+    "fullscreen from the bar's edge",
+    "rail, revealed under an open popup",
+];
+
 /// Which of the two panels: the bar, the rail.
 type Panels = (bool, bool);
 
@@ -243,6 +260,8 @@ struct Corner {
     bar_h: u32,
     /// The old look's toasts stand 10 px from the left edge whether the rail is there or not.
     beside_rail: bool,
+    /// niri says which edges are revealed.
+    told: bool,
 }
 
 /// The rail and the bar where no toast reaches in any of its places.
@@ -252,6 +271,11 @@ const BAR_END: Rect = (1400, 1040, 520, 40);
 const FOR_THE_RAIL: u32 = 64;
 
 impl Corner {
+    /// The place that goes with the panels in sight.
+    fn beside(&self, shown: Panels) -> Panels {
+        (shown.0, shown.1 && self.beside_rail)
+    }
+
     /// What is on screen, and what the toast makes room for (`None`: not at one of the four places).
     fn read(&self, f: &RgbaImage) -> (Panels, Option<Panels>) {
         let shown = (changed(&self.covered, f, BAR_END) > 300, changed(&self.covered, f, RAIL_TOP) > 300);
@@ -302,16 +326,90 @@ impl Run<'_> {
         Ok(())
     }
 
+    fn edge_check(&mut self, corner: &Corner, name: &str, ok: bool, detail: String) {
+        if !ok && !corner.told && NEEDS_NIRI.iter().any(|n| name.starts_with(n)) {
+            println!("  KNOWN edges: {name}: {detail}; this niri does not say which edges are revealed");
+            self.known += 1;
+        } else {
+            self.check(&format!("edges: {name}"), ok, detail);
+        }
+    }
+
     /// `want` is on screen, and the toast stands next to it.
     fn agree(&mut self, corner: &Corner, name: &str, want: Panels) -> Result<()> {
         let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
         let f = self.shot(&format!("edges-{slug}"))?;
         let (shown, place) = corner.read(&f);
-        self.check(
-            &format!("edges: {name}"),
-            shown == want && place == Some((shown.0, shown.1 && corner.beside_rail)),
+        self.edge_check(
+            corner,
+            name,
+            shown == want && place == Some(corner.beside(shown)),
             format!("on screen: {}{}; the toast makes room for {}", panels(shown), if shown == want { String::new() } else { format!(" (expected {})", panels(want)) }, place.map_or("something else", panels)),
         );
+        Ok(())
+    }
+
+    fn log_len(&self) -> usize {
+        fs::read_to_string(&self.h.shell_log).map_or(0, |log| log.len())
+    }
+
+    /// Both panels stay in sight for the next second, and the toast next to them in every picture;
+    /// nor did the shell send it to the corner between two (`from`: the length of its log before).
+    fn stays(&mut self, corner: &Corner, name: &str, from: usize) -> Result<()> {
+        let path = self.h.session.root.join("stays.png");
+        let want = corner.beside((true, true));
+        let (mut places, start) = (Vec::new(), Instant::now());
+        while start.elapsed() < Duration::from_secs(1) {
+            self.h.screenshot(&path)?;
+            places.push(corner.read(&shot::load(&path)?).1);
+        }
+        let log = fs::read_to_string(&self.h.shell_log)?;
+        let lines: Vec<&str> = log.get(from..).unwrap_or_default().lines().filter(|l| l.contains("edges: covered")).collect();
+        let away = lines.iter().find(|l| l.contains("bar false") || l.contains("rail false"));
+        let off = places.iter().filter(|p| **p != Some(want)).count();
+        self.check(
+            &format!("edges: {name}"),
+            off == 0 && places.len() > 3 && away.is_none(),
+            format!("{} pictures, the toast elsewhere in {off}; {}", places.len(), away.map_or("the shell never let a panel go".into(), |l| format!("the shell: {l}"))),
+        );
+        Ok(())
+    }
+
+    /// The other cards that stand next to the panels: the OSD and the capture's.
+    fn others(&mut self, corner: &Corner, name: &str, want: Panels) -> Result<()> {
+        let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        let bar_top = 1080 - corner.bar_h;
+        // The old look has the OSD 24 px over the bar and its card at the right, over the bar's place always.
+        let (osd_gap, left, card_at) = match (self.theme, want.1) {
+            (ThemeName::Lumen, true) => (12, 76, (0, 700, 600, bar_top - 700)),
+            (ThemeName::Lumen, false) => (12, 12, (0, 700, 600, bar_top - 700)),
+            _ => (24, 1520, (1400, 700, 520, bar_top - 700)),
+        };
+        let before = self.shot(&format!("edges-{slug}-without"))?;
+        let _ = self.h.ashd(&["osd", "volume", "+5"])?;
+        util::sleep_ms(700);
+        let with = self.shot(&format!("edges-{slug}-osd"))?;
+        let there = changed_box(&before, &with, (500, 700, 900, 380));
+        let ok = there.is_some_and(|b| (b.1 + b.3).abs_diff(bar_top - osd_gap) <= 1);
+        self.check(&format!("edges: {name}, the OSD"), ok, format!("it is {there:?}, beside {} it ends at y {}", panels(want), bar_top - osd_gap));
+        util::sleep_ms(2500);
+
+        self.h.ashd(&["screenshot", "--output"])?;
+        util::sleep_ms(1500);
+        crate::keys::Keyboard::connect(&self.h.session)?.run("return")?;
+        util::sleep_ms(1500);
+        // (its line runs: no two pictures of it are the same)
+        self.n += 1;
+        let p = self.notes.join(format!("fullscreen-{}-{:02}-edges-{slug}-saved.png", self.theme, self.n));
+        self.h.screenshot(&p)?;
+        let f = shot::load(&p)?;
+        let card = changed_box(&before, &f, card_at);
+        self.check(
+            &format!("edges: {name}, the capture's card"),
+            card.is_some_and(|b| b.0.abs_diff(left) <= 1 && b.1 + b.3 < bar_top),
+            format!("it is {card:?}, beside {} it begins at x {left} and ends over y {bar_top}", panels(want)),
+        );
+        util::sleep_ms(6000);
         Ok(())
     }
 
@@ -327,8 +425,9 @@ impl Run<'_> {
         let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
         let f = self.shot(&format!("edges-{slug}"))?;
         let (shown, says) = (corner.read(&f).0, self.shell_says());
-        self.check(
-            &format!("edges: {name}"),
+        self.edge_check(
+            corner,
+            name,
             shown == want && says == Some(shown),
             format!("on screen: {}{}; the shell knows of {}", panels(shown), if shown == want { String::new() } else { format!(" (expected {})", panels(want)) }, says.map_or("nothing", panels)),
         );
@@ -362,7 +461,7 @@ impl Run<'_> {
         self.check("no panic in the shell log", panics.is_empty(), panics.first().cloned().unwrap_or_default());
         self.h.save_log(&format!("fullscreen-{}-shell.log", self.theme));
         let failed = self.rows.iter().filter(|r| !r.1).count();
-        println!("\nfullscreen: {} checks, {failed} failed", self.rows.len());
+        println!("\nfullscreen: {} checks, {failed} failed, {} known with an older niri", self.rows.len() + self.known, self.known);
         Ok(failed == 0)
     }
 
@@ -393,8 +492,10 @@ impl Run<'_> {
         let Some(b) = changed_box(&covered, &with, (0, 700, 600, 380)) else { bail!("no toast in the corner") };
         // (its frame and shadow stay out)
         let at = (b.0 + 16, b.1 + 16, b.2 - 32, b.3 - 32);
+        let told = self.niri_json("edge-reveal").is_ok();
+        println!("  this niri {} which edges are revealed", if told { "says" } else { "does not say" });
         let bar_h = ashd_tokens::tokens(self.theme).shape.dock_height.round() as u32;
-        let corner = Corner { covered, toast: crop(&with, at), at, bar_h, beside_rail: self.theme == ThemeName::Lumen };
+        let corner = Corner { covered, toast: crop(&with, at), at, bar_h, beside_rail: self.theme == ThemeName::Lumen, told };
         self.close_toast(&id)?;
 
         self.order(&corner, "bar", &[(AT_BOTTOM, SETTLE)], (true, false))?;
@@ -440,6 +541,12 @@ impl Run<'_> {
         }
 
 
+        if corner.told {
+            self.go(AWAY, SETTLE)?;
+            self.go((0, 1079), SETTLE)?;
+            self.others(&corner, "the bottom left corner", (true, true))?;
+        }
+
         for (name, from, back, want) in [
             ("from the bar's edge", AT_BOTTOM, AT_BOTTOM, (true, false)),
             ("from the bar", ON_BAR, AT_BOTTOM, (true, false)),
@@ -454,6 +561,9 @@ impl Run<'_> {
             util::sleep_ms(SETTLE);
             let id = self.toast()?;
             self.agree(&corner, &format!("fullscreen {name}"), if from == back { want } else { (false, false) })?;
+            if from == AT_BOTTOM && corner.told {
+                self.others(&corner, "fullscreen from the bar's edge", want)?;
+            }
             self.go(back, SETTLE)?;
             self.agree(&corner, &format!("fullscreen {name}, at the edge"), want)?;
             self.go(AWAY, SETTLE)?;
@@ -493,7 +603,17 @@ impl Run<'_> {
 
         self.go(AT_LEFT, 1000)?;
         self.go(AT_BOTTOM, 1000)?;
+        // Uncovered and not revealed are two events: the toast stays where it is in between.
+        let from = self.log_len();
+        self.tool("NIRI", "niri", &["msg", "action", "toggle-overview"])?;
+        self.stays(&corner, "the overview opens while both are out", from)?;
+        self.tool("NIRI", "niri", &["msg", "action", "toggle-overview"])?;
+        self.go(AWAY, SETTLE)?;
+        self.go(AT_LEFT, 1000)?;
+        self.go(AT_BOTTOM, 1000)?;
+        let from = self.log_len();
         self.fullscreen_toggle()?;
+        self.stays(&corner, "fullscreen left, on the way", from)?;
         util::sleep_ms(SETTLE);
         self.agree(&corner, "fullscreen left while both are out", (true, true))?;
         self.go(AWAY, SETTLE)?;
@@ -523,7 +643,7 @@ fn run_in(args: &FullscreenArgs, theme: ThemeName) -> Result<bool> {
     hs.wait_ping(Duration::from_secs(90)).context("waiting for ashd ping")?;
     println!("fullscreen: ashd-shell up in {}", hs.session.root.display());
     util::sleep_ms(1500);
-    let mut run = Run { h: &mut hs, notes, theme, n: 0, pos: (0, 0), rows: Vec::new() };
+    let mut run = Run { h: &mut hs, notes, theme, n: 0, pos: (0, 0), rows: Vec::new(), known: 0 };
     let kitty = util::find_in_path("kitty").context("kitty is not on PATH")?;
 
     println!("== a window, then fullscreen ==");

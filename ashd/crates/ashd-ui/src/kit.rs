@@ -904,6 +904,7 @@ pub fn pick(id: impl Into<ElementId>, chosen: usize) -> Pick {
         chosen,
         items: Vec::new(),
         bare: false,
+        in_row: false,
         focusable: true,
         on_pick: None,
         style: StyleRefinement::default(),
@@ -916,6 +917,7 @@ pub struct Pick {
     chosen: usize,
     items: Vec<(Option<Icon>, SharedString)>,
     bare: bool,
+    in_row: bool,
     focusable: bool,
     on_pick: Option<Set<usize>>,
     style: StyleRefinement,
@@ -943,6 +945,13 @@ impl Pick {
         self
     }
 
+    /// Segments 25 high, 2 px inside the box: the control of a [`setting`], with as much room above it
+    /// as below.
+    pub fn in_row(mut self) -> Self {
+        self.in_row = true;
+        self
+    }
+
     pub fn focusable(mut self, yes: bool) -> Self {
         self.focusable = yes;
         self
@@ -961,7 +970,8 @@ impl RenderOnce for Pick {
         let focus = self.focusable.then(|| handle_of(&self.id, window, cx));
         let t = theme(cx).clone();
         let (bare, chosen, n) = (self.bare, self.chosen, self.items.len());
-        let (h, r, pad) = if bare { (36., radius::row(), 12.) } else { (control::PICK_H, radius::segment(), 10.) };
+        let (seg_h, inside) = if self.in_row { (control::PICK_ROW_H, 2.) } else { (control::PICK_H, 3.) };
+        let (h, r, pad) = if bare { (36., radius::row(), 12.) } else { (seg_h, radius::segment(), 10.) };
         let on_pick = self.on_pick;
         let segments = self.items.into_iter().enumerate().map(|(i, (ic, text))| {
             let (on, f) = (i == chosen, on_pick.clone());
@@ -1000,7 +1010,7 @@ impl RenderOnce for Pick {
             .flex()
             .flex_none()
             .gap(px(2.))
-            .when(!bare, |d| d.p(px(3.)).border_1().border_color(t.line_2).rounded(px(radius::control())))
+            .when(!bare, |d| d.p(px(inside)).border_1().border_color(t.line_2).rounded(px(radius::control())))
             .font_family(t.font_sans.clone())
             .text_size(px(ts::SMALL.0))
             .line_height(px(ts::SMALL.1))

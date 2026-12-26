@@ -8,11 +8,10 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _, ScrollDelta,
+    AnyElement, ClickEvent, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
     ScrollEvent, Stateful, StatefulInteractiveElement as _, Styled as _, div, prelude::*, px,
 };
 use ashd_ipc::{PanelOp, Request};
-use ashd_svc_mpris::MprisState;
 use ashd_ui::{
     Icon, Theme,
     anim::{EASE_OUT_EXPO, EASE_OUT_QUAD, motion::timing},
@@ -20,7 +19,8 @@ use ashd_ui::{
     presence::{PresenceList, Timing},
 };
 
-use crate::{BarPanel, caps, geom, hover_layer, ids, is_open, open_layer};
+use super::{caps, geom, hover_layer, open_layer};
+use crate::{BarPanel, ids, is_open, nowplaying::now_playing_label};
 
 /// How the control fits the room the row leaves it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,14 +51,14 @@ pub fn width(fit: MediaFit) -> f32 {
 }
 
 /// The control as drawn: it keeps its last look while it fades out after the player went.
-pub struct NowPlayingBar {
+pub(super) struct NowPlayingBar {
     presence: PresenceList<u8, (String, bool, MediaFit)>,
     /// The control is entering or leaving: the bar asks for frames.
-    pub(crate) animating: bool,
+    pub(super) animating: bool,
 }
 
 impl NowPlayingBar {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         // (a list's first `sync` only fills it: take that now, so the first player that ever
         // appears fades in)
         let mut presence = PresenceList::new(Timing::new(timing::ITEM_IN, EASE_OUT_EXPO), Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD));
@@ -67,40 +67,37 @@ impl NowPlayingBar {
     }
 }
 
-/// What the control shows: the track title, else the player's name.
-pub fn now_playing_label(state: &MprisState) -> Option<(String, bool)> {
-    let p = state.active_player()?;
-    let title = if p.track.title.trim().is_empty() { p.display_name().to_string() } else { p.track.title.trim().to_string() };
-    Some((title, p.is_playing()))
-}
-
 impl BarPanel {
-    pub(crate) fn has_now_playing(&self, cx: &gpui::App) -> bool {
+    pub(super) fn classic_has_now_playing(&self, cx: &gpui::App) -> bool {
         self.ctx.services.mpris.state.read(cx).active_player().is_some()
     }
 
     /// Is there anything for the control's place to show (a player, or its fade-out)?
-    pub(crate) fn media_present(&self, cx: &gpui::App) -> bool {
-        self.has_now_playing(cx) || !self.np.presence.is_empty()
+    pub(super) fn classic_media_present(&self, cx: &gpui::App) -> bool {
+        self.classic_has_now_playing(cx) || !self.classic.np.presence.is_empty()
     }
 
     /// Width the control takes when the row leaves it `room` px (0 without a player).
-    pub(crate) fn media_width(&self, room: f32, cx: &gpui::App) -> f32 {
-        if self.has_now_playing(cx) { width(fit(room)) } else { 0.0 }
+    pub(super) fn classic_media_width(&self, room: f32, cx: &gpui::App) -> f32 {
+        match now_playing_label(self.ctx.services.mpris.state.read(cx)) {
+            Some((title, _)) if title.is_empty() => width(MediaFit::Glyph),
+            Some(_) => width(fit(room)),
+            None => 0.0,
+        }
     }
 
     /// The control (and, while it leaves, its last look) for `room` px, or `None` while there
     /// is nothing to show.
-    pub(crate) fn media_section(&mut self, t: &Theme, room: f32, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn classic_media_section(&mut self, t: &Theme, room: f32, cx: &mut Context<Self>) -> Option<Div> {
         let now = Instant::now();
         let fit = fit(room);
         let label = now_playing_label(self.ctx.services.mpris.state.read(cx));
-        self.np.presence.sync(now, label.map(|(title, playing)| (0u8, (title, playing, fit))));
-        self.np.animating = self.np.presence.is_animating(now);
-        if !self.has_now_playing(cx) {
+        self.classic.np.presence.sync(now, label.map(|(title, playing)| (0u8, (title, playing, fit))));
+        self.classic.np.animating = self.classic.np.presence.is_animating(now);
+        if !self.classic_has_now_playing(cx) {
             self.bounds.forget("media", cx);
         }
-        let entries: Vec<_> = self.np.presence.entries(now).to_vec();
+        let entries: Vec<_> = self.classic.np.presence.entries(now).to_vec();
         if entries.is_empty() {
             return None;
         }
@@ -109,10 +106,10 @@ impl BarPanel {
             .filter_map(|e| {
                 let v = e.presence.value(now);
                 let el = if e.is_present() {
-                    self.now_playing(fit, t, cx).map(|el| el.into_any_element())
+                    self.classic_now_playing(fit, t, cx).map(|el| el.into_any_element())
                 } else {
                     let (title, playing, fit) = e.value;
-                    Some(BarPanel::now_playing_ghost(title, playing, fit, t).into_any_element())
+                    Some(BarPanel::classic_now_playing_ghost(title, playing, fit, t).into_any_element())
                 };
                 el.map(|el| div().flex_none().opacity(v).child(el).into_any_element())
             })
@@ -121,7 +118,7 @@ impl BarPanel {
     }
 
     /// The control for `fit`.
-    fn now_playing(&mut self, fit: MediaFit, t: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    fn classic_now_playing(&mut self, fit: MediaFit, t: &Theme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let Some((title, playing)) = now_playing_label(self.ctx.services.mpris.state.read(cx)) else {
             self.bounds.forget("media", cx);
             return None;
@@ -143,7 +140,7 @@ impl BarPanel {
             .child(open_layer(open, t))
             .when(!open, |d| d.child(hover_layer(t)))
             .child(icon(Icon::Music, geom::NOW_PLAYING_ICON).text_color(color))
-            .when_some(if let MediaFit::Title(w) = fit { Some(w) } else { None }, |d, w| {
+            .when_some(if let MediaFit::Title(w) = fit { Some(w) } else { None }.filter(|_| !title.is_empty()), |d, w| {
                 d.child(
                     caps(title, geom::VALUE_SIZE, color, t)
                         .max_w(px(w))
@@ -169,7 +166,7 @@ impl BarPanel {
 
     /// The control as it was, for the moment it fades out after the player went (no
     /// handlers: it is already gone).
-    fn now_playing_ghost(title: String, playing: bool, fit: MediaFit, t: &Theme) -> Div {
+    fn classic_now_playing_ghost(title: String, playing: bool, fit: MediaFit, t: &Theme) -> Div {
         let color = if playing { t.accent } else { t.fg_muted };
         div()
             .relative()
@@ -181,33 +178,14 @@ impl BarPanel {
             .items_center()
             .gap(px(geom::NOW_PLAYING_TITLE_GAP))
             .child(icon(Icon::Music, geom::NOW_PLAYING_ICON).text_color(color))
-            .when_some(if let MediaFit::Title(w) = fit { Some(w) } else { None }, |d, w| {
+            .when_some(if let MediaFit::Title(w) = fit { Some(w) } else { None }.filter(|_| !title.is_empty()), |d, w| {
                 d.child(caps(title, geom::VALUE_SIZE, color, t).max_w(px(w)).overflow_hidden().whitespace_nowrap().text_ellipsis())
             })
-    }
-
-    /// Wheel: one notch (or `NOW_PLAYING_SCROLL_PIXELS` of touchpad travel) = one track; up =
-    /// previous, down = next.
-    fn media_scroll(&mut self, ev: &ScrollEvent) {
-        let notches = match ev.delta {
-            ScrollDelta::Lines(l) => l.y,
-            ScrollDelta::Pixels(p) => f32::from(p.y) / geom::NOW_PLAYING_SCROLL_PIXELS,
-        };
-        self.state.media_scroll += notches;
-        let whole = self.state.media_scroll.trunc();
-        if whole == 0.0 {
-            return;
-        }
-        self.state.media_scroll -= whole;
-        let mpris = &self.ctx.services.mpris.handle;
-        if whole > 0.0 { mpris.previous() } else { mpris.next() }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use ashd_svc_mpris::{PlaybackStatus, Player};
-
     use super::*;
 
     #[test]
@@ -224,18 +202,5 @@ mod tests {
         assert_eq!(fit(0.0), MediaFit::Glyph);
         assert_eq!(width(MediaFit::Glyph), geom::NOW_PLAYING_BOX);
         assert_eq!(width(fit(500.0)), title_room + geom::NOW_PLAYING_TITLE_MAX);
-    }
-
-    #[test]
-    fn label_is_the_title_else_the_player() {
-        let mut p = Player { bus_name: "org.mpris.MediaPlayer2.mpd".into(), ..Default::default() };
-        let mut s = MprisState { available: true, players: vec![p.clone()], active: None, pinned: None };
-        assert_eq!(now_playing_label(&s), None, "no active player, no control");
-        s.active = Some(p.bus_name.clone());
-        assert_eq!(now_playing_label(&s), Some(("mpd".into(), false)));
-        p.track.title = "Song".into();
-        p.status = PlaybackStatus::Playing;
-        s.players = vec![p];
-        assert_eq!(now_playing_label(&s), Some(("Song".into(), true)));
     }
 }

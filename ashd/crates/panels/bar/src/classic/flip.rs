@@ -80,10 +80,6 @@ impl Flip {
         self.available
     }
 
-    pub fn hovered(&self) -> bool {
-        self.hovered
-    }
-
     fn show(&mut self, face: Face, now: Instant) {
         if face != self.face {
             self.roll = Some(Roll { from: self.face, start: now });

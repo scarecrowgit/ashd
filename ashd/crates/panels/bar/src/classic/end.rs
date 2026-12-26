@@ -4,30 +4,39 @@
 //! mode to switch, a click leaves fullscreen.
 
 use gpui::{
-    App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
+    App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, StatefulInteractiveElement as _, Styled as _,
+    Window, div, prelude::*, px,
 };
 use ashd_ipc::{PanelOp, Request};
-use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Slot, frame};
-use ashd_tokens::{DockVariant, metrics};
+use ashd_tokens::metrics::{self, classic};
 use ashd_ui::{Icon, icon, theme};
 
-use crate::{BoundsStore, caps, geom, hover_layer, ids, is_open, open_layer, sep};
+use super::{caps, geom, hover_layer, open_layer, sep};
+use crate::{BarEndPanel, ids, is_open};
 
+/// Number, name, is canvas, id, fullscreen window.
+type Shown = (u8, Option<String>, bool, u64, Option<u64>);
+
+/// The classic end group's own state: the workspace it shows.
 #[derive(Default)]
-pub struct BarEndState {}
-
-pub struct BarEndPanel {
-    pub ctx: PanelContext,
-    pub state: BarEndState,
-    bounds: BoundsStore,
+pub(crate) struct ClassicEnd {
+    shown: Option<Shown>,
 }
 
 impl BarEndPanel {
+    /// niri has news: redraw if the label or the mode changed (not for windows alone).
+    pub(crate) fn classic_refresh(&mut self, cx: &mut Context<Self>) {
+        let now = self.classic_workspace(cx);
+        if now != self.classic.shown {
+            self.classic.shown = now;
+            cx.notify();
+        }
+    }
+
     /// (number, name, is canvas, id, fullscreen window) of the active workspace of this
     /// panel's output (focused one if the output is unknown). The number counts the visible
     /// workspaces (niri's `idx` also counts the hidden scratch workspace).
-    fn workspace(&self, cx: &App) -> Option<(u8, Option<String>, bool, u64, Option<u64>)> {
+    fn classic_workspace(&self, cx: &App) -> Option<Shown> {
         let niri = self.ctx.niri.read(cx);
         let output = self.ctx.display.as_ref().and_then(|d| self.ctx.shell.display(d.id, cx)).and_then(|d| d.output);
         let ws = match output {
@@ -41,58 +50,10 @@ impl BarEndPanel {
         Some((n, desk.name.clone(), niri.is_canvas(ws.id), ws.id, fullscreen))
     }
 
-    /// Set this display's workspace to `mode` (`set-workspace-mode` acts on the focused
-    /// workspace: focus it first when it is not).
-    fn set_mode(&self, canvas: bool, cx: &mut App) {
-        use ashd_niri::niri_ipc::{Action, WorkspaceMode, WorkspaceReferenceArg};
-        let Some((_, _, is_canvas, id, _)) = self.workspace(cx) else { return };
-        if is_canvas == canvas {
-            return;
-        }
-        let focused = self.ctx.niri.read(cx).workspaces.get(&id).is_some_and(|w| w.is_focused);
-        let mode = if canvas { WorkspaceMode::Canvas } else { WorkspaceMode::Strip };
-        let handle = self.ctx.niri_handle.clone();
-        cx.spawn(async move |_| {
-            if !focused && handle.action(Action::FocusWorkspace { reference: WorkspaceReferenceArg::Id(id) }).await.is_err() {
-                return;
-            }
-            // Fire-and-forget: ashd-niri logs a failure.
-            handle.send_action(Action::SetWorkspaceMode { mode });
-        })
-        .detach();
-    }
-}
-
-impl Panel for BarEndPanel {
-    const ID: PanelId = PanelId("bar-end");
-    const PLACEMENT: Placement = Placement::Frame(Slot::BarEnd);
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        // Only the active workspace label depends on niri: skip window-only churn.
-        cx.observe(&ctx.niri, {
-            let mut last = None;
-            move |this: &mut Self, _, cx| {
-                let now = this.workspace(cx);
-                if now != last {
-                    last = now;
-                    cx.notify();
-                }
-            }
-        })
-        .detach();
-        if let Some(shell) = ctx.shell.entity() {
-            cx.observe(&shell, |_, _, cx| cx.notify()).detach();
-        }
-        let bounds = BoundsStore::new(&ctx);
-        Self { ctx, state: BarEndState::default(), bounds }
-    }
-}
-
-impl Render for BarEndPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_classic(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let (fg, muted) = (t.fg, t.fg_muted);
-        let ws = self.workspace(cx);
+        let ws = self.classic.shown.clone();
         let canvas = ws.as_ref().is_some_and(|w| w.2);
         let fullscreen = ws.as_ref().and_then(|w| w.4);
         let mode_word = match (fullscreen, canvas) {
@@ -122,7 +83,7 @@ impl Render for BarEndPanel {
         // always reports Strip). Clicking the other one sets it (`set-workspace-mode`).
         let segment = |id: &'static str, ic: Icon, text: &'static str, active: bool| {
             let (accent, on_accent) = (t.accent, t.on_accent);
-            let (radius, sans) = (frame::nested_radius(&t), t.font_sans.clone());
+            let (radius, sans) = ((t.radius_control - px(1.)).max(px(0.)), t.font_sans.clone());
             let timing = ashd_ui::presence::Timing::new(ashd_ui::anim::motion::timing::SWAP, ashd_ui::anim::EASE_STANDARD);
             let p = if active { 1.0 } else { 0.0 };
             div()
@@ -201,39 +162,16 @@ impl Render for BarEndPanel {
                     this.ctx.shell.request(Request::Session { op: PanelOp::Toggle }, anchor, cx);
                 }));
 
-        match t.dock {
-            // Ash (desk-05 l.1745): "02 code scroll", modes │ session, 14 from the right.
-            DockVariant::Bar => div()
-                .h_full()
-                .pr(px(metrics::BAR_END_INSET - 4.))
-                .flex()
-                .items_center()
-                .gap(px(geom::END_GAP))
-                .child(label)
-                .child(modes)
-                .child(sep(&t))
-                .child(session),
-            // desk-06 l.1745: the third pill — modes │ session (the label is in
-            // the launcher pill drawn by the dock).
-            DockVariant::Split => frame::frame_box(&t)
-                .h_full()
-                .px(px(frame::SPLIT_PILL_PAD_X))
-                .flex()
-                .items_center()
-                .gap(px(frame::PILL_GAP))
-                .child(modes)
-                .child(sep(&t))
-                .child(session),
-            // desk-07 l.1690: the tail of the dock pill (shell-core draws
-            // the pill and the separator before this).
-            DockVariant::Pill => div()
-                .h_full()
-                .flex()
-                .items_center()
-                .gap(px(frame::PILL_GAP))
-                .child(modes)
-                .child(sep(&t))
-                .child(session),
-        }
+        // desk-05 l.1745: "02 code scroll", modes │ session, 14 from the right.
+        div()
+            .h_full()
+            .pr(px(classic::BAR_END_INSET - 4.))
+            .flex()
+            .items_center()
+            .gap(px(geom::END_GAP))
+            .child(label)
+            .child(modes)
+            .child(sep(&t))
+            .child(session)
     }
 }

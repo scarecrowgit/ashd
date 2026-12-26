@@ -1,26 +1,43 @@
-//! The workspace flyout (desk-05 `{{o0}}`..`{{o4}}`): a passive-overlay panel drawn next
-//! to the hovered rail button. 268 wide, padding 12: title "02 · code" + "scroll · N cols",
-//! column-proportion strip, window list (click focuses), Rename / Move / Canvas.
+//! The workspace flyout (desk-05 `{{o0}}`..`{{o4}}`), drawn next to the hovered rail button. 268
+//! wide, padding 12: title "02 · code" + "scroll · N cols", column-proportion strip, window list
+//! (click focuses), Rename / Move / Canvas.
 //! In: 120 ms, translateX −4 → 0 + fade; out: 100 ms (sys-06 "Rail submenu").
 
 use gpui::{
-    AnimationExt as _, App, Bounds, Context, Entity, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    AnimationExt as _, App, Bounds, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, Window, div, point, prelude::*, px, size,
 };
 use ashd_niri::niri_ipc::{Action, WorkspaceReferenceArg};
-use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, apps::app_for_app_id, apps::app_glyph, frame, hit_area};
-use ashd_tokens::metrics;
+use ashd_niri::CanvasWindow;
+use ashd_shell_core::{apps::app_for_app_id, apps::app_glyph, frame, hit_area};
+use ashd_tokens::metrics::{self, classic};
 use ashd_ui::{
-    Icon,
+    Icon, Theme,
     anim::{EASE_OUT_QUAD, EASE_STANDARD, timing, tween},
     hover_wash, icon, theme,
 };
 
-use crate::{geom, hover::RailHover, rename, workspace_title};
+use super::{geom, workspace_title};
+use crate::{canvas_preview_rects, flyout::RailFlyoutPanel, rename};
 
-pub struct RailFlyoutPanel {
-    pub ctx: PanelContext,
-    hover: Entity<RailHover>,
+/// A tiny canvas map: window rects in a `w × h` box (`surface_2` fill, `line` border;
+/// focused `accent` when `lit`).
+fn canvas_map(windows: &[CanvasWindow], w: f32, h: f32, lit: bool, t: &Theme) -> gpui::Div {
+    let inner = px((f32::from(t.radius_control) / 3.0).floor());
+    div().relative().w(px(w)).h(px(h)).flex_none().children(canvas_preview_rects(windows, w as f64, h as f64).into_iter().map(
+        |(focused, r)| {
+            div()
+                .absolute()
+                .left(px(r.x as f32))
+                .top(px(r.y as f32))
+                .w(px((r.w as f32).max(2.0)))
+                .h(px((r.h as f32).max(2.0)))
+                .bg(t.surface_2)
+                .border_1()
+                .border_color(if lit && focused { t.accent } else { t.line })
+                .rounded(inner)
+        },
+    ))
 }
 
 struct Row {
@@ -33,52 +50,28 @@ struct Row {
 impl RailFlyoutPanel {
     /// Card bounds in output-local px for the entry whose rail-local top is `top`, with
     /// `rows` window rows (`fullscreen`: the compact card of a fullscreen workspace).
-    fn card_bounds(&self, top: f32, rows: usize, fullscreen: bool, cx: &App) -> Option<Bounds<gpui::Pixels>> {
+    fn classic_card_bounds(&self, top: f32, rows: usize, fullscreen: bool, cx: &App) -> Option<Bounds<gpui::Pixels>> {
         let t = theme(cx);
         let info = self.ctx.shell.display(self.ctx.display.as_ref()?.id, cx)?;
         let rail = info.rail_to_output(
             Bounds {
                 origin: point(px(0.), px(top)),
-                size: size(t.rail_w, px(geom::entry_h(t.rail, fullscreen))),
+                size: size(t.rail_w, px(geom::entry_h(fullscreen))),
             },
             t,
         );
         let h = px(if fullscreen { geom::flyout_height_fullscreen() } else { geom::flyout_height(rows) });
-        let x = rail.origin.x + t.rail_w + px(geom::flyout_offset_x(t));
+        let x = rail.origin.x + t.rail_w + px(geom::FLYOUT_OFFSET_X);
         let mut y = rail.origin.y + px(geom::FLYOUT_OFFSET_Y);
         // Keep the card above the bar.
-        let max_y = info.size().height - frame::inset(t) * 2. - t.bar_h - px(metrics::POPUP_GAP) - h;
+        let max_y = info.size().height - frame::inset(t) * 2. - t.bar_h - px(classic::POPUP_GAP) - h;
         if y > max_y {
             y = max_y.max(px(0.));
         }
         Some(Bounds { origin: point(x, y), size: size(px(geom::FLYOUT_W), h) })
     }
-}
 
-impl Panel for RailFlyoutPanel {
-    const ID: PanelId = PanelId("rail-flyout");
-    const PLACEMENT: Placement = Placement::Passive;
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let hover = crate::hover::for_display(ctx.display.as_ref().map(|d| d.id), &ctx.shell, cx);
-        cx.observe(&hover, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.niri, |this, _, cx| {
-            if this.hover.read(cx).is_live() {
-                cx.notify();
-            }
-        })
-        .detach();
-        cx.observe(&ctx.services.apps.state, |_, _, cx| cx.notify()).detach();
-        Self { ctx, hover }
-    }
-
-    fn is_live(&self, cx: &App) -> bool {
-        self.hover.read(cx).is_live()
-    }
-}
-
-impl Render for RailFlyoutPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_classic(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let root = div().size_full().relative();
         let h = self.hover.read(cx);
         let (Some((ws_id, top)), closing, generation) = (h.shown, h.closing, h.generation) else {
@@ -112,7 +105,7 @@ impl Render for RailFlyoutPanel {
                 }
             })
             .collect();
-        let Some(card) = self.card_bounds(top, rows.len(), fullscreen, cx) else { return root };
+        let Some(card) = self.classic_card_bounds(top, rows.len(), fullscreen, cx) else { return root };
         let active_window = ws.active_window_id;
         let total: f64 = strip.columns.iter().map(|c| c.width.max(1.0)).sum();
         let (s2, muted, fg, line) = (t.surface_2, t.fg_muted, t.fg, t.line);
@@ -160,7 +153,7 @@ impl Render for RailFlyoutPanel {
             if canvas && !canvas_windows.is_empty() {
                 // Canvas: a tiny map of the window rects, full card width.
                 let w = geom::FLYOUT_W - 2.0 * geom::FLYOUT_PAD - 2.0;
-                vec![crate::canvas_map(&canvas_windows, w, geom::STRIP_H, true, &t)]
+                vec![canvas_map(&canvas_windows, w, geom::STRIP_H, true, &t)]
             } else if strip.columns.is_empty() {
                 vec![div().flex_1().h_full().border_1().border_dashed().border_color(line).rounded(t.radius_control)]
             } else {
@@ -329,13 +322,13 @@ impl Render for RailFlyoutPanel {
 
         // The hit area includes the 16px bridge to the rail, so the pointer can travel
         // from the button to the card without leaving both.
-        let bridge = px(geom::flyout_offset_x(&t));
+        let bridge = px(geom::FLYOUT_OFFSET_X);
         let x = card.origin.x - bridge;
         let hit = hit_area(div().pl(bridge).child(card_el))
             .id("rail-flyout")
             .on_hover(cx.listener(|this, inside: &bool, _, cx| {
                 let inside = *inside;
-                this.hover.update(cx, |h, cx| h.set_in_flyout(inside, cx));
+                this.hover.update(cx, |h, cx| h.set_in_bridge(inside, cx));
             }));
         let positioned = div().absolute().top(card.origin.y).left(x).child(hit);
         let el = if closing {

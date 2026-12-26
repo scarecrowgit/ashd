@@ -7,7 +7,7 @@ use ashd_svc_bluetooth::{BluetoothState, Device, battery};
 use ashd_ui::{Icon, Theme, battery::glyph_width, battery_level, icon};
 use gpui::{Div, ParentElement as _, Styled as _, div, px};
 
-use crate::{caps, geom};
+use super::{caps, geom};
 
 /// The short name of the audio device: at most this many characters (`XM5`, `Buds2`).
 pub const NAME_MAX: usize = 5;

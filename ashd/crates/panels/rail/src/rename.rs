@@ -39,8 +39,8 @@ pub fn begin(target: RenameTarget, anchor: Option<ModalAnchor>, shell: &ShellHan
 
 pub struct RailRenamePanel {
     pub ctx: PanelContext,
-    input: Entity<TextInput>,
-    target: Option<RenameTarget>,
+    pub(crate) input: Entity<TextInput>,
+    pub(crate) target: Option<RenameTarget>,
 }
 
 impl RailRenamePanel {

@@ -7,91 +7,127 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, Render, ScrollDelta,
+    AnyElement, ClickEvent, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _, ScrollDelta,
     ScrollEvent, StatefulInteractiveElement as _, Styled as _, Task, Window, div, prelude::*, px, relative,
 };
 use ashd_ipc::{PanelOp, Request};
 use ashd_niri::niri_ipc::{Action, LayoutSwitchTarget};
-use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, Slot};
-use ashd_svc_sysinfo::{BatteryInfo, LinkKind, NetState, RaplPower};
+use ashd_shell_core::PanelContext;
 use ashd_svc_network::barview::{Glyph, Tone, bar_net};
+use ashd_svc_sysinfo::{BatteryInfo, LinkKind, NetState};
 use ashd_ui::{Icon, icon, theme};
 
-use crate::{
-    BoundsStore, btface, caps, fixture,
+use super::{
+    btface, caps,
     flip::{Face, Flip, roll_frame},
-    geom, hover_layer, ids, is_open, open_layer, sep, slot,
+    geom, hover_layer, nowplaying, open_layer, sep, slot,
+};
+use crate::{
+    BarPanel, ids, is_open,
+    nowplaying::now_playing_label,
+    status::{Link, Readings, battery_icon, battery_watts, cpu_label, layout_code, other_link, percent_label, readings, volume_label, watts_label},
 };
 
-/// Two-letter chip text for a niri/xkb layout name: `English (US)` → `EN`.
-pub fn layout_code(name: &str) -> String {
-    const KNOWN: &[(&str, &str)] = &[
-        ("english", "EN"),
-        ("russian", "RU"),
-        ("ukrainian", "UA"),
-        ("german", "DE"),
-        ("french", "FR"),
-        ("spanish", "ES"),
-        ("italian", "IT"),
-        ("portuguese", "PT"),
-        ("polish", "PL"),
-        ("czech", "CZ"),
-        ("swedish", "SE"),
-        ("norwegian", "NO"),
-        ("danish", "DK"),
-        ("finnish", "FI"),
-        ("dutch", "NL"),
-        ("greek", "GR"),
-        ("turkish", "TR"),
-        ("hebrew", "HE"),
-        ("arabic", "AR"),
-        ("japanese", "JA"),
-        ("korean", "KO"),
-        ("chinese", "ZH"),
-        ("belarusian", "BY"),
-        ("georgian", "KA"),
-        ("armenian", "HY"),
-    ];
-    let lower = name.trim().to_ascii_lowercase();
-    if let Some((_, code)) = KNOWN.iter().find(|(lang, _)| lower.starts_with(lang)) {
-        return code.to_string();
+/// What the classic block shows of the services, as it is shown: it redraws only when this changes.
+#[derive(Clone, Debug, PartialEq)]
+struct Look {
+    cpu: String,
+    mem: String,
+    /// The memory meter, percent (the cpu's is its text).
+    mem_fill: u8,
+    /// Glyph, tone and text of the network, its dot and pulse, the VPN's name.
+    net: (Icon, Tone, Option<String>, bool, bool, Option<String>),
+    volume: Option<(u32, bool)>,
+    /// Glyph, percent, draw, charging.
+    battery: Option<(Icon, u8, Option<String>, bool)>,
+    unread: bool,
+    layout: Option<String>,
+    layouts: usize,
+    media: Option<(String, bool)>,
+}
+
+fn look(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Look {
+    let Readings { sys, volume, unread } = readings(ctx, seen_seq, cx);
+    let svc = ctx.services.network.state.read(cx);
+    let niri = ctx.niri.read(cx);
+    let net = if svc.available {
+        let b = bar_net(svc);
+        let glyph = match other_link(svc) {
+            Some(Link::Wifi(strength)) => Icon::wifi(Some(f32::from(strength) / 100.0)),
+            Some(Link::Cable(_)) => Icon::Ethernet,
+            None => glyph_icon(b.glyph),
+        };
+        (glyph, b.tone, b.text, b.warn_dot, b.pulse, b.vpn)
+    } else {
+        // (every change of the summary; it is the fallback for a moment at the start)
+        (Icon::GlobeOff, Tone::Normal, Some(format!("{:?}", sys.network)), false, false, None)
+    };
+    Look {
+        cpu: cpu_label(sys.cpu),
+        mem: sys.mem_used_label(),
+        mem_fill: (sys.mem_fraction() * 100.0).round() as u8,
+        net,
+        volume,
+        battery: sys.battery.as_ref().map(|b| (battery_icon(b), b.percent, battery_watts(b, sys.rapl.as_ref()).map(watts_label), b.charging())),
+        unread: unread > 0,
+        layout: niri.current_layout().map(layout_code),
+        layouts: niri.keyboard_layouts.as_ref().map(|k| k.names.len()).unwrap_or(0),
+        media: now_playing_label(ctx.services.mpris.state.read(cx)),
     }
-    lower.chars().filter(|c| c.is_alphabetic()).take(2).collect::<String>().to_uppercase()
 }
 
-/// CPU readout: whole percent, `7%`, `100%` (never wider than [`geom::CPU_CHARS`]).
-pub fn cpu_label(fraction: f32) -> String {
-    let f = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
-    format!("{:.0}%", (f * 100.0).round())
+fn glyph_icon(g: Glyph) -> Icon {
+    match g {
+        Glyph::Ethernet => Icon::Ethernet,
+        Glyph::EthernetOff => Icon::EthernetOff,
+        Glyph::Wifi(s) => Icon::wifi(Some(s)),
+        Glyph::WifiOff => Icon::WifiOff,
+        Glyph::GlobeOff => Icon::GlobeOff,
+    }
 }
 
-/// Volume readout next to the glyph: `0`..`150`, or `mute`.
-pub fn volume_label(percent: u32, muted: bool) -> String {
-    if muted { "mute".to_string() } else { percent.min(150).to_string() }
+/// `ASHD_BAR_FLIP=bluetooth|system` (nested session only): the flip slot shows that face and
+/// stays there (screenshots of the Bluetooth face; with `ASHD_BT_MOCK=batteries`).
+fn forced_face() -> Option<Face> {
+    let nested = std::env::var_os("ASHD_NESTED").is_some_and(|v| v == "1");
+    parse_face(nested, std::env::var("ASHD_BAR_FLIP").ok().as_deref())
 }
 
-/// The draw shown next to the battery: the battery's own watts while discharging, the
-/// platform counter (RAPL `psys`, from the root helper) on the charger, else nothing.
-pub fn battery_watts(b: &BatteryInfo, rapl: Option<&RaplPower>) -> Option<f32> {
-    b.draw_w().or_else(|| rapl.and_then(|r| r.psys_w)).filter(|w| w.is_finite() && *w > 0.0)
+fn parse_face(nested: bool, value: Option<&str>) -> Option<Face> {
+    match (nested, value) {
+        (true, Some("bluetooth")) => Some(Face::Bluetooth),
+        (true, Some("system")) => Some(Face::System),
+        _ => None,
+    }
 }
 
-/// `6.2W`, `14W` (never wider than [`geom::WATTS_CHARS`]).
-pub fn watts_label(w: f32) -> String {
-    format!("{}W", ashd_svc_sysinfo::power::format_watts(w))
+/// The classic status block's own state. Its timers run only in this design: the other one gets a new
+/// value of this, which has none.
+pub(crate) struct ClassicStatus {
+    look: Option<Look>,
+    pub(super) np: nowplaying::NowPlayingBar,
+    /// The flip slot: which face, when it flips ([`Flip`]); the Bluetooth face's content;
+    /// the wake-up for the next flip; wheel travel not yet turned into a flip.
+    flip: Flip,
+    bt_face: btface::Model,
+    flip_task: Option<Task<()>>,
+    /// The redraw for the progress line's next pixel.
+    flip_line_task: Option<Task<()>>,
+    flip_scroll: f32,
 }
 
-/// The percent next to the battery glyph: `9%`, `91%`, `100%`.
-pub fn percent_label(b: &BatteryInfo) -> String {
-    format!("{}%", b.percent.min(100))
-}
-
-/// The bar's battery glyph (the icon set's, LT-Desktop): the level in quarters, or on the
-/// charger (charging, held at the charge limit, full) the bolt in place of the fill
-/// (LT-States "Charging", "Held at 80%"). The power profile is not drawn on it: quick
-/// settings shows it.
-pub fn battery_icon(b: &BatteryInfo) -> Icon {
-    if b.plugged() { Icon::BatteryCharging } else { Icon::battery(f32::from(b.percent.min(100)) / 100.0, false) }
+impl Default for ClassicStatus {
+    fn default() -> Self {
+        Self {
+            look: None,
+            np: nowplaying::NowPlayingBar::new(),
+            flip: Flip::new(Instant::now()),
+            bt_face: btface::Model::default(),
+            flip_task: None,
+            flip_line_task: None,
+            flip_scroll: 0.0,
+        }
+    }
 }
 
 /// The third group of the network + volume control: glyph, percent, the draw, at the
@@ -116,61 +152,32 @@ fn battery_indicator(b: &BatteryInfo, percent: bool, watts: Option<f32>, t: &ash
         .children(watts.map(|w| caps(watts_label(w), geom::VALUE_SIZE, t.fg_muted, t).min_w(px(geom::text_w(geom::WATTS_CHARS))).flex().justify_center()))
 }
 
-#[derive(Default)]
-pub struct BarState {
-    /// Highest notification `seq` seen while the notification centre was open.
-    pub seen_seq: u64,
-    /// Wheel travel on the now-playing control not yet turned into a track change.
-    pub media_scroll: f32,
-}
-
-pub struct BarPanel {
-    pub ctx: PanelContext,
-    pub state: BarState,
-    pub(crate) bounds: BoundsStore,
-    pub(crate) np: crate::nowplaying::NowPlayingBar,
-    /// The flip slot: which face, when it flips ([`Flip`]); the Bluetooth face's content;
-    /// the wake-up for the next flip; wheel travel not yet turned into a flip.
-    flip: Flip,
-    bt_face: btface::Model,
-    flip_task: Option<Task<()>>,
-    /// The redraw for the progress line's next pixel.
-    flip_line_task: Option<Task<()>>,
-    flip_scroll: f32,
-}
-
 impl BarPanel {
-    /// Re-render on the minute boundary (the clock), nothing in between.
-    fn schedule_clock(cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            loop {
-                let now = chrono::Local::now();
-                let into_minute = now.timestamp_subsec_millis() as u64 + (now.timestamp() % 60) as u64 * 1000;
-                let wait = Duration::from_millis(60_000 - into_minute.min(59_999) + 20);
-                cx.background_executor().timer(wait).await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+    /// A service has news: redraw if the classic block shows any of it.
+    pub(crate) fn classic_refresh(&mut self, cx: &mut Context<Self>) {
+        self.classic_sync_flip(cx);
+        let now = look(&self.ctx, self.state.seen_seq, cx);
+        if self.classic.look.as_ref() != Some(&now) {
+            self.classic.look = Some(now);
+            cx.notify();
+        }
     }
 
     /// Bluetooth changed: the face's content, and whether there is a second face at all.
     /// Redraws only when what the face shows changed (RSSI updates while scanning do not).
-    fn sync_flip(&mut self, cx: &mut Context<Self>) {
+    fn classic_sync_flip(&mut self, cx: &mut Context<Self>) {
         let m = btface::model(self.ctx.services.bluetooth.state.read(cx));
-        if m == self.bt_face {
+        if m == self.classic.bt_face {
             return;
         }
         let now = Instant::now();
-        self.flip.set_available(m.available, now);
+        self.classic.flip.set_available(m.available, now);
         if m.available
-            && let Some(face) = fixture::forced_face()
+            && let Some(face) = forced_face()
         {
-            self.flip.force(face, now);
+            self.classic.flip.force(face, now);
         }
-        self.bt_face = m;
+        self.classic.bt_face = m;
         self.schedule_flip(cx);
         cx.notify();
     }
@@ -178,14 +185,14 @@ impl BarPanel {
     /// Wake up for the next flip (or the end of a hold); nothing while there is no second
     /// face or the pointer rests on the slot.
     fn schedule_flip(&mut self, cx: &mut Context<Self>) {
-        let Some(wait) = self.flip.next_wake(Instant::now()) else {
-            self.flip_task = None;
+        let Some(wait) = self.classic.flip.next_wake(Instant::now()) else {
+            self.classic.flip_task = None;
             return;
         };
-        self.flip_task = Some(cx.spawn(async move |this, cx| {
+        self.classic.flip_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait + Duration::from_millis(5)).await;
             this.update(cx, |this, cx| {
-                this.flip.tick(Instant::now());
+                this.classic.flip.tick(Instant::now());
                 this.schedule_flip(cx);
                 cx.notify();
             })
@@ -194,7 +201,7 @@ impl BarPanel {
     }
 
     fn flip_now(&mut self, cx: &mut Context<Self>) {
-        self.flip.click(Instant::now());
+        self.classic.flip.click(Instant::now());
         self.schedule_flip(cx);
         cx.notify();
     }
@@ -205,35 +212,35 @@ impl BarPanel {
             ScrollDelta::Lines(l) => l.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / geom::NOW_PLAYING_SCROLL_PIXELS,
         };
-        self.flip_scroll += notches;
-        if self.flip_scroll.trunc() != 0.0 {
-            self.flip_scroll = 0.0;
+        self.classic.flip_scroll += notches;
+        if self.classic.flip_scroll.trunc() != 0.0 {
+            self.classic.flip_scroll = 0.0;
             self.flip_now(cx);
         }
     }
 
     /// The cpu / mem pair, or the flip slot around it (the pair's exact width, so the row
     /// never changes).
-    fn flip_slot(&mut self, system: Div, gap: f32, t: &ashd_ui::Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_flip_slot(&mut self, system: Div, gap: f32, t: &ashd_ui::Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let now = Instant::now();
-        if self.flip.tick(now) {
+        if self.classic.flip.tick(now) {
             self.schedule_flip(cx);
         }
-        if !self.flip.available() && self.flip.roll(now).is_none() {
+        if !self.classic.flip.available() && self.classic.flip.roll(now).is_none() {
             self.bounds.forget("flip", cx);
             return system.into_any_element();
         }
         let slot_w = geom::flip_slot_w(gap);
-        let items = btface::fit(self.bt_face.items.clone(), slot_w);
+        let items = btface::fit(self.classic.bt_face.items.clone(), slot_w);
         let bt = btface::face(&items, t);
         let reduced = ashd_ui::anim::reduced_motion();
-        let (sys_at, bt_at) = match self.flip.roll(now) {
+        let (sys_at, bt_at) = match self.classic.flip.roll(now) {
             Some((from, p)) => {
                 window.request_animation_frame();
                 let (old, new) = roll_frame(p, reduced);
                 if from == Face::System { (Some(old), Some(new)) } else { (Some(new), Some(old)) }
             }
-            None if self.flip.face() == Face::System => (Some((0.0, 1.0)), None),
+            None if self.classic.flip.face() == Face::System => (Some((0.0, 1.0)), None),
             None => (None, Some((0.0, 1.0))),
         };
         let place = |el: Div, (y, o): (f32, f32)| div().absolute().left_0().top(relative(y)).w(px(slot_w)).h_full().flex().items_center().opacity(o).child(el);
@@ -245,14 +252,14 @@ impl BarPanel {
             .overflow_hidden()
             .children(sys_at.map(|at| place(system, at)))
             .children(bt_at.map(|at| place(bt, at)));
-        let available = self.flip.available();
-        let up = self.flip.face();
+        let available = self.classic.flip.available();
+        let up = self.classic.flip.face();
         // the pager: accent = the face that is up; a device at ≤ 10 % lights the other dot in
         // err while the system face shows
         let dot = |c| div().size(px(geom::PAGER_DOT)).flex_none().bg(c);
         let bt_dot = if up == Face::Bluetooth {
             t.accent
-        } else if self.bt_face.low {
+        } else if self.classic.bt_face.low {
             t.err
         } else {
             t.line
@@ -268,8 +275,8 @@ impl BarPanel {
             .gap(px(geom::PAGER_GAP))
             .child(dot(if up == Face::System { t.accent } else { t.line }))
             .child(dot(bt_dot));
-        let progress = self.flip.progress(now);
-        self.flip_line_task = self.flip.line_wake(now, slot_w).map(|wait| {
+        let progress = self.classic.flip.progress(now);
+        self.classic.flip_line_task = self.classic.flip.line_wake(now, slot_w).map(|wait| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(wait).await;
                 this.update(cx, |_, cx| cx.notify()).ok();
@@ -289,7 +296,7 @@ impl BarPanel {
                     .when(progress > 0.0, |d| d.child(line))
                     .child(self.bounds.track("flip"))
                     .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        this.flip.set_hovered(*hovered, Instant::now());
+                        this.classic.flip.set_hovered(*hovered, Instant::now());
                         this.schedule_flip(cx);
                         cx.notify();
                     }))
@@ -305,81 +312,11 @@ impl BarPanel {
             .into_any_element()
     }
 
-    fn mark_seen(&mut self, cx: &gpui::App) {
-        if is_open(ids::NOTIFICATION_CENTER, &self.ctx, cx) {
-            self.state.seen_seq = self.ctx.services.notifications.state.read(cx).last_seq;
-        }
-    }
-}
-
-impl Panel for BarPanel {
-    const ID: PanelId = PanelId("bar");
-    const PLACEMENT: Placement = Placement::Frame(Slot::BarStart);
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        cx.observe(&ctx.services.sysinfo.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.services.mpris.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.services.audio.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.services.network.state, |_, _, cx| cx.notify()).detach();
-        cx.observe(&ctx.services.bluetooth.state, |this, _, cx| this.sync_flip(cx)).detach();
-        cx.observe(&ctx.services.notifications.state, |this, _, cx| {
-            this.mark_seen(cx);
-            cx.notify();
-        })
-        .detach();
-        // Keyboard layouts live in niri state; re-render only when they change.
-        cx.observe(&ctx.niri, {
-            let mut last = None;
-            move |_, niri, cx| {
-                let kb = niri.read(cx).keyboard_layouts.clone();
-                if kb != last {
-                    last = kb;
-                    cx.notify();
-                }
-            }
-        })
-        .detach();
-        // The open modal drives the controls' "open" look.
-        if let Some(shell) = ctx.shell.entity() {
-            cx.observe(&shell, |this, _, cx| {
-                this.mark_seen(cx);
-                cx.notify();
-            })
-            .detach();
-        }
-        Self::schedule_clock(cx);
-        let bounds = BoundsStore::new(&ctx);
-        let mut this = Self {
-            ctx,
-            state: BarState::default(),
-            bounds,
-            np: crate::nowplaying::NowPlayingBar::new(),
-            flip: Flip::new(Instant::now()),
-            bt_face: btface::Model::default(),
-            flip_task: None,
-            flip_line_task: None,
-            flip_scroll: 0.0,
-        };
-        this.sync_flip(cx);
-        this
-    }
-}
-
-impl Render for BarPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let now = chrono::Local::now();
-        let mut sys = self.ctx.services.sysinfo.state.read(cx).clone();
-        let audio = self.ctx.services.audio.state.read(cx);
-        let mut sink = audio.available.then(|| audio.default_sink().cloned()).flatten().map(|d| ((d.volume * 100.0).round() as u32, d.muted));
-        let notifications = self.ctx.services.notifications.state.read(cx);
-        let mut unread = notifications.notifications.iter().any(|n| n.seq > self.state.seen_seq);
-        // nested session only: force every readout to its widest value
-        if let Some(fx) = fixture::from_env() {
-            let forced = fx.apply(&mut sys);
-            sink = Some(forced.volume);
-            unread |= forced.unread;
-        }
+        let Readings { sys, volume: sink, unread } = readings(&self.ctx, self.state.seen_seq, cx);
+        let unread = unread > 0;
         let niri = self.ctx.niri.read(cx);
         let layout = niri.current_layout().map(layout_code);
         let layouts = niri.keyboard_layouts.as_ref().map(|k| k.names.len()).unwrap_or(0);
@@ -461,15 +398,14 @@ impl Render for BarPanel {
                 Tone::Accent => t.accent,
                 Tone::Warn => t.warn,
             };
-            let ic = match b.glyph {
-                Glyph::Ethernet => Icon::Ethernet,
-                Glyph::EthernetOff => Icon::EthernetOff,
-                Glyph::Wifi(s) => Icon::wifi(Some(s)),
-                Glyph::WifiOff => Icon::WifiOff,
-                Glyph::GlobeOff => Icon::GlobeOff,
-            };
+            let ic = glyph_icon(b.glyph);
             (pulse, vpn) = (b.pulse, b.vpn);
-            (ic, tone(b.tone), b.text, tone(b.text_tone), b.warn_dot)
+            match other_link(&netsvc) {
+                // the primary link is down and the machine is connected through this one
+                Some(Link::Wifi(strength)) => (Icon::wifi(Some(f32::from(strength) / 100.0)), fg, None, fg, false),
+                Some(Link::Cable(speed)) => (Icon::Ethernet, fg, speed, fg, false),
+                None => (ic, tone(b.tone), b.text, tone(b.text_tone), b.warn_dot),
+            }
         } else {
             (net_icon, net_color, net_text, net_text_color, warn_dot)
         };
@@ -491,9 +427,9 @@ impl Render for BarPanel {
         // leave.
         let net_chars = net_text.as_ref().map(|s| s.chars().count());
         let watts = sys.battery.as_ref().and_then(|b| battery_watts(b, sys.rapl.as_ref()));
-        let media_present = self.media_present(cx);
+        let media_present = self.classic_media_present(cx);
         if !media_present {
-            self.np.animating = false;
+            self.classic.np.animating = false;
         }
         let base = geom::Parts {
             battery: sys.battery.as_ref().map(|b| percent_label(b).chars().count()),
@@ -515,10 +451,10 @@ impl Render for BarPanel {
         let media_room = geom::media_avail(parts, row_gap);
         // The VPN label takes what the control leaves; with less than ~3 characters of room
         // the shield stands alone instead of next to a lone ellipsis.
-        let label_room = (media_room - self.media_width(media_room, cx)).max(0.0);
+        let label_room = (media_room - self.classic_media_width(media_room, cx)).max(0.0);
         let vpn_label_w = geom::vpn_label_width(label_room);
-        let media = if media_present { self.media_section(&t, media_room, cx) } else { None };
-        if self.np.animating {
+        let media = if media_present { self.classic_media_section(&t, media_room, cx) } else { None };
+        if self.classic.np.animating {
             window.request_animation_frame();
         }
         let net_el = div()
@@ -678,7 +614,7 @@ impl Render for BarPanel {
         let has_chip = chip.is_some();
         // ── cpu / mem, or the flip slot around them ──
         let system = div().flex().flex_none().items_center().gap(px(row_gap)).child(cpu).child(mem);
-        let flip_slot = self.flip_slot(system, row_gap, &t, window, cx);
+        let flip_slot = self.classic_flip_slot(system, row_gap, &t, window, cx);
         div()
             .id("bar-status")
             .h_full()
@@ -708,58 +644,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn readout_labels_stay_inside_their_slots() {
-        assert_eq!(cpu_label(0.0), "0%");
-        assert_eq!(cpu_label(0.074), "7%");
-        assert_eq!(cpu_label(1.0), "100%");
-        assert_eq!(cpu_label(1.7), "100%", "never wider than the slot");
-        assert_eq!(cpu_label(f32::NAN), "0%");
-        assert_eq!(volume_label(62, false), "62");
-        assert_eq!(volume_label(150, false), "150");
-        assert_eq!(volume_label(400, false), "150");
-        assert_eq!(volume_label(62, true), "mute");
+    fn the_flip_face_is_forced_only_in_the_nested_session() {
+        assert_eq!(parse_face(true, Some("bluetooth")), Some(Face::Bluetooth));
+        assert_eq!(parse_face(true, Some("system")), Some(Face::System));
+        assert_eq!(parse_face(false, Some("bluetooth")), None);
+        assert_eq!(parse_face(true, Some("x")), None);
+    }
+
+    #[test]
+    fn readouts_stay_inside_their_slots() {
         for text in [cpu_label(1.0), volume_label(150, false), volume_label(0, true)] {
             assert!(text.chars().count() <= geom::VOLUME_CHARS.max(geom::CPU_CHARS));
         }
-    }
-
-    #[test]
-    fn battery_draw_and_glyph() {
-        use ashd_svc_sysinfo::BatteryStatus;
-        let on_battery = BatteryInfo { percent: 47, status: BatteryStatus::Discharging, power_w: Some(6.162), ..Default::default() };
-        assert_eq!(battery_watts(&on_battery, None).map(watts_label).as_deref(), Some("6.2W"));
-        let charging = BatteryInfo { status: BatteryStatus::Charging, power_w: Some(25.0), ..on_battery.clone() };
-        assert_eq!(battery_watts(&charging, None), None, "charge power is not the draw");
-        let psys = RaplPower { psys_w: Some(11.4), ..Default::default() };
-        assert_eq!(battery_watts(&charging, Some(&psys)).map(watts_label).as_deref(), Some("11W"));
         for w in [0.0, 6.16, 9.96, 99.9, 1000.0] {
             assert!(watts_label(w).chars().count() <= geom::WATTS_CHARS, "{w}");
         }
-        // the level in quarters on the battery; the bolt in place of the fill on the charger,
-        // also when it holds the charge or is full
-        assert_eq!(battery_icon(&on_battery), Icon::Battery50);
-        assert_eq!(battery_icon(&BatteryInfo { percent: 4, ..on_battery.clone() }), Icon::Battery0);
-        assert_eq!(battery_icon(&BatteryInfo { percent: 18, ..on_battery.clone() }), Icon::Battery25);
-        assert_eq!(battery_icon(&BatteryInfo { percent: 100, ..on_battery.clone() }), Icon::Battery100);
-        assert_eq!(battery_icon(&charging), Icon::BatteryCharging);
-        let held = BatteryInfo { percent: 80, status: BatteryStatus::Unknown, ac_online: Some(true), ..Default::default() };
-        assert_eq!(battery_icon(&held), Icon::BatteryCharging);
-        let full = BatteryInfo { percent: 100, status: BatteryStatus::Full, ..Default::default() };
-        assert_eq!(battery_icon(&full), Icon::BatteryCharging);
-        let unplugged = BatteryInfo { ac_online: Some(false), ..on_battery };
-        assert_eq!(battery_icon(&unplugged), Icon::Battery50);
-        // the percent is as long as it says (the row counts its characters)
-        for (p, text) in [(9, "9%"), (91, "91%"), (100, "100%"), (255, "100%")] {
-            assert_eq!(percent_label(&BatteryInfo { percent: p, ..Default::default() }), text);
-        }
-    }
-
-    #[test]
-    fn layout_codes() {
-        assert_eq!(layout_code("English (US)"), "EN");
-        assert_eq!(layout_code("Russian"), "RU");
-        assert_eq!(layout_code("German (Neo 2)"), "DE");
-        assert_eq!(layout_code("Esperanto"), "ES");
-        assert_eq!(layout_code(""), "");
     }
 }

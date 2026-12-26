@@ -94,7 +94,9 @@ pub const MONO_ADVANCE: f32 = 0.6;
 /// these are only the widest case the fit ladder must still place.
 pub const CPU_CHARS: usize = 4;
 pub const MEM_CHARS: usize = 5;
+#[cfg(test)]
 pub const VOLUME_CHARS: usize = 4;
+#[cfg(test)]
 pub const BATTERY_CHARS: usize = 4;
 /// The draw next to the battery changes every few seconds, so it gets a box of its common
 /// width: `format_watts` gives `6.8W` below 10 W and `12W` from there (`100W` only past
@@ -133,6 +135,7 @@ pub fn battery_width(percent_chars: usize, watts: bool) -> f32 {
 
 /// The longest text the network glyph can carry in the bar (`no net`; `off`, `…`, a speed
 /// `2.5G` / `100M` are shorter).
+#[cfg(test)]
 pub const NET_TEXT_CHARS: usize = 6;
 
 /// The gap between the groups of the network + volume control at row gap `gap`: the row's
@@ -274,7 +277,7 @@ pub fn row_gap(parts: Parts, budget: f32) -> f32 {
 /// Width of the status block at most (`metrics::STATUS_W`) minus its own frame: the block
 /// hugs its content and only above this do the shrink rules (gap ladder, network control,
 /// VPN shield) apply.
-pub const BLOCK_MAX_W: f32 = ashd_tokens::metrics::STATUS_W - 2.0;
+pub const BLOCK_MAX_W: f32 = ashd_tokens::metrics::classic::STATUS_W - 2.0;
 
 /// The VPN shield glyph and its gap to the label.
 pub const VPN_ICON: f32 = 12.0;

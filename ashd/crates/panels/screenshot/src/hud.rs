@@ -62,6 +62,8 @@ pub enum ToastBody {
         thumb: Option<Arc<RenderImage>>,
         video: bool,
         title: &'static str,
+        /// The Classic card's picture.
+        small: Option<Arc<RenderImage>>,
         /// Lumen's sentence.
         detail: String,
         /// The figures the Classic card lists.

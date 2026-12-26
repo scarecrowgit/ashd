@@ -174,7 +174,7 @@ impl ScreenshotHudPanel {
             .shadow(t.shadow_overlay())
             .on_hover(cx.listener(move |this, over: &bool, _, cx| this.card_hovered(id, *over, cx)));
         match &toast.body {
-            ToastBody::Saved { path, thumb, video, facts, .. } => {
+            ToastBody::Saved { path, small, video, facts, .. } => {
                 let open_dir = path.parent().map(|p| p.to_string_lossy().into_owned());
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let dir = path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -189,7 +189,7 @@ impl ScreenshotHudPanel {
                     .border_1()
                     .border_color(t.line)
                     .rounded(t.radius_control)
-                    .child(match thumb {
+                    .child(match small {
                         Some(image) => img(image.clone()).size_full().object_fit(ObjectFit::Contain).into_any_element(),
                         None => icon(if *video { Icon::Video } else { Icon::Image }, 18.).text_color(t.fg_muted).into_any_element(),
                     });

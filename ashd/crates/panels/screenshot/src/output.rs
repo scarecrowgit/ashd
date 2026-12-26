@@ -200,11 +200,16 @@ pub struct Saved {
     pub path: PathBuf,
     pub size: (u32, u32),
     pub bytes: u64,
+    /// For Lumen's card.
     pub thumb: Option<std::sync::Arc<RenderImage>>,
+    /// For the Classic card's 64×40 box: the large one would be drawn there without smoothing.
+    pub small: Option<std::sync::Arc<RenderImage>>,
 }
 
 /// The card's preview box, twice: sharp up to scale 2.
 const THUMB: (u32, u32) = (2 * 346, 2 * 186);
+/// Longest side of the Classic card's thumbnail, in px.
+const SMALL: (u32, u32) = (120, 72);
 
 /// Crop `sel` (logical, output-local) out of the still and save it as
 /// `<dir>/Screenshot from <time>.png` (the directory is created).
@@ -217,9 +222,12 @@ pub fn save_shot(still: &Still, logical: crate::capture::Dim, sel: Rect, dir: &P
     std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     let path = unique_path(dir, &screenshot_file_name(now), |p| p.exists());
     std::fs::write(&path, &png).map_err(|e| format!("writing {}: {e}", path.display()))?;
-    let (tw, th) = fit(cropped.width(), cropped.height(), THUMB.0, THUMB.1);
-    let thumb = Some(bgra_image(image::imageops::thumbnail(&cropped, tw, th)));
-    Ok(Saved { path, size: (cropped.width(), cropped.height()), bytes: png.len() as u64, thumb })
+    let shrunk = |(w, h): (u32, u32)| {
+        let (w, h) = fit(cropped.width(), cropped.height(), w, h);
+        Some(bgra_image(image::imageops::thumbnail(&cropped, w, h)))
+    };
+    let (thumb, small) = (shrunk(THUMB), shrunk(SMALL));
+    Ok(Saved { path, size: (cropped.width(), cropped.height()), bytes: png.len() as u64, thumb, small })
 }
 
 /// `w`×`h` scaled down to fit `max_w`×`max_h`, aspect kept, at least 1×1, never enlarged.
@@ -309,7 +317,7 @@ mod tests {
         let back = image::open(&saved.path).unwrap().into_rgba8();
         assert_eq!(back.dimensions(), (60, 40));
         assert!(back.pixels().all(|p| p.0 == [0, 0, 255, 255]));
-        assert!(saved.thumb.is_some());
+        assert!(saved.thumb.is_some() && saved.small.is_some());
         // a second shot in the same second does not overwrite
         let again = save_shot(&still, Dim::new(100.0, 50.0), Rect::new(0.0, 0.0, 10.0, 10.0), &dir.path().join("new/sub"), now).unwrap();
         assert_eq!(again.path.file_name().unwrap().to_str().unwrap(), "Screenshot from 2026-11-14 15-04-05 (2).png");

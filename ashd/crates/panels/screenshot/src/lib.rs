@@ -679,7 +679,7 @@ impl ScreenshotPanel {
                     this.ctx.shell.niri_action(ashd_niri::spawn_sh_action(output::copy_command(&saved.path)), cx);
                     let facts = Facts { dims: Some(saved.size), ran: None, bytes: saved.bytes };
                     let detail = shot_detail(&subject, saved.size, &folder);
-                    this.show_toast(name, ToastBody::Saved { path: saved.path, thumb: saved.thumb, video: false, title, detail, facts }, cx);
+                    this.show_toast(name, ToastBody::Saved { path: saved.path, thumb: saved.thumb, small: saved.small, video: false, title, detail, facts }, cx);
                 }
                 Err(e) => this.show_toast(name, failed(SHOT_FAILED, &e), cx),
             })
@@ -774,7 +774,7 @@ impl ScreenshotPanel {
             let detail = format!("{}, {}, in {folder}", capture::clock(ran.as_secs()), human_size(exit.bytes));
             let title = "Recording saved";
             let facts = Facts { dims: None, ran: Some(ran), bytes: exit.bytes };
-            self.show_toast(output, ToastBody::Saved { path: exit.file, thumb: None, video: true, title, detail, facts }, cx);
+            self.show_toast(output, ToastBody::Saved { path: exit.file, thumb: None, small: None, video: true, title, detail, facts }, cx);
         } else {
             let why = recorder::error_line(&exit.stderr, exit.code);
             self.show_toast(output, failed(REC_FAILED, &why), cx);

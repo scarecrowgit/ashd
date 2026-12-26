@@ -24,7 +24,7 @@ use crate::{
 
 pub struct RailFlyoutPanel {
     pub ctx: PanelContext,
-    hover: Entity<RailHover>,
+    pub(crate) hover: Entity<RailHover>,
 }
 
 struct Row {

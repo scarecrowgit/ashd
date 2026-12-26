@@ -1,27 +1,16 @@
-//! The face of the Classic design (`ashd_ui::Design::Classic`): the panel's view as it was before
-//! Lumen (`08ac11d`), over today's state and services. Not built yet: each `render_classic`
-//! shows the Lumen face.
+//! The face of the Classic design (`ashd_ui::Design::Classic`), from `08ac11d`.
 
-use gpui::{Context, IntoElement, Window};
+mod flyout;
+mod geom;
+mod rail;
+mod rename;
 
-use crate::RailPanel;
-use crate::flyout::RailFlyoutPanel;
-use crate::rename::RailRenamePanel;
+pub(crate) use rail::ClassicState;
 
-impl RailFlyoutPanel {
-    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        self.render_lumen(window, cx)
-    }
-}
-
-impl RailPanel {
-    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        self.render_lumen(window, cx)
-    }
-}
-
-impl RailRenamePanel {
-    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        self.render_lumen(window, cx)
+/// "02 · code": index and name as in the flyout title.
+fn workspace_title(idx: u8, name: Option<&str>) -> String {
+    match name {
+        Some(n) if !n.is_empty() => format!("{idx:02} · {n}"),
+        _ => format!("{idx:02}"),
     }
 }

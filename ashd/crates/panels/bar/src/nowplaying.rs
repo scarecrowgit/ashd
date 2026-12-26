@@ -125,7 +125,7 @@ impl BarPanel {
 
     /// Wheel: one notch (or `NOW_PLAYING_SCROLL_PIXELS` of touchpad travel) = one track; up =
     /// previous, down = next.
-    fn media_scroll(&mut self, ev: &ScrollEvent) {
+    pub(crate) fn media_scroll(&mut self, ev: &ScrollEvent) {
         let notches = match ev.delta {
             ScrollDelta::Lines(l) => l.y,
             ScrollDelta::Pixels(p) => f32::from(p.y) / geom::NOW_PLAYING_SCROLL_PIXELS,

@@ -22,10 +22,11 @@ use ashd_shell_core::{
     recording::{self, RecordingState},
 };
 use ashd_tokens::metrics::{bar, radius};
-use ashd_ui::{Icon, Theme, anim::motion, follow, icon, mix, open_line, presence::Timing, theme};
+use ashd_ui::{Design, Icon, Theme, anim::motion, follow, icon, mix, open_line, presence::Timing, theme};
 
 use crate::{
     BoundsStore, FADE,
+    classic::ClassicEnd,
     colmap::{self, HeaderColumn},
     control, geom, ids, is_open, lights, num, num_width,
 };
@@ -57,7 +58,8 @@ pub struct BarEndPanel {
     model: Option<Model>,
     /// Windows on niri's hidden workspace.
     hidden: usize,
-    bounds: BoundsStore,
+    pub(crate) bounds: BoundsStore,
+    pub(crate) classic: ClassicEnd,
 }
 
 /// Windows on a hidden workspace: what the scratchpad lists.
@@ -138,15 +140,18 @@ impl BarEndPanel {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let (model, hidden) = (self.compute(cx), hidden_windows(self.ctx.niri.read(cx)));
-        if model != self.model || hidden != self.hidden {
-            (self.model, self.hidden) = (model, hidden);
-            cx.notify();
+        let changed = model != self.model || hidden != self.hidden;
+        (self.model, self.hidden) = (model, hidden);
+        match theme(cx).design {
+            Design::Classic => self.classic_refresh(cx),
+            Design::Lumen if changed => cx.notify(),
+            Design::Lumen => {}
         }
     }
 
     /// Set this display's workspace to `mode` (`set-workspace-mode` acts on the focused
     /// workspace: focus it first when it is not).
-    fn set_mode(&self, canvas: bool, cx: &mut App) {
+    pub(crate) fn set_mode(&self, canvas: bool, cx: &mut App) {
         let Some(m) = &self.model else { return };
         if matches!(m.view, View::Canvas { .. }) == canvas {
             return;
@@ -226,7 +231,13 @@ impl Panel for BarEndPanel {
         cx.observe(&ctx.niri, |this: &mut Self, _, cx| this.refresh(cx)).detach();
         cx.observe(&views, |this, _, cx| this.refresh(cx)).detach();
         let recording = recording::state(cx);
-        cx.observe(&recording, |_, _, cx| cx.notify()).detach();
+        // (the classic row has no recording item: the capture's own frame says it)
+        cx.observe(&recording, |_, _, cx| {
+            if theme(cx).design == Design::Lumen {
+                cx.notify();
+            }
+        })
+        .detach();
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |this, _, cx| {
                 // (the output's name arrives after the surface exists)
@@ -236,9 +247,14 @@ impl Panel for BarEndPanel {
             .detach();
         }
         let bounds = BoundsStore::new(&ctx);
-        let mut this = Self { ctx, views, recording, model: None, hidden: 0, bounds };
+        let mut this = Self { ctx, views, recording, model: None, hidden: 0, bounds, classic: ClassicEnd::default() };
         this.refresh(cx);
         this
+    }
+
+    fn on_design(&mut self, _design: Design, _window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.refresh(cx);
+        cx.notify();
     }
 }
 

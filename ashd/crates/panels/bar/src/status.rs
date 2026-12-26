@@ -19,9 +19,9 @@ use ashd_svc_network::{
 };
 use ashd_svc_sysinfo::{BatteryInfo, BatteryStatus, LinkKind, NetState, PowerSample, RaplPower, SysinfoState, power};
 use ashd_tokens::metrics::text;
-use ashd_ui::{Icon, Theme, icon, icons::level_glyph, light_line, open_line, theme};
+use ashd_ui::{Design, Icon, Theme, icon, icons::level_glyph, light_line, open_line, theme};
 
-use crate::{BoundsStore, btface, control, eased, fixture, geom, ids, is_open, lights, line_up, num, num_width, text_width};
+use crate::{BoundsStore, classic::ClassicStatus, btface, control, eased, fixture, geom, ids, is_open, lights, line_up, num, num_width, text_width};
 
 /// Two-letter text for a niri/xkb layout name: `English (US)` → `EN`.
 pub fn layout_code(name: &str) -> String {
@@ -175,8 +175,12 @@ fn net_of(svc: &ashd_svc_network::NetworkState, sum: &ashd_svc_sysinfo::NetworkS
         };
         return Net { icon: if icon == Icon::Wifi { NetIcon::Wifi(2) } else { NetIcon::Plain(icon) }, text: text.unwrap_or_default(), pulse: false, shield: false };
     }
-    if let Some(net) = other_link(svc) {
-        return net;
+    if let Some(link) = other_link(svc) {
+        let (icon, text) = match link {
+            Link::Wifi(strength) => (NetIcon::Wifi(wifi_arcs(strength)), String::new()),
+            Link::Cable(speed) => (NetIcon::Plain(Icon::Ethernet), speed.unwrap_or_default()),
+        };
+        return Net { icon, text, pulse: false, shield: svc.vpns.iter().any(|v| v.connected) };
     }
     let b = bar_net(svc);
     // (`warn_dot` is how the service says "connected, but no internet")
@@ -191,20 +195,27 @@ fn net_of(svc: &ashd_svc_network::NetworkState, sum: &ashd_svc_sysinfo::NetworkS
     Net { icon, text, pulse: b.pulse, shield: b.vpn.is_some() }
 }
 
+/// A link the machine is connected through.
+pub(crate) enum Link {
+    /// Signal strength, 0..=100.
+    Wifi(u8),
+    /// Its speed.
+    Cable(Option<String>),
+}
+
 /// The link in use when it is not the service's primary one: that one is down (its cable is out, it
 /// was switched off) and the machine is connected through another.
-fn other_link(svc: &ashd_svc_network::NetworkState) -> Option<Net> {
+pub(crate) fn other_link(svc: &ashd_svc_network::NetworkState) -> Option<Link> {
     let down = |p: &ashd_svc_network::Primary| matches!(p.status, LinkStatus::Unplugged | LinkStatus::Disconnected | LinkStatus::Unknown);
     if !svc.primary.as_ref().is_none_or(down) {
         return None;
     }
-    let shield = svc.vpns.iter().any(|v| v.connected);
     if let Some(ap) = svc.wifi.as_ref().and_then(|w| w.active()) {
-        return Some(Net { icon: NetIcon::Wifi(wifi_arcs(ap.strength)), text: String::new(), pulse: false, shield });
+        return Some(Link::Wifi(ap.strength));
     }
     let primary = svc.primary.as_ref().map(|p| p.ifname.as_str());
     let cable = svc.interfaces.iter().find(|i| i.kind == IfKind::Wired && Some(i.name.as_str()) != primary && i.has_carrier() && !i.ipv4.is_empty())?;
-    Some(Net { icon: NetIcon::Plain(Icon::Ethernet), text: cable.speed_short().unwrap_or_default(), pulse: false, shield })
+    Some(Link::Cable(cable.speed_short()))
 }
 
 #[derive(Default)]
@@ -276,21 +287,34 @@ pub struct BarPanel {
     pub(crate) bounds: BoundsStore,
     pub(crate) np: crate::nowplaying::NowPlayingBar,
     pub(crate) look: Look,
+    pub(crate) classic: ClassicStatus,
 }
 
-/// What the services say now.
-fn look(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Look {
+/// The figures both designs show, with the nested session's canned ones applied.
+pub(crate) struct Readings {
+    pub sys: SysinfoState,
+    /// Percent and mute of the default sink.
+    pub volume: Option<(u32, bool)>,
+    /// Notifications that came since the centre was open last.
+    pub unread: usize,
+}
+
+pub(crate) fn readings(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Readings {
     let mut sys = ctx.services.sysinfo.state.read(cx).clone();
     let audio = ctx.services.audio.state.read(cx);
     let mut volume = audio.available.then(|| audio.default_sink()).flatten().map(|d| ((d.volume * 100.0).round() as u32, d.muted));
-    let notifications = ctx.services.notifications.state.read(cx);
-    let mut unread = notifications.notifications.iter().filter(|n| n.seq > seen_seq).count();
-    // nested session only: canned figures
+    let mut unread = ctx.services.notifications.state.read(cx).notifications.iter().filter(|n| n.seq > seen_seq).count();
     if let Some(fx) = fixture::from_env() {
         let forced = fx.apply(&mut sys);
         volume = Some(forced.volume);
         unread = unread.max(forced.unread);
     }
+    Readings { sys, volume, unread }
+}
+
+/// What the services say now.
+fn look(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Look {
+    let Readings { sys, volume, unread } = readings(ctx, seen_seq, cx);
     let niri = ctx.niri.read(cx);
     Look {
         cpu: cpu_label(sys.cpu),
@@ -312,13 +336,16 @@ fn look(ctx: &PanelContext, seen_seq: u64, cx: &gpui::App) -> Look {
         layouts: niri.keyboard_layouts.as_ref().is_some_and(|k| k.names.len() > 1),
         media: crate::nowplaying::now_playing_label(ctx.services.mpris.state.read(cx)),
         unread,
-        dnd: notifications.dnd,
+        dnd: ctx.services.notifications.state.read(cx).dnd,
     }
 }
 
 impl BarPanel {
     /// A service has news: redraw if the block shows any of it.
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        if theme(cx).design == Design::Classic {
+            return self.classic_refresh(cx);
+        }
         let now = look(&self.ctx, self.state.seen_seq, cx);
         if now != self.look {
             self.look = now;
@@ -384,7 +411,17 @@ impl Panel for BarPanel {
         Self::schedule_clock(cx);
         let bounds = BoundsStore::new(&ctx);
         let look = look(&ctx, 0, cx);
-        Self { ctx, state: BarState::default(), bounds, np: crate::nowplaying::NowPlayingBar::new(), look }
+        let mut this = Self { ctx, state: BarState::default(), bounds, np: crate::nowplaying::NowPlayingBar::new(), look, classic: ClassicStatus::default() };
+        this.refresh(cx);
+        this
+    }
+
+    /// Each design watches the services for what it shows; the classic one has timers of its own.
+    fn on_design(&mut self, _design: Design, _window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.classic = ClassicStatus::default();
+        self.np = crate::nowplaying::NowPlayingBar::new();
+        self.refresh(cx);
+        cx.notify();
     }
 }
 

@@ -39,7 +39,7 @@ use ashd_shell_core::{
 };
 use ashd_tokens::metrics::text;
 use ashd_ui::{
-    Icon, Theme,
+    Design, Icon, Theme,
     anim::{SPRING_WORKSPACE, SpringValue, motion},
     fx::{follow, hover_wash, mix},
     icon,
@@ -197,6 +197,7 @@ pub struct RailState {
 pub struct RailPanel {
     pub ctx: PanelContext,
     pub state: RailState,
+    classic: classic::ClassicState,
     hover: Entity<RailHover>,
 }
 
@@ -248,7 +249,17 @@ impl Panel for RailPanel {
         if let Some(shell) = ctx.shell.entity() {
             cx.observe(&shell, |_, _, cx| cx.notify()).detach();
         }
-        Self { ctx, state: RailState { scroll_acc: 0.0, tick: None, scrolled: 0.0 }, hover }
+        Self { ctx, state: RailState { scroll_acc: 0.0, tick: None, scrolled: 0.0 }, classic: Default::default(), hover }
+    }
+
+    /// The entries stand elsewhere in the other design: the mark starts where it belongs, the card
+    /// beside the old place goes.
+    fn on_design(&mut self, _design: Design, _window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.state.tick = None;
+        self.state.scrolled = 0.0;
+        self.classic = Default::default();
+        self.hover.update(cx, |h, cx| h.dismiss(cx));
+        cx.notify();
     }
 }
 

@@ -17,11 +17,13 @@
 //! 1.6 px low at 14 px) and was moved up by 3 units to 5.8–17.8.
 //!
 //! Adding an icon (additive edit, list it in your report): drop `name.svg` into
-//! `ashd/assets/icons/` (stroke `#000`, it is recoloured) and add a line below.
+//! `ashd/assets/icons/` (stroke `#000`, it is recoloured; square ends, sharp joins, no rounded
+//! corners) and add a line below. `icons/level-0/` and `level-1/` hold the rounder drawings of the
+//! other two levels (`metrics::strict`); an icon without a file there is the same at all of them.
 //!
 //! The Classic design draws `ashd/assets/icons/classic/<name>.svg`, the whole set as it was
-//! before Lumen (commit `08ac11d`): a new drawing in `assets/icons/` changes Lumen alone. An icon
-//! without a file there is the same in both.
+//! before Lumen (commit `08ac11d`) and round drawings of what came later: put a file of a new icon
+//! there too. So a drawing in `assets/icons/` changes Lumen alone.
 
 use std::{
     collections::HashMap,

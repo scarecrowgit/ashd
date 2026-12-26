@@ -13,7 +13,7 @@ use ashd_ui::{Icon, Theme, hover_wash, icon};
 use crate::common::KeyBinds;
 
 /// Inner radius of a control in a bordered one: the control radius minus the 1 px border.
-fn nested_radius(t: &Theme) -> Pixels {
+pub fn nested_radius(t: &Theme) -> Pixels {
     (t.radius_control - px(1.)).max(px(0.))
 }
 

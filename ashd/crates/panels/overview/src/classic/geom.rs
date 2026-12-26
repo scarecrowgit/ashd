@@ -1,5 +1,4 @@
-//! Geometry and timing of the search surface, the canvas map and the edge hints (Ash reference
-//! px at 1920×1080). Panel-specific: nothing else in the shell lays these out.
+//! Geometry of the search card and the canvas map of the Classic design (reference px at 1920×1080).
 
 /// The search surface: distance from the top edge, the field, the results under it.
 pub const SURFACE_TOP: f32 = 20.0;
@@ -25,14 +24,6 @@ pub const GLYPH_MAX: f32 = 32.0;
 /// Window badge (glyph) size range.
 pub const BADGE_MIN: f32 = 16.0;
 pub const BADGE_MAX: f32 = 22.0;
-/// The jump trail shows the last N jumps.
-pub const TRAIL_LEN: usize = 8;
-/// Toast lifetime.
-pub const TOAST_MS: u64 = 2600;
-/// Edge hints: chip height, distance from the main area's edge, gap between stacked chips.
-pub const HINT_H: f32 = 28.0;
-pub const HINT_MARGIN: f32 = 14.0;
-pub const HINT_STACK_GAP: f32 = 6.0;
 /// Window pictures are scaled to fit this box (logical px; times the device scale).
 pub const SHOT_MAX_W: f32 = 560.0;
 pub const SHOT_MAX_H: f32 = 360.0;

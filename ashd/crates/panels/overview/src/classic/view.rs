@@ -1,16 +1,18 @@
-//! The search surface: a field at the top centre and, while searching, the first matches under
-//! it. Also the small pieces the canvas map shares (keycaps, labels, buttons).
+//! The search card over niri's overview, as the owner approved it on 2026-12-22 (`fcbf436`): a field
+//! 420 px wide at the top centre and, while searching, the first matches under it. Also the small
+//! pieces the canvas map shares (keycaps, labels, buttons).
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    AnyElement, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use ashd_shell_core::hit_area;
 use ashd_tokens::metrics::{MENU_PAD, icon_size, type_scale};
 use ashd_ui::{Icon, Theme, hover_wash, icon, select_plate, theme};
 
-use crate::{OverviewPanel, geom, glyph};
+use super::{geom, row_label};
+use crate::{OverviewPanel, glyph};
 
 // ── small pieces ──────────────────────────────────────────────────────────────
 
@@ -76,8 +78,8 @@ pub(crate) fn ghost(id: impl Into<gpui::ElementId>, t: &Theme) -> Stateful<Div> 
 
 // ── the search surface ────────────────────────────────────────────────────────
 
-impl Render for OverviewPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl OverviewPanel {
+    pub(crate) fn render_classic(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let mut card = div()
             .w(px(geom::SEARCH_W))
@@ -89,10 +91,13 @@ impl Render for OverviewPanel {
             .border_color(t.line)
             .rounded(t.radius_control)
             .shadow(t.shadow_overlay())
-            .child(self.field(&t));
-        if !self.matches.is_empty() {
-            let rows: Vec<AnyElement> =
-                self.matches.iter().take(geom::RESULTS_MAX).enumerate().map(|(i, id)| self.result(*id, i == 0, &t, cx)).collect();
+            .child(self.classic_field(&t));
+        if !self.rows && !self.matches.is_empty() {
+            // the matches around the chosen one
+            let chosen = self.chosen.and_then(|id| self.matches.iter().position(|m| *m == id)).unwrap_or(0);
+            let first = (chosen + 1).saturating_sub(geom::RESULTS_MAX);
+            let ids: Vec<u64> = self.matches.iter().skip(first).take(geom::RESULTS_MAX).copied().collect();
+            let rows: Vec<AnyElement> = ids.into_iter().map(|id| self.classic_result(id, self.chosen == Some(id), &t, cx)).collect();
             card = card.child(div().p(px(MENU_PAD)).flex().flex_col().border_t_1().border_color(t.line).children(rows));
         }
         div()
@@ -107,7 +112,7 @@ impl Render for OverviewPanel {
 }
 
 impl OverviewPanel {
-    fn field(&self, t: &Theme) -> Div {
+    fn classic_field(&self, t: &Theme) -> Div {
         let caret = div().w(px(1.)).h(px(geom::CARET_H)).flex_none().bg(t.accent);
         let text = if self.query.is_empty() {
             div().flex().items_center().gap(px(1.)).child(caret).child(
@@ -135,9 +140,9 @@ impl OverviewPanel {
             .when(self.searching(), |d| d.child(mono(self.matches.len().to_string(), type_scale::LABEL.0, t.fg_muted, t).flex_none()))
     }
 
-    fn result(&self, id: u64, first: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_result(&self, id: u64, chosen: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(w) = self.model.wins.get(&id) else { return div().into_any_element() };
-        let label = self.model.row_of(id).map(|r| r.label()).unwrap_or_default();
+        let label = self.model.row_of(id).map(row_label).unwrap_or_default();
         div()
             .id(("ov-result", id))
             .relative()
@@ -152,8 +157,8 @@ impl OverviewPanel {
             .items_center()
             .gap(px(10.))
             .cursor_pointer()
-            // Enter goes to the first one
-            .child(select_plate(("ov-result-plate", id), first, t.surface_2, Some(t.accent)))
+            // Enter goes to the chosen one
+            .child(select_plate(("ov-result-plate", id), chosen, t.surface_2, Some(t.accent)))
             .child(hover_wash(t.surface_2, None, t.radius_control))
             .child(icon(glyph(&self.ctx, &w.app_id, cx), icon_size::DENSE).text_color(t.fg))
             .child(sans(w.label().to_string(), type_scale::UI.0, FontWeight::NORMAL, t.fg, t).flex_1().min_w_0().truncate())

@@ -2,8 +2,9 @@
 //!
 //! [`CanvasHudPanel`] (id `canvas-hud`) answers `Request::Canvas(..)` (`ashd canvas
 //! toggle|zoom-in|zoom-out|fit|home` and the bar's mode switch) by sending the niri actions for
-//! the focused workspace. It draws nothing: the canvas of the design (board DeskCanvas) has no
-//! chip, the zoom is in the bar.
+//! the focused workspace. In Lumen it draws nothing: the canvas of the design (board DeskCanvas)
+//! has no chip, the zoom is in the bar. In Classic it is the chip at the top left of a canvas
+//! (`classic/chip.rs`).
 //!
 //! [`common`] holds what the minimap, the edge hints, the canvas map and the empty desk share
 //! (main-area geometry, the live-view entity, the real keys, the fades), [`visibility`] the idle
@@ -15,10 +16,11 @@ pub mod classic;
 pub mod common;
 pub mod visibility;
 
-use gpui::{Context, IntoElement, Render, Window, div};
+use gpui::{App, Context, IntoElement, Render, Window, div};
 use ashd_ipc::{CanvasOp, Request, Response};
 use ashd_niri::niri_ipc::Action;
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement};
+use ashd_ui::Design;
 
 /// The niri action for a `ashd canvas …` op (all act on the focused workspace).
 pub fn canvas_action(op: CanvasOp) -> Action {
@@ -33,15 +35,29 @@ pub fn canvas_action(op: CanvasOp) -> Action {
 
 pub struct CanvasHudPanel {
     pub ctx: PanelContext,
+    classic: classic::Chip,
 }
 
 impl Panel for CanvasHudPanel {
     const ID: PanelId = PanelId("canvas-hud");
-    // never live, so it has no surface
+    // in Lumen never live, so it has no surface there
     const PLACEMENT: Placement = Placement::Passive;
 
-    fn new(ctx: PanelContext, _: &mut Context<Self>) -> Self {
-        Self { ctx }
+    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
+        let classic = classic::Chip::new(&ctx, cx);
+        let mut this = Self { ctx, classic };
+        this.start_chip(cx);
+        this
+    }
+
+    fn is_live(&self, _: &App) -> bool {
+        self.classic.is_live()
+    }
+
+    fn on_design(&mut self, _: Design, _: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.start_chip(cx);
+        self.ctx.shell.refresh_overlays(cx);
+        cx.notify();
     }
 
     fn on_request(&mut self, request: &Request, _cx: &mut Context<Self>) -> Option<Response> {

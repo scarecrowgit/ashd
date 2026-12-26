@@ -1,64 +1,40 @@
-//! The page of the canvas map ("how do I get there"): the whole plane of one canvas workspace with
-//! its groups, windows, the viewport and the jump trail; on the left the groups (fly targets),
-//! the five saved views and the windows nearest first.
+//! The page of the canvas map of `08ac11d` ("how do I get there"): the whole plane of one canvas
+//! workspace with its groups, live pictures of its windows, the viewport and the jump trail; on the
+//! left the groups (fly targets), the five saved views and the windows nearest first.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
-    ParentElement as _, PathBuilder, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
+    ParentElement as _, PathBuilder, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window,
     canvas, div, fill, img, point, px, size,
 };
 use ashd_niri::PlaneRect;
 use ashd_ui::{Icon, Theme, alpha, hover_wash, icon, theme};
 
-use crate::{
-    CanvasMapPanel, geom, glyph,
-    model::{self, CanvasRow},
+use super::{
+    geom, row_label,
     view::{caps, ghost, kc, mono, sans},
+};
+use crate::{
+    CanvasMapPanel, glyph,
+    map::{MapXform, map_bounds},
+    model::{self, CanvasRow},
+    out_size,
 };
 
 /// Share of the larger side added around the canvas bounds.
 const PAD_SHARE: f64 = 0.04;
 
-/// Plane → map transform: `map = (plane - origin) * scale + shift`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MapXform {
-    pub origin: (f64, f64),
-    pub scale: f64,
-    pub shift: (f64, f64),
+/// `bounds` (padded) in a box of `w × h`, keeping the aspect, centred.
+fn fit(bounds: PlaneRect, w: f64, h: f64) -> MapXform {
+    let pad = (bounds.w.max(bounds.h) * PAD_SHARE).max(1.0);
+    MapXform::fit(bounds.padded(pad), PlaneRect::new(0.0, 0.0, w, h), f64::INFINITY)
 }
 
-impl MapXform {
-    /// Fit `bounds` (padded) into `w × h`, keeping the aspect, centred.
-    pub fn fit(bounds: PlaneRect, w: f64, h: f64) -> Self {
-        let pad = (bounds.w.max(bounds.h) * PAD_SHARE).max(1.0);
-        let b = bounds.padded(pad);
-        let scale = (w / b.w.max(1.0)).min(h / b.h.max(1.0));
-        let shift = ((w - b.w * scale) / 2.0, (h - b.h * scale) / 2.0);
-        Self { origin: (b.x, b.y), scale, shift }
-    }
-
-    pub fn to_map(&self, p: (f64, f64)) -> (f64, f64) {
-        ((p.0 - self.origin.0) * self.scale + self.shift.0, (p.1 - self.origin.1) * self.scale + self.shift.1)
-    }
-
-    pub fn to_plane(&self, m: (f64, f64)) -> (f64, f64) {
-        ((m.0 - self.shift.0) / self.scale + self.origin.0, (m.1 - self.shift.1) / self.scale + self.origin.1)
-    }
-
-    pub fn rect(&self, r: &PlaneRect) -> PlaneRect {
-        let (x, y) = self.to_map((r.x, r.y));
-        PlaneRect::new(x, y, r.w * self.scale, r.h * self.scale)
-    }
-}
-
-/// What the map's plane covers: windows, regions, the view and the jump trail.
-pub fn map_bounds(c: &CanvasRow, trail: &[(f64, f64)]) -> PlaneRect {
-    let mut b = c.bounds().unwrap_or(PlaneRect::new(0.0, 0.0, 1920.0, 1080.0));
-    for p in trail {
-        b = b.union(&PlaneRect::new(p.0, p.1, 1.0, 1.0));
-    }
-    b
+/// `r` on the map, not rounded: as the old page drew it.
+fn raw(xf: &MapXform, r: &PlaneRect) -> PlaneRect {
+    let (x, y) = xf.to_map((r.x, r.y));
+    PlaneRect::new(x, y, r.w * xf.scale, r.h * xf.scale)
 }
 
 /// The plane's dot grid (`line` dots every `step` px), painted.
@@ -113,7 +89,7 @@ fn tile(
     };
     let group: SharedString = format!("ov-tile-{id}").into();
     let badge = (tw.min(th) * 0.28).clamp(geom::BADGE_MIN, geom::BADGE_MAX);
-    let show_badge = panel.shots.image(id).is_some() && th >= badge + 8.0 && tw >= badge + 8.0;
+    let show_badge = panel.classic.shots.image(id).is_some() && th >= badge + 8.0 && tw >= badge + 8.0;
     let gc = if look.selected || look.focused { t.accent } else { t.fg_muted };
     div()
         .id(("ov-tile", id))
@@ -128,7 +104,7 @@ fn tile(
         .bg(if look.selected { t.surface_2 } else { t.surface })
         .overflow_hidden()
         .cursor_pointer()
-        .child(match panel.shots.image(id) {
+        .child(match panel.classic.shots.image(id) {
             Some(i) => img(i).size_full().object_fit(ObjectFit::Cover).into_any_element(),
             None => div()
                 .size_full()
@@ -187,21 +163,8 @@ fn tile(
         .into_any_element()
 }
 
-/// The modal's output size.
-fn out_size(panel: &CanvasMapPanel, cx: &App) -> (f32, f32) {
-    panel
-        .ctx
-        .shell
-        .modal_display(cx)
-        .map(|d| {
-            let s = d.size();
-            (f32::from(s.width), f32::from(s.height))
-        })
-        .unwrap_or((1920.0, 1080.0))
-}
-
-impl Render for CanvasMapPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl CanvasMapPanel {
+    pub(crate) fn render_classic(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         div()
             .id("canvas-map")
@@ -247,7 +210,7 @@ impl CanvasMapPanel {
 
     /// The map's size for the modal's output.
     fn map_size(&self, cx: &App) -> (f32, f32) {
-        let (w, h) = out_size(self, cx);
+        let (w, h) = out_size(&self.ctx, cx);
         (
             (w - geom::MAP_ASIDE_W - 2.0 * geom::MAP_PAD_X).max(200.0),
             (h - geom::HEADER_H - geom::MAP_PAD_TOP - geom::MAP_FOOT_H).max(150.0),
@@ -255,7 +218,8 @@ impl CanvasMapPanel {
     }
 
     fn map_page(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let Some(row) = self.model.map_canvas(self.sel).cloned() else {
+        let Some(row) = self.row().cloned() else {
+            let why = if self.here_is_empty { "no windows on this canvas" } else { "no canvas workspace · Super+G turns one into a canvas" };
             return div()
                 .absolute()
                 .inset_0()
@@ -268,7 +232,7 @@ impl CanvasMapPanel {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(sans("no canvas workspace · Super+G turns one into a canvas", 13., FontWeight::NORMAL, t.fg_muted, t)),
+                        .child(sans(why, 13., FontWeight::NORMAL, t.fg_muted, t)),
                 )
                 .into_any_element();
         };
@@ -286,7 +250,7 @@ impl CanvasMapPanel {
     fn map_header(&mut self, row: Option<(&model::Row, &CanvasRow)>, t: &Theme, cx: &mut Context<Self>) -> Div {
         let crumb = row
             .map(|(r, c)| {
-                let mut s = format!("{} › {}", r.output, r.label());
+                let mut s = format!("{} › {}", r.output, row_label(r));
                 if let Some(v) = c.visible() {
                     let center = v.center();
                     if let Some(g) = c.groups.iter().find(|g| g.rect.contains(center)) {
@@ -518,16 +482,13 @@ impl CanvasMapPanel {
 
     fn map_area(&mut self, row: &model::Row, c: &CanvasRow, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let (mw, mh) = self.map_size(cx);
-        let trail: Vec<(f64, f64)> = {
-            let mine: Vec<_> = self.history.iter().filter(|j| j.ws == row.ws).collect();
-            mine.iter().rev().take(geom::TRAIL_LEN).rev().map(|j| j.center).collect()
-        };
-        let xf = MapXform::fit(map_bounds(c, &trail), mw as f64, mh as f64);
+        let trail = self.trail(row.ws);
+        let xf = fit(map_bounds(c, &trail), mw as f64, mh as f64);
         let rect = |r: PlaneRect| {
-            let m = xf.rect(&r);
+            let m = raw(&xf, &r);
             div().absolute().left(px(m.x as f32)).top(px(m.y as f32)).w(px((m.w as f32).max(2.0))).h(px((m.h as f32).max(2.0)))
         };
-        let bounds_cell = self.map_bounds.clone();
+        let bounds_cell = self.classic.map_bounds.clone();
         let mut map = div()
             .id("map")
             .relative()
@@ -547,7 +508,7 @@ impl CanvasMapPanel {
         for (i, g) in c.groups.iter().enumerate() {
             let r = g.rect;
             map = map.child(rect(r).border_1().border_dashed().border_color(t.line)).child({
-                let m = xf.rect(&r);
+                let m = raw(&xf, &r);
                 div()
                     .id(("map-group-label", i))
                     .absolute()
@@ -594,11 +555,11 @@ impl CanvasMapPanel {
         }
         for (id, r) in &c.windows {
             let look = self.look(*id, cx);
-            map = map.child(tile(self, *id, xf.rect(r), look, cx));
+            map = map.child(tile(self, *id, raw(&xf, r), look, cx));
         }
         let zoom_pct = c.view.as_ref().map(|v| (v.target_zoom * 100.0).round() as i64);
         if let Some(v) = c.visible() {
-            let m = xf.rect(&v);
+            let m = raw(&xf, &v);
             map = map.child(
                 div()
                     .absolute()
@@ -627,7 +588,7 @@ impl CanvasMapPanel {
             );
         }
         map = map.on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
-            let Some(b) = this.map_bounds.get() else { return };
+            let Some(b) = this.classic.map_bounds.get() else { return };
             let pos = ev.position();
             let m = (f32::from(pos.x - b.origin.x) as f64, f32::from(pos.y - b.origin.y) as f64);
             this.fly_to(xf.to_plane(m), None, cx);
@@ -672,14 +633,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn xform_round_trips_and_keeps_aspect() {
-        let xf = MapXform::fit(PlaneRect::new(-1000.0, 0.0, 12000.0, 7000.0), 1540.0, 898.0);
-        let p = (5000.0, 3000.0);
-        let back = xf.to_plane(xf.to_map(p));
-        assert!((back.0 - p.0).abs() < 1e-6 && (back.1 - p.1).abs() < 1e-6);
-        let r = xf.rect(&PlaneRect::new(0.0, 0.0, 1000.0, 1000.0));
-        assert!((r.w - r.h).abs() < 1e-9, "one scale for both axes");
-        let all = xf.rect(&PlaneRect::new(-1000.0, 0.0, 12000.0, 7000.0));
-        assert!(all.x >= 0.0 && all.y >= 0.0 && all.right() <= 1540.0 + 1e-6 && all.bottom() <= 898.0 + 1e-6);
+    fn everything_fits_into_the_map() {
+        let xf = fit(PlaneRect::new(-1000.0, 0.0, 12000.0, 7000.0), 1540.0, 898.0);
+        let r = raw(&xf, &PlaneRect::new(0.0, 0.0, 1000.0, 1000.0));
+        assert!((r.w - r.h).abs() <= 1.0, "one scale for both axes");
+        let all = raw(&xf, &PlaneRect::new(-1000.0, 0.0, 12000.0, 7000.0));
+        assert!(all.x >= 0.0 && all.y >= 0.0 && all.right() <= 1540.0 && all.bottom() <= 898.0);
     }
 }

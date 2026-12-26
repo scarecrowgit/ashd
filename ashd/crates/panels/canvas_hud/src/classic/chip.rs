@@ -1,33 +1,22 @@
-//! Canvas HUD (desk-05 canvas branch, `left 14px; top 12px`): a chip at the top-left of
-//! the main area while the display's active workspace is a canvas — workspace label ·
-//! "canvas" · "focus: <window>" · zoom percent, plus the real zoom/fit keys from
-//! `keybinds.json` when they exist. Not interactive (no hit area: click-through). Idle hide
-//! like the minimap ([`visibility`]): shown on a switch to the workspace, a pan or zoom, or a
-//! focus change, and for 1.5 s afterwards, then it fades out.
-//!
-//! Also handles `Request::Canvas(..)` (`ashd canvas toggle|zoom-in|zoom-out|fit|home` and
-//! the bar's mode switch) by sending the niri actions for the focused workspace.
-//!
-//! [`common`] holds what the minimap and strip header share with it (main-area geometry,
-//! the shared live-view entity, key hints, hover tracking).
-//!
-//! Owner: canvas UI.
-
-pub mod common;
-pub mod visibility;
+//! The chip of `08ac11d` (desk-05 canvas branch, `left 14px; top 12px`) at the top-left of the main
+//! area while the display's active workspace is a canvas: workspace label · "canvas" ·
+//! "focus: <window>" · zoom percent, plus the real zoom / fit keys from `keybinds.json` when they
+//! exist. Not interactive (no hit area: click-through). Idle hide like the minimap
+//! ([`crate::visibility`]): shown on a switch to the workspace, a pan or zoom, or a focus change,
+//! and for 1.5 s afterwards, then it fades out.
 
 use std::sync::Arc;
 
-use gpui::{App, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px};
-use ashd_ipc::{CanvasOp, Request, Response};
-use ashd_niri::{
-    LiveViews,
-    niri_ipc::{Action, CanvasViewState},
-};
-use ashd_shell_core::{Panel, PanelContext, PanelId, Placement};
-use ashd_ui::theme;
+use gpui::{App, Context, Entity, IntoElement, ParentElement as _, Styled as _, Window, div, px};
+use ashd_niri::{LiveViews, niri_ipc::CanvasViewState};
+use ashd_shell_core::PanelContext;
+use ashd_ui::{Design, theme};
 
-use common::{IdleHide, KeyBinds, ModeFade, SWAP_TRAVEL};
+use super::common as old;
+use crate::{
+    CanvasHudPanel,
+    common::{self, IdleHide, KeyBinds, ModeFade, SWAP_TRAVEL},
+};
 
 /// Chip offset inside the main area (desk-05 `left 14px; top 12px`).
 pub const HUD_LEFT: f32 = 14.0;
@@ -36,17 +25,6 @@ pub const HUD_TOP: f32 = 12.0;
 const PAD_X: f32 = 10.0;
 const PAD_Y: f32 = 6.0;
 const GAP: f32 = 12.0;
-
-/// The niri action for a `ashd canvas …` op (all act on the focused workspace).
-pub fn canvas_action(op: CanvasOp) -> Action {
-    match op {
-        CanvasOp::Toggle => Action::ToggleWorkspaceMode {},
-        CanvasOp::ZoomIn => Action::CanvasZoomIn { at_cursor: false },
-        CanvasOp::ZoomOut => Action::CanvasZoomOut { at_cursor: false },
-        CanvasOp::Fit => Action::CanvasFit {},
-        CanvasOp::Home => Action::CanvasHome {},
-    }
-}
 
 /// What the chip shows; the panel re-renders only when this changes.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -59,8 +37,8 @@ pub struct HudModel {
     pub hint: Option<String>,
 }
 
-pub struct CanvasHudPanel {
-    pub ctx: PanelContext,
+/// What only the chip has. Empty while the other design is shown.
+pub(crate) struct Chip {
     views: Entity<Arc<LiveViews>>,
     binds: Entity<KeyBinds>,
     model: Option<HudModel>,
@@ -71,8 +49,28 @@ pub struct CanvasHudPanel {
     seen: Option<(u64, Option<u64>, Option<CanvasViewState>)>,
 }
 
+impl Chip {
+    pub(crate) fn new(ctx: &PanelContext, cx: &mut Context<CanvasHudPanel>) -> Self {
+        let views = common::live_views(&ctx.niri_handle, cx);
+        let binds = common::keybinds(cx);
+        cx.observe(&ctx.niri, |this, _, cx| this.refresh_chip(cx)).detach();
+        // Live views change every frame of a pan: `refresh_chip` notifies when the rounded zoom
+        // changed and pokes the idle hide.
+        cx.observe(&views, |this, _, cx| this.refresh_chip(cx)).detach();
+        cx.observe(&binds, |this, _, cx| this.refresh_chip(cx)).detach();
+        if let Some(shell) = ctx.shell.entity() {
+            cx.observe(&shell, |this, _, cx| this.refresh_chip(cx)).detach();
+        }
+        Self { views, binds, model: None, fade: ModeFade::new(None), idle: IdleHide::default(), seen: None }
+    }
+
+    pub(crate) fn is_live(&self) -> bool {
+        self.fade.is_live()
+    }
+}
+
 fn idle_of(this: &mut CanvasHudPanel) -> &mut IdleHide {
-    &mut this.idle
+    &mut this.classic.idle
 }
 
 impl CanvasHudPanel {
@@ -81,17 +79,17 @@ impl CanvasHudPanel {
         let t = theme(cx);
         let d = common::display_ctx(&self.ctx, t, cx)?;
         let niri = self.ctx.niri.read(cx);
-        if common::suppressed(niri, d.output.as_deref()) {
+        if common::suppressed(&self.ctx, d.output.as_deref(), self.classic.model.is_none(), cx) {
             return None;
         }
         let ws = common::active_workspace(niri, d.output.as_deref())?;
         if !niri.is_canvas(ws.id) {
             return None;
         }
-        let views = self.views.read(cx);
+        let views = self.classic.views.read(cx);
         let zoom = views.canvas(ws.id).or_else(|| niri.canvas_view(ws.id)).map(|v| v.zoom);
-        let binds = self.binds.read(cx);
-        let zoom_keys = binds.pair("canvas-zoom-out", "canvas-zoom-in", true);
+        let binds = self.classic.binds.read(cx);
+        let zoom_keys = old::pair(binds, "canvas-zoom-out", "canvas-zoom-in", true);
         let fit_keys = binds.keys_for("canvas-fit", true);
         let hint = match (zoom_keys, fit_keys) {
             (Some(z), Some(f)) => Some(format!("{z} — zoom · {f} — fit")),
@@ -101,8 +99,8 @@ impl CanvasHudPanel {
         };
         Some(HudModel {
             workspace: ws.id,
-            label: common::workspace_label(niri, ws),
-            focus: common::focus_window(niri, ws).map(common::window_label),
+            label: old::workspace_label(niri, ws),
+            focus: old::focus_window(niri, ws).map(old::window_label),
             zoom_pct: zoom.map(|z| (z * 100.0).round().max(0.0) as u32),
             hint,
         })
@@ -110,98 +108,73 @@ impl CanvasHudPanel {
 
     /// What a change worth showing the chip for is measured against.
     fn activity(&self, cx: &App) -> Option<(u64, Option<u64>, Option<CanvasViewState>)> {
-        let ws = self.model.as_ref()?.workspace;
+        let ws = self.classic.model.as_ref()?.workspace;
         let niri = self.ctx.niri.read(cx);
-        let focus = niri.workspaces.get(&ws).and_then(|w| common::focus_window(niri, w)).map(|w| w.id);
-        let view = self.views.read(cx).canvas(ws).or_else(|| niri.canvas_view(ws)).cloned();
+        let focus = niri.workspaces.get(&ws).and_then(|w| old::focus_window(niri, w)).map(|w| w.id);
+        let view = self.classic.views.read(cx).canvas(ws).or_else(|| niri.canvas_view(ws)).cloned();
         Some((ws, focus, view))
     }
 
-    fn refresh(&mut self, cx: &mut Context<Self>) {
+    /// The state for the design of the theme as it is now, without a fade: at start, and after a
+    /// switch.
+    pub(crate) fn start_chip(&mut self, cx: &App) {
+        self.classic.model = None;
+        self.classic.model = if theme(cx).design == Design::Classic { self.compute(cx) } else { None };
+        self.classic.fade = ModeFade::new(self.classic.model.clone());
+        self.classic.idle = IdleHide::default();
+        self.classic.seen = self.activity(cx);
+        if self.classic.seen.is_some() {
+            self.classic.idle.poke();
+        }
+    }
+
+    fn refresh_chip(&mut self, cx: &mut Context<Self>) {
+        if theme(cx).design != Design::Classic {
+            return;
+        }
         let next = self.compute(cx);
-        if next != self.model {
-            let flips = next.is_some() != self.model.is_some();
-            self.model = next;
-            self.fade.sync(self.model.as_ref());
+        if next != self.classic.model {
+            let flips = next.is_some() != self.classic.model.is_some();
+            self.classic.model = next;
+            self.classic.fade.sync(self.classic.model.as_ref());
             cx.notify();
             if flips {
                 self.ctx.shell.refresh_overlays(cx);
             }
         }
-        // Live views change every frame of a pan: poke (and redraw) only when this
-        // display's workspace, its focus or its view moved.
+        // Live views change every frame of a pan: poke (and redraw) only when this display's
+        // workspace, its focus or its view moved.
         let seen = self.activity(cx);
-        if seen != self.seen {
+        if seen != self.classic.seen {
             if seen.is_some() {
-                self.idle.poke();
+                self.classic.idle.poke();
                 cx.notify();
             }
-            self.seen = seen;
+            self.classic.seen = seen;
         }
     }
-}
 
-impl Panel for CanvasHudPanel {
-    const ID: PanelId = PanelId("canvas-hud");
-    const PLACEMENT: Placement = Placement::Passive;
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let views = common::live_views(&ctx.niri_handle, cx);
-        let binds = common::keybinds(cx);
-        cx.observe(&ctx.niri, |this, _, cx| this.refresh(cx)).detach();
-        // Live views change every frame of a pan: `refresh` notifies when the rounded zoom
-        // changed and pokes the idle hide.
-        cx.observe(&views, |this, _, cx| this.refresh(cx)).detach();
-        cx.observe(&binds, |this, _, cx| this.refresh(cx)).detach();
-        if let Some(shell) = ctx.shell.entity() {
-            cx.observe(&shell, |this, _, cx| this.refresh(cx)).detach();
-        }
-        let mut this =
-            Self { ctx, views, binds, model: None, fade: ModeFade::new(None), idle: IdleHide::default(), seen: None };
-        this.model = this.compute(cx);
-        this.fade = ModeFade::new(this.model.clone());
-        this.seen = this.activity(cx);
-        if this.seen.is_some() {
-            this.idle.poke();
-        }
-        this
-    }
-
-    fn is_live(&self, _cx: &App) -> bool {
-        self.fade.is_live()
-    }
-
-    fn on_request(&mut self, request: &Request, _cx: &mut Context<Self>) -> Option<Response> {
-        let Request::Canvas(op) = request else { return None };
-        // Fire-and-forget like every other shell → niri action; niri ignores canvas-only
-        // actions on strip workspaces.
-        self.ctx.niri_handle.send_action(canvas_action(*op));
-        Some(Response::Ok)
-    }
-}
-
-impl Render for CanvasHudPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let root = div().size_full().relative();
-        let shown = self.fade.view();
-        if self.fade.animating() {
+        let shown = self.classic.fade.view();
+        if self.classic.fade.animating() {
             window.request_animation_frame();
         }
-        if self.fade.take_gone() {
+        if self.classic.fade.take_gone() {
             // the exit is over: the overlay host may drop the surface
             self.ctx.shell.refresh_overlays(cx);
         }
         let Some(common::Shown { content: m, fade, travel, .. }) = shown else {
-            self.idle.disarm();
+            self.classic.idle.disarm();
             return root;
         };
         let t = theme(cx).clone();
         let Some(d) = common::display_ctx(&self.ctx, &t, cx) else { return root };
-        let idle = self.idle.frame(idle_of, window, cx);
+        let idle = self.classic.idle.frame(idle_of, window, cx);
         if !idle.drawn() {
             return root;
         }
-        let chip = common::card(&t, t.radius_control)
+        let chip = old::card(&t, t.radius_control)
             .absolute()
             .left(d.area.origin.x + px(HUD_LEFT))
             .top(d.area.origin.y + px(HUD_TOP) - px(SWAP_TRAVEL * (1.0 - travel)))
@@ -211,34 +184,12 @@ impl Render for CanvasHudPanel {
             .gap(px(GAP))
             .px(px(PAD_X))
             .py(px(PAD_Y))
-            .child(common::label(&m.label, t.fg_muted, &t))
-            .child(common::label("canvas", t.fg, &t))
-            .children(m.focus.map(|f| common::label(format!("focus: {f}"), t.fg_muted, &t)))
-            .children(m.zoom_pct.map(|z| common::label(format!("{z}%"), t.fg_muted, &t)))
-            .children(m.hint.map(|h| common::label(h, t.fg_muted, &t)));
+            .child(old::label(&m.label, t.fg_muted, &t))
+            .child(old::label("canvas", t.fg, &t))
+            .children(m.focus.map(|f| old::label(format!("focus: {f}"), t.fg_muted, &t)))
+            .children(m.zoom_pct.map(|z| old::label(format!("{z}%"), t.fg_muted, &t)))
+            .children(m.hint.map(|h| old::label(h, t.fg_muted, &t)));
         root.child(chip)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn canvas_ops_map_to_niri_actions() {
-        let names: Vec<String> = [CanvasOp::Toggle, CanvasOp::ZoomIn, CanvasOp::ZoomOut, CanvasOp::Fit, CanvasOp::Home]
-            .into_iter()
-            .map(|op| format!("{:?}", canvas_action(op)))
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "ToggleWorkspaceMode",
-                "CanvasZoomIn { at_cursor: false }",
-                "CanvasZoomOut { at_cursor: false }",
-                "CanvasFit",
-                "CanvasHome"
-            ]
-        );
-    }
-}

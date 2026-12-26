@@ -27,7 +27,7 @@ use ashd_niri::{
 };
 use ashd_panel_canvas_hud::common::{self, IdleHide, ModeFade, SWAP_TRAVEL};
 use ashd_shell_core::{Panel, PanelContext, PanelId, Placement, hit_area};
-use ashd_ui::{Icon, hover_wash, icon, kit, metrics::radius, theme};
+use ashd_ui::{Design, Icon, hover_wash, icon, kit, metrics::radius, theme};
 
 use crate::{
     geom,
@@ -124,18 +124,18 @@ pub fn off_screen<'a>(groups: &'a [Group], visible: &PlaneRect) -> Vec<&'a Group
 }
 
 pub struct EdgeHintsPanel {
-    ctx: PanelContext,
+    pub(crate) ctx: PanelContext,
     views: Entity<Arc<LiveViews>>,
     model: Option<HintsModel>,
-    fade: ModeFade<HintsModel>,
-    idle: IdleHide,
+    pub(crate) fade: ModeFade<HintsModel>,
+    pub(crate) idle: IdleHide,
     /// The view the idle hide was last poked for.
     seen_view: Option<CanvasViewState>,
     /// The chip under the pointer.
     hovered: Option<usize>,
 }
 
-fn idle_of(this: &mut EdgeHintsPanel) -> &mut IdleHide {
+pub(crate) fn idle_of(this: &mut EdgeHintsPanel) -> &mut IdleHide {
     &mut this.idle
 }
 
@@ -145,7 +145,7 @@ impl EdgeHintsPanel {
         self.views.read(cx).canvas(ws).or_else(|| self.ctx.niri.read(cx).canvas_view(ws)).cloned()
     }
 
-    fn set_hovered(&mut self, chip: usize, inside: bool, cx: &mut Context<Self>) {
+    pub(crate) fn set_hovered(&mut self, chip: usize, inside: bool, cx: &mut Context<Self>) {
         let next = if inside {
             Some(chip)
         } else if self.hovered == Some(chip) {
@@ -208,7 +208,10 @@ impl EdgeHintsPanel {
                     })
                     .collect();
                 let distance = format!("{} · {}", g.windows.len(), model::fmt_distance(dx.hypot(dy)));
-                let w = chip_width(&g.name, glyphs.len(), &distance);
+                let w = match t.design {
+                    Design::Classic => crate::classic::hints::chip_width(&g.name, glyphs.len(), &distance),
+                    Design::Lumen => chip_width(&g.name, glyphs.len(), &distance),
+                };
                 Hint {
                     name: g.name.clone(),
                     glyphs,
@@ -303,6 +306,13 @@ impl Panel for EdgeHintsPanel {
     fn is_live(&self, _cx: &App) -> bool {
         self.fade.is_live()
     }
+
+    fn on_design(&mut self, _: Design, _: Option<&mut Window>, cx: &mut Context<Self>) {
+        // the chips are as wide as their texts in the new fonts
+        self.apply_hovered(None, cx);
+        self.refresh(cx);
+        cx.notify();
+    }
 }
 
 impl Render for EdgeHintsPanel {
@@ -379,7 +389,7 @@ impl EdgeHintsPanel {
 
 /// Clears the chip hover when the pointer leaves the surface (no `on_hover(false)` reaches
 /// the chip then, GPUI-NOTES G8).
-fn exit_reset(cx: &mut Context<EdgeHintsPanel>) -> impl IntoElement {
+pub(crate) fn exit_reset(cx: &mut Context<EdgeHintsPanel>) -> impl IntoElement {
     let this = cx.entity().downgrade();
     canvas(
         |_, _, _| {},

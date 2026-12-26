@@ -236,7 +236,7 @@ impl CanvasMapPanel {
     }
 
     /// The last jumps on canvas `ws`.
-    fn trail(&self, ws: u64) -> Vec<(f64, f64)> {
+    pub(crate) fn trail(&self, ws: u64) -> Vec<(f64, f64)> {
         let mine: Vec<_> = self.history.iter().filter(|j| j.ws == ws).map(|j| j.center).collect();
         mine[mine.len().saturating_sub(geom::TRAIL_LEN)..].to_vec()
     }

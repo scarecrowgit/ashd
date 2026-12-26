@@ -101,6 +101,8 @@ pub struct NotificationCenterPanelState {
     stops: Stops,
     /// The schedule as last read from or written to its file (`None`: not read yet).
     stored: Option<Schedule>,
+    /// The schedule was ever changed (there is a file): its days are somebody's choice.
+    chosen: bool,
     /// The schedule under the do-not-disturb row is unfolded.
     schedule_open: bool,
     /// ... and how far (it unfolds upwards, the popup hangs on its bottom edge).
@@ -147,6 +149,16 @@ fn item_presence(design: Design) -> PresenceList<u32, Notification> {
     }
 }
 
+/// What an edit starts from. The old centre shows no days and has no control for them, and its
+/// schedule was for every night: until somebody has chosen (`chosen`), its first edit takes all seven
+/// days. The other design shows the service's Monday to Friday and keeps them.
+fn first_days(schedule: Schedule, chosen: bool, design: Design) -> Schedule {
+    match design {
+        Design::Classic if !chosen => Schedule { days: Days::ALL, ..schedule },
+        _ => schedule,
+    }
+}
+
 /// The key of an app in `expanded`.
 fn app_key(name: &str) -> String {
     name.trim().to_lowercase()
@@ -176,6 +188,7 @@ impl NotificationCenterPanel {
             return;
         }
         self.state.stored = Some(schedule);
+        self.state.chosen = true;
         let path = schedule::path();
         cx.background_spawn(async move {
             if let Err(e) = schedule::save(&path, &schedule) {
@@ -186,7 +199,7 @@ impl NotificationCenterPanel {
     }
 
     fn edit_schedule(&mut self, edit: impl FnOnce(&mut Schedule), cx: &mut Context<Self>) {
-        let mut schedule = self.schedule(cx);
+        let mut schedule = first_days(self.schedule(cx), self.state.chosen, theme(cx).design);
         edit(&mut schedule);
         self.ctx.services.notifications.handle.set_schedule(schedule);
     }
@@ -420,6 +433,7 @@ impl Panel for NotificationCenterPanel {
                 reply: cx.focus_handle().tab_stop(true),
             },
             stored: None,
+            chosen: false,
             schedule_open: false,
             schedule_view: unfold(theme(cx).design),
             from: time(End::From, cx),
@@ -441,6 +455,8 @@ impl Panel for NotificationCenterPanel {
         cx.spawn(async move |this, cx| {
             let loaded = load.await;
             this.update(cx, |this, _| {
+                this.state.chosen = loaded.is_some();
+                let loaded = loaded.unwrap_or_default();
                 this.state.stored = Some(loaded);
                 this.ctx.services.notifications.handle.set_schedule(loaded);
             })
@@ -979,5 +995,24 @@ impl NotificationCenterPanel {
         .child(list)
         .child(self.quiet_block(window, cx));
         div().size_full().relative().child(panel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The switch turned on for the first time: every night in the old centre, Monday to Friday in
+    /// Lumen's; days that were chosen stay in both.
+    #[test]
+    fn the_first_turn_on_in_both_designs() {
+        let on = |from, chosen, design| Schedule { enabled: true, ..first_days(from, chosen, design) };
+        let new = Schedule::default();
+        assert_eq!(on(new, false, Design::Classic), Schedule { enabled: true, days: Days::ALL, ..new });
+        assert_eq!(on(new, false, Design::Lumen), Schedule { enabled: true, days: Days::WEEKDAYS, ..new });
+        // Monday to Friday chosen in Lumen's centre is a choice, though it looks like the default
+        assert_eq!(on(new, true, Design::Classic).days, Days::WEEKDAYS);
+        let weekend = Schedule { days: Days::WEEKEND, ..new };
+        assert_eq!(on(weekend, true, Design::Classic).days, Days::WEEKEND);
     }
 }

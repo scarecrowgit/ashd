@@ -63,15 +63,10 @@ fn parse(text: &str) -> Result<Schedule, String> {
     })
 }
 
-/// Read the file; a missing or malformed one gives the default (disabled) schedule.
-pub fn load(path: &Path) -> Schedule {
-    match std::fs::read_to_string(path) {
-        Ok(text) => parse(&text).unwrap_or_else(|e| {
-            tracing::warn!("{}: {e}; using the default schedule", path.display());
-            Schedule::default()
-        }),
-        Err(_) => Schedule::default(),
-    }
+/// Read the file; `None` when there is none yet, or a malformed one: nobody has chosen anything.
+pub fn load(path: &Path) -> Option<Schedule> {
+    let text = std::fs::read_to_string(path).ok()?;
+    parse(&text).inspect_err(|e| tracing::warn!("{}: {e}; using the default schedule", path.display())).ok()
 }
 
 pub fn save(path: &Path, schedule: &Schedule) -> io::Result<()> {
@@ -97,18 +92,18 @@ mod tests {
     fn persists_round_trip_and_tolerates_junk() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("state/dnd-schedule.json");
-        assert_eq!(load(&file), Schedule::default());
+        assert_eq!(load(&file), None);
         let s = Schedule { enabled: true, days: [0, 5].into_iter().collect(), start: Tod::new(22, 30), end: Tod::new(6, 45) };
         save(&file, &s).unwrap();
-        assert_eq!(load(&file), s);
+        assert_eq!(load(&file), Some(s));
         let text = std::fs::read_to_string(&file).unwrap();
         assert!(text.contains("\"22:30\"") && text.contains("\"Sat\""));
         let none = Schedule { days: Days::NONE, ..s };
         save(&file, &none).unwrap();
-        assert_eq!(load(&file), none, "no days is not the same as an old file");
+        assert_eq!(load(&file), Some(none), "no days is not the same as an old file");
         for junk in ["{ not json", r#"{"enabled": true, "start": "25:00"}"#, r#"{"days": ["Someday"]}"#] {
             std::fs::write(&file, junk).unwrap();
-            assert_eq!(load(&file), Schedule::default());
+            assert_eq!(load(&file), None);
         }
     }
 

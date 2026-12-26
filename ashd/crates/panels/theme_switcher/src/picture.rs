@@ -73,11 +73,11 @@ fn paint(b: Bounds<Pixels>, inks: &Inks, window: &mut Window) {
             .border_widths(Edges { top: px(k), ..Default::default() })
             .border_color(inks.line),
     );
-    // The marks of the dock stay round, the lines of text end as the level says.
-    let ends = |w: f32| if w > 2. { w / 2. } else { radius::node(w) };
+    // The dots of the dock stay round, a line ends as the level says.
+    let ends = |w: f32, len: f32| if len == 0. { w / 2. } else { radius::node(w) };
     let mut strokes = |list: Strokes, w: f32, color: Hsla| {
         for (x, y, len) in list {
-            window.paint_quad(fill(at(x - w / 2., y - w / 2., len + w, w), color).corner_radii(px(ends(w) * k)));
+            window.paint_quad(fill(at(x - w / 2., y - w / 2., len + w, w), color).corner_radii(px(ends(w, *len) * k)));
         }
     };
     strokes(TEXT, 1.5, alpha(inks.text, 0.8));

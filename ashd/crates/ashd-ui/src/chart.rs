@@ -12,7 +12,7 @@ use gpui::{
 
 use crate::{
     light::share_at,
-    metrics::text as ts,
+    metrics::{radius, text as ts},
     theme::theme,
     ui::alpha,
 };
@@ -233,7 +233,8 @@ impl RenderOnce for LightChart {
                         }
                         for (r, color) in [(7., alpha(light, 0.16)), (3.5, light)] {
                             let o = point(px(r), px(r));
-                            window.paint_quad(fill(Bounds::from_corners(c - o, c + o), color).corner_radii(px(r)));
+                            // the node of a light line, as on a slider
+                            window.paint_quad(fill(Bounds::from_corners(c - o, c + o), color).corner_radii(px(radius::node(2. * r))));
                         }
                     }
                 },

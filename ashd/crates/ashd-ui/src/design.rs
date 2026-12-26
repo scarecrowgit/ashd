@@ -104,7 +104,7 @@ impl Element for Faced {
         }
         // GPUI's way to an opacity for a subtree goes through a style.
         let mut style = Interactivity::new();
-        style.base_style = Box::new(div().opacity(self.opacity).style().clone());
+        *style.base_style = div().opacity(self.opacity).style().clone();
         let child = &mut self.child;
         style.paint(id, inspector, bounds, None, window, cx, |_, window, cx| child.paint(window, cx));
     }

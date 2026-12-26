@@ -103,10 +103,74 @@ impl Shake {
     }
 }
 
+/// The classic wrong-password shake: the spring's impulse response (starts at rest at 0 with a kick, oscillates
+/// around 0), scaled so the first excursion is `-amplitude` px. With `SPRING_SHAKE`
+/// (damping 0.4, stiffness 900) that is ≈ −10, +2.5, −0.6 px over ~0.5 s.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpringShake {
+    pub start: Instant,
+    pub spring: Spring,
+    pub amplitude: f32,
+}
+
+impl SpringShake {
+    pub fn new(start: Instant, spring: Spring, amplitude: f32) -> Self {
+        Self { start, spring, amplitude }
+    }
+
+    /// Unscaled impulse response x(t) = e^{-ζωt} sin(ω_d t) (under-damped springs only;
+    /// a critically/over-damped spring gives t·e^{-ωt}).
+    fn impulse(spring: Spring, t: f32) -> f32 {
+        let w = spring.omega();
+        let z = spring.damping;
+        if z < 1.0 {
+            let wd = w * (1.0 - z * z).sqrt();
+            (-z * w * t).exp() * (wd * t).sin()
+        } else {
+            w * t * (-w * t).exp()
+        }
+    }
+
+    fn first_peak(spring: Spring) -> f32 {
+        let w = spring.omega().max(1e-3);
+        let z = spring.damping;
+        let tp = if z < 1.0 {
+            let wd = w * (1.0 - z * z).sqrt();
+            (wd / (z * w).max(1e-6)).atan() / wd
+        } else {
+            1.0 / w
+        };
+        Self::impulse(spring, tp).abs().max(1e-6)
+    }
+
+    /// Horizontal offset in px at `now`.
+    pub fn offset(&self, now: Instant) -> f32 {
+        if self.settled(now) {
+            return 0.0;
+        }
+        let t = now.saturating_duration_since(self.start).as_secs_f32();
+        -self.amplitude * Self::impulse(self.spring, t) / Self::first_peak(self.spring)
+    }
+
+    /// Settled when the envelope is below a quarter pixel.
+    pub fn settled(&self, now: Instant) -> bool {
+        now >= self.end()
+    }
+
+    pub fn end(&self) -> Instant {
+        let w = self.spring.omega().max(1e-3);
+        let decay = (self.spring.damping.min(1.0) * w).max(1e-3);
+        let peak = Self::first_peak(self.spring);
+        // amplitude/peak · e^{-decay t} < 0.25
+        let t = ((self.amplitude / peak) / 0.25).max(1.0).ln() / decay;
+        self.start + Duration::from_secs_f32(t)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ashd_tokens::motion::EASE_OUT_QUAD;
+    use ashd_tokens::motion::{EASE_OUT_QUAD, SPRING_SHAKE};
 
     #[test]
     fn tween_runs_0_to_1() {
@@ -128,5 +192,18 @@ mod tests {
         assert!((at(156) - 5.0).abs() < 0.05, "{}", at(156));
         assert_eq!(at(260), 0.0);
         assert!(!s.settled(t0 + Duration::from_millis(259)) && s.settled(t0 + Duration::from_millis(260)));
+    }
+
+    #[test]
+    fn spring_shake_peaks_alternate_and_decay() {
+        let t0 = Instant::now();
+        let s = SpringShake::new(t0, SPRING_SHAKE, 10.0);
+        let samples: Vec<f32> = (0..800).map(|ms| s.offset(t0 + Duration::from_millis(ms))).collect();
+        let min = samples.iter().copied().fold(f32::MAX, f32::min);
+        assert!((min + 10.0).abs() < 0.2, "first excursion ≈ −10, got {min}");
+        let max = samples.iter().copied().fold(f32::MIN, f32::max);
+        assert!(max > 1.0 && max < 10.0, "under-damped overshoot, got {max}");
+        assert_eq!(s.offset(s.end() + Duration::from_millis(1)), 0.0);
+        assert!(s.end() - t0 < Duration::from_millis(800));
     }
 }

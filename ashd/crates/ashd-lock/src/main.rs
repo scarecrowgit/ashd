@@ -127,17 +127,32 @@ fn main() -> ExitCode {
     }
 }
 
-/// Login name of the session's user, the one whose password unlocks.
-fn current_user() -> anyhow::Result<String> {
+struct User {
+    /// The one whose password unlocks.
+    login: String,
+    /// Full name, else the login name.
+    display: String,
+}
+
+fn current_user() -> anyhow::Result<User> {
     let uid = nix::unistd::getuid();
     let u = nix::unistd::User::from_uid(uid)?.with_context(|| format!("no passwd entry for uid {uid}"))?;
-    Ok(u.name)
+    let gecos = u.gecos.to_string_lossy();
+    let full = gecos.split(',').next().unwrap_or("").trim().to_string();
+    Ok(User { display: if full.is_empty() { u.name.clone() } else { full }, login: u.name })
 }
 
 fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
     let user = current_user()?;
     let theme = theme.unwrap_or_else(ashd_tokens::state::current_theme);
-    let mut ui = LockUi::new(theme, user.clone());
+    let mut ui = LockUi::new(theme, user.login.clone());
+    ui.display_name = user.display;
+    ui.host = rustix::system::uname().nodename().to_string_lossy().into_owned();
+    ui.compositor = if std::env::var_os("NIRI_SOCKET").is_some() {
+        "niri".into()
+    } else {
+        std::env::var("XDG_CURRENT_DESKTOP").map(|d| d.to_lowercase()).unwrap_or_else(|_| "wayland".into())
+    };
     ui.set_reduce_motion(ashd_tokens::settings::reduce_motion());
     ui.battery = ashd_lockui::battery::read();
 
@@ -167,11 +182,11 @@ fn run(theme: Option<ashd_tokens::ThemeName>) -> anyhow::Result<Exit> {
         })
         .map_err(|e| anyhow::anyhow!("channel source: {e}"))?;
     let auth_reply = msg_tx.clone();
-    let auth_tx = pam::spawn_worker(user, move |ev| {
+    let auth_tx = pam::spawn_worker(user.login, move |ev| {
         let _ = auth_reply.send(Msg::Auth(ev));
     })?;
     let media_reply = msg_tx.clone();
-    let media = media::spawn(move |m| {
+    let media = media::spawn(theme.design() == ashd_tokens::Design::Classic, move |m| {
         let _ = media_reply.send(Msg::Media(m));
     });
     let notes_reply = msg_tx.clone();

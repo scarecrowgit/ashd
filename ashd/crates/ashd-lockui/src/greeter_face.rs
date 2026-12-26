@@ -116,7 +116,6 @@ impl FaceUi {
         self.state = state;
     }
 
-    #[cfg(test)]
     pub fn camera(&self) -> bool {
         self.camera
     }

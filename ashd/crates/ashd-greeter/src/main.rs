@@ -165,6 +165,11 @@ enum Outcome {
     Fatal,
 }
 
+/// The classic login screen never showed one.
+fn battery(theme: ashd_tokens::ThemeName) -> Option<u32> {
+    if theme.design() == ashd_tokens::Design::Classic { None } else { ashd_lockui::battery::read() }
+}
+
 fn hostname() -> String {
     rustix::system::uname().nodename().to_string_lossy().into_owned()
 }
@@ -197,7 +202,7 @@ fn run(args: Args) -> anyhow::Result<Outcome> {
 
     let mut ui = GreeterUi::new(theme, sessions.iter().map(|s| s.name.clone()).collect(), user);
     ui.lock.host = hostname();
-    ui.lock.battery = ashd_lockui::battery::read();
+    ui.lock.battery = battery(theme);
     ui.set_reduce_motion(cfg.reduce_motion);
     // A demo never touches the real models and requests.
     let face = cfg.face.filter(|_| !demo);
@@ -280,7 +285,7 @@ fn run(args: Args) -> anyhow::Result<Outcome> {
         }
         if now.duration_since(last_battery) >= Duration::from_secs(60) {
             last_battery = now;
-            app.ui.lock.battery = ashd_lockui::battery::read();
+            app.ui.lock.battery = battery(theme);
             app.mark_all_dirty();
         }
         app.poll_start(now);

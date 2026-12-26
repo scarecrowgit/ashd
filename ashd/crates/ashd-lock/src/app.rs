@@ -273,7 +273,11 @@ impl App {
                 tracing::error!("auth worker is gone");
             }
         }
-        tracing::debug!("auth: waiting for input: {}", self.flow.awaiting_input());
+        let awaiting = self.flow.awaiting_input();
+        if awaiting != self.ui.awaiting_input {
+            self.ui.awaiting_input = awaiting;
+            self.mark_all_dirty();
+        }
         // Backoff restarts: wake the loop when the flow wants to retry.
         let next = self.flow.next_wakeup();
         if next.is_some() && next != self.retry_timer {

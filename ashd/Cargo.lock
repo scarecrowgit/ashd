@@ -343,6 +343,7 @@ dependencies = [
  "ashd-svc-mpris",
  "ashd-tokens",
  "calloop",
+ "image",
  "niri-ipc",
  "nix",
  "pam-client",

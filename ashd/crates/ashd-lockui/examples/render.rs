@@ -3,8 +3,8 @@
 //!     cargo run -p ashd-lockui --example render -- <dir>
 //!
 //! Writes `<Board>.png` for `Lock`, `LockAsk`, `LockWrong`, `LockWait`, `LockOpen` (clock
-//! 14:51, Friday 13 November, 1920×1080, Lumen), `-ash` and `-surface` (1664×1109 at 1.5)
-//! variants of each, and `lock-*.png` for the states no board shows.
+//! 14:51, Friday 13 November, 1920×1080, Lumen), a `-surface` (1664×1109 at 1.5) variant of
+//! each, and `lock-*.png` for the states no board shows. Ash has the classic face: `render_classic`.
 
 use std::{
     path::PathBuf,
@@ -80,7 +80,7 @@ const STATES: [Shot; 14] = [
     ("lock-laptop-long-track", |ui, _| {
         ui.battery = Some(86);
         ui.notifications = Some(1);
-        ui.media = Some(Media { title: "A field recording with a name that never seems to end, take three".into(), artist: "Halden".into(), playing: false });
+        ui.media = Some(Media { title: "A field recording with a name that never seems to end, take three".into(), artist: "Halden".into(), playing: false, card: None });
     }, 10),
     ("lock-quiet", |ui, _| {
         ui.media = None;
@@ -95,7 +95,7 @@ fn lock(theme: ThemeName) -> LockUi {
     let mut ui = LockUi::new(theme, "vxwwx".into());
     ui.layout = Some("EN".into());
     ui.can_suspend = true;
-    ui.media = Some(Media { title: "Night ferry".into(), artist: "Halden".into(), playing: true });
+    ui.media = Some(Media { title: "Night ferry".into(), artist: "Halden".into(), playing: true, card: None });
     ui.notifications = Some(3);
     ui.set_clock(Some(chrono::NaiveDate::from_ymd_opt(2026, 11, 13).unwrap().and_hms_opt(14, 51, 0).unwrap()));
     ui
@@ -117,19 +117,17 @@ fn main() -> anyhow::Result<()> {
         Ok(())
     };
 
-    for (theme, theme_suffix) in [(ThemeName::Lumen, ""), (ThemeName::Ash, "-ash")] {
-        for (size, scale, size_suffix) in [(FULL, 1.0, ""), (SURFACE, 1.5, "-surface")] {
-            for (name, setup, ms) in BOARDS {
-                let mut ui = lock(theme);
-                setup(&mut ui, t0);
-                shoot(format!("{name}{theme_suffix}{size_suffix}"), &mut ui, size, scale, ms)?;
-            }
-        }
-        for (name, setup, ms) in STATES {
-            let mut ui = lock(theme);
+    for (size, scale, size_suffix) in [(FULL, 1.0, ""), (SURFACE, 1.5, "-surface")] {
+        for (name, setup, ms) in BOARDS {
+            let mut ui = lock(ThemeName::Lumen);
             setup(&mut ui, t0);
-            shoot(format!("{name}{theme_suffix}"), &mut ui, FULL, 1.0, ms)?;
+            shoot(format!("{name}{size_suffix}"), &mut ui, size, scale, ms)?;
         }
+    }
+    for (name, setup, ms) in STATES {
+        let mut ui = lock(ThemeName::Lumen);
+        setup(&mut ui, t0);
+        shoot(name.into(), &mut ui, FULL, 1.0, ms)?;
     }
 
     // Under the pointer, and a power button that waits for its second press.

@@ -25,14 +25,15 @@ use ashd_shell_core::{
 };
 use ashd_tokens::metrics::{self, popup, radius};
 use ashd_ui::{
-    Icon,
+    Design, Icon,
     anim::{self, motion},
     fx::fade_slide,
     icon, kit,
-    presence::{PresenceList, Timing},
+    presence::{Entry, PresenceList, Timing},
     theme,
 };
 
+use crate::classic::ClassicHud;
 use crate::capture::{Dim, Frame, Hold, PILL_H, PILL_NAME_MAX, PILL_OVER_BAR, Rect, clock, pill_pos, pill_width};
 
 /// The countdown before a delayed capture.
@@ -43,10 +44,31 @@ pub struct Countdown {
     pub record: bool,
 }
 
+/// Figures of a saved file.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Facts {
+    /// Pixels of a picture.
+    pub dims: Option<(u32, u32)>,
+    /// Length of a video.
+    pub ran: Option<Duration>,
+    pub bytes: u64,
+}
+
 /// What a card says.
 #[derive(Clone)]
 pub enum ToastBody {
-    Saved { path: PathBuf, thumb: Option<Arc<RenderImage>>, video: bool, title: &'static str, detail: String },
+    Saved {
+        path: PathBuf,
+        thumb: Option<Arc<RenderImage>>,
+        video: bool,
+        title: &'static str,
+        /// The Classic card's picture.
+        small: Option<Arc<RenderImage>>,
+        /// Lumen's sentence.
+        detail: String,
+        /// The figures the Classic card lists.
+        facts: Facts,
+    },
     Failed { title: String, message: String },
 }
 
@@ -139,20 +161,36 @@ pub fn shared(cx: &mut App) -> Entity<Hud> {
 
 /// What the HUD shows, kept while it leaves (the shared state is already `None`).
 #[derive(Clone)]
-enum HudItem {
+pub(crate) enum HudItem {
     Rec(Recording),
     Countdown(Countdown),
     Toast(Toast),
 }
 
+fn paced_items(design: Design) -> PresenceList<&'static str, HudItem> {
+    let (enter, exit) = match design {
+        Design::Classic => (
+            Timing::new(anim::timing::ITEM_IN, anim::EASE_OUT_EXPO),
+            Timing::new(anim::timing::ITEM_OUT, anim::EASE_OUT_QUAD),
+        ),
+        Design::Lumen => {
+            (Timing::new(motion::lumen::POPUP_IN, motion::EASE_MOVE), Timing::new(motion::lumen::INSTANT, motion::EASE_MOVE))
+        }
+    };
+    PresenceList::new(enter, exit).animate_first()
+}
+
 /// Passive overlay panel: one per display.
 pub struct ScreenshotHudPanel {
-    ctx: PanelContext,
-    hud: Entity<Hud>,
+    pub(crate) ctx: PanelContext,
+    pub(crate) hud: Entity<Hud>,
     rec: Entity<RecordingState>,
     /// What is drawn: each part fades in and out (the passive surface stays until the last
     /// one has left).
     items: PresenceList<&'static str, HudItem>,
+    /// The design whose timings `items` has.
+    paced: Design,
+    pub(crate) classic: ClassicHud,
     /// The pointer, and the card (its id) it stands on.
     hand: Hand<u64>,
     /// The surface was live at the last render (to tell the host when the exit is over).
@@ -176,12 +214,8 @@ impl Panel for ScreenshotHudPanel {
         cx.observe(&hud, |_, _, cx| cx.notify()).detach();
         let rec = recording::state(cx);
         cx.observe(&rec, |_, _, cx| cx.notify()).detach();
-        let items = PresenceList::new(
-            Timing::new(motion::lumen::POPUP_IN, motion::EASE_MOVE),
-            Timing::new(motion::lumen::INSTANT, motion::EASE_MOVE),
-        )
-        .animate_first();
-        Self { ctx, hud, rec, items, hand: Hand::default(), was_live: false }
+        let paced = theme(cx).design;
+        Self { ctx, hud, rec, items: paced_items(paced), paced, classic: ClassicHud::default(), hand: Hand::default(), was_live: false }
     }
 
     fn is_live(&self, cx: &App) -> bool {
@@ -203,9 +237,13 @@ impl Render for ScreenshotHudPanel {
 }
 
 impl ScreenshotHudPanel {
-    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let t = theme(cx).clone();
-        let Some(output) = self.output(cx) else { return div() };
+    /// The parts to draw now, the leaving ones too, for whichever face; `None`: no display.
+    pub(crate) fn shown(&mut self, now: Instant, window: &Window, cx: &mut Context<Self>) -> Option<Vec<Entry<&'static str, HudItem>>> {
+        let output = self.output(cx)?;
+        let design = theme(cx).design;
+        if self.paced != design && self.items.is_empty() {
+            (self.items, self.paced) = (paced_items(design), design);
+        }
         let hud = self.hud.read(cx);
         let mut current: Vec<(&'static str, HudItem)> = Vec::new();
         if let Some(r) = self.rec.read(cx).current.clone().filter(|r| r.output == output) {
@@ -217,7 +255,6 @@ impl ScreenshotHudPanel {
         if let Some(x) = hud.toast.clone().filter(|x| x.output == output) {
             current.push(("toast", HudItem::Toast(x)));
         }
-        let now = Instant::now();
         self.items.sync(now, current);
         let shown: Vec<_> = self.items.entries(now).to_vec();
         if self.items.is_animating(now) {
@@ -230,8 +267,13 @@ impl ScreenshotHudPanel {
         }
         self.was_live = live;
 
+        Some(shown)
+    }
+
+    /// Follows the pointer: one that moves on the card holds it.
+    pub(crate) fn pointer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity();
-        let pointer = hand::sights(move |at, cx| {
+        hand::sights(move |at, cx| {
             this.update(cx, |this, cx| match at {
                 Some(at) => {
                     if let Some(id) = this.hand.seen(at) {
@@ -240,8 +282,20 @@ impl ScreenshotHudPanel {
                 }
                 None => this.hand.left(),
             })
-        });
-        let mut root = div().size_full().relative().child(pointer).font_family(t.font_sans.clone()).text_color(t.fg);
+        })
+    }
+
+    pub(crate) fn card_hovered(&mut self, id: u64, over: bool, cx: &mut Context<Self>) {
+        if self.hand.over(id, over) {
+            self.hold(id, false, cx);
+        }
+    }
+
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = theme(cx).clone();
+        let now = Instant::now();
+        let Some(shown) = self.shown(now, window, cx) else { return div() };
+        let mut root = div().size_full().relative().child(self.pointer(cx)).font_family(t.font_sans.clone()).text_color(t.fg);
         for entry in shown {
             let (fade, travel) = (entry.presence.value(now), entry.presence.movement(now));
             let rise = move |el: Div| fade_slide(el, fade, travel, motion::lumen::POPUP_RISE);
@@ -322,7 +376,7 @@ fn pill_button(id: &'static str, text: &'static str) -> kit::Button {
 
 impl ScreenshotHudPanel {
     /// Asks the controller for `ev`.
-    fn emit(&self, ev: HudEvent) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+    pub(crate) fn emit(&self, ev: HudEvent) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
         let hud = self.hud.clone();
         move |_, _, cx| hud.update(cx, |_, cx| cx.emit(ev.clone()))
     }
@@ -390,16 +444,12 @@ impl ScreenshotHudPanel {
     fn toast_card(&self, toast: &Toast, now: Instant, cx: &Context<Self>) -> kit::Toast {
         let id = SharedString::from(format!("shot-toast-{}", toast.id));
         let shot = toast.id;
-        let held = cx.listener(move |this, over: &bool, _, cx| {
-            if this.hand.over(shot, *over) {
-                this.hold(shot, false, cx);
-            }
-        });
+        let held = cx.listener(move |this, over: &bool, _, cx| this.card_hovered(shot, *over, cx));
         // With reduced motion the line does not run.
         let left = if anim::reduced_motion() { 1.0 } else { toast.stay.share(now) };
         match &toast.body {
             ToastBody::Failed { title, message } => kit::toast(id, title.clone()).text(message.clone()).left(left).on_hover(held),
-            ToastBody::Saved { path, thumb, video, title, detail } => {
+            ToastBody::Saved { path, thumb, video, title, detail, .. } => {
                 // Runs `argv` and closes the card.
                 let run = |argv: Vec<String>| {
                     let (shell, close) = (self.ctx.shell.clone(), self.emit(HudEvent::CloseToast));

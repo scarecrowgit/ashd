@@ -63,14 +63,14 @@ impl FileDrag {
 
 /// A hidden window's row being dragged (released outside the panel = unhide).
 #[derive(Clone)]
-pub(crate) struct WindowDrag(u64);
+pub(crate) struct WindowDrag(pub(crate) u64);
 
 /// What follows the pointer inside the panel while something is dragged.
 pub(crate) struct DragGhost {
-    icon: Icon,
-    text: SharedString,
+    pub(crate) icon: Icon,
+    pub(crate) text: SharedString,
     /// What letting go does; never cut.
-    hint: Option<&'static str>,
+    pub(crate) hint: Option<&'static str>,
 }
 
 impl Render for DragGhost {
@@ -102,13 +102,13 @@ impl DragGhost {
     }
 }
 
-fn ghost(icon: Icon, text: impl Into<SharedString>, hint: Option<&'static str>, cx: &mut App) -> gpui::Entity<DragGhost> {
+pub(crate) fn ghost(icon: Icon, text: impl Into<SharedString>, hint: Option<&'static str>, cx: &mut App) -> gpui::Entity<DragGhost> {
     let text = text.into();
     cx.new(|_| DragGhost { icon, text, hint })
 }
 
 /// Make `el` a file drag source: a ghost inside the panel, a real file drag outside it.
-fn file_drag(el: Stateful<Div>, path: PathBuf, is_dir: bool, name: String) -> Stateful<Div> {
+pub(crate) fn file_drag(el: Stateful<Div>, path: PathBuf, is_dir: bool, name: String) -> Stateful<Div> {
     let ic = if is_dir { Icon::Folder } else if crate::images::is_image(&path) { Icon::Image } else { Icon::File };
     el.on_drag(FileDrag { path, is_dir, name }, move |d: &FileDrag, _, _, cx| ghost(ic, d.name.clone(), None, cx))
         .external_drag_payload(|d: &FileDrag, _, _| d.payload())
@@ -162,7 +162,7 @@ impl ScratchpadPanel {
         let lists = Lists {
             windows: model::hidden_windows(niri, &apps.apps, &self.hidden_since, std::time::Instant::now()),
             shelf: self.shelf_files.clone(),
-            shots: self.files.clone(),
+            shots: self.files.iter().take(model::MAX_SHOTS).cloned().collect(),
             clips: clip.entries.iter().take(model::MAX_CLIPS).cloned().collect(),
         };
         let items = model::items(&lists);

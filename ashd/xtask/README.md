@@ -171,7 +171,7 @@ Screenshots: `target-notes/scratch-dnd-*.png`.
 
 The theme switches a running shell between its two layouts. Compared pixel by pixel with a shell started
 in that theme: the bare frame, every popup, the scratchpad, after a switch in each direction. What is open
-meanwhile: popups close, the theme switcher stays, a password half typed is still there, toasts and the
+meanwhile: popups close, the theme switcher and quick settings stay, a password half typed is still there, toasts and the
 OSD end on time, the capture overlay holds the theme, a recording runs on. "Try" and Escape leave
 `generated/niri.kdl` as it was, also when the shell dies in between. Then twenty switches and `--idle`
 seconds (60) in each design without a drawn frame. `--only`: `frame`, `popups`, `passive`,

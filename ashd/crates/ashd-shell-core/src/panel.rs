@@ -152,7 +152,8 @@ pub trait Panel: Render + Sized + 'static {
     const CLASSIC_STYLE: Option<ModalStyle> = None;
 
     /// Modal panels: stays open when the design changes, in the design it was opened in (the
-    /// theme picker, which would otherwise turn into the other picker under the pointer).
+    /// panels a theme is picked in, theme switcher and quick settings, which would otherwise go or
+    /// turn into the other picker under the pointer).
     /// [`on_design`](Self::on_design) comes when it has closed. Its listeners ask
     /// [`ShellHandle::face`] which design they are in.
     const KEEPS_DESIGN: bool = false;

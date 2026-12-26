@@ -3,7 +3,7 @@
 //!
 //! What a running shell shows after a switch is compared, pixel by pixel, with a shell started in
 //! that theme: the bare frame, every popup, the scratchpad. Then what is open during a switch: an
-//! ordinary popup closes, the theme switcher stays, a password half typed is still there, a toast
+//! ordinary popup closes, the panels a theme is picked in stay, a password half typed is still there, a toast
 //! and the OSD go on, the capture overlay holds the theme until it is closed, a recording runs on.
 //! "Try" and "Go back" leave niri's file as it was, also when the shell dies in between. Many
 //! switches in a row, then a minute without input that must draw nothing.
@@ -68,6 +68,9 @@ const POPUPS: [(&str, &[&str]); 7] = [
 ];
 
 const PARTS: [&str; 7] = ["frame", "popups", "passive", "password", "switcher", "storm", "idle"];
+
+/// Stays open through a switch, in the design it was opened in: a theme is picked in it.
+const STAYS: &str = "quick-settings";
 
 /// Clock and date, at the left end of the bar in both designs.
 const CLOCK_W: u32 = 150;
@@ -248,7 +251,14 @@ impl Run {
                 util::sleep_ms(400);
                 self.set(to)?;
                 let gone = self.modal().is_none();
-                self.check(&format!("{id} closes with the switch to {to}"), up && gone, format!("opened: {up}, closed: {gone}"));
+                if id == STAYS {
+                    self.kb.run("esc")?;
+                    let closed = self.wait_modal(None);
+                    util::sleep_ms(400);
+                    self.check(&format!("{id} stays in the switch to {to}"), up && !gone && closed, format!("opened: {up}, stayed: {}, Escape closed it: {closed}", !gone));
+                } else {
+                    self.check(&format!("{id} closes with the switch to {to}"), up && gone, format!("opened: {up}, closed: {gone}"));
+                }
                 self.same(&format!("frame after {id}, {to}"), "frame", to)?;
                 self.hs.ashd(open)?;
                 self.wait_modal(Some(id));

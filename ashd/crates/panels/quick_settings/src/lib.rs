@@ -116,6 +116,9 @@ pub struct QuickSettingsPanel {
 impl Panel for QuickSettingsPanel {
     const ID: PanelId = PanelId("quick-settings");
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::PLAIN);
+    /// The theme is picked in a row of this panel: it stays under the pointer and the keys, so that
+    /// one can pick the other one again.
+    const KEEPS_DESIGN: bool = true;
     const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::NETWORK, ashd_shell_core::anchors::names::VOLUME];
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {

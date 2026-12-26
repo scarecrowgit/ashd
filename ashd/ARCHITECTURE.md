@@ -446,7 +446,8 @@ shell before Lumen: `ash`) or `Design::Lumen`. Nothing asks for a theme's name.
   contents of the panels go out in 150 ms and come back in 150 ms (`Theme::content`, applied by the
   surfaces with `ashd_ui::faced`), so the layout changes while it cannot be seen.
 - What is open: a popup closes; a request or an alarm changes its face (`on_design`, then `on_open`); the
-  theme switcher keeps the design it was opened in (`KEEPS_DESIGN`); toasts, the OSD and the scratchpad
+  theme switcher and quick settings, where a theme is picked, keep the design they were opened in
+  (`KEEPS_DESIGN`); toasts, the OSD and the scratchpad
   go on. While the capture overlay is open the theme waits (`ashd_ui::theme::hold_theme`).
 - Classic has its own measures (`metrics::classic`) and drawings (`assets/icons/classic/`): changing
   Lumen's does not touch it.

@@ -28,10 +28,11 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use ashd_tokens::ThemeName;
 use image::{RgbaImage, imageops};
 
 use crate::{
-    check::layout_for,
+    check::{each_theme, layout_for},
     harness::{self, Harness},
     keys::Keyboard,
     nested::{StartOpts, parse_size},
@@ -42,6 +43,9 @@ use crate::{
 
 #[derive(Args)]
 pub struct DockPreviewArgs {
+    /// Theme to run in: ash, lumen, or `all` (one after the other, a session each).
+    #[arg(long, default_value = "all")]
+    pub theme: String,
     #[arg(long, default_value = "1920x1080")]
     pub size: String,
     #[arg(long, value_enum, default_value = "grim")]
@@ -62,6 +66,7 @@ pub fn dispatch(args: DockPreviewArgs) -> Result<ExitCode> {
 }
 
 struct Run {
+    theme: ThemeName,
     hs: Harness,
     kb: Keyboard,
     ptr: Pointer,
@@ -73,11 +78,15 @@ struct Run {
 }
 
 pub fn run(args: &DockPreviewArgs) -> Result<bool> {
-    let (w, h) = parse_size(&args.size)?;
     if !args.no_build {
         harness::build_bins()?;
     }
-    let opts = StartOpts { size: (w, h), niri_config: args.niri_config.clone(), ..Default::default() };
+    each_theme(&args.theme, |theme| run_in(args, theme))
+}
+
+fn run_in(args: &DockPreviewArgs, theme: ThemeName) -> Result<bool> {
+    let (w, h) = parse_size(&args.size)?;
+    let opts = StartOpts { size: (w, h), niri_config: args.niri_config.clone(), theme, ..Default::default() };
     let mut hs = Harness::new(&opts, args.via)?;
     hs.start_shell(&[])?;
     hs.wait_ping(Duration::from_secs(90)).context("waiting for ashd ping")?;
@@ -86,11 +95,11 @@ pub fn run(args: &DockPreviewArgs) -> Result<bool> {
     let ptr = Pointer::connect(&hs.session, w, h)?;
     let out = args.evidence.clone().unwrap_or_else(util::notes_dir);
     fs::create_dir_all(&out)?;
-    let mut r = Run { hs, kb, ptr, out, w: w as i32, h: h as i32, rows: Vec::new(), children: Vec::new() };
+    let mut r = Run { theme, hs, kb, ptr, out, w: w as i32, h: h as i32, rows: Vec::new(), children: Vec::new() };
     if let Err(e) = scenarios(&mut r) {
         r.check("scenarios ran to the end", false, format!("{e:#}"));
     }
-    r.hs.save_log("dock-preview-shell.log");
+    r.hs.save_log(&format!("dock-preview-{theme}-shell.log"));
     let panics = r.hs.panics();
     r.check("the shell logged no panic", panics.is_empty(), panics.join("; "));
     for c in &mut r.children {
@@ -174,18 +183,18 @@ impl Run {
     }
 
     fn shot(&self, name: &str) -> Result<RgbaImage> {
-        self.hs.screenshot_settled(&self.out.join(format!("dock-preview-{name}.png")))
+        self.hs.screenshot_settled(&self.out.join(format!("dock-preview-{}-{name}.png", self.theme)))
     }
 
     fn bar_cy(&self) -> i32 {
-        let lay = layout_for(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash), self.w, self.h);
+        let lay = layout_for(ashd_tokens::tokens(self.theme), self.w, self.h);
         lay.bar.y + lay.bar.h / 2
     }
 
     /// The app buttons' centres (the dock has nothing else), from a settled screenshot.
     fn buttons(&self, name: &str) -> Result<(RgbaImage, Vec<i32>)> {
         let img = self.shot(name)?;
-        let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
+        let t = ashd_tokens::tokens(self.theme);
         let v = crate::dock::dock_centres(&img, &layout_for(t, self.w, self.h), t);
         Ok((img, v))
     }
@@ -196,7 +205,7 @@ impl Run {
         let y0 = self.h - h;
         let crop = imageops::crop_imm(img, x0 as u32, y0 as u32, w as u32, h as u32).to_image();
         let big = imageops::resize(&crop, crop.width() * 4, crop.height() * 4, imageops::FilterType::Nearest);
-        big.save(self.out.join(format!("dock-preview-{name}-4x.png")))?;
+        big.save(self.out.join(format!("dock-preview-{}-{name}-4x.png", self.theme)))?;
         Ok(())
     }
 }
@@ -315,7 +324,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     });
     r.check("ctrl+w closes the cursor row's window", after == Some(before - 1), format!("{before} -> {after:?}"));
     // the first row: 12 above the bar, 426 high; border, search row, padding, caption, half a row
-    let lay = layout_for(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash), r.w, r.h);
+    let lay = layout_for(ashd_tokens::tokens(r.theme), r.w, r.h);
     let row = lay.bar.y - 12 - 426 + 1 + 52 + 6 + 32 + 17;
     r.move_to(bx, by - 60, 80)?;
     r.move_to(bx, row, 200)?;

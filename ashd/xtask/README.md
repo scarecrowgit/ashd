@@ -130,7 +130,7 @@ and `wl-copy` (dev shell).
 
 ## dock-menu
 
-`cargo xtask dock-menu [--evidence DIR] [--no-build] [--niri-config F]`
+`cargo xtask dock-menu [--theme all] [--evidence DIR] [--no-build] [--niri-config F]`
 
 Pinning and unpinning dock apps with real input. A nested session whose `ASHD_STATE_DIR` is
 `$root/ashd-state` (so the user's `~/.local/state/ashd` is never written; the run asserts that
@@ -145,11 +145,11 @@ pins it (state file = Nix list + app); a pinned app stays when its window closes
 dock" removes a not-running app; an app without a desktop entry is pinned by its window app id;
 Escape and a click outside close the menu and change nothing; there is no launcher button;
 `ashd dock pin|unpin|reset` and a corrupt state file change the running dock at once. Screenshots
-and 4x crops of the menus: `<DIR>/dock-menu-*.png`.
+and 4x crops of the menus: `<DIR>/dock-menu-<theme>-*.png`.
 
 ## dock-preview
 
-`cargo xtask dock-preview [--evidence DIR] [--no-build] [--niri-config F]`
+`cargo xtask dock-preview [--theme all] [--evidence DIR] [--no-build] [--niri-config F]`
 
 The dock's window groups ("Dock — several windows of one app", "Dock — 40+ windows or tabs")
 with real input (the virtual pointer and keyboard of `dock-menu`). `kitty --class grp -T <name>
@@ -160,7 +160,7 @@ under the resting pointer does not reopen; three clicks on the button visit all 
 (also with the preview open, which stays); with eight windows the list opens, typing filters,
 Escape clears the filter without closing, space ticks, ctrl+w closes the cursor row's window,
 Escape closes. Use the fork (`NIRI=`): the cards' pictures are `ScreenshotWindow { id }` with the
-fork's no-clipboard / no-notification fields. Screenshots and 4x crops: `<DIR>/dock-preview-*.png`.
+fork's no-clipboard / no-notification fields. Screenshots and 4x crops: `<DIR>/dock-preview-<theme>-*.png`.
 
 ## scratch-dnd
 

@@ -33,10 +33,11 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use ashd_tokens::ThemeName;
 use image::{RgbaImage, imageops};
 
 use crate::{
-    check::{layout_for, px, rgb},
+    check::{each_theme, layout_for, px, rgb},
     harness::{self, Harness},
     keys::Keyboard,
     pointer::{BTN_LEFT, BTN_RIGHT, Pointer},
@@ -47,6 +48,9 @@ use crate::{
 
 #[derive(Args)]
 pub struct DockMenuArgs {
+    /// Theme to run in: ash, lumen, or `all` (one after the other, a session each).
+    #[arg(long, default_value = "all")]
+    pub theme: String,
     #[arg(long, default_value = "1920x1080")]
     pub size: String,
     #[arg(long, value_enum, default_value = "grim")]
@@ -67,6 +71,7 @@ pub fn dispatch(args: DockMenuArgs) -> Result<ExitCode> {
 }
 
 struct Run {
+    theme: ThemeName,
     hs: Harness,
     kb: Keyboard,
     ptr: Pointer,
@@ -78,14 +83,18 @@ struct Run {
 }
 
 pub fn run(args: &DockMenuArgs) -> Result<bool> {
-    let (w, h) = parse_size(&args.size)?;
     if !args.no_build {
         harness::build_bins()?;
     }
+    each_theme(&args.theme, |theme| run_in(args, theme))
+}
+
+fn run_in(args: &DockMenuArgs, theme: ThemeName) -> Result<bool> {
+    let (w, h) = parse_size(&args.size)?;
     let live_state = ashd_tokens::state::state_dir().join(ashd_tokens::dock_pins::FILE_NAME);
     let live_before = fs::metadata(&live_state).ok().and_then(|m| m.modified().ok());
 
-    let opts = StartOpts { size: (w, h), niri_config: args.niri_config.clone(), ..Default::default() };
+    let opts = StartOpts { size: (w, h), niri_config: args.niri_config.clone(), theme, ..Default::default() };
     let mut hs = Harness::new(&opts, args.via)?;
     install(&hs.session.root)?;
     hs.start_shell(&[])?;
@@ -95,11 +104,11 @@ pub fn run(args: &DockMenuArgs) -> Result<bool> {
     let ptr = Pointer::connect(&hs.session, w, h)?;
     let out = args.evidence.clone().unwrap_or_else(util::notes_dir);
     fs::create_dir_all(&out)?;
-    let mut r = Run { hs, kb, ptr, out, w: w as i32, h: h as i32, rows: Vec::new(), children: Vec::new() };
+    let mut r = Run { theme, hs, kb, ptr, out, w: w as i32, h: h as i32, rows: Vec::new(), children: Vec::new() };
     let res = scenarios(&mut r);
     if let Err(e) = res {
         r.check("scenarios ran to the end", false, format!("{e:#}"));
-        r.hs.save_log("dock-menu-shell.log");
+        r.hs.save_log(&format!("dock-menu-{theme}-shell.log"));
     }
     let panics = r.hs.panics();
     r.check("the shell logged no panic", panics.is_empty(), panics.join("; "));
@@ -225,13 +234,13 @@ impl Run {
     // ── screen ──
 
     fn shot(&self, name: &str) -> Result<RgbaImage> {
-        let path = self.out.join(format!("dock-menu-{name}.png"));
+        let path = self.out.join(format!("dock-menu-{}-{name}.png", self.theme));
         self.hs.screenshot_settled(&path)
     }
 
     /// Centres of the app buttons, left to right.
     fn dock_centres(&self, img: &RgbaImage) -> Vec<i32> {
-        let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
+        let t = ashd_tokens::tokens(self.theme);
         let lay = layout_for(t, self.w, self.h);
         crate::dock::dock_centres(img, &lay, t)
     }
@@ -244,7 +253,7 @@ impl Run {
     }
 
     fn bar_cy(&self) -> i32 {
-        let lay = layout_for(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash), self.w, self.h);
+        let lay = layout_for(ashd_tokens::tokens(self.theme), self.w, self.h);
         lay.bar.y + lay.bar.h / 2
     }
 
@@ -266,7 +275,7 @@ impl Run {
     /// and the first row on the `line` plate. Returns its output rectangle if the pixels agree.
     /// (The outermost pixel is the lit frame's: not probed.)
     fn menu_rect(&self, img: &RgbaImage, centre_x: i32, rows: i32) -> Option<(i32, i32, i32, i32)> {
-        let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
+        let t = ashd_tokens::tokens(self.theme);
         let (surface, plate) = (rgb(t.colors.surface), rgb(t.colors.line));
         let lay = layout_for(t, self.w, self.h);
         let (mw, mh) = (240, 40 * rows + 14);
@@ -287,16 +296,16 @@ impl Run {
 
     /// Middle of row `row` (from 0) of a menu of `rows` rows.
     fn menu_row_y(&self, rows: i32, row: i32) -> i32 {
-        let lay = layout_for(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash), self.w, self.h);
+        let lay = layout_for(ashd_tokens::tokens(self.theme), self.w, self.h);
         lay.bar.y - 12 - (40 * rows + 14) + 7 + 40 * row + 20
     }
 
     fn save_menu_crop(&self, img: &RgbaImage, name: &str, centre_x: i32) -> Result<()> {
-        let lay = layout_for(ashd_tokens::tokens(ashd_tokens::ThemeName::Ash), self.w, self.h);
+        let lay = layout_for(ashd_tokens::tokens(self.theme), self.w, self.h);
         let (x0, y0) = ((centre_x - 150).max(0), lay.bar.y - 12 - 134 - 16);
         let crop = imageops::crop_imm(img, x0 as u32, y0 as u32, 300, (lay.h - y0) as u32).to_image();
         let big = imageops::resize(&crop, crop.width() * 4, crop.height() * 4, imageops::FilterType::Nearest);
-        big.save(self.out.join(format!("dock-menu-{name}-4x.png")))?;
+        big.save(self.out.join(format!("dock-menu-{}-{name}-4x.png", self.theme)))?;
         Ok(())
     }
 
@@ -430,7 +439,7 @@ fn scenarios(r: &mut Run) -> Result<()> {
     }
     util::sleep_ms(1500);
     let img = r.shot("14-many")?;
-    let t = ashd_tokens::tokens(ashd_tokens::ThemeName::Ash);
+    let t = ashd_tokens::tokens(r.theme);
     let (row, left, right) = crate::dock::dock_row(&img, &layout_for(t, r.w, r.h), t);
     r.check(
         "42 pins: the row ends before both neighbours",

@@ -1,19 +1,17 @@
-//! Layout of the cheatsheet (docs/design/pages/det-11-calendar-media-alt-tab-cheatsheet.html):
+//! The old cheatsheet (docs/design/pages/det-11-calendar-media-alt-tab-cheatsheet.html):
 //! padding 20, gap 16; header = "Keys" 15/600, filter 240×30 (the mockup's Scroll/Canvas
 //! control is gone: the sheet shows both modes, split rows carry a line per mode);
 //! grid = 3 columns (gap 32 between, 20 between sections); section title mono 10 CAPS in
 //! the accent; rows 26 high, label sans 12.5 muted, key chips gap 3.
 
 use gpui::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Render,
+    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, size,
 };
 use ashd_ui::{Icon, Theme, empty_state, icon, keycap, overlay_panel, theme};
 
-use crate::{
-    CheatsheetPanel, Load,
-    keys::{self, Modes, Row, Section},
-};
+use super::keys::{self, Row, Section};
+use crate::{CheatsheetPanel, Load, keys::Modes};
 
 /// Panel width. The mock's panel is 724 wide for its short labels; the project's real binds
 /// ("Move column to workspace down" + four chips) need three columns of ~365.
@@ -22,8 +20,8 @@ pub const PANEL_W: f32 = 1200.0;
 const MARGIN: f32 = 32.0;
 const PAD: f32 = 20.0;
 
-impl Render for CheatsheetPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl CheatsheetPanel {
+    pub(crate) fn render_classic(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let out = self.ctx.shell.modal_display(cx).map(|d| d.size()).unwrap_or_else(|| size(px(1920.), px(1080.)));
         let (out_w, out_h): (f32, f32) = (out.width.into(), out.height.into());
@@ -36,7 +34,7 @@ impl Render for CheatsheetPanel {
         } else {
             1
         };
-        let body = self.body(&t, columns, cx);
+        let body = self.classic_body(&t, columns, cx);
         // Keep the height of the unfiltered content while filtering, so the centred panel
         // does not jump with every keystroke (never more than fits on the output).
         let head = 30.0 + 16.0 + 2.0 * PAD + 2.0;
@@ -63,7 +61,7 @@ impl Render for CheatsheetPanel {
                 .gap(px(16.))
                 .font_family(t.font_sans.clone())
                 .text_color(t.fg)
-                .child(self.header(&t))
+                .child(self.classic_header(&t))
                 .child(
                     div()
                         .id("cheatsheet-body")
@@ -78,7 +76,7 @@ impl Render for CheatsheetPanel {
 }
 
 impl CheatsheetPanel {
-    fn header(&self, t: &Theme) -> Div {
+    fn classic_header(&self, t: &Theme) -> Div {
         let field = div()
             .h(px(30.))
             .w(px(240.))
@@ -112,8 +110,7 @@ impl CheatsheetPanel {
 
     /// Height of the tallest column with no filter applied.
     fn unfiltered_height(&self, columns: usize) -> f32 {
-        let Load::Ready(sections) = &self.load else { return 0.0 };
-        let all = keys::visible(sections, "");
+        let all = keys::visible(&self.classic.sections, "");
         let heights: Vec<f32> = all.iter().map(|(_, rows)| keys::section_height(rows)).collect();
         keys::masonry(&heights, columns)
             .iter()
@@ -121,7 +118,7 @@ impl CheatsheetPanel {
             .fold(0.0, f32::max)
     }
 
-    fn body(&self, t: &Theme, columns: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_body(&self, t: &Theme, columns: usize, cx: &mut Context<Self>) -> AnyElement {
         let empty = |ic: Icon, title: &str, hint: String, cx: &mut Context<Self>| {
             div().h(px(220.)).child(empty_state(ic, title.to_string(), hint, Vec::new(), cx)).into_any_element()
         };
@@ -139,7 +136,8 @@ impl CheatsheetPanel {
             Load::Invalid(why) => {
                 empty(Icon::AlertCircle, "Cannot read the keybinds", format!("{}: {why}", self.path.display()), cx)
             }
-            Load::Ready(sections) => {
+            Load::Ready(_) => {
+                let sections = &self.classic.sections;
                 let query = self.query(cx);
                 let visible = keys::visible(sections, &query);
                 if visible.is_empty() {

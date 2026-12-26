@@ -1,120 +1,17 @@
-//! The data side of the cheatsheet: `keybinds.json` → sections of rows, key chips, the
-//! instant filter and the column distribution. No GPUI.
-//!
-//! The file is what `modules/desktop/niri/binds.nix` renders to `/etc/ashd/keybinds.json`:
-//! a list of `{keys, niri, title, group, action}`. `keys` is already in display form
-//! (`Super+Shift+3`); `Mod` is mapped to `Super` anyway for hand-written files.
+//! The rows of the old cheatsheet: a chip per key, a row per bind, misses left out, three columns
+//! of about the same height. The file, and what a bind does in each mode, are today's
+//! (`crate::keys`).
 
-use std::path::{Path, PathBuf};
+use crate::keys::{Bind, Modes, classify, digit_key, title_template, words as tokens};
 
-use serde::Deserialize;
-
-/// One entry of `keybinds.json`.
-#[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct Bind {
-    pub keys: String,
-    pub title: String,
-    pub group: String,
-    /// The niri bind spelling (`Mod+Shift+3`); unused by the view, kept for the filter.
-    #[serde(default)]
-    pub niri: String,
-    #[serde(default)]
-    pub action: String,
-}
-
-/// Why the file could not be shown.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LoadError {
-    /// No file at the path (the NixOS option `ashd.shell.enable` is off, or a dev machine).
-    Missing,
-    /// Unreadable or not the expected JSON.
-    Invalid(String),
-}
-
-/// `$ASHD_KEYBINDS`, else `<etc>/keybinds.json` (`/etc/ashd`, or `$ASHD_ETC_DIR`).
-pub fn keybinds_path() -> PathBuf {
-    match std::env::var_os("ASHD_KEYBINDS").filter(|p| !p.is_empty()) {
-        Some(p) => PathBuf::from(p),
-        None => ashd_tokens::state::etc_dir().join("keybinds.json"),
-    }
-}
-
-pub fn parse(json: &str) -> Result<Vec<Bind>, serde_json::Error> {
-    serde_json::from_str(json)
-}
-
-/// Read and parse `path`. Blocking: call it from a background task.
-pub fn load(path: &Path) -> Result<Vec<Bind>, LoadError> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => parse(&text).map_err(|e| LoadError::Invalid(e.to_string())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(LoadError::Missing),
-        Err(e) => Err(LoadError::Invalid(e.to_string())),
-    }
-}
-
-// ── key chips ─────────────────────────────────────────────────────────────────
-
-/// The chip text of one key name of a niri bind (`Left` → `←`, `Mod` → `Super`).
-pub fn key_label(key: &str) -> String {
-    let lower = key.to_ascii_lowercase();
-    let fixed = match lower.as_str() {
-        "mod" | "super" | "win" | "logo" | "meta" | "mod4" => "Super",
-        "ctrl" | "control" => "Ctrl",
-        "shift" => "Shift",
-        "alt" | "mod1" => "Alt",
-        "iso_level3_shift" | "mod5" => "AltGr",
-        "left" => "←",
-        "right" => "→",
-        "up" => "↑",
-        "down" => "↓",
-        "return" | "enter" => "↵",
-        "escape" | "esc" => "Esc",
-        "space" => "Space",
-        "tab" => "Tab",
-        "backspace" => "⌫",
-        "delete" => "Del",
-        "home" => "Home",
-        "end" => "End",
-        "page_up" | "pageup" | "prior" => "PgUp",
-        "page_down" | "pagedown" | "next" => "PgDn",
-        "print" => "Print",
-        "slash" => "/",
-        "backslash" => "\\",
-        "comma" => ",",
-        "period" => ".",
-        "minus" => "-",
-        "equal" => "=",
-        "plus" => "+",
-        "semicolon" => ";",
-        "apostrophe" => "'",
-        "grave" => "`",
-        "bracketleft" => "[",
-        "bracketright" => "]",
-        "xf86audioraisevolume" => "Vol +",
-        "xf86audiolowervolume" => "Vol −",
-        "xf86audiomute" => "Mute",
-        "xf86audiomicmute" => "Mic mute",
-        "xf86monbrightnessup" => "Bright +",
-        "xf86monbrightnessdown" => "Bright −",
-        "xf86audiostop" => "Stop",
-        "xf86audioplay" => "Play",
-        "xf86audionext" => "Next",
-        "xf86audioprev" => "Prev",
-        "wheelscrollup" => "Wheel ↑",
-        "wheelscrolldown" => "Wheel ↓",
-        _ => "",
-    };
-    if !fixed.is_empty() {
-        return fixed.to_string();
-    }
-    if let Some(rest) = lower.strip_prefix("xf86") {
-        return rest.to_string();
-    }
-    let mut chars = key.chars();
-    match (chars.next(), chars.next()) {
-        // A single letter is drawn as the capital on the keycap.
-        (Some(c), None) => c.to_uppercase().collect(),
-        _ => key.to_string(),
+/// The chip text of one key name (`Left` → `←`, `Mod` → `Super`).
+fn key_label(key: &str) -> String {
+    match key.to_ascii_lowercase().as_str() {
+        "return" | "enter" => "↵".into(),
+        "escape" | "esc" => "Esc".into(),
+        "minus" => "-".into(),
+        "equal" => "=".into(),
+        _ => crate::keys::key_label(key),
     }
 }
 
@@ -124,18 +21,6 @@ pub fn chips(keys: &str) -> Vec<String> {
 }
 
 // ── sections ──────────────────────────────────────────────────────────────────
-
-/// What a row does in each workspace mode. The sheet has no mode switcher: one row has to
-/// say what the key does in the strip and on the canvas.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Modes {
-    /// The same in both modes (every plain niri action).
-    Both,
-    /// Only meaningful on a canvas workspace (`canvas-*` actions): drawn with a `canvas` tag.
-    Canvas,
-    /// `if-canvas { canvas-…; strip-action; }`: two lines, one per mode.
-    Split { canvas: String, strip: String },
-}
 
 /// One row of a section: a title and one or more key combinations (`Super+H` and `Super+M`
 /// for the same action share a row).
@@ -179,61 +64,6 @@ pub struct Section {
     pub rows: Vec<Row>,
 }
 
-/// `Zoom in (strip: wider column)` → (`Zoom in`, `Wider column`).
-fn split_title(title: &str) -> Option<(String, String)> {
-    let inner = title.trim_end().strip_suffix(')')?;
-    let at = inner.rfind("(strip:")?;
-    let canvas = inner[..at].trim();
-    let strip = inner[at + "(strip:".len()..].trim();
-    (!canvas.is_empty() && !strip.is_empty()).then(|| (canvas.to_string(), upper_first(strip)))
-}
-
-fn upper_first(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
-}
-
-/// A niri action as a sentence: `focus-column-left` → `Focus column left`,
-/// `set-column-width "+10%"` → `Set column width +10%`.
-fn humanize(statement: &str) -> String {
-    upper_first(&statement.replace('-', " ").replace('"', ""))
-}
-
-/// The statements of an action: the body of `if-canvas { a; b; }` (or the action itself),
-/// and whether it was guarded.
-fn statements(action: &str) -> (bool, Vec<&str>) {
-    let a = action.trim();
-    let (guarded, body) = match a.strip_prefix("if-canvas") {
-        Some(rest) => (true, rest.trim().trim_start_matches('{').trim_end_matches('}')),
-        None => (false, a),
-    };
-    (guarded, body.split(';').map(str::trim).filter(|s| !s.is_empty()).collect())
-}
-
-fn is_canvas_statement(s: &str) -> bool {
-    s.starts_with("canvas-") || s == "toggle-window-pinned"
-}
-
-/// The label and mode meaning of a row from its title and niri action.
-fn classify(title: &str, action: &str) -> (String, Modes) {
-    let (guarded, stmts) = statements(action);
-    let strip_side: Vec<&&str> = stmts.iter().filter(|s| !is_canvas_statement(s)).collect();
-    if guarded && !strip_side.is_empty() {
-        return match split_title(title) {
-            Some((canvas, strip)) => (canvas.clone(), Modes::Split { canvas, strip }),
-            None => (title.to_string(), Modes::Split { canvas: title.to_string(), strip: humanize(strip_side[0]) }),
-        };
-    }
-    if !stmts.is_empty() && strip_side.is_empty() {
-        return (title.to_string(), Modes::Canvas);
-    }
-    // A title that spells out both modes without a guarded action (hand-written files).
-    match split_title(title) {
-        Some((canvas, strip)) => (canvas.clone(), Modes::Split { canvas, strip }),
-        None => (title.to_string(), Modes::Both),
-    }
-}
-
 /// A numbered series: `Mod+1`..`Mod+9` titled `Workspace 1`..`Workspace 9`.
 struct Series {
     title_template: String,
@@ -242,19 +72,6 @@ struct Series {
     raw: Vec<String>,
     /// Position of the first member in the group (the series row takes its place).
     first: usize,
-}
-
-/// Split `Mod+Ctrl+5` into (`Mod+Ctrl+`, 5) when the last key is a single digit.
-fn digit_key(keys: &str) -> Option<(String, u32)> {
-    let (prefix, last) = keys.rsplit_once('+').map_or(("", keys), |(p, l)| (p, l));
-    let mut chars = last.chars();
-    let d = chars.next()?.to_digit(10)?;
-    chars.next().is_none().then(|| (if prefix.is_empty() { String::new() } else { format!("{prefix}+") }, d))
-}
-
-fn title_template(title: &str, digit: u32) -> Option<String> {
-    let d = char::from_digit(digit, 10)?;
-    (title.matches(d).count() == 1).then(|| title.replace(d, "N"))
 }
 
 fn group_rows(binds: &[&Bind]) -> Vec<Row> {
@@ -342,17 +159,6 @@ pub fn sections(binds: &[Bind]) -> Vec<Section> {
 
 // ── filter ────────────────────────────────────────────────────────────────────
 
-/// Query tokens: lower-case words; `mod` is spelled `super` in the haystack.
-fn tokens(query: &str) -> Vec<String> {
-    query
-        .split_whitespace()
-        .map(|w| {
-            let w = w.to_lowercase();
-            if w == "mod" { "super".to_string() } else { w.replace("mod+", "super+") }
-        })
-        .collect()
-}
-
 /// The sections to draw: rows narrowed by `query` (every word must occur in the title or
 /// the keys), empty sections dropped.
 pub fn visible<'a>(sections: &'a [Section], query: &str) -> Vec<(&'a Section, Vec<&'a Row>)> {
@@ -396,6 +202,7 @@ pub fn masonry(heights: &[f32], columns: usize) -> Vec<Vec<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::parse;
 
     fn bind(group: &str, keys: &str, title: &str) -> Bind {
         Bind { keys: keys.into(), title: title.into(), group: group.into(), niri: String::new(), action: String::new() }
@@ -546,26 +353,11 @@ mod tests {
         assert_eq!(masonry(&[1.0, 1.0], 0).len(), 1, "at least one column");
     }
 
-    #[test]
-    fn load_reports_missing_and_invalid() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(load(&dir.path().join("none.json")), Err(LoadError::Missing));
-        let bad = dir.path().join("bad.json");
-        std::fs::write(&bad, "{\"nope\": 1}").unwrap();
-        assert!(matches!(load(&bad), Err(LoadError::Invalid(_))));
-        let ok = dir.path().join("ok.json");
-        std::fs::write(&ok, r#"[{"keys":"Super+Space","niri":"Mod+Space","title":"Launcher","group":"Apps","action":"spawn"}]"#)
-            .unwrap();
-        assert_eq!(load(&ok).unwrap()[0].title, "Launcher");
-        // niri / action are optional
-        assert!(parse(r#"[{"keys":"a","title":"t","group":"g"}]"#).is_ok());
-    }
-
     /// The fixture (a copy of the generated `/etc/ashd/keybinds.json`) parses and covers the
     /// project's groups; every mode-dependent bind says what it does in each mode.
     #[test]
     fn fixture_parses() {
-        let binds = parse(include_str!("../fixtures/keybinds.json")).unwrap();
+        let binds = parse(include_str!("../../fixtures/keybinds.json")).unwrap();
         let s = sections(&binds);
         let names: Vec<_> = s.iter().map(|s| s.name.as_str()).collect();
         for want in ["Apps", "Windows", "Columns", "Workspaces", "Canvas", "Scratchpad", "Shell", "Media", "Screenshots", "Session"] {

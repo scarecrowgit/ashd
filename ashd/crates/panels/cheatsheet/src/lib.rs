@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use gpui::{AppContext as _, Context, Entity, Focusable as _, ScrollHandle, Window, point, px};
 use ashd_ipc::{PanelOp, Request, Response};
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
-use ashd_ui::{TextInput, TextInputEvent};
+use ashd_ui::{Design, TextInput, TextInputEvent, theme};
 
 use keys::{LoadError, Section};
 
@@ -38,6 +38,14 @@ pub struct CheatsheetPanel {
     pub(crate) scroll: ScrollHandle,
     /// Bumped per open: a late read of a previous open must not overwrite a newer one.
     seq: u64,
+    pub(crate) classic: classic::ClassicState,
+}
+
+fn placeholder(design: Design) -> &'static str {
+    match design {
+        Design::Classic => "filter",
+        Design::Lumen => "Which key?",
+    }
 }
 
 impl Panel for CheatsheetPanel {
@@ -45,7 +53,7 @@ impl Panel for CheatsheetPanel {
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("Which key?", cx));
+        let input = cx.new(|cx| TextInput::new(placeholder(theme(cx).design), cx));
         cx.subscribe(&input, |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_input_event(ev, cx)).detach();
         Self {
             ctx,
@@ -54,6 +62,7 @@ impl Panel for CheatsheetPanel {
             path: keys::keybinds_path(),
             scroll: ScrollHandle::new(),
             seq: 0,
+            classic: Default::default(),
         }
     }
 
@@ -84,7 +93,10 @@ impl Panel for CheatsheetPanel {
                     return;
                 }
                 this.load = match result {
-                    Ok(binds) => Load::Ready(keys::sections(&binds)),
+                    Ok(binds) => {
+                        this.classic.sections = classic::keys::sections(&binds);
+                        Load::Ready(keys::sections(&binds))
+                    }
                     Err(LoadError::Missing) => Load::Missing,
                     Err(LoadError::Invalid(why)) => {
                         tracing::warn!("cheatsheet: {}: {why}", this.path.display());
@@ -98,9 +110,22 @@ impl Panel for CheatsheetPanel {
         .detach();
     }
 
+    fn on_design(&mut self, design: Design, _: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.input.update(cx, |i, cx| i.set_placeholder(placeholder(design), cx));
+        self.scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }
+
     fn on_close(&mut self, cx: &mut Context<Self>) {
         self.seq += 1;
         self.input.update(cx, |i, cx| i.set_text("", cx));
+    }
+}
+
+fn row_h(design: Design) -> f32 {
+    match design {
+        Design::Classic => classic::keys::ROW_H,
+        Design::Lumen => keys::ROW_H,
     }
 }
 
@@ -108,10 +133,16 @@ impl CheatsheetPanel {
     fn on_input_event(&mut self, ev: &TextInputEvent, cx: &mut Context<Self>) {
         match ev {
             // Filtering is instant: the next render reads the text.
-            TextInputEvent::Changed => cx.notify(),
+            TextInputEvent::Changed => {
+                // the old sheet leaves the misses out: what is left starts at the top
+                if theme(cx).design == Design::Classic {
+                    self.scroll.set_offset(point(px(0.), px(0.)));
+                }
+                cx.notify();
+            }
             TextInputEvent::Cancel => self.ctx.shell.close_modal(cx),
-            TextInputEvent::Up => self.scroll_by(-2.0 * keys::ROW_H, cx),
-            TextInputEvent::Down => self.scroll_by(2.0 * keys::ROW_H, cx),
+            TextInputEvent::Up => self.scroll_by(-2.0 * row_h(theme(cx).design), cx),
+            TextInputEvent::Down => self.scroll_by(2.0 * row_h(theme(cx).design), cx),
             TextInputEvent::Tab | TextInputEvent::Submit | TextInputEvent::Blur => {}
         }
     }

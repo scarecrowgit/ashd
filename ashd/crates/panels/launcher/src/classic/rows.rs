@@ -1,19 +1,17 @@
-//! Result rows per mode.
+//! What the rows of the old launcher say. Which rows there are and in what order is today's:
+//! `rank.rs`, `emoji.rs`, `model.rs`.
 
 use std::{collections::HashMap, time::SystemTime};
 
 use gpui::App;
-use nucleo_matcher::{
-    Utf32Str,
-    pattern::{CaseMatching, Normalization, Pattern},
-};
+use ashd_ipc::LauncherMode;
 use ashd_svc_apps::{App as DesktopApp, find_app_for_window, search};
 use ashd_ui::Icon;
 
 use crate::{
-    LauncherPanel, emoji, files,
-    history,
+    LauncherPanel, emoji, files, history,
     model::{Act, Row, RowIcon, human_age, human_size, looks_like_command, needs_shell, substring_indices, web_targets},
+    rank::{self, What, WindowName},
 };
 
 /// App and window rows in a mixed result list.
@@ -35,6 +33,52 @@ fn app_row(app: &DesktopApp, indices: Vec<u32>, ws: Option<u8>) -> Row {
         .matched(indices)
 }
 
+/// The command row of what was typed.
+fn typed_row(line: &str) -> Row {
+    let short: String = line.chars().take(48).collect();
+    let cut = if short.len() < line.len() { "…" } else { "" };
+    let note = if needs_shell(line) { " · through your shell" } else { "" };
+    let sub = format!("command{note} · output shown here");
+    Row::command(RowIcon::Glyph(Icon::Terminal), format!("Run “{short}{cut}”"), sub, line).hint("run")
+}
+
+fn last_run(now: u64, at: u64) -> String {
+    format!("command · last run {}", tight_age(now.saturating_sub(at)))
+}
+
+/// `now`, `15 min`, `1h`, `4d`, `3mo`, `2y`.
+fn tight_age(secs: u64) -> String {
+    let age = human_age(secs);
+    if age.ends_with("min") { age } else { age.replace(' ', "") }
+}
+
+/// `TravelAndPlaces` → `Travel & places`.
+fn humanize(debug_name: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in debug_name.chars().enumerate() {
+        if c.is_uppercase() && i > 0 {
+            out.push(' ');
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out.replace(" and ", " & ")
+}
+
+/// `:rocket: · Travel & places`.
+fn emoji_subtitle(glyph: &str) -> String {
+    let Some(e) = emojis::get(glyph) else { return String::new() };
+    let group = humanize(&format!("{:?}", e.group()));
+    match e.shortcode() {
+        Some(code) => format!(":{code}: · {group}"),
+        None => group,
+    }
+}
+
+/// The engines in the order the old list had them; one named in the query stays in front.
+const ENGINE_ORDER: [&str; 7] = ["ddg", "g", "w", "gh", "yt", "cr", "nix"];
+
 struct Win<'a> {
     id: u64,
     title: String,
@@ -45,7 +89,23 @@ struct Win<'a> {
 }
 
 impl LauncherPanel {
-    pub(crate) fn app_rows(&mut self, q: &str, cx: &App) -> Vec<Row> {
+    /// The rows of the old list. An output or an answer takes the place of the whole list, so
+    /// there is one row then, for the keys that act on it.
+    pub(crate) fn classic_rows(&mut self, q: &str, cx: &App) -> Vec<Row> {
+        if let Some(run) = &self.run {
+            return vec![Row::output(&run.command)];
+        }
+        match self.mode {
+            None => self.classic_app_rows(q, cx),
+            Some(LauncherMode::Calc) => vec![Row::answer()],
+            Some(LauncherMode::Files) => self.classic_file_rows(),
+            Some(LauncherMode::Run) => self.classic_run_rows(q),
+            Some(LauncherMode::Emoji) => self.classic_emoji_rows(q, cx),
+            Some(LauncherMode::Web) => self.classic_web_rows(q),
+        }
+    }
+
+    fn classic_app_rows(&mut self, q: &str, cx: &App) -> Vec<Row> {
         let apps = self.ctx.services.apps.state.read(cx).apps.clone();
         let niri = self.ctx.niri.read(cx);
         let mut wins: Vec<Win> = niri
@@ -110,76 +170,44 @@ impl LauncherPanel {
             return rows;
         }
 
-        let pattern = Pattern::parse(q.trim(), CaseMatching::Smart, Normalization::Smart);
-        let mut scored: Vec<(u32, Row)> = Vec::new();
-        let mut app_hits = 0;
-        for h in search(&apps, q, MIXED_LIMIT) {
-            app_hits += 1;
-            let a = &apps[h.index];
-            scored.push((h.score, app_row(a, h.name_indices, running.get(a.id.as_str()).copied())));
-        }
-        let mut buf = Vec::new();
-        let mut idx = Vec::new();
-        for w in &wins {
-            let hay = format!("{} {}", w.title, w.app_id);
-            if let Some(score) = pattern.score(Utf32Str::new(&hay, &mut buf), &mut self.matcher).map(|s| s * 7 / 10) {
-                idx.clear();
-                let mut matched = Vec::new();
-                if pattern.indices(Utf32Str::new(&w.title, &mut buf), &mut self.matcher, &mut idx).is_some() {
-                    idx.sort_unstable();
-                    idx.dedup();
-                    matched = idx.clone();
-                }
-                scored.push((score, window_row(w).matched(matched)));
-            }
-        }
-        scored.sort_by_key(|b| std::cmp::Reverse(b.0));
-        let mut rows: Vec<Row> = scored.into_iter().take(MIXED_LIMIT).map(|(_, r)| r).collect();
+        let names: Vec<WindowName> = wins
+            .iter()
+            .map(|w| WindowName { title: &w.title, app_name: w.app.map_or("", |a| &a.name), app_id: &w.app_id })
+            .collect();
+        let found = rank::find(&apps, &names, q, &mut self.matcher);
+        let app_hits = found.iter().filter(|f| matches!(f.what, What::App(_))).count();
+        let mut rows: Vec<Row> = found
+            .into_iter()
+            .take(MIXED_LIMIT)
+            .map(|f| {
+                let row = match f.what {
+                    What::App(i) => app_row(&apps[i], f.matched, running.get(apps[i].id.as_str()).copied()),
+                    What::Window(i) => window_row(&wins[i]).matched(f.matched),
+                };
+                row.named(f.rank.named())
+            })
+            .collect();
 
         // one matching command from the `>` history, then the jump into file search
-        let mut cmd_hit: Option<Row> = None;
         let now = history::now();
-        for (cmd, at) in &self.run_history {
-            idx.clear();
-            if pattern.score(Utf32Str::new(cmd, &mut buf), &mut self.matcher).is_some() {
-                if pattern.indices(Utf32Str::new(cmd, &mut buf), &mut self.matcher, &mut idx).is_some() {
-                    idx.sort_unstable();
-                    idx.dedup();
-                }
-                cmd_hit = Some(
-                    Row::command(
-                        RowIcon::Glyph(Icon::Terminal),
-                        cmd.clone(),
-                        format!("command · last run {}", human_age(now.saturating_sub(*at), true)),
-                        cmd,
-                    )
-                    .matched(idx.clone())
-                    .hint("run"),
-                );
-                break;
-            }
-        }
+        let pattern = rank::pattern(q);
+        let best = rank::best_command(&self.run_history, q, &mut self.matcher);
+        let mut cmd_hit = best.map(|(cmd, at)| {
+            let matched = rank::matched(&pattern, cmd, &mut self.matcher);
+            Row::command(RowIcon::Glyph(Icon::Terminal), cmd.clone(), last_run(now, *at), cmd).matched(matched).hint("run")
+        });
         // A query that is no application (or reads as a command line) can be run: output
         // appears right here. Nothing else in the list is for it, so it comes before the
         // jump into the file search.
-        if app_hits == 0 || looks_like_command(q) {
-            let line = q.trim();
-            if cmd_hit.as_ref().is_some_and(|r| r.title == line) {
-                cmd_hit = None;
-            }
-            rows.extend(cmd_hit.take());
-            rows.push(
-                Row::command(
-                    RowIcon::Glyph(Icon::Terminal),
-                    format!("Run “{}”", line.chars().take(48).collect::<String>() + if line.chars().count() > 48 { "…" } else { "" }),
-                    format!("command{} · output shown here", if needs_shell(line) { " · through your shell" } else { "" }),
-                    line,
-                )
-                .hint("run"),
-            );
-        } else {
-            rows.extend(cmd_hit);
+        let line = q.trim();
+        let typed = (app_hits == 0 || looks_like_command(q)).then(|| typed_row(line));
+        if typed.is_some() && cmd_hit.as_ref().is_some_and(|r| r.title == line) {
+            cmd_hit = None;
         }
+        if let Some(cmd) = cmd_hit {
+            rows = rank::place_command(rows, cmd, q);
+        }
+        rows.extend(typed);
         let short: String = q.trim().chars().take(24).collect();
         rows.push(
             Row::new(
@@ -193,7 +221,7 @@ impl LauncherPanel {
         rows
     }
 
-    pub(crate) fn file_rows(&self, _cx: &App) -> Vec<Row> {
+    fn classic_file_rows(&self) -> Vec<Row> {
         let Some(res) = &self.files.results else { return Vec::new() };
         let home = dirs::home_dir().unwrap_or_default();
         let toks = files::tokens(&res.query);
@@ -206,7 +234,7 @@ impl LauncherPanel {
                 let age = h
                     .mtime
                     .and_then(|m| now.duration_since(m).ok())
-                    .map(|d| human_age(d.as_secs(), false))
+                    .map(|d| human_age(d.as_secs()))
                     .unwrap_or_default();
                 let subtitle = if h.is_dir {
                     format!("{dir} · folder · {age}")
@@ -227,78 +255,67 @@ impl LauncherPanel {
             .collect()
     }
 
-    pub(crate) fn run_rows(&mut self, q: &str) -> Vec<Row> {
-        let q = q.trim();
+    /// Today's rows of the `>` mode under their old names.
+    fn classic_run_rows(&mut self, q: &str) -> Vec<Row> {
+        let line = q.trim();
         let now = history::now();
-        let hist_row = |cmd: &str, at: u64, matched: Vec<u32>| {
-            Row::command(
-                RowIcon::Glyph(Icon::Terminal),
-                cmd,
-                format!("command · last run {}", human_age(now.saturating_sub(at), true)),
-                cmd,
-            )
-            .matched(matched)
-        };
-        if q.is_empty() {
-            return self.run_history.iter().take(crate::MAX_VISIBLE + 2).map(|(c, t)| hist_row(c, *t, Vec::new())).collect();
-        }
-        let shell_note = if crate::model::needs_shell(q) { " · through your shell" } else { "" };
-        let mut rows = vec![
-            Row::command(RowIcon::Glyph(Icon::Terminal), q, format!("run command{shell_note} · output shown here"), q),
-        ];
-        let pattern = Pattern::parse(q, CaseMatching::Smart, Normalization::Smart);
-        let (mut buf, mut idx) = (Vec::new(), Vec::new());
-        let mut hits: Vec<(u32, usize, Vec<u32>)> = Vec::new();
-        for (i, (cmd, _)) in self.run_history.iter().enumerate() {
-            if cmd == q {
-                continue;
+        let mut rows = self.run_rows(q);
+        for row in &mut rows {
+            row.section = None;
+            let Act::Run(cmd) = &row.primary else { continue };
+            match self.run_history.iter().find(|(c, _)| c == cmd && c != line) {
+                Some((_, at)) => row.subtitle = last_run(now, *at),
+                None => {
+                    let note = if needs_shell(line) { " · through your shell" } else { "" };
+                    row.title = line.to_string();
+                    row.subtitle = format!("run command{note} · output shown here");
+                    row.hint = None;
+                }
             }
-            if let Some(s) = pattern.score(Utf32Str::new(cmd, &mut buf), &mut self.matcher) {
-                idx.clear();
-                pattern.indices(Utf32Str::new(cmd, &mut buf), &mut self.matcher, &mut idx);
-                idx.sort_unstable();
-                idx.dedup();
-                hits.push((s, i, idx.clone()));
-            }
-        }
-        hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        for (_, i, m) in hits.into_iter().take(crate::MAX_VISIBLE) {
-            let (c, t) = &self.run_history[i];
-            rows.push(hist_row(c, *t, m));
         }
         rows
     }
 
-    pub(crate) fn emoji_rows(&mut self, q: &str) -> Vec<Row> {
-        emoji::search(q, &mut self.matcher, &self.recent_emoji)
+    fn classic_emoji_rows(&mut self, q: &str, cx: &App) -> Vec<Row> {
+        let newest = *self.newest_emoji.get_or_insert_with(|| emoji::newest_drawn(cx));
+        emoji::search(q, &mut self.matcher, &self.recent_emoji, newest)
             .into_iter()
             .map(|h| {
-                let sub = match h.shortcode {
-                    Some(s) => format!(":{s}: · {}", h.group),
-                    None => h.group.clone(),
-                };
-                Row::new(RowIcon::Text(h.glyph.to_string()), h.name, sub, Act::Copy(h.glyph.to_string())).matched(h.indices)
+                let glyph = h.glyph.to_string();
+                Row::new(RowIcon::Text(glyph.clone()), h.name, emoji_subtitle(h.glyph), Act::Copy(glyph)).matched(h.indices)
             })
             .collect()
     }
 
-    pub(crate) fn web_rows(&mut self, q: &str) -> Vec<Row> {
-        let q = q.trim();
-        if q.is_empty() {
-            return Vec::new();
-        }
+    fn classic_web_rows(&mut self, q: &str) -> Vec<Row> {
         let custom = std::env::var("ASHD_SEARCH_URL").ok();
-        web_targets(q, custom.as_deref())
+        let mut targets = web_targets(q, custom.as_deref());
+        targets.retain(|t| !t.query.is_empty());
+        // the first one is the default or the one named in the query
+        if let Some((_, rest)) = targets.split_first_mut() {
+            rest.sort_by_key(|t| t.key.map_or(0, |k| 1 + ENGINE_ORDER.iter().position(|o| *o == k).unwrap_or(ENGINE_ORDER.len())));
+        }
+        targets
             .into_iter()
-            .map(|(name, url, query)| {
-                Row::new(
-                    RowIcon::Glyph(Icon::Globe),
-                    format!("Search {name}"),
-                    format!("“{query}”"),
-                    Act::Spawn(vec!["xdg-open".into(), url]),
-                )
+            .map(|t| {
+                let title = if t.key.is_some() { format!("Search {}", t.name) } else { "Default search".into() };
+                let open = Act::Spawn(vec!["xdg-open".into(), t.url]);
+                Row::new(RowIcon::Glyph(Icon::Globe), title, format!("“{}”", t.query), open)
             })
             .collect()
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_old_words() {
+        assert_eq!([30, 900, 7_300, 2 * 86_400].map(tight_age), ["now", "15 min", "2h", "2d"]);
+        assert_eq!(emoji_subtitle("🚀"), ":rocket: · Travel & places");
+        let row = typed_row("echo $HOME");
+        assert_eq!((row.title.as_str(), row.subtitle.as_str()), ("Run “echo $HOME”", "command · through your shell · output shown here"));
+        assert_eq!(app_row(&DesktopApp::default(), Vec::new(), Some(2)).subtitle, "Application · ws 02");
+    }
+}

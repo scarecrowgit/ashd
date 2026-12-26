@@ -1,10 +1,10 @@
-//! Rendering (docs/design/pages/det-10-clipboard-mod-v.html): header 50 (search + filter
+//! The old clipboard manager (docs/design/pages/det-10-clipboard-mod-v.html): header 50 (search + filter
 //! chips), body 380 (list rows 36 | 320 preview pane), footer 36 (key hints).
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Bounds, Context, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    MouseButton, ObjectFit, ParentElement as _, Render, ScrollDelta, SharedString, Stateful,
+    MouseButton, ObjectFit, ParentElement as _, ScrollDelta, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, canvas, div, fill, hsla, img, point,
     px, size,
 };
@@ -18,15 +18,17 @@ use ashd_ui::{
 use crate::{
     ClearUnpinned, ClipboardPanel, PageDown, PageUp, Pick1, Pick2, Pick3, Pick4, Pick5, Pick6, Pick7, Pick8, Pick9,
     PrevFilter, RemoveEntry, SaveEntry, TogglePin,
-    model::{Filter, MAX_VISIBLE, age_label, counts, fit, human_size, meta_line, row_text},
+    model::{Filter, fit},
 };
 
-use ashd_tokens::metrics::CLIPBOARD_W as PANEL_W;
+use super::model::{MAX_VISIBLE, age_label, counts, human_size, meta_line, row_text};
+
+use ashd_tokens::metrics::classic::CLIPBOARD_W as PANEL_W;
 const HEADER_H: f32 = 50.0;
 const BODY_H: f32 = 380.0;
 const FOOTER_H: f32 = 36.0;
 // The panel height the shared metric promises.
-const _: () = assert!(HEADER_H + BODY_H + FOOTER_H == ashd_tokens::metrics::CLIPBOARD_H);
+const _: () = assert!(HEADER_H + BODY_H + FOOTER_H == ashd_tokens::metrics::classic::CLIPBOARD_H);
 const PANE_W: f32 = 320.0;
 const ROW_H: f32 = 36.0;
 /// The thumbnail box (inside its 1 px border).
@@ -43,8 +45,8 @@ fn rgba(c: ashd_svc_clipboard::Colour) -> Hsla {
     color(Rgba { r: c.r, g: c.g, b: c.b, a: c.a })
 }
 
-impl Render for ClipboardPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ClipboardPanel {
+    pub(crate) fn render_classic(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         div().size_full().flex().items_center().justify_center().child(
             overlay_panel(cx)
@@ -80,9 +82,9 @@ impl Render for ClipboardPanel {
                 .overflow_hidden()
                 .font_family(t.font_sans.clone())
                 .text_color(t.fg)
-                .child(self.render_header(&t, cx))
-                .child(self.render_body(&t, cx))
-                .child(self.render_footer(&t, cx)),
+                .child(self.classic_header(&t, cx))
+                .child(self.classic_body(&t, cx))
+                .child(self.classic_footer(&t, cx)),
         )
     }
 }
@@ -90,7 +92,7 @@ impl Render for ClipboardPanel {
 impl ClipboardPanel {
     // ── header ────────────────────────────────────────────────────────────────
 
-    fn render_header(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn classic_header(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let c = counts(&self.state(cx).entries);
         div()
             .h(px(HEADER_H))
@@ -154,18 +156,18 @@ impl ClipboardPanel {
 
     // ── body ──────────────────────────────────────────────────────────────────
 
-    fn render_body(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn classic_body(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let body = div().h(px(BODY_H)).flex().flex_none();
         let entries = self.state(cx).entries.clone();
         if self.rows.is_empty() {
-            return body.child(self.render_empty(t, cx));
+            return body.child(self.classic_empty(t, cx));
         }
         let selected = self.selected_entry(cx);
-        body.child(self.render_list(&entries, t, cx))
-            .child(selected.map(|e| self.render_pane(&e, t, cx)).unwrap_or_else(|| div().w(px(PANE_W))))
+        body.child(self.classic_list(&entries, t, cx))
+            .child(selected.map(|e| self.classic_pane(&e, t, cx)).unwrap_or_else(|| div().w(px(PANE_W))))
     }
 
-    fn render_empty(&self, _t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn classic_empty(&self, _t: &Theme, cx: &mut Context<Self>) -> Div {
         let st = self.state(cx);
         let query = self.query(cx);
         let query = query.trim();
@@ -192,7 +194,7 @@ impl ClipboardPanel {
         div().size_full().child(empty_state(Icon::Clipboard, title, hint, Vec::new(), cx))
     }
 
-    fn render_list(&self, entries: &[Entry], t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn classic_list(&self, entries: &[Entry], t: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let now = now_ms();
         let rows: Vec<AnyElement> = self
             .rows
@@ -200,7 +202,7 @@ impl ClipboardPanel {
             .enumerate()
             .skip(self.scroll)
             .take(MAX_VISIBLE)
-            .filter_map(|(ix, &e)| entries.get(e).map(|entry| self.render_row(ix, ix - self.scroll, entry, now, t, cx)))
+            .filter_map(|(ix, &e)| entries.get(e).map(|entry| self.classic_row(ix, ix - self.scroll, entry, now, t, cx)))
             .collect();
         div()
             .id("clipboard-list")
@@ -227,7 +229,7 @@ impl ClipboardPanel {
             .children(rows)
     }
 
-    fn render_row(&self, ix: usize, offset: usize, e: &Entry, now: u64, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_row(&self, ix: usize, offset: usize, e: &Entry, now: u64, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let selected = ix == self.selected;
         let (accent, s2) = (t.accent, t.surface_2);
         let glyph: AnyElement = match (e.kind, e.colour) {
@@ -288,11 +290,11 @@ impl ClipboardPanel {
 
     // ── preview pane ──────────────────────────────────────────────────────────
 
-    fn render_pane(&self, e: &Entry, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn classic_pane(&self, e: &Entry, t: &Theme, cx: &mut Context<Self>) -> Div {
         let preview: AnyElement = match e.kind {
-            Kind::Image => self.image_preview(e, t),
-            Kind::Colour if e.colour.is_some() => self.colour_preview(e, t),
-            _ => self.text_preview(e, t),
+            Kind::Image => self.classic_image(e, t),
+            Kind::Colour if e.colour.is_some() => self.classic_colour(e, t),
+            _ => self.classic_text(e, t),
         };
         let fixed = matches!(e.kind, Kind::Image | Kind::Colour);
         let id = e.id;
@@ -308,7 +310,7 @@ impl ClipboardPanel {
             .overflow_hidden()
             .child(label(meta_line(e), cx).truncate())
             .child(if fixed { preview } else { div().flex_1().min_h_0().flex().flex_col().child(preview).into_any_element() })
-            .child(self.detail_grid(e, t, cx))
+            .child(self.classic_details(e, t, cx))
             .when(fixed, |d| d.child(div().flex_1()))
             .child(
                 div()
@@ -340,11 +342,11 @@ impl ClipboardPanel {
                             .on_click(cx.listener(|this, _, _, cx| this.remove_selected(cx))),
                     ),
             )
-            .children(self.status_line(id, t, cx))
+            .children(self.classic_status(id, t, cx))
     }
 
     /// Thumbnail fitted into 286×160 over a checkerboard.
-    fn image_preview(&self, e: &Entry, t: &Theme) -> AnyElement {
+    fn classic_image(&self, e: &Entry, t: &Theme) -> AnyElement {
         let frame = div().border_1().border_color(t.line).w(px(THUMB_W + 2.)).flex_none();
         let inner = div().w(px(THUMB_W)).h(px(THUMB_H)).flex().items_center().justify_center().bg(t.bg);
         let Some(info) = e.image.as_ref().filter(|i| i.width > 0) else {
@@ -376,7 +378,7 @@ impl ClipboardPanel {
     }
 
     /// A large swatch (over a checkerboard when translucent).
-    fn colour_preview(&self, e: &Entry, t: &Theme) -> AnyElement {
+    fn classic_colour(&self, e: &Entry, t: &Theme) -> AnyElement {
         let c = e.colour.unwrap_or_default();
         div()
             .border_1()
@@ -391,7 +393,7 @@ impl ClipboardPanel {
     }
 
     /// Scrollable mono text (text, code, links, paths: the full value).
-    fn text_preview(&self, e: &Entry, t: &Theme) -> AnyElement {
+    fn classic_text(&self, e: &Entry, t: &Theme) -> AnyElement {
         let mut text = e.preview.clone();
         if e.truncated {
             text.push_str(&format!("\n… {} in total, showing the first {}", human_size(e.size), human_size(text.len() as u64)));
@@ -414,7 +416,7 @@ impl ClipboardPanel {
             .into_any_element()
     }
 
-    fn detail_grid(&self, e: &Entry, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn classic_details(&self, e: &Entry, t: &Theme, cx: &mut Context<Self>) -> Div {
         let mut rows: Vec<(&str, String)> = Vec::new();
         match (e.kind, e.colour) {
             (Kind::Colour, Some(c)) => {
@@ -438,7 +440,7 @@ impl ClipboardPanel {
     }
 
     /// The newest save result or service note of this opening.
-    fn status_line(&self, entry_id: u64, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    fn classic_status(&self, entry_id: u64, t: &Theme, cx: &mut Context<Self>) -> Option<Div> {
         const NOTE_LIFETIME_MS: u64 = 5 * 60 * 1000;
         let st = self.state(cx);
         let save = st.last_save.as_ref().filter(|s| s.seq > self.seen_seq && s.id == entry_id);
@@ -474,7 +476,7 @@ impl ClipboardPanel {
 
     // ── footer ────────────────────────────────────────────────────────────────
 
-    fn render_footer(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn classic_footer(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let hint = |keys: &[&str], text: &str| {
             div()
                 .flex()

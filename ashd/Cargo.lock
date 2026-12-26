@@ -474,6 +474,7 @@ dependencies = [
  "ashd-svc-clipboard",
  "ashd-tokens",
  "ashd-ui",
+ "chrono",
  "dirs 6.0.0",
  "gpui",
  "nucleo-matcher",

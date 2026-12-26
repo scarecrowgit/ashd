@@ -1,21 +1,22 @@
-//! Rendering (docs/design/pages/det-04-launcher.html): input row 52, result rows 44,
+//! The old launcher (docs/design/pages/det-04-launcher.html): input row 52, result rows 44,
 //! calc block, status lines, empty state, footer chips, and the output of a command.
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnimationExt as _, AnyElement, Context, Div, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, ScrollDelta, SharedString, StatefulInteractiveElement as _, Styled as _,
+    MouseButton, ParentElement as _, ScrollDelta, SharedString, StatefulInteractiveElement as _, Styled as _,
     StyledText, Window, div, hsla, px,
 };
 use ashd_ipc::LauncherMode;
-use ashd_tokens::{metrics, motion::timing};
+use ashd_tokens::{metrics, metrics::classic, motion::timing};
 use ashd_ui::{Icon, Theme, anim, app_icon, empty_state, icon, label, overlay_panel, theme};
 
 use crate::{
-    AltSubmit, CopyOutput, CtrlSubmit, ExitMode, LauncherPanel, RunStatus, SelectNext, SelectPrev, Submit,
+    AltSubmit, CopyOutput, CtrlSubmit, ExitMode, LauncherPanel, OutputDown, OutputUp, RunStatus, SelectNext, SelectPrev,
+    Submit,
     calc::CalcOut,
     model::{Act, MAX_VISIBLE, Row, RowIcon, highlight_ranges, mode_label},
-    runner::{Stream, duration_label, exit_label, Exit},
+    runner::{Exit, Stream, duration_label},
 };
 
 const ROW_H: f32 = 44.0;
@@ -33,17 +34,17 @@ const COMMAND_HINTS: &str = "↵ run here · ⌃↵ in a terminal · ⇧↵ in t
 const CHIPS: [LauncherMode; 5] =
     [LauncherMode::Calc, LauncherMode::Files, LauncherMode::Run, LauncherMode::Emoji, LauncherMode::Web];
 
-impl Render for LauncherPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl LauncherPanel {
+    pub(crate) fn render_classic(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let q = self.query(cx);
         let body: AnyElement = match self.mode {
-            Some(LauncherMode::Calc) => self.render_calc(&q, &t, cx),
-            _ if self.run.is_some() => self.render_output(&t, cx),
-            _ => self.render_list(&q, &t, cx),
+            Some(LauncherMode::Calc) => self.classic_calc(&q, &t, cx),
+            _ if self.run.is_some() => self.classic_output(&t, cx),
+            _ => self.classic_list(&q, &t, cx),
         };
-        let footer = (self.mode.is_none() && self.run.is_none()).then(|| self.render_footer(&t, cx));
-        let seq = self.open_seq;
+        let footer = (self.mode.is_none() && self.run.is_none()).then(|| self.classic_footer(&t, cx));
+        let seq = self.classic.open_seq;
         div().size_full().flex().justify_center().items_start().child(
             overlay_panel(cx)
                 .id("launcher-panel")
@@ -55,6 +56,8 @@ impl Render for LauncherPanel {
                 .on_action(cx.listener(|this, _: &ExitMode, _, cx| this.exit_mode(cx)))
                 .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_selection(1, cx)))
                 .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_selection(-1, cx)))
+                .on_action(cx.listener(|this, _: &OutputUp, _, cx| this.scroll_output(-(OUT_LINES as isize), cx)))
+                .on_action(cx.listener(|this, _: &OutputDown, _, cx| this.scroll_output(OUT_LINES as isize, cx)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| {
@@ -62,14 +65,14 @@ impl Render for LauncherPanel {
                         this.input.focus_handle(cx).focus(window, cx)
                     }),
                 )
-                .mt(px(metrics::LAUNCHER_TOP))
-                .w(px(metrics::LAUNCHER_W))
+                .mt(px(classic::LAUNCHER_TOP))
+                .w(px(classic::LAUNCHER_W))
                 .flex()
                 .flex_col()
                 .overflow_hidden()
                 .font_family(t.font_sans.clone())
                 .text_color(t.fg)
-                .child(self.render_input_row(&t, cx))
+                .child(self.classic_input_row(&t, cx))
                 .child(body)
                 .children(footer)
                 // 140 ms out-expo, .98 → 1. GPUI cannot scale a div, so the panel grows from
@@ -79,7 +82,7 @@ impl Render for LauncherPanel {
                     anim::tween(timing::LAUNCHER_IN, anim::EASE_OUT_EXPO),
                     |el, p| {
                         let s = timing::LAUNCHER_SCALE_FROM + (1.0 - timing::LAUNCHER_SCALE_FROM) * p;
-                        el.opacity(p).w(px(metrics::LAUNCHER_W * s))
+                        el.opacity(p).w(px(classic::LAUNCHER_W * s))
                     },
                 ),
         )
@@ -87,7 +90,7 @@ impl Render for LauncherPanel {
 }
 
 impl LauncherPanel {
-    fn render_input_row(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn classic_input_row(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         let lead: AnyElement = match self.mode {
             None => icon(Icon::Search, metrics::icon_size::STATUS).text_color(t.fg_muted).into_any_element(),
             Some(m) => div()
@@ -148,7 +151,7 @@ impl LauncherPanel {
             .child(label("esc", cx))
     }
 
-    fn render_list(&self, q: &str, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_list(&self, q: &str, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let visible: Vec<AnyElement> = self
             .rows
             .iter()
@@ -160,7 +163,7 @@ impl LauncherPanel {
                 if let Some(section) = row.section {
                     els.push(div().px(px(16.)).pt(px(10.)).pb(px(4.)).child(label(section, cx)).into_any_element());
                 }
-                els.push(self.render_row(ix, row, ix == self.selected, t, cx));
+                els.push(self.classic_row(ix, row, ix == self.selected, t, cx));
                 els
             })
             .collect();
@@ -182,8 +185,8 @@ impl LauncherPanel {
                     }
                 }));
         }
-        let status = self.status_line(q);
-        let empty = self.empty_state(q, cx);
+        let status = self.classic_status(q);
+        let empty = self.classic_empty(q, cx);
         div().flex().flex_col().child(col).children(empty).children(status.map(|s| {
             div()
                 .px(px(16.))
@@ -194,7 +197,7 @@ impl LauncherPanel {
         })).into_any_element()
     }
 
-    fn render_row(&self, ix: usize, row: &Row, selected: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_row(&self, ix: usize, row: &Row, selected: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let glyph: AnyElement = match &row.icon {
             RowIcon::App(path) => app_icon(path.as_deref(), 20., cx),
             RowIcon::Glyph(ic) => icon(*ic, 15.).text_color(t.fg).into_any_element(),
@@ -270,7 +273,7 @@ impl LauncherPanel {
     }
 
     /// The muted line under the rows (files status, key hints).
-    fn status_line(&self, q: &str) -> Option<String> {
+    fn classic_status(&self, q: &str) -> Option<String> {
         let typed = !q.trim().is_empty();
         let on_command = matches!(self.rows.get(self.selected).map(|r| &r.primary), Some(Act::Run(_)));
         match self.mode {
@@ -295,7 +298,7 @@ impl LauncherPanel {
                 COMMAND_HINTS.into()
             }),
             Some(LauncherMode::Emoji) => Some("↵ copy to the clipboard".into()),
-            Some(LauncherMode::Web) => Some(if typed {
+            Some(LauncherMode::Web) => Some(if !self.rows.is_empty() {
                 "↵ open in your browser".into()
             } else {
                 "Type to search the web · start with gh, yt, w, g, cr or nix to pick an engine".into()
@@ -303,7 +306,7 @@ impl LauncherPanel {
         }
     }
 
-    fn empty_state(&self, q: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn classic_empty(&self, q: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.rows.is_empty() {
             return None;
         }
@@ -320,7 +323,7 @@ impl LauncherPanel {
         Some(div().h(px(EMPTY_H)).child(empty_state(Icon::Search, title, hint, Vec::new(), cx)).into_any_element())
     }
 
-    fn render_footer(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+    fn classic_footer(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
         div().flex().flex_none().gap(px(14.)).px(px(16.)).py(px(10.)).border_t_1().border_color(t.line).children(
             CHIPS.into_iter().map(|m| {
                 div()
@@ -355,7 +358,7 @@ impl LauncherPanel {
 
     /// The output of the command that was run: header, the lines (the newest, following
     /// the output while it grows), and a status row with the result and the keys.
-    fn render_output(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_output(&self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let Some(run) = &self.run else { return div().into_any_element() };
         let lines = run.buf.window(run.scroll, OUT_LINES);
         let empty_note = lines.is_empty().then_some(match run.status {
@@ -366,7 +369,7 @@ impl LauncherPanel {
             RunStatus::Running => (format!("running · {}", duration_label(run.started.elapsed())), t.fg_muted),
             RunStatus::Done { exit: Exit::Code(0), took } => (format!("exit 0 · {}", duration_label(*took)), t.ok),
             RunStatus::Done { exit, took } => (format!("{} · {}", exit_label(*exit), duration_label(*took)), t.err),
-            RunStatus::Failed(e) => (e.clone(), t.err),
+            RunStatus::Failed(e) => (lower_first(e), t.err),
         };
         let more = run.buf.visible_len().saturating_sub(run.scroll + OUT_LINES);
         let mut note = String::new();
@@ -376,13 +379,6 @@ impl LauncherPanel {
         if more > 0 {
             note.push_str(&format!("{more} more below · "));
         }
-        // The output area fades in when a command starts (140 ms; a run again restarts it).
-        let run_key = {
-            use std::hash::{Hash as _, Hasher as _};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            run.started.hash(&mut h);
-            h.finish()
-        };
         div()
             .flex()
             .flex_col()
@@ -454,14 +450,15 @@ impl LauncherPanel {
                     ),
             )
             .with_animation(
-                gpui::ElementId::NamedInteger("launcher-output-in".into(), run_key),
+                // it fades in when a command starts (140 ms; a run again restarts it)
+                ("launcher-output-in", run.seq),
                 anim::tween(timing::PAGE, anim::EASE_STANDARD),
                 |el, p| el.opacity(p),
             )
             .into_any_element()
     }
 
-    fn render_calc(&self, q: &str, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn classic_calc(&self, q: &str, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let mono = t.font_mono.clone();
         let (result, result_color, hint): (String, _, String) = match &self.calc_out {
             CalcOut::Value { text, int } => {
@@ -521,5 +518,31 @@ impl LauncherPanel {
                 )
             })
             .into_any_element()
+    }
+}
+
+/// `exit 3`, `killed (signal 9)`.
+fn exit_label(exit: Exit) -> String {
+    match exit {
+        Exit::Code(c) => format!("exit {c}"),
+        Exit::Signal(s) => format!("killed (signal {s})"),
+    }
+}
+
+/// The messages of the runner are sentences today; the old status line had none.
+fn lower_first(text: &str) -> String {
+    let mut c = text.chars();
+    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels() {
+        assert_eq!(exit_label(Exit::Code(3)), "exit 3");
+        assert_eq!(exit_label(Exit::Signal(9)), "killed (signal 9)");
+        assert_eq!(lower_first("Cannot run sh: no"), "cannot run sh: no");
     }
 }

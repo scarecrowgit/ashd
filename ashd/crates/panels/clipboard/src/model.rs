@@ -184,15 +184,15 @@ pub fn quick_pick(ch: &str) -> Option<usize> {
     c.to_digit(10).filter(|d| (1..=9).contains(d)).map(|d| d as usize - 1)
 }
 
-/// Keep the selected row inside the window of [`MAX_VISIBLE`] rows starting at `scroll`.
-pub fn scroll_into_view(scroll: usize, selected: usize, len: usize) -> usize {
+/// Keep the selected row inside the window of `shown` rows starting at `scroll`.
+pub fn scroll_into_view(scroll: usize, selected: usize, len: usize, shown: usize) -> usize {
     let mut s = scroll;
     if selected < s {
         s = selected;
-    } else if selected >= s + MAX_VISIBLE {
-        s = selected + 1 - MAX_VISIBLE;
+    } else if selected >= s + shown {
+        s = selected + 1 - shown;
     }
-    s.min(len.saturating_sub(MAX_VISIBLE))
+    s.min(len.saturating_sub(shown))
 }
 
 /// The largest size of an `iw`×`ih` image that fits `bw`×`bh` without upscaling.
@@ -316,11 +316,18 @@ mod tests {
         assert_eq!(quick_pick("12"), None);
         assert_eq!(quick_pick("a"), None);
         assert_eq!(quick_pick(""), None);
-        assert_eq!(scroll_into_view(0, 3, 50), 0);
-        assert_eq!(scroll_into_view(0, 8, 50), 1);
-        assert_eq!(scroll_into_view(20, 5, 50), 5);
-        assert_eq!(scroll_into_view(40, 49, 50), 42);
-        assert_eq!(scroll_into_view(9, 0, 5), 0);
+        assert_eq!(scroll_into_view(0, 3, 50, MAX_VISIBLE), 0);
+        assert_eq!(scroll_into_view(0, 8, 50, MAX_VISIBLE), 1);
+        assert_eq!(scroll_into_view(20, 5, 50, MAX_VISIBLE), 5);
+        assert_eq!(scroll_into_view(40, 49, 50, MAX_VISIBLE), 42);
+        assert_eq!(scroll_into_view(9, 0, 5, MAX_VISIBLE), 0);
+    }
+
+    #[test]
+    fn the_old_list_is_two_rows_longer() {
+        assert_eq!(scroll_into_view(0, 9, 50, 10), 0);
+        assert_eq!(scroll_into_view(0, 10, 50, 10), 1);
+        assert_eq!(scroll_into_view(40, 49, 50, 10), 40);
     }
 
     #[test]

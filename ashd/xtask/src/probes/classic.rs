@@ -33,8 +33,8 @@ pub const PROBES: Probes = Probes {
             ("quick-settings tile", &["quick-settings", "--open"], (415, 720)),
         ],
         hover_px: 150,
-        // the lower part, below the shadow of a toast standing on the bar
-        unread: (80, 1048, 540, 26),
+        // the dot over the bell (x 517, y 1044, 6×6), clear of the shadow of a toast standing on the bar
+        unread: (500, 1040, 40, 14),
         unread_leaves: true,
         launcher: (640, 170, 640, 480),
         list: (650, 236, 620, 370),

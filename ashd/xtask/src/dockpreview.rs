@@ -28,7 +28,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
-use ashd_tokens::ThemeName;
+use ashd_tokens::{Design, ThemeName};
 use image::{RgbaImage, imageops};
 
 use crate::{
@@ -191,7 +191,7 @@ impl Run {
         lay.bar.y + lay.bar.h / 2
     }
 
-    /// The app buttons' centres (the dock has nothing else), from a settled screenshot.
+    /// The app buttons' centres from a settled screenshot.
     fn buttons(&self, name: &str) -> Result<(RgbaImage, Vec<i32>)> {
         let img = self.shot(name)?;
         let t = ashd_tokens::tokens(self.theme);
@@ -244,11 +244,13 @@ fn scenarios(r: &mut Run) -> Result<()> {
     r.move_to(bx, by, 200)?;
     r.check("open again", r.wait_modal(Some("dock-windows"), 3), "");
     util::sleep_ms(300);
-    // alpha has the focus; the card after it, the window used before, is chosen
-    r.keys("return")?;
+    // alpha has the focus; the card after it, the window used before, is chosen (the old cards start
+    // on the window in focus: ← goes to another one)
+    let classic = r.theme.design() == Design::Classic;
+    r.keys(if classic { "left return" } else { "return" })?;
     r.check("↵ closes the preview", r.wait_modal(None, 2), format!("modal {:?}", r.modal()));
     let (_, focused) = r.windows();
-    r.check("↵ focused the window used before", focused.is_some_and(|f| f != ids[0] && ids.contains(&f)), format!("focused {focused:?}"));
+    r.check(if classic { "← ↵ focused another window of the app" } else { "↵ focused the window used before" }, focused.is_some_and(|f| f != ids[0] && ids.contains(&f)), format!("focused {focused:?}"));
 
     println!("== 3. clicks cycle; Escape does not reopen ==");
     // closed under the pointer: the button does not reopen it until the pointer leaves
@@ -323,27 +325,30 @@ fn scenarios(r: &mut Run) -> Result<()> {
         (n < before).then_some(n)
     });
     r.check("ctrl+w closes the cursor row's window", after == Some(before - 1), format!("{before} -> {after:?}"));
-    // the first row: 12 above the bar, 426 high; border, search row, padding, caption, half a row
-    let lay = layout_for(ashd_tokens::tokens(r.theme), r.w, r.h);
-    let row = lay.bar.y - 12 - 426 + 1 + 52 + 6 + 32 + 17;
-    r.move_to(bx, by - 60, 80)?;
-    r.move_to(bx, row, 200)?;
-    r.ptr.click(BTN_RIGHT)?;
-    util::sleep_ms(500);
-    let img = r.shot("06-row-menu")?;
-    r.crop(&img, "06-row-menu", bx, 480, 560)?;
-    let before = r.windows().0.len();
-    // Go, (Move here,) Select, Select all, Close window: the last one
-    r.keys("up return")?;
-    let after = util::wait_until(Duration::from_secs(3), Duration::from_millis(100), || {
-        let n = r.windows().0.len();
-        (n < before).then_some(n)
-    });
-    r.check("the last entry of a row's menu closes its window", after == Some(before - 1), format!("{before} -> {after:?}"));
-    r.ptr.click(BTN_RIGHT)?;
-    util::sleep_ms(300);
-    r.keys("esc")?;
-    r.check("Escape closes the row's menu and keeps the list", r.modal().as_deref() == Some("dock-windows"), format!("modal {:?}", r.modal()));
+    // (the old rows have no menu)
+    if !classic {
+        // the first row: 12 above the bar, 426 high; border, search row, padding, caption, half a row
+        let lay = layout_for(ashd_tokens::tokens(r.theme), r.w, r.h);
+        let row = lay.bar.y - 12 - 426 + 1 + 52 + 6 + 32 + 17;
+        r.move_to(bx, by - 60, 80)?;
+        r.move_to(bx, row, 200)?;
+        r.ptr.click(BTN_RIGHT)?;
+        util::sleep_ms(500);
+        let img = r.shot("06-row-menu")?;
+        r.crop(&img, "06-row-menu", bx, 480, 560)?;
+        let before = r.windows().0.len();
+        // Go, (Move here,) Select, Select all, Close window: the last one
+        r.keys("up return")?;
+        let after = util::wait_until(Duration::from_secs(3), Duration::from_millis(100), || {
+            let n = r.windows().0.len();
+            (n < before).then_some(n)
+        });
+        r.check("the last entry of a row's menu closes its window", after == Some(before - 1), format!("{before} -> {after:?}"));
+        r.ptr.click(BTN_RIGHT)?;
+        util::sleep_ms(300);
+        r.keys("esc")?;
+        r.check("Escape closes the row's menu and keeps the list", r.modal().as_deref() == Some("dock-windows"), format!("modal {:?}", r.modal()));
+    }
     r.keys("esc")?;
     r.check("Escape closes the list", r.wait_modal(None, 2), format!("modal {:?}", r.modal()));
     Ok(())

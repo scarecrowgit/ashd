@@ -167,7 +167,7 @@ fn open(what: Shown, display: Option<DisplayId>, anchor: Option<ModalAnchor>, sh
 }
 
 pub struct DockMenuPanel {
-    ctx: PanelContext,
+    pub(crate) ctx: PanelContext,
     shown: Option<Shown>,
     /// The list of the rest, when it is longer than the screen.
     scroll: ScrollHandle,
@@ -176,6 +176,18 @@ pub struct DockMenuPanel {
 }
 
 impl DockMenuPanel {
+    /// The app whose menu is open (`None`: closed, or the list of the rest).
+    pub(crate) fn app(&self) -> Option<MenuTarget> {
+        match &self.shown {
+            Some(Shown::App(t)) => Some(t.clone()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn focus_handle(&self) -> &FocusHandle {
+        &self.focus
+    }
+
     /// (a second click while the menu fades out does nothing)
     fn is_open(&self, cx: &App) -> bool {
         self.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID)
@@ -215,7 +227,7 @@ impl DockMenuPanel {
         }
     }
 
-    fn choose(&mut self, entry: Entry, cx: &mut Context<Self>) {
+    pub(crate) fn choose(&mut self, entry: Entry, cx: &mut Context<Self>) {
         if !self.is_open(cx) {
             return;
         }

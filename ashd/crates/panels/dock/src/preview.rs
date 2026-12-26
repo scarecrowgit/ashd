@@ -32,7 +32,7 @@ use ashd_niri::niri_ipc::{Action, WorkspaceReferenceArg};
 use ashd_shell_core::{ModalAnchor, ModalStyle, Panel, PanelContext, PanelId, Placement, ShellHandle, Spot};
 use ashd_tokens::metrics::{self, popup, radius};
 use ashd_ui::{
-    Icon, TextInput, TextInputEvent, alpha,
+    Design, Icon, TextInput, TextInputEvent, alpha,
     anim::motion,
     fx::follow,
     icon, kit,
@@ -49,7 +49,7 @@ use gpui::{
 };
 
 use crate::{
-    DockItem, Mark, cycle, geom, menu,
+    DockItem, Mark, classic, cycle, geom, menu,
     model::{self, Entry, Snapshot},
     scroll_steps, thumbs, visible_windows_mru,
 };
@@ -149,7 +149,7 @@ pub fn close_label(ticked: usize, listed: usize, ask: bool) -> Option<String> {
 
 /// A row of a list row's own menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RowAct {
+pub(crate) enum RowAct {
     Go,
     MoveHere,
     Tick,
@@ -159,7 +159,7 @@ enum RowAct {
 
 /// The menu of a list row (right click): it acts on the row under the cursor.
 #[derive(Clone, Debug)]
-struct RowMenu {
+pub(crate) struct RowMenu {
     at: Point<Pixels>,
     on: usize,
     acts: Vec<RowAct>,
@@ -176,44 +176,43 @@ fn menu_origin(at: (f32, f32), (w, h): (f32, f32), output: (f32, f32)) -> (f32, 
 }
 
 pub struct DockWindowsPanel {
-    ctx: PanelContext,
-    target: Option<Target>,
+    pub(crate) ctx: PanelContext,
+    pub(crate) target: Option<Target>,
     /// Between `on_open` and `on_close`.
-    open: bool,
-    open_seq: u64,
-    mode: Mode,
+    pub(crate) open: bool,
+    pub(crate) open_seq: u64,
+    pub(crate) mode: Mode,
     /// The app's windows, most recently used first, when the popup opened: the order of the cards
     /// and rows (a focus change while it is open moves nothing).
-    order: Snapshot,
+    pub(crate) order: Snapshot,
     /// How far into the day it opened.
-    since_midnight: Duration,
+    pub(crate) since_midnight: Duration,
     /// Cards: the chosen window.
-    pick: Option<u64>,
+    pub(crate) pick: Option<u64>,
     /// The card or row under the pointer: it shows a × in place of its age.
-    under: Option<u64>,
+    pub(crate) under: Option<u64>,
     // list
-    input: Entity<TextInput>,
-    /// The number its placeholder names.
-    placeholder_n: usize,
-    query: String,
-    cursor: usize,
-    ticked: HashSet<u64>,
-    row_menu: Option<RowMenu>,
+    pub(crate) input: Entity<TextInput>,
+    placeholder: String,
+    pub(crate) query: String,
+    pub(crate) cursor: usize,
+    pub(crate) ticked: HashSet<u64>,
+    pub(crate) row_menu: Option<RowMenu>,
     /// "Close N" for more than ten windows was pressed once.
-    confirm: bool,
-    scroll: ScrollHandle,
-    focus: FocusHandle,
+    pub(crate) confirm: bool,
+    pub(crate) scroll: ScrollHandle,
+    pub(crate) focus: FocusHandle,
     // pointer
     /// Its last position on the surface (`None`: not moved since the preview opened, i.e.
     /// still on the button).
-    pointer: Option<Point<Pixels>>,
-    inside: bool,
-    leave_seq: u64,
-    card: Rc<Cell<Option<Bounds<Pixels>>>>,
-    scroll_acc: f32,
+    pub(crate) pointer: Option<Point<Pixels>>,
+    pub(crate) inside: bool,
+    pub(crate) leave_seq: u64,
+    pub(crate) card: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pub(crate) scroll_acc: f32,
     // pictures
-    thumbs: thumbs::Thumbs,
-    scale: f32,
+    pub(crate) thumbs: thumbs::Thumbs,
+    pub(crate) scale: f32,
 }
 
 impl DockWindowsPanel {
@@ -224,8 +223,16 @@ impl DockWindowsPanel {
         model::entries(niri, &t.item.app_id, here, &self.order, self.since_midnight)
     }
 
+    /// The windows in the order the face shows them, before any filter.
+    fn shown(&self, cx: &App) -> Vec<u64> {
+        match theme(cx).design {
+            Design::Classic => self.classic_entries(cx).iter().map(|e| e.id).collect(),
+            Design::Lumen => self.entries(cx).iter().map(|e| e.id).collect(),
+        }
+    }
+
     /// The desk "here" is (the workspace "Move here" moves to).
-    fn here(&self, cx: &App) -> Option<u64> {
+    pub(crate) fn here(&self, cx: &App) -> Option<u64> {
         let t = self.target.as_ref()?;
         model::here_desk(self.ctx.niri.read(cx), t.output.as_deref())
     }
@@ -235,24 +242,24 @@ impl DockWindowsPanel {
     }
 
     /// Close the preview, if it is still the open modal (never another one).
-    fn close(&self, cx: &mut App) {
+    pub(crate) fn close(&self, cx: &mut App) {
         if self.is_open(cx) {
             self.ctx.shell.close_modal(cx);
         }
     }
 
-    fn go(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(crate) fn go(&mut self, id: u64, cx: &mut Context<Self>) {
         cycle::focus_window(&self.ctx.shell, self.ctx.niri.read(cx), id, cx);
         self.close(cx);
     }
 
-    fn close_window(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(crate) fn close_window(&mut self, id: u64, cx: &mut Context<Self>) {
         self.ctx.shell.niri_action(Action::CloseWindow { id: Some(id) }, cx);
         self.ticked.remove(&id);
         cx.notify();
     }
 
-    fn move_here(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(crate) fn move_here(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(here) = self.here(cx) else { return };
         let action = Action::MoveWindowToWorkspace {
             window_id: Some(id),
@@ -262,7 +269,7 @@ impl DockWindowsPanel {
         self.ctx.shell.niri_action(action, cx);
     }
 
-    fn new_window(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn new_window(&mut self, cx: &mut Context<Self>) {
         // (nothing twice while the popup fades out)
         if let Some(t) = self.target.as_ref().filter(|_| self.is_open(cx)) {
             let what = t.item.app.as_ref().map(|a| a.id.clone()).unwrap_or_else(|| t.item.app_id.clone());
@@ -272,7 +279,7 @@ impl DockWindowsPanel {
     }
 
     /// The dock button's click / wheel (the stand-in over it).
-    fn cycle(&mut self, steps: i32, cx: &mut Context<Self>) {
+    pub(crate) fn cycle(&mut self, steps: i32, cx: &mut Context<Self>) {
         let Some(t) = self.target.clone() else { return };
         let mru = visible_windows_mru(self.ctx.niri.read(cx), &t.item.app_id);
         cycle::cycle(&self.ctx.shell, &self.ctx.niri, &t.item.key, &mru, steps, cx);
@@ -299,7 +306,7 @@ impl DockWindowsPanel {
         }
     }
 
-    fn pointer_moved(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
+    pub(crate) fn pointer_moved(&mut self, p: Point<Pixels>, cx: &mut Context<Self>) {
         // The pointer leaving the surface arrives as a move far outside it (shell-core's
         // `pointer_exit_reset`): it counts as outside, but it is not where the pointer is.
         if p.x >= px(0.) && p.y >= px(0.) {
@@ -335,15 +342,15 @@ impl DockWindowsPanel {
 
     // ── keyboard ──────────────────────────────────────────────────────────────
 
-    fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
         let m = k.modifiers;
         let plain = !(m.control || m.alt || m.platform || m.function || m.shift);
         match self.mode {
             Mode::Cards => {
-                let entries = self.entries(cx);
-                let ids: Vec<u64> = entries.iter().map(|e| e.id).collect();
-                let current = self.highlighted(&entries).and_then(|id| ids.iter().position(|x| *x == id));
+                let ids = self.shown(cx);
+                // (both faces mark the same window: the picked one, else the one in focus)
+                let current = self.highlighted(&self.entries(cx)).and_then(|id| ids.iter().position(|x| *x == id));
                 match k.key.as_str() {
                     "left" | "right" if plain && !ids.is_empty() => {
                         let n = ids.len() as i32;
@@ -396,6 +403,7 @@ impl DockWindowsPanel {
                 self.confirm = false;
                 self.row_menu = None;
                 self.scroll.set_offset(point(px(0.), px(0.)));
+                self.want_thumbs(cx);
                 cx.notify();
             }
             TextInputEvent::Up => self.step(-1, cx),
@@ -413,8 +421,9 @@ impl DockWindowsPanel {
                 } else if !self.query.is_empty() {
                     self.input.update(cx, |i, cx| i.clear(cx));
                     self.query.clear();
-                    self.cursor = model::first_choice(&self.entries(cx));
+                    self.cursor = self.first_row(cx);
                     self.scroll.set_offset(point(px(0.), px(0.)));
+                    self.want_thumbs(cx);
                 } else if !self.ticked.is_empty() {
                     self.ticked.clear();
                 } else {
@@ -428,13 +437,21 @@ impl DockWindowsPanel {
     }
 
     /// The window under the list cursor.
-    fn cursor_id(&self, cx: &App) -> Option<u64> {
-        let entries = self.entries(cx);
-        let rows = model::filter(&entries, &self.query, self.app_id());
-        rows.get(self.cursor.min(rows.len().saturating_sub(1))).map(|e| e.id)
+    pub(crate) fn cursor_id(&self, cx: &App) -> Option<u64> {
+        let rows = self.listed(cx);
+        rows.get(self.cursor.min(rows.len().saturating_sub(1))).copied()
     }
 
-    fn app_id(&self) -> &str {
+    /// The row the list starts on: Lumen the window used before the one in focus, the old list its
+    /// first one.
+    fn first_row(&self, cx: &App) -> usize {
+        match theme(cx).design {
+            Design::Classic => 0,
+            Design::Lumen => model::first_choice(&self.entries(cx)),
+        }
+    }
+
+    pub(crate) fn app_id(&self) -> &str {
         self.target.as_ref().map_or("", |t| t.item.app_id.as_str())
     }
 
@@ -450,37 +467,47 @@ impl DockWindowsPanel {
     }
 
     fn move_cursor(&mut self, d: i32, cx: &mut Context<Self>) {
-        let entries = self.entries(cx);
-        let rows = model::filter(&entries, &self.query, self.app_id());
-        if rows.is_empty() {
+        let n = self.listed(cx).len();
+        if n == 0 {
             return;
         }
-        self.cursor = (self.cursor as i32 + d).clamp(0, rows.len() as i32 - 1) as usize;
-        let groups = model::groups(&rows);
-        let (tops, total) = model::layout(&groups);
+        self.cursor = (self.cursor as i32 + d).clamp(0, n as i32 - 1) as usize;
         let offset = -f32::from(self.scroll.offset().y);
-        let o = model::scroll_to_row(&groups, &tops, total, self.cursor, offset, geom::LIST_H);
+        let o = match theme(cx).design {
+            Design::Classic => {
+                let entries = self.classic_entries(cx);
+                classic::scroll_to(&self.classic_rows(&entries), self.cursor, offset)
+            }
+            Design::Lumen => {
+                let entries = self.entries(cx);
+                let groups = model::groups(&model::filter(&entries, &self.query, self.app_id()));
+                let (tops, total) = model::layout(&groups);
+                model::scroll_to_row(&groups, &tops, total, self.cursor, offset, geom::LIST_H)
+            }
+        };
         self.scroll.set_offset(point(px(0.), px(-o)));
+        self.want_thumbs(cx);
         cx.notify();
     }
 
-    fn set_cursor(&mut self, row: usize, cx: &mut Context<Self>) {
+    pub(crate) fn set_cursor(&mut self, row: usize, cx: &mut Context<Self>) {
         if self.cursor != row {
             self.cursor = row;
+            self.want_thumbs(cx);
             cx.notify();
         }
     }
 
     /// A click in the list that does not close it moved the keyboard focus off the field
     /// (GPUI focuses the nearest focusable ancestor on mouse down): give it back.
-    fn refocus(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn refocus(&self, window: &mut Window, cx: &mut Context<Self>) {
         if self.mode == Mode::List {
             let h = self.input.read(cx).focus_handle(cx);
             h.focus(window, cx);
         }
     }
 
-    fn toggle_tick(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_tick(&mut self, id: u64, cx: &mut Context<Self>) {
         if !self.ticked.remove(&id) {
             self.ticked.insert(id);
         }
@@ -490,18 +517,20 @@ impl DockWindowsPanel {
 
     /// The windows the list shows now (what the filter leaves).
     fn listed(&self, cx: &App) -> Vec<u64> {
-        let entries = self.entries(cx);
-        model::filter(&entries, &self.query, self.app_id()).iter().map(|e| e.id).collect()
+        match theme(cx).design {
+            Design::Classic => self.classic_rows(&self.classic_entries(cx)).iter().map(|e| e.id).collect(),
+            Design::Lumen => model::filter(&self.entries(cx), &self.query, self.app_id()).iter().map(|e| e.id).collect(),
+        }
     }
 
-    fn tick_all(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn tick_all(&mut self, cx: &mut Context<Self>) {
         self.ticked.extend(self.listed(cx));
         self.confirm = false;
         cx.notify();
     }
 
     /// The footer's "Close all N" / "Close N": the ticked windows, else all that are listed.
-    fn close_listed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn close_listed(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<u64> = if self.ticked.is_empty() { self.listed(cx) } else { self.ticked.iter().copied().collect() };
         if ids.len() > geom::CONFIRM_OVER && !self.confirm {
             self.confirm = true;
@@ -528,7 +557,7 @@ impl DockWindowsPanel {
         cx.notify();
     }
 
-    fn act(&mut self, act: RowAct, cx: &mut Context<Self>) {
+    pub(crate) fn act(&mut self, act: RowAct, cx: &mut Context<Self>) {
         self.row_menu = None;
         cx.notify();
         let Some(id) = self.cursor_id(cx) else { return };
@@ -543,12 +572,17 @@ impl DockWindowsPanel {
 
     // ── pictures ──────────────────────────────────────────────────────────────
 
-    /// Queue pictures of the cards (the list has none).
+    /// Queue pictures of what is on screen: every card; of the list the old one's cursor row (it
+    /// stands in a pane beside it), Lumen's has none.
     fn want_thumbs(&mut self, cx: &mut Context<Self>) {
-        if !self.open || self.mode == Mode::List {
+        if !self.open {
             return;
         }
-        let ids: Vec<u64> = self.entries(cx).iter().map(|e| e.id).collect();
+        let ids: Vec<u64> = match (self.mode, theme(cx).design) {
+            (Mode::Cards, _) => self.shown(cx),
+            (Mode::List, Design::Classic) => self.cursor_id(cx).into_iter().collect(),
+            (Mode::List, Design::Lumen) => return,
+        };
         self.thumbs.want(ids, Instant::now());
         self.pump(cx);
     }
@@ -559,7 +593,11 @@ impl DockWindowsPanel {
         let (path, action) = thumbs::request(id);
         let handle = self.ctx.niri_handle.clone();
         let s = self.scale.max(1.0);
-        let max = (((geom::VIEW_W - 2.0) * s).round() as u32, ((geom::VIEW_H - 2.0) * s).round() as u32);
+        let (w, h) = match theme(cx).design {
+            Design::Classic => classic::PICTURE,
+            Design::Lumen => (geom::VIEW_W - 2.0, geom::VIEW_H - 2.0),
+        };
+        let max = ((w * s).round() as u32, (h * s).round() as u32);
         cx.spawn(async move |this, cx| {
             let ok = handle.action(action).await.is_ok();
             let image: Option<Arc<RenderImage>> =
@@ -610,7 +648,11 @@ impl DockWindowsPanel {
         self.ticked.retain(|id| alive.contains(id));
         if let Some(gone) = self.pick.filter(|id| !alive.contains(id)) {
             let order: Vec<u64> = self.order.iter().map(|o| o.0).collect();
-            self.pick = model::neighbour(&order, gone, |id| alive.contains(&id));
+            // (the old cards went back to the window in focus)
+            self.pick = match theme(cx).design {
+                Design::Classic => None,
+                Design::Lumen => model::neighbour(&order, gone, |id| alive.contains(&id)),
+            };
         }
         match self.mode {
             Mode::Cards => self.want_thumbs(cx),
@@ -619,12 +661,15 @@ impl DockWindowsPanel {
         cx.notify();
     }
 
-    /// The search field names the number of windows there are now.
+    /// The search field names the number of windows there are now (the old one what it matches).
     fn update_placeholder(&mut self, cx: &mut Context<Self>) {
-        let n = self.entries(cx).len();
-        if n != self.placeholder_n {
-            self.placeholder_n = n;
-            self.input.update(cx, |i, cx| i.set_placeholder(placeholder(n), cx));
+        let text = match theme(cx).design {
+            Design::Classic => "type to filter · title or app id".to_string(),
+            Design::Lumen => placeholder(self.entries(cx).len()),
+        };
+        if text != self.placeholder {
+            self.placeholder = text.clone();
+            self.input.update(cx, |i, cx| i.set_placeholder(text, cx));
         }
     }
 }
@@ -662,7 +707,7 @@ impl Panel for DockWindowsPanel {
             pick: None,
             under: None,
             input,
-            placeholder_n: 0,
+            placeholder: String::new(),
             query: String::new(),
             cursor: 0,
             ticked: HashSet::new(),
@@ -696,9 +741,12 @@ impl Panel for DockWindowsPanel {
         self.since_midnight = Duration::from_secs(chrono::Local::now().num_seconds_from_midnight().into());
         let n = self.order.len();
         self.mode = mode_for(n);
-        let entries = self.entries(cx);
-        let first = model::first_choice(&entries);
-        self.pick = entries.get(first).map(|e| e.id);
+        let first = self.first_row(cx);
+        // (the old cards start on the window in focus: nothing is picked)
+        self.pick = match theme(cx).design {
+            Design::Classic => None,
+            Design::Lumen => self.entries(cx).get(first).map(|e| e.id),
+        };
         self.under = None;
         self.row_menu = None;
         self.query.clear();

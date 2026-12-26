@@ -37,10 +37,10 @@ use ashd_shell_core::{
 use ashd_svc_notifications::{Days, Notification, Schedule, Tod};
 use ashd_tokens::{
     metrics::popup,
-    motion::{self, lumen},
+    motion::{self, EASE_OUT_EXPO, EASE_OUT_QUAD, lumen, timing},
 };
 use ashd_ui::{
-    Icon, TextInput, TextInputEvent, follow, icon, kit, light_line,
+    Design, Icon, TextInput, TextInputEvent, follow, icon, kit, light_line,
     presence::{Presence, PresenceList, Timing},
     reveal, theme,
 };
@@ -101,6 +101,8 @@ pub struct NotificationCenterPanelState {
     stops: Stops,
     /// The schedule as last read from or written to its file (`None`: not read yet).
     stored: Option<Schedule>,
+    /// The schedule was ever changed (there is a file): its days are somebody's choice.
+    chosen: bool,
     /// The schedule under the do-not-disturb row is unfolded.
     schedule_open: bool,
     /// ... and how far (it unfolds upwards, the popup hangs on its bottom edge).
@@ -128,12 +130,33 @@ pub struct NotificationCenterPanelState {
     items: PresenceList<u32, Notification>,
 }
 
-fn unfold() -> Presence {
-    Presence::absent(Timing::new(lumen::BASE, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE), Instant::now())
+fn unfold(design: Design) -> Presence {
+    let (enter, exit) = match design {
+        Design::Classic => (Timing::new(timing::PAGE, EASE_OUT_EXPO), Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD)),
+        Design::Lumen => (Timing::new(lumen::BASE, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE)),
+    };
+    Presence::absent(enter, exit, Instant::now())
 }
 
-fn item_presence() -> PresenceList<u32, Notification> {
-    PresenceList::new(Timing::new(lumen::HOVER, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE))
+fn item_presence(design: Design) -> PresenceList<u32, Notification> {
+    match design {
+        Design::Classic => {
+            PresenceList::new(Timing::new(timing::ITEM_IN, EASE_OUT_EXPO), Timing::new(timing::ITEM_OUT, EASE_OUT_QUAD))
+        }
+        Design::Lumen => {
+            PresenceList::new(Timing::new(lumen::HOVER, motion::EASE_MOVE), Timing::new(lumen::HOVER, motion::EASE_MOVE))
+        }
+    }
+}
+
+/// What an edit starts from. The old centre shows no days and has no control for them, and its
+/// schedule was for every night: until somebody has chosen (`chosen`), its first edit takes all seven
+/// days. The other design shows the service's Monday to Friday and keeps them.
+fn first_days(schedule: Schedule, chosen: bool, design: Design) -> Schedule {
+    match design {
+        Design::Classic if !chosen => Schedule { days: Days::ALL, ..schedule },
+        _ => schedule,
+    }
 }
 
 /// The key of an app in `expanded`.
@@ -165,6 +188,7 @@ impl NotificationCenterPanel {
             return;
         }
         self.state.stored = Some(schedule);
+        self.state.chosen = true;
         let path = schedule::path();
         cx.background_spawn(async move {
             if let Err(e) = schedule::save(&path, &schedule) {
@@ -175,7 +199,7 @@ impl NotificationCenterPanel {
     }
 
     fn edit_schedule(&mut self, edit: impl FnOnce(&mut Schedule), cx: &mut Context<Self>) {
-        let mut schedule = self.schedule(cx);
+        let mut schedule = first_days(self.schedule(cx), self.state.chosen, theme(cx).design);
         edit(&mut schedule);
         self.ctx.services.notifications.handle.set_schedule(schedule);
     }
@@ -339,7 +363,8 @@ impl NotificationCenterPanel {
         match ev {
             TextInputEvent::Submit => self.send_reply(cx),
             TextInputEvent::Cancel => self.end_reply(cx),
-            TextInputEvent::Tab => {
+            // The old face has no other tab stop: the key stays in the field.
+            TextInputEvent::Tab if theme(cx).design == Design::Lumen => {
                 self.state.focus_next = Some(FocusNext::After(self.state.stops.reply.clone()));
                 cx.notify();
             }
@@ -408,8 +433,9 @@ impl Panel for NotificationCenterPanel {
                 reply: cx.focus_handle().tab_stop(true),
             },
             stored: None,
+            chosen: false,
             schedule_open: false,
-            schedule_view: unfold(),
+            schedule_view: unfold(theme(cx).design),
             from: time(End::From, cx),
             to: time(End::To, cx),
             typing: None,
@@ -421,7 +447,7 @@ impl Panel for NotificationCenterPanel {
             expanded: HashSet::new(),
             reveal_note: None,
             scroll: ScrollHandle::new(),
-            items: item_presence(),
+            items: item_presence(theme(cx).design),
         };
         // The stored schedule is read off the main thread, then the service follows it.
         let path = schedule::path();
@@ -429,6 +455,8 @@ impl Panel for NotificationCenterPanel {
         cx.spawn(async move |this, cx| {
             let loaded = load.await;
             this.update(cx, |this, _| {
+                this.state.chosen = loaded.is_some();
+                let loaded = loaded.unwrap_or_default();
                 this.state.stored = Some(loaded);
                 this.ctx.services.notifications.handle.set_schedule(loaded);
             })
@@ -453,7 +481,7 @@ impl Panel for NotificationCenterPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.focus.focus(window, cx);
-        self.state.items = item_presence();
+        self.state.items = item_presence(theme(cx).design);
         self.state.scroll = ScrollHandle::new();
         self.state.ticker = Some(cx.spawn(async move |this, cx| {
             loop {
@@ -478,13 +506,18 @@ impl Panel for NotificationCenterPanel {
         true
     }
 
+    fn on_design(&mut self, design: Design, _: Option<&mut Window>, _: &mut Context<Self>) {
+        self.state.items = item_presence(design);
+        self.state.schedule_view = unfold(design);
+    }
+
     fn on_close(&mut self, cx: &mut Context<Self>) {
         if let Some(end) = self.state.typing.take() {
             self.commit_time(end, cx);
         }
         self.state.ticker = None;
         self.state.schedule_open = false;
-        self.state.schedule_view = unfold();
+        self.state.schedule_view = unfold(theme(cx).design);
         self.state.reply_for = None;
         self.state.hovered = None;
         self.state.hovered_group = None;
@@ -521,7 +554,7 @@ impl NotificationCenterPanel {
         kit::head("Notifications", cx).when(!empty, |d| {
             d.child(kit::link("nc-clear-all", "Clear all").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.ctx.services.notifications.handle.dismiss_all();
-                this.state.items = item_presence();
+                this.state.items = item_presence(theme(cx).design);
                 cx.notify();
             })))
         })
@@ -858,7 +891,8 @@ impl Render for NotificationCenterPanel {
 }
 
 impl NotificationCenterPanel {
-    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// Every frame, in both designs.
+    pub(crate) fn keep_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The keyboard: where a text field sent it, and a time field that lost it takes its time.
         if let Some(next) = self.state.focus_next.take() {
             let panel = self.state.focus.clone();
@@ -897,13 +931,16 @@ impl NotificationCenterPanel {
             window.defer(cx, move |_, cx| this.update(cx, |this, cx| this.commit_time(left, cx)));
         }
         self.state.typing = typing;
-
-        let st = self.ctx.services.notifications.state.read(cx).clone();
         // The note went (its app withdrew it) while a reply was being typed.
-        if self.state.reply_for.is_some_and(|id| !st.notifications.iter().any(|n| n.id == id)) {
+        if self.state.reply_for.is_some_and(|id| !self.ctx.services.notifications.state.read(cx).notifications.iter().any(|n| n.id == id)) {
             self.state.reply_for = None;
             self.state.focus.clone().focus(window, cx);
         }
+    }
+
+    pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        self.keep_keyboard(window, cx);
+        let st = self.ctx.services.notifications.state.read(cx).clone();
         let tick = Instant::now();
         self.state.items.sync(tick, st.notifications.iter().map(|n| (n.id, n.clone())));
         if self.state.items.is_animating(tick) || self.state.schedule_view.is_animating(tick) {
@@ -958,5 +995,24 @@ impl NotificationCenterPanel {
         .child(list)
         .child(self.quiet_block(window, cx));
         div().size_full().relative().child(panel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The switch turned on for the first time: every night in the old centre, Monday to Friday in
+    /// Lumen's; days that were chosen stay in both.
+    #[test]
+    fn the_first_turn_on_in_both_designs() {
+        let on = |from, chosen, design| Schedule { enabled: true, ..first_days(from, chosen, design) };
+        let new = Schedule::default();
+        assert_eq!(on(new, false, Design::Classic), Schedule { enabled: true, days: Days::ALL, ..new });
+        assert_eq!(on(new, false, Design::Lumen), Schedule { enabled: true, days: Days::WEEKDAYS, ..new });
+        // Monday to Friday chosen in Lumen's centre is a choice, though it looks like the default
+        assert_eq!(on(new, true, Design::Classic).days, Days::WEEKDAYS);
+        let weekend = Schedule { days: Days::WEEKEND, ..new };
+        assert_eq!(on(weekend, true, Design::Classic).days, Days::WEEKEND);
     }
 }

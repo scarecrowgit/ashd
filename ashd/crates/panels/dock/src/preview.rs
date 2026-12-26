@@ -648,7 +648,11 @@ impl DockWindowsPanel {
         self.ticked.retain(|id| alive.contains(id));
         if let Some(gone) = self.pick.filter(|id| !alive.contains(id)) {
             let order: Vec<u64> = self.order.iter().map(|o| o.0).collect();
-            self.pick = model::neighbour(&order, gone, |id| alive.contains(&id));
+            // (the old cards went back to the window in focus)
+            self.pick = match theme(cx).design {
+                Design::Classic => None,
+                Design::Lumen => model::neighbour(&order, gone, |id| alive.contains(&id)),
+            };
         }
         match self.mode {
             Mode::Cards => self.want_thumbs(cx),

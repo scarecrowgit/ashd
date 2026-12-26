@@ -281,6 +281,7 @@ impl QuickSettingsPanel {
         let input = cx.new(|cx| {
             let mut i = TextInput::new(hint, cx);
             i.set_masked(masked, cx);
+            i.set_tab_stop();
             i
         });
         cx.subscribe_in(&input, window, move |this, _, ev: &TextInputEvent, window, cx| match ev {

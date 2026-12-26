@@ -1,13 +1,6 @@
-//! The face of the Classic design (`ashd_ui::Design::Classic`): the panel's view as it was before
-//! Lumen (`08ac11d`), over today's state and services. Not built yet: each `render_classic`
-//! shows the Lumen face.
+//! The old clipboard manager (`08ac11d`) over today's state: `view.rs` draws it, `model.rs` words it.
 
-use gpui::{Context, IntoElement, Window};
+mod model;
+mod view;
 
-use crate::ClipboardPanel;
-
-impl ClipboardPanel {
-    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        self.render_lumen(window, cx)
-    }
-}
+pub(crate) use model::MAX_VISIBLE;

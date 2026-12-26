@@ -5,7 +5,7 @@ use std::{ops::Range, path::PathBuf};
 
 use ashd_ipc::LauncherMode;
 use ashd_svc_apps::App;
-use ashd_ui::Icon;
+use ashd_ui::{Design, Icon};
 
 /// Rows visible at once; the list scrolls past that (selection keeps itself in view).
 pub const MAX_VISIBLE: usize = 8;
@@ -202,14 +202,16 @@ pub fn mode_label(m: LauncherMode) -> &'static str {
     }
 }
 
-pub fn placeholder(m: Option<LauncherMode>) -> &'static str {
-    match m {
-        None => "Search apps and windows",
-        Some(LauncherMode::Calc) => "Type a sum",
-        Some(LauncherMode::Files) => "Search your files",
-        Some(LauncherMode::Run) => "Run a command",
-        Some(LauncherMode::Emoji) => "Search emoji",
-        Some(LauncherMode::Web) => "Search the web",
+pub fn placeholder(m: Option<LauncherMode>, design: Design) -> &'static str {
+    match (m, design) {
+        (None, _) => "Search apps and windows",
+        (Some(LauncherMode::Calc), Design::Lumen) => "Type a sum",
+        (Some(LauncherMode::Calc), Design::Classic) => "2 * (3 + 4), 0xFF, 15% of 80",
+        (Some(LauncherMode::Files), Design::Lumen) => "Search your files",
+        (Some(LauncherMode::Files), Design::Classic) => "Search files",
+        (Some(LauncherMode::Run), _) => "Run a command",
+        (Some(LauncherMode::Emoji), _) => "Search emoji",
+        (Some(LauncherMode::Web), _) => "Search the web",
     }
 }
 

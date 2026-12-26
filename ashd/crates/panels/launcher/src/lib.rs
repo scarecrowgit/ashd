@@ -36,7 +36,7 @@ use nucleo_matcher::Matcher;
 use ashd_ipc::{LauncherMode, PanelOp, Request, Response};
 use ashd_niri::niri_ipc::Action;
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
-use ashd_ui::{TextInput, TextInputEvent};
+use ashd_ui::{Design, TextInput, TextInputEvent, theme};
 
 use calc::{Calc, CalcOut};
 use files::FileResults;
@@ -84,9 +84,18 @@ pub(crate) struct RunView {
     _tick: Task<()>,
 }
 
+/// Output lines on screen.
+fn out_lines(design: Design) -> usize {
+    match design {
+        Design::Classic => classic::OUT_LINES,
+        Design::Lumen => view::OUT_LINES,
+    }
+}
+
 impl RunView {
-    pub fn max_scroll(&self) -> usize {
-        self.buf.visible_len().saturating_sub(view::OUT_LINES)
+    /// The last scroll position when `lines` of the output are on screen.
+    pub fn max_scroll(&self, lines: usize) -> usize {
+        self.buf.visible_len().saturating_sub(lines)
     }
 }
 
@@ -122,6 +131,7 @@ pub struct LauncherPanel {
     terminal: Vec<String>,
     plocate: Option<PathBuf>,
     matcher: Matcher,
+    classic: classic::ClassicState,
 }
 
 impl Panel for LauncherPanel {
@@ -130,7 +140,7 @@ impl Panel for LauncherPanel {
     const CLASSIC_STYLE: Option<ModalStyle> = Some(ModalStyle::PLAIN);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new(placeholder(None), cx));
+        let input = cx.new(|cx| TextInput::new(placeholder(None, theme(cx).design), cx));
         cx.subscribe(&input, |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_input_event(ev, cx)).detach();
         cx.observe(&ctx.services.apps.state, |this, _, cx| {
             if this.open {
@@ -188,6 +198,7 @@ impl Panel for LauncherPanel {
             terminal: vec!["xterm".into(), "-e".into()],
             plocate: None,
             matcher: emoji::matcher(),
+            classic: Default::default(),
         }
     }
 
@@ -211,6 +222,7 @@ impl Panel for LauncherPanel {
 
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open = true;
+        self.classic.open_seq += 1;
         self.input.focus_handle(cx).focus(window, cx);
         self.recompute(cx);
         let task = cx.background_spawn(async { history::load() });
@@ -227,13 +239,22 @@ impl Panel for LauncherPanel {
         .detach();
     }
 
+    fn on_design(&mut self, design: Design, _: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.input.update(cx, |i, cx| i.set_placeholder(placeholder(self.mode, design), cx));
+        self.selected = 0;
+        self.scroll = 0;
+        if self.open {
+            self.recompute(cx);
+        }
+    }
+
     fn on_close(&mut self, cx: &mut Context<Self>) {
         self.stop_run();
         self.open = false;
         self.mode = None;
         self.input.update(cx, |i, cx| {
             i.set_text("", cx);
-            i.set_placeholder(placeholder(None), cx);
+            i.set_placeholder(placeholder(None, theme(cx).design), cx);
         });
         self.rows.clear();
         self.selected = 0;
@@ -250,7 +271,11 @@ impl LauncherPanel {
     }
 
     fn on_input_event(&mut self, ev: &TextInputEvent, cx: &mut Context<Self>) {
+        // the old output fills the list: the arrows scroll it
+        let old_output = self.run.is_some() && theme(cx).design == Design::Classic;
         match ev {
+            TextInputEvent::Up if old_output => self.scroll_output(-3, cx),
+            TextInputEvent::Down | TextInputEvent::Tab if old_output => self.scroll_output(3, cx),
             TextInputEvent::Changed => self.on_changed(cx),
             TextInputEvent::Submit => self.activate(Submit::Primary, cx),
             TextInputEvent::Cancel => self.ctx.shell.close_modal(cx),
@@ -282,7 +307,7 @@ impl LauncherPanel {
         self.mode = mode;
         self.input.update(cx, |i, cx| {
             i.set_text(text, cx);
-            i.set_placeholder(placeholder(mode), cx);
+            i.set_placeholder(placeholder(mode, theme(cx).design), cx);
         });
         self.selected = 0;
         self.scroll = 0;
@@ -298,23 +323,30 @@ impl LauncherPanel {
 
     pub(crate) fn recompute(&mut self, cx: &mut Context<Self>) {
         let q = self.query(cx);
-        self.rows = match self.mode {
-            None => self.app_rows(&q, cx),
-            Some(LauncherMode::Calc) => {
-                self.calc_out = self.calc.eval(&q);
-                self.calc_rows()
-            }
-            Some(LauncherMode::Files) => {
-                self.start_file_search(&q, cx);
-                self.file_rows(cx)
-            }
-            Some(LauncherMode::Run) => self.run_rows(&q),
-            Some(LauncherMode::Emoji) => self.emoji_rows(&q, cx),
-            Some(LauncherMode::Web) => self.web_rows(&q),
-        };
+        if self.mode == Some(LauncherMode::Calc) {
+            self.calc_out = self.calc.eval(&q);
+        }
+        if self.mode == Some(LauncherMode::Files) {
+            self.start_file_search(&q, cx);
+        }
+        self.rows = self.current_rows(&q, cx);
         self.selected = self.selected.min(self.rows.len().saturating_sub(1));
         self.ensure_visible();
         cx.notify();
+    }
+
+    fn current_rows(&mut self, q: &str, cx: &gpui::App) -> Vec<Row> {
+        if theme(cx).design == Design::Classic {
+            return self.classic_rows(q, cx);
+        }
+        match self.mode {
+            None => self.app_rows(q, cx),
+            Some(LauncherMode::Calc) => self.calc_rows(),
+            Some(LauncherMode::Files) => self.file_rows(cx),
+            Some(LauncherMode::Run) => self.run_rows(q),
+            Some(LauncherMode::Emoji) => self.emoji_rows(q, cx),
+            Some(LauncherMode::Web) => self.web_rows(q),
+        }
     }
 
     fn start_file_search(&mut self, q: &str, cx: &mut Context<Self>) {
@@ -338,7 +370,8 @@ impl LauncherPanel {
                 if this.files.seq == seq {
                     this.files.results = Some(results);
                     this.files.searching = false;
-                    this.rows = this.file_rows(cx);
+                    let q = this.query(cx);
+                    this.rows = this.current_rows(&q, cx);
                     this.selected = this.selected.min(this.rows.len().saturating_sub(1));
                     this.ensure_visible();
                     cx.notify();
@@ -463,8 +496,12 @@ impl LauncherPanel {
     /// Run `line` here: replaces the output on screen (and ends the command behind it).
     fn start_run(&mut self, line: String, cx: &mut Context<Self>) {
         let command = line.trim().to_string();
-        // the field holds the line the output belongs to
-        self.set_mode(Some(LauncherMode::Run), command.clone(), cx);
+        match theme(cx).design {
+            // the field holds the line the output belongs to
+            Design::Lumen => self.set_mode(Some(LauncherMode::Run), command.clone(), cx),
+            // the output has the line above it, the field stays as it was typed
+            Design::Classic => self.stop_run(),
+        }
         self.remember_run(&command, cx);
         let run = runner::spawn(&command);
         let rx = run.rx;
@@ -529,7 +566,7 @@ impl LauncherPanel {
             }
         }
         if run.follow {
-            run.scroll = run.max_scroll();
+            run.scroll = run.max_scroll(out_lines(theme(cx).design));
         }
         cx.notify();
     }
@@ -553,7 +590,7 @@ impl LauncherPanel {
     /// Scroll the output by `lines` (positive = down); reaching the end follows it again.
     pub(crate) fn scroll_output(&mut self, lines: isize, cx: &mut Context<Self>) {
         let Some(run) = self.run.as_mut() else { return };
-        let max = run.max_scroll();
+        let max = run.max_scroll(out_lines(theme(cx).design));
         let next = (run.scroll as isize + lines).clamp(0, max as isize) as usize;
         run.follow = next == max;
         if next != run.scroll {

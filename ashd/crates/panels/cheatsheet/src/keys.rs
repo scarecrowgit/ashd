@@ -302,7 +302,7 @@ fn is_canvas_statement(s: &str) -> bool {
 }
 
 /// The label and mode meaning of a row from its title and niri action.
-fn classify(title: &str, action: &str) -> (String, Modes) {
+pub(crate) fn classify(title: &str, action: &str) -> (String, Modes) {
     let (guarded, stmts) = statements(action);
     let strip_side: Vec<&&str> = stmts.iter().filter(|s| !is_canvas_statement(s)).collect();
     if guarded && !strip_side.is_empty() {
@@ -332,14 +332,14 @@ struct Series {
 }
 
 /// Split `Mod+Ctrl+5` into (`Mod+Ctrl+`, 5) when the last key is a single digit.
-fn digit_key(keys: &str) -> Option<(String, u32)> {
+pub(crate) fn digit_key(keys: &str) -> Option<(String, u32)> {
     let (prefix, last) = keys.rsplit_once('+').map_or(("", keys), |(p, l)| (p, l));
     let mut chars = last.chars();
     let d = chars.next()?.to_digit(10)?;
     chars.next().is_none().then(|| (if prefix.is_empty() { String::new() } else { format!("{prefix}+") }, d))
 }
 
-fn title_template(title: &str, digit: u32) -> Option<String> {
+pub(crate) fn title_template(title: &str, digit: u32) -> Option<String> {
     let d = char::from_digit(digit, 10)?;
     (title.matches(d).count() == 1).then(|| title.replace(d, "N"))
 }

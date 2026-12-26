@@ -21,9 +21,9 @@ use nucleo_matcher::Matcher;
 use ashd_ipc::{PanelOp, Request, Response};
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
 use ashd_svc_clipboard::{ClipboardState, Entry};
-use ashd_ui::{TextInput, TextInputEvent};
+use ashd_ui::{Design, TextInput, TextInputEvent, theme};
 
-use model::{Filter, MAX_VISIBLE, quick_pick, scroll_into_view, visible};
+use model::{Filter, quick_pick, scroll_into_view, visible};
 
 actions!(
     clipboard,
@@ -47,6 +47,21 @@ actions!(
     ]
 );
 
+/// Rows the list shows at once.
+fn rows_shown(design: Design) -> usize {
+    match design {
+        Design::Classic => classic::MAX_VISIBLE,
+        Design::Lumen => model::MAX_VISIBLE,
+    }
+}
+
+fn placeholder(design: Design) -> &'static str {
+    match design {
+        Design::Classic => "search history",
+        Design::Lumen => "What did you copy?",
+    }
+}
+
 pub struct ClipboardPanel {
     pub(crate) ctx: PanelContext,
     pub(crate) input: Entity<TextInput>,
@@ -56,7 +71,7 @@ pub struct ClipboardPanel {
     pub(crate) selected: usize,
     /// The selected entry, so a new copy arriving while open does not move the selection.
     pub(crate) selected_id: Option<u64>,
-    /// First visible row (the list shows [`MAX_VISIBLE`] at a time).
+    /// First visible row (the list shows [`rows_shown`] at a time).
     pub(crate) scroll: usize,
     pub(crate) open: bool,
     /// Restarts the fade-in on every open.
@@ -73,7 +88,7 @@ impl Panel for ClipboardPanel {
     const PLACEMENT: Placement = Placement::Modal(ModalStyle::SCRIM);
 
     fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| TextInput::new("What did you copy?", cx));
+        let input = cx.new(|cx| TextInput::new(placeholder(theme(cx).design), cx));
         cx.subscribe(&input, |this: &mut Self, _, ev: &TextInputEvent, cx| this.on_input_event(ev, cx)).detach();
         cx.observe(&ctx.services.clipboard.state, |this, _, cx| {
             if this.open {
@@ -135,6 +150,12 @@ impl Panel for ClipboardPanel {
         self.open = true;
         self.open_seq += 1;
         self.input.focus_handle(cx).focus(window, cx);
+        self.recompute(cx);
+    }
+
+    fn on_design(&mut self, design: Design, _: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.input.update(cx, |i, cx| i.set_placeholder(placeholder(design), cx));
+        // the lists differ in length
         self.recompute(cx);
     }
 
@@ -214,7 +235,7 @@ impl ClipboardPanel {
         let found = self.selected_id.and_then(|id| self.rows.iter().position(|&i| entries[i].id == id));
         self.selected = found.unwrap_or_else(|| self.selected.min(self.rows.len().saturating_sub(1)));
         self.selected_id = self.rows.get(self.selected).map(|&i| entries[i].id);
-        self.scroll = scroll_into_view(self.scroll, self.selected, self.rows.len());
+        self.scroll = scroll_into_view(self.scroll, self.selected, self.rows.len(), rows_shown(theme(cx).design));
         cx.notify();
     }
 
@@ -227,7 +248,7 @@ impl ClipboardPanel {
         if row < self.rows.len() {
             self.selected = row;
             self.selected_id = self.state(cx).entries.get(self.rows[row]).map(|e| e.id);
-            self.scroll = scroll_into_view(self.scroll, row, self.rows.len());
+            self.scroll = scroll_into_view(self.scroll, row, self.rows.len(), rows_shown(theme(cx).design));
             cx.notify();
         }
     }
@@ -244,17 +265,18 @@ impl ClipboardPanel {
         if self.rows.is_empty() {
             return;
         }
-        let to = (self.selected as isize + dir * MAX_VISIBLE as isize).clamp(0, self.rows.len() as isize - 1);
+        let to = (self.selected as isize + dir * rows_shown(theme(cx).design) as isize).clamp(0, self.rows.len() as isize - 1);
         self.select(to as usize, cx);
     }
 
     pub(crate) fn scroll_by(&mut self, rows: isize, cx: &mut Context<Self>) {
-        let max = self.rows.len().saturating_sub(MAX_VISIBLE) as isize;
+        let shown = rows_shown(theme(cx).design);
+        let max = self.rows.len().saturating_sub(shown) as isize;
         let next = (self.scroll as isize + rows).clamp(0, max) as usize;
         if next != self.scroll {
             self.scroll = next;
             // the selection stays on screen
-            self.select(self.selected.clamp(next, next + MAX_VISIBLE - 1), cx);
+            self.select(self.selected.clamp(next, next + shown - 1), cx);
         }
     }
 

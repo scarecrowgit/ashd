@@ -1,13 +1,14 @@
-//! The face of the Classic design (`ashd_ui::Design::Classic`): the panel's view as it was before
-//! Lumen (`08ac11d`), over today's state and services. Not built yet: each `render_classic`
-//! shows the Lumen face.
+//! The old launcher (`08ac11d`) over today's state: `view.rs` draws it, `rows.rs` words it. What is
+//! found, its order, the commands and their output are shared with the Lumen face.
 
-use gpui::{Context, IntoElement, Window};
+mod rows;
+mod view;
 
-use crate::LauncherPanel;
+pub(crate) use view::OUT_LINES;
 
-impl LauncherPanel {
-    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        self.render_lumen(window, cx)
-    }
+/// What only this face needs.
+#[derive(Default)]
+pub(crate) struct ClassicState {
+    /// Restarts the entrance on every open.
+    pub open_seq: u64,
 }

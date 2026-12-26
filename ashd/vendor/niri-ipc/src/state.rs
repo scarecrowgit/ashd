@@ -9,7 +9,9 @@
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 
-use crate::{CanvasViewState, Cast, Event, KeyboardLayouts, StripViewState, Window, Workspace};
+use crate::{
+    CanvasViewState, Cast, Edge, Event, KeyboardLayouts, StripViewState, Window, Workspace,
+};
 
 /// Part of the state communicated via the event stream.
 pub trait EventStreamStatePart {
@@ -58,6 +60,9 @@ pub struct EventStreamState {
 
     /// State of the strip (scrolling layout) views (ashd fork).
     pub strip: StripState,
+
+    /// State of the edge panels over fullscreen windows (ashd fork).
+    pub edge_reveal: EdgeRevealState,
 }
 
 /// The workspaces state communicated over the event stream.
@@ -118,6 +123,16 @@ pub struct StripState {
     pub views: HashMap<u64, StripViewState>,
 }
 
+/// The edge panels revealed over fullscreen windows, communicated over the event stream (ashd
+/// fork).
+#[derive(Debug, Default)]
+pub struct EdgeRevealState {
+    /// Map from an output name to its revealed edges.
+    ///
+    /// An output that was disconnected may stay here, without edges.
+    pub outputs: HashMap<String, Vec<Edge>>,
+}
+
 /// The touchpad state communicated over the event stream.
 #[derive(Debug, Default)]
 pub struct TouchpadState {
@@ -142,6 +157,7 @@ impl EventStreamStatePart for EventStreamState {
         events.extend(self.touchpad.replicate());
         events.extend(self.canvas.replicate());
         events.extend(self.strip.replicate());
+        events.extend(self.edge_reveal.replicate());
         events
     }
 
@@ -155,6 +171,7 @@ impl EventStreamStatePart for EventStreamState {
         let event = self.touchpad.apply(event)?;
         let event = self.canvas.apply(event)?;
         let event = self.strip.apply(event)?;
+        let event = self.edge_reveal.apply(event)?;
         Some(event)
     }
 }
@@ -328,6 +345,28 @@ impl EventStreamStatePart for OverviewState {
                 self.is_open = is_open;
             }
             Event::OverviewAimChanged { id } => self.aim = id, // ashd
+            event => return Some(event),
+        }
+        None
+    }
+}
+
+impl EventStreamStatePart for EdgeRevealState {
+    fn replicate(&self) -> Vec<Event> {
+        self.outputs
+            .iter()
+            .map(|(output, edges)| Event::EdgeRevealChanged {
+                output: output.clone(),
+                edges: edges.clone(),
+            })
+            .collect()
+    }
+
+    fn apply(&mut self, event: Event) -> Option<Event> {
+        match event {
+            Event::EdgeRevealChanged { output, edges } => {
+                self.outputs.insert(output, edges);
+            }
             event => return Some(event),
         }
         None

@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 
 use niri_ipc::{
-    Cast, CanvasViewState, Event, KeyboardLayouts, Output, StripViewState, Window, Workspace, WorkspaceMode,
+    Cast, CanvasViewState, Edge, Event, KeyboardLayouts, Output, StripViewState, Window, Workspace, WorkspaceMode,
     state::{
-        CanvasState, CastsState, ConfigState, EventStreamStatePart, KeyboardLayoutsState, OverviewState,
+        CanvasState, CastsState, ConfigState, EdgeRevealState, EventStreamStatePart, KeyboardLayoutsState, OverviewState,
         StripState, TouchpadState, WindowsState, WorkspacesState,
     },
 };
@@ -56,6 +56,9 @@ pub struct NiriState {
     /// Scroll state of every strip-mode workspace, by workspace id (ashd fork; empty on a
     /// stock niri). Same publishing caveat as [`Self::canvas_views`].
     pub strip_views: HashMap<u64, StripViewState>,
+    /// The edges whose panels niri has revealed over a fullscreen window, by output name (ashd
+    /// fork). Read it through [`Self::revealed_edges`].
+    pub edge_reveal: HashMap<String, Vec<Edge>>,
 }
 
 impl NiriState {
@@ -122,6 +125,11 @@ impl NiriState {
         self.strip_views = strip.views;
         let Some(event) = rest else { return outputs_may_change };
 
+        let mut edges = EdgeRevealState { outputs: std::mem::take(&mut self.edge_reveal) };
+        let rest = edges.apply(event);
+        self.edge_reveal = edges.outputs;
+        let Some(event) = rest else { return outputs_may_change };
+
         // The dock's window thumbnails are niri screenshots too (a temporary
         // `dock-thumb-*.png` the dock deletes at once): they are not the user's last shot.
         if let Event::ScreenshotCaptured { path } = event
@@ -130,6 +138,13 @@ impl NiriState {
             self.last_screenshot = path;
         }
         outputs_may_change
+    }
+
+    /// The edges of `output` whose panels are revealed over a fullscreen window (`edge-reveal`);
+    /// empty also while no such window covers them. `None`: this niri does not tell (it says so for
+    /// every output on connecting, or never).
+    pub fn revealed_edges(&self, output: &str) -> Option<&[Edge]> {
+        (!self.edge_reveal.is_empty()).then(|| self.edge_reveal.get(output).map_or(&[][..], Vec::as_slice))
     }
 
     /// Drop the parts of `event` that would make niri-ipc's reducers panic.
@@ -735,6 +750,18 @@ pub(crate) mod tests {
         assert_eq!(strip.columns[0].width, 900.0);
         assert_eq!(strip.columns[0].view_x, Some(0.0));
         assert!(strip.columns[0].focused, "workspace 1's active window is 1");
+    }
+
+    #[test]
+    fn revealed_edges_are_told_or_unknown() {
+        let mut s = session();
+        assert_eq!(s.revealed_edges("winit"), None, "an older niri says nothing");
+        let mut tell = |line| s.apply(serde_json::from_str(line).unwrap());
+        assert!(!tell(r#"{"EdgeRevealChanged":{"output":"winit","edges":["Left","Bottom"]}}"#), "no new output");
+        assert_eq!(s.revealed_edges("winit"), Some(&[Edge::Left, Edge::Bottom][..]));
+        assert_eq!(s.revealed_edges("DP-9"), Some(&[][..]), "a niri that tells, an output not told yet");
+        s.apply(serde_json::from_str(r#"{"EdgeRevealChanged":{"output":"winit","edges":[]}}"#).unwrap());
+        assert_eq!(s.revealed_edges("winit"), Some(&[][..]));
     }
 
     #[test]

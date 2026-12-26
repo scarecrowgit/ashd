@@ -95,8 +95,10 @@ pub mod radius {
     }
     /// Keycaps, footer buttons, thumbnails.
     pub fn key() -> f32 {
-        by([5.0, 3.0, 0.0])
+        by(KEY)
     }
+    /// [`key`] at every level; niri draws keycaps too (`render`).
+    pub(crate) const KEY: [f32; 3] = [5.0, 3.0, 0.0];
     /// A segment inside a segmented pick.
     pub fn segment() -> f32 {
         by([7.0, 3.0, 0.0])

@@ -939,7 +939,8 @@ impl Pick {
         self
     }
 
-    /// Segments 25 high: the control of a [`setting`], with as much room above it as below.
+    /// Segments 25 high, 2 px inside the box: the control of a [`setting`], with as much room above it
+    /// as below.
     pub fn in_row(mut self) -> Self {
         self.in_row = true;
         self
@@ -963,7 +964,7 @@ impl RenderOnce for Pick {
         let focus = self.focusable.then(|| handle_of(&self.id, window, cx));
         let t = theme(cx).clone();
         let (bare, chosen, n) = (self.bare, self.chosen, self.items.len());
-        let seg_h = if self.in_row { control::PICK_ROW_H } else { control::PICK_H };
+        let (seg_h, inside) = if self.in_row { (control::PICK_ROW_H, 2.) } else { (control::PICK_H, 3.) };
         let (h, r, pad) = if bare { (36., radius::ROW, 12.) } else { (seg_h, 7., 10.) };
         let on_pick = self.on_pick;
         let segments = self.items.into_iter().enumerate().map(|(i, (ic, text))| {
@@ -1003,7 +1004,7 @@ impl RenderOnce for Pick {
             .flex()
             .flex_none()
             .gap(px(2.))
-            .when(!bare, |d| d.p(px(3.)).border_1().border_color(t.line_2).rounded(px(radius::CONTROL)))
+            .when(!bare, |d| d.p(px(inside)).border_1().border_color(t.line_2).rounded(px(radius::CONTROL)))
             .font_family(t.font_sans.clone())
             .text_size(px(ts::SMALL.0))
             .line_height(px(ts::SMALL.1))

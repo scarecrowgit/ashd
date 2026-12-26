@@ -1,45 +1,6 @@
-//! Pure text/geometry helpers of the media card (unit-tested; no GPUI).
+//! Texts and geometry of the old media card (unit-tested; no GPUI).
 
-use std::time::Duration;
-
-use ashd_svc_mpris::{Player, Track};
-
-/// `m:ss`, or `h:mm:ss` from an hour on.
-pub fn clock(d: Duration) -> String {
-    let s = d.as_secs();
-    let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
-}
-
-/// Track title, else the file name of its URL, else a placeholder.
-pub fn title(track: &Track) -> String {
-    if !track.title.is_empty() {
-        return track.title.clone();
-    }
-    track.url.as_deref().and_then(file_name).unwrap_or_else(|| "Unknown track".to_string())
-}
-
-/// Last path segment of a URL, percent-decoded (`file:///m/a%20b.flac` → `a b.flac`).
-fn file_name(url: &str) -> Option<String> {
-    let path = url.split(['?', '#']).next()?;
-    let last = path.trim_end_matches('/').rsplit('/').next().filter(|s| !s.is_empty())?;
-    let bytes = last.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'%' if let Some(byte) = last.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok()) => {
-                out.push(byte);
-                i += 3;
-            }
-            b => {
-                out.push(b);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8(out).ok().filter(|s| !s.is_empty())
-}
+use ashd_svc_mpris::Player;
 
 /// `artist · album`; whichever exists; else the player's name (the "source").
 pub fn subtitle(p: &Player) -> String {
@@ -97,28 +58,6 @@ mod tests {
             desktop_entry: entry.map(str::to_string),
             ..Default::default()
         }
-    }
-
-    #[test]
-    fn clock_formats() {
-        assert_eq!(clock(Duration::from_secs(0)), "0:00");
-        assert_eq!(clock(Duration::from_secs(134)), "2:14");
-        assert_eq!(clock(Duration::from_secs(400)), "6:40");
-        assert_eq!(clock(Duration::from_secs(3599)), "59:59");
-        assert_eq!(clock(Duration::from_secs(3600)), "1:00:00");
-        assert_eq!(clock(Duration::from_secs(2710)), "45:10");
-        assert_eq!(clock(Duration::from_millis(1999)), "0:01");
-    }
-
-    #[test]
-    fn titles_fall_back_to_the_file_name() {
-        let mut t = Track { title: "Song".into(), ..Default::default() };
-        assert_eq!(title(&t), "Song");
-        t.title.clear();
-        t.url = Some("file:///music/a%20b.flac?x=1".into());
-        assert_eq!(title(&t), "a b.flac");
-        t.url = None;
-        assert_eq!(title(&t), "Unknown track");
     }
 
     #[test]

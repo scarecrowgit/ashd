@@ -1,4 +1,4 @@
-//! The dialog card (det-09 "polkit"): 440 wide, padding 20, gap 14; header (36×36 icon
+//! The dialog before Lumen (det-09 "polkit"): 440 wide, padding 20, gap 14; header (36×36 icon
 //! box with an accent border, title 15/600, message 12.5 muted, action id mono 11 muted);
 //! user picker field (34, chevron when there are several identities); password field
 //! (34, `bg` fill, accent border when focused / `err` on error, error line 11.5 `err`);
@@ -17,17 +17,37 @@ use ashd_ui::{
     theme,
 };
 
-use crate::{DIALOG_W, PolkitDialogPanel, primary_label, prompt_label, queue_label};
+use crate::{PolkitDialogPanel, primary_label};
+
+/// Card width (det-09).
+const DIALOG_W: f32 = 440.0;
+
+/// The field label for the helper's prompt: `Password: ` → `password`; other prompts
+/// (one-time codes, …) as sent, without the trailing colon.
+fn prompt_label(prompt: Option<&str>) -> String {
+    let p = prompt.unwrap_or("").trim().trim_end_matches(':').trim();
+    if p.is_empty() { "password".into() } else { p.to_lowercase() }
+}
+
+/// "+N waiting" for queued requests.
+fn queue_label(queue_len: usize) -> Option<String> {
+    (queue_len > 0).then(|| format!("+{queue_len} waiting"))
+}
 
 const TITLE: &str = "Administrator password required";
 const PAD: f32 = 20.0;
 
-pub(crate) fn render(
-    p: &mut PolkitDialogPanel,
-    req: Option<AuthRequest>,
-    window: &mut Window,
-    cx: &mut Context<PolkitDialogPanel>,
-) -> AnyElement {
+impl PolkitDialogPanel {
+    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let req = self.request(cx);
+        if let Some(req) = &req {
+            self.apply_focus(req, window, cx);
+        }
+        render(self, req, window, cx)
+    }
+}
+
+fn render(p: &mut PolkitDialogPanel, req: Option<AuthRequest>, window: &mut Window, cx: &mut Context<PolkitDialogPanel>) -> AnyElement {
     let t = theme(cx).clone();
     // Full-output layer over the scrim: occluding it means a click outside the card never
     // reaches the modal host's dismiss handler — the dialog closes only via Cancel/Escape.
@@ -177,7 +197,7 @@ fn user_field(p: &PolkitDialogPanel, req: &AuthRequest, t: &Theme, cx: &mut Cont
                     .on_click(cx.listener(move |this, _, _, cx| this.select_identity(uid, cx))),
             );
         }
-        let top = metrics::type_scale::LABEL.1 + 6.0 + metrics::INPUT_H + metrics::POPUP_GAP / 2.0;
+        let top = metrics::type_scale::LABEL.1 + 6.0 + metrics::INPUT_H + metrics::classic::POPUP_GAP / 2.0;
         block = block.child(deferred(div().absolute().top(px(top)).left_0().child(list)).with_priority(1));
     }
     block
@@ -276,4 +296,24 @@ fn details(req: &AuthRequest, t: &Theme, cx: &App) -> Div {
         col = col.child(detail_row(k.clone(), v.clone(), t));
     }
     col
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompts_become_field_labels() {
+        assert_eq!(prompt_label(Some("Password: ")), "password");
+        assert_eq!(prompt_label(Some("Passwort:")), "passwort");
+        assert_eq!(prompt_label(Some("Verification code:")), "verification code");
+        assert_eq!(prompt_label(None), "password");
+        assert_eq!(prompt_label(Some("  :")), "password");
+    }
+
+    #[test]
+    fn waiting_requests_are_counted() {
+        assert_eq!(queue_label(0), None);
+        assert_eq!(queue_label(2).as_deref(), Some("+2 waiting"));
+    }
 }

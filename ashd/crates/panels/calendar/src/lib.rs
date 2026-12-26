@@ -30,11 +30,11 @@ use gpui::{
 use ashd_ipc::{PanelOp, Request, Response};
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement, Spot};
 use ashd_tokens::{metrics::popup, motion};
-use ashd_ui::{Icon, alpha, anim, hover_wash, kit, theme};
+use ashd_ui::{Design, Icon, alpha, anim, hover_wash, kit, theme};
 
 use crate::{
     ics::{Calendars, Occurrence},
-    model::{Move, WEEKDAYS},
+    model::{GRID_WEEKS, Move, WEEKDAYS},
 };
 
 /// Events shown before "+N more".
@@ -95,7 +95,9 @@ impl CalendarPanel {
             self.state.plans.clear();
             return;
         };
-        let (from, to) = (model::grid_start(shown), model::grid_end(shown));
+        // Six weeks: the Classic grid always has them, the Lumen one stops with the month.
+        let from = model::grid_start(shown);
+        let to = from + Duration::weeks(GRID_WEEKS as i64) - Duration::days(1);
         let in_grid = ics::expand(&c.events, from, to);
         self.state.busy = from.iter_days().take_while(|d| *d <= to).filter(|d| in_grid.iter().any(|o| o.on(*d))).collect();
         // The picked day may be on another page.
@@ -118,8 +120,12 @@ impl CalendarPanel {
         cx.notify();
     }
 
-    /// Turn the page by whole months.
+    /// Turn the page by whole months. In Classic the picked day goes along, as it always did: that
+    /// face has no way to say that the day of its agenda is on another page.
     fn page(&mut self, months: i32, cx: &mut Context<Self>) {
+        if theme(cx).design == Design::Classic {
+            return self.pick(model::add_months(self.state.selected, months), cx);
+        }
         self.show(model::add_months(model::first_of_month(self.state.shown), months));
         self.refresh_plans();
         cx.notify();
@@ -176,7 +182,8 @@ impl Panel for CalendarPanel {
         self.state.shown = today();
         self.state.page_seq = 0;
         self.refresh_plans();
-        self.state.clock = Some(cx.spawn(async move |this, cx| {
+        // Only Lumen has a "now" row.
+        self.state.clock = (theme(cx).design == Design::Lumen).then(|| cx.spawn(async move |this, cx| {
             loop {
                 // A little past the full minute, so that the clock has turned.
                 let left = 60 - u64::from(Local::now().second().min(59));
@@ -429,8 +436,8 @@ impl CalendarPanel {
 impl Render for CalendarPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match ashd_ui::design(cx) {
-            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
-            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+            Design::Classic => self.render_classic(window, cx).into_any_element(),
+            Design::Lumen => self.render_lumen(window, cx).into_any_element(),
         }
     }
 }

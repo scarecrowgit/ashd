@@ -47,6 +47,7 @@ struct Seek {
 pub struct MediaPanelState {
     focus: FocusHandle,
     seek: Option<Seek>,
+    classic: classic::ClassicState,
 }
 
 pub struct MediaPanel {
@@ -71,7 +72,7 @@ impl Panel for MediaPanel {
         cx.observe(&ctx.services.apps.state, |_, _, cx| cx.notify()).detach();
         // Nobody looks at the position while the card is closed: no polling until it opens.
         ctx.services.mpris.handle.set_position_polling(false);
-        let state = MediaPanelState { focus: cx.focus_handle(), seek: None };
+        let state = MediaPanelState { focus: cx.focus_handle(), seek: None, classic: Default::default() };
         Self { ctx, state }
     }
 

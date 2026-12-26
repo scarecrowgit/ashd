@@ -1,4 +1,4 @@
-//! Layout of the theme switcher (det-13): header "Theme switcher" + "live preview" (15/600,
+//! Layout of the theme switcher before Lumen (det-13): header "Theme switcher" + "live preview" (15/600,
 //! label, 1px rule); a card per theme (equal columns, gap 10, padding 12); the 300px preview;
 //! the "apply to" strip. Every card draws its OWN theme: panel colour, radius, sans for the
 //! name and mono for the font line.
@@ -6,31 +6,29 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     BoxShadow, Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
-    Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, size,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, size,
 };
 use ashd_tokens::{ThemeName, metrics};
 use ashd_ui::{CheckState, Icon, Theme, checkbox_box, icon, keycap, label, overlay_panel, theme};
 
-use crate::{
-    Status, ThemeSwitcherPanel,
-    consumers::Consumer,
-    preview::preview,
-};
+use crate::{ThemeSwitcherPanel, consumers::Consumer};
+
+use super::{Applied, preview::preview, state::index_of};
 
 /// Width of the mock's theme column (1840 − 2·56 padding − 640 − 40) plus this panel's padding.
-pub const PANEL_W: f32 = 1090.0;
+const PANEL_W: f32 = 1090.0;
 const MARGIN: f32 = 32.0;
 const PAD: f32 = 20.0;
 
-impl Render for ThemeSwitcherPanel {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl ThemeSwitcherPanel {
+    pub(crate) fn render_classic(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let out = self.ctx.shell.modal_display(cx).map(|d| d.size()).unwrap_or_else(|| size(px(1920.), px(1080.)));
         let (out_w, out_h): (f32, f32) = (out.width.into(), out.height.into());
         let max_h = (out_h - 2.0 * MARGIN).max(240.0);
         let width = PANEL_W.min((out_w - 2.0 * MARGIN).max(480.0));
 
-        let (pv, fading) = self.preview_now();
+        let (pv, fading) = self.classic.preview_now();
         if fading {
             window.request_animation_frame();
         }
@@ -38,7 +36,7 @@ impl Render for ThemeSwitcherPanel {
         let cards = div()
             .flex()
             .gap(px(10.))
-            .children((0..ThemeName::ALL.len()).map(|ix| self.card(ix, cx)));
+            .children(ThemeName::ALL.map(|name| self.classic_card(name, cx)));
 
         div().size_full().flex().items_center().justify_center().child(
             overlay_panel(cx)
@@ -59,7 +57,7 @@ impl Render for ThemeSwitcherPanel {
                 .gap(px(22.))
                 .font_family(t.font_sans.clone())
                 .text_color(t.fg)
-                .child(self.header(&t, cx))
+                .child(self.classic_header(&t, cx))
                 .child(
                     div()
                         .id("theme-switcher-body")
@@ -78,16 +76,18 @@ impl Render for ThemeSwitcherPanel {
 }
 
 impl ThemeSwitcherPanel {
-    fn header(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
-        let shown = ThemeName::ALL[self.desired_preview()];
-        let state = match &self.status {
-            Some(Status::Failed(e)) => div().child(label(format!("not saved: {e}"), cx).text_color(t.err)),
+    fn classic_header(&self, t: &Theme, cx: &mut Context<Self>) -> Div {
+        let shown = self.classic_desired();
+        // What the shell wears: a card is applied, never tried on.
+        let worn = self.fitting.worn;
+        let state = match (&self.failed, self.classic.applied) {
+            (Some(e), _) => div().child(label(format!("not saved: {e}"), cx).text_color(t.err)),
             // While another card is previewed the hint wins over the last result.
-            _ if shown != self.applied => div().child(label(format!("preview {} · ↵ apply", shown.title()), cx)),
-            Some(Status::Applied { theme, files }) => {
+            _ if shown != worn => div().child(label(format!("preview {} · ↵ apply", shown.title()), cx)),
+            (None, Some(Applied { theme, files })) => {
                 div().child(label(format!("applied {} · {} files", theme.title(), files), cx))
             }
-            None => div().child(label("live preview", cx)),
+            (None, None) => div().child(label("live preview", cx)),
         };
         div()
             .flex()
@@ -102,11 +102,11 @@ impl ThemeSwitcherPanel {
     }
 
     /// One theme card, in its own theme's colours and fonts.
-    fn card(&self, ix: usize, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
-        let name = ThemeName::ALL[ix];
-        let ct = &self.themes[ix];
+    fn classic_card(&self, name: ThemeName, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
+        let ix = index_of(name);
+        let ct = &self.classic.themes[ix];
         let fonts = &ashd_tokens::tokens(name).fonts;
-        let selected = ix == self.selected;
+        let selected = name == self.selected;
         let ring = BoxShadow {
             color: ct.accent,
             offset: point(px(0.), px(0.)),
@@ -129,10 +129,10 @@ impl ThemeSwitcherPanel {
             .rounded(ct.radius_panel)
             .when(selected, |d| d.shadow(vec![ring]))
             .cursor_pointer()
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.set_hover(ix, *hovered, cx)))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.classic_hover(name, *hovered, cx)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.select(ix, cx);
-                this.apply(cx);
+                this.classic_select(name, cx);
+                this.keep(cx);
             }))
             .child(div().flex().h(px(28.)).w_full().children(swatches.map(|c| div().flex_1().bg(c))))
             .child(

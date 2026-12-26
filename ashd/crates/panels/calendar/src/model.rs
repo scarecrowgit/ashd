@@ -50,8 +50,11 @@ pub fn grid_start(date: NaiveDate) -> NaiveDate {
 /// The Mondays of the weeks that hold a day of `date`'s month: 4 to 6.
 pub fn weeks(date: NaiveDate) -> Vec<NaiveDate> {
     let last = add_months(first_of_month(date), 1) - Duration::days(1);
-    (0..6).map(|w| grid_start(date) + Duration::weeks(w)).take_while(|monday| *monday <= last).collect()
+    (0..GRID_WEEKS as i64).map(|w| grid_start(date) + Duration::weeks(w)).take_while(|monday| *monday <= last).collect()
 }
+
+/// Rows of the Classic grid, whatever the month; also the most a month can need.
+pub const GRID_WEEKS: usize = 6;
 
 /// The last day of the grid.
 pub fn grid_end(date: NaiveDate) -> NaiveDate {

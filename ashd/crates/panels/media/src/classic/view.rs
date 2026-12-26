@@ -1,109 +1,31 @@
-//! Media popup (det-11): the active MPRIS player's card.
-//!
-//! Owner: media. Contract: ARCHITECTURE.md "Panels" — `MediaPanel` is registered by
-//! `ashd-shell` with `reg.register::<MediaPanel>()`.
-//!
-//! A 340 px card growing up from the status bar: art (72×72, the real cover when the
-//! player gives a local file, else a placeholder), title / CAPS subtitle, a 3 px progress
-//! bar with mono times (click or drag to seek when the player can), prev / play-pause /
-//! next, the queue when the player has a `TrackList`, and a chip per player to switch the
-//! active one. Space toggles play/pause, Left / Right skip, Escape closes (the overlay's
-//! `ModalDismiss`).
-//!
-//! `Request::Media { op }` opens / closes the card; `Request::MediaControl` (media keys:
-//! `ashd media play-pause|next|previous|stop`) is answered even while it is closed. The
-//! service polls the playback position only while the card is open (see
-//! [`ashd_svc_mpris::Handle::set_position_polling`]).
-
-mod format;
+//! The media card before Lumen (det-11): 72 px cover, title and a CAPS line, a 3 px bar, three
+//! square buttons, the queue from the current track on, a chip per player. It stands over the bar's
+//! now-playing item (or the clock).
 
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    AnyElement, Bounds, Context, Div, ElementId, FocusHandle, FontWeight, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _,
-    Pixels, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, img,
-    prelude::*, px, relative,
+    AnyElement, Bounds, Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, ParentElement as _, Pixels, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, img, prelude::*, px, relative,
 };
-use ashd_ipc::{MediaControl, PanelOp, Request, Response};
-use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
-use ashd_svc_mpris::{MprisState, Player, PlaybackStatus};
-use ashd_tokens::{LayoutVariant, metrics};
+use ashd_shell_core::Panel as _;
+use ashd_svc_mpris::{MprisState, PlaybackStatus, Player};
+use ashd_tokens::metrics::{self, MEDIA_W as CARD_W};
 use ashd_ui::{Icon, hover_wash, icon, label, theme};
 
-// Card width (det-11: 340): the shared metric.
-use ashd_tokens::metrics::MEDIA_W as CARD_W;
+use super::format;
+use crate::{MediaPanel, Seek};
+
 /// Queue rows shown ("up next", starting at the current track).
 const QUEUE_ROWS: usize = 5;
 
-/// Panel state (fm rule: everything this region needs lives here).
-pub struct MediaPanelState {
-    focus: FocusHandle,
+/// What only this face remembers.
+#[derive(Default)]
+pub(crate) struct ClassicState {
     /// Where the progress bar was last laid out (window coordinates), for pointer maths.
     bar: Rc<Cell<Option<Bounds<Pixels>>>>,
-    /// Fraction under the pointer while the bar is being dragged; the seek is sent on release.
-    drag: Option<f32>,
 }
-
-pub struct MediaPanel {
-    pub ctx: PanelContext,
-    pub state: MediaPanelState,
-}
-
-impl Panel for MediaPanel {
-    const ID: PanelId = PanelId("media");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
-    const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::MEDIA, ashd_shell_core::anchors::names::CLOCK];
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        cx.observe(&ctx.services.mpris.state, |_, _, cx| cx.notify()).detach();
-        // Nobody looks at the position while the card is closed: no polling until it opens.
-        ctx.services.mpris.handle.set_position_polling(false);
-        let state = MediaPanelState { focus: cx.focus_handle(), bar: Rc::new(Cell::new(None)), drag: None };
-        Self { ctx, state }
-    }
-
-    fn on_request(&mut self, request: &Request, cx: &mut Context<Self>) -> Option<Response> {
-        match request {
-            Request::Media { op } => {
-                let open = self.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID);
-                match (op, open) {
-                    (PanelOp::Open, _) | (PanelOp::Toggle, false) => self.ctx.shell.open_modal(Self::ID, None, cx),
-                    (PanelOp::Close, _) | (PanelOp::Toggle, true) => self.ctx.shell.close_modal(cx),
-                }
-                Some(Response::Ok)
-            }
-            Request::MediaControl(key) => {
-                let state = self.ctx.services.mpris.state.read(cx);
-                if state.active_player().is_none() {
-                    return Some(Response::error("no active media player"));
-                }
-                let handle = &self.ctx.services.mpris.handle;
-                match key {
-                    MediaControl::PlayPause => handle.play_pause(),
-                    MediaControl::Next => handle.next(),
-                    MediaControl::Previous => handle.previous(),
-                    MediaControl::Stop => handle.stop(),
-                }
-                Some(Response::Ok)
-            }
-            _ => None,
-        }
-    }
-
-    fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.state.drag = None;
-        self.state.focus.focus(window, cx);
-        self.ctx.services.mpris.handle.set_position_polling(true);
-    }
-
-    fn on_close(&mut self, _cx: &mut Context<Self>) {
-        self.state.drag = None;
-        self.ctx.services.mpris.handle.set_position_polling(false);
-    }
-}
-
-// ── small view helpers ────────────────────────────────────────────────────────
 
 /// Which kind of transport button.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -175,52 +97,46 @@ fn subtitle_label(text: String, cx: &gpui::App) -> Div {
 }
 
 impl MediaPanel {
-    fn seek_fraction(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        if let Some(b) = self.state.bar.get() {
-            self.state.drag = Some(format::fraction_at(f32::from(x), f32::from(b.left()), f32::from(b.size.width)));
+    fn classic_seek_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        if let Some(b) = self.state.classic.bar.get() {
+            let at = format::fraction_at(f32::from(x), f32::from(b.left()), f32::from(b.size.width));
+            self.state.seek = Some(Seek { at, sent: false });
             cx.notify();
         }
     }
 
     /// Mouse down on the bar: start dragging if the active player can seek.
-    fn begin_seek(&mut self, x: Pixels, cx: &mut Context<Self>) {
+    fn classic_begin_seek(&mut self, x: Pixels, cx: &mut Context<Self>) {
         let state = self.ctx.services.mpris.state.read(cx);
         if state.active_player().is_some_and(|p| p.can_seek && p.track.length.is_some()) {
-            self.seek_fraction(x, cx);
+            self.classic_seek_to(x, cx);
         }
     }
 
-    fn drag_to(&mut self, x: Pixels, cx: &mut Context<Self>) {
-        if self.state.drag.is_some() {
-            self.seek_fraction(x, cx);
+    fn classic_drag_to(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if self.state.seek.is_none_or(|s| s.sent) {
+            return;
+        }
+        if ev.pressed_button == Some(MouseButton::Left) {
+            self.classic_seek_to(ev.position.x, cx);
+        } else {
+            // let go over another screen
+            self.state.seek = None;
+            cx.notify();
         }
     }
 
     /// Mouse released: send the seek.
-    fn end_seek(&mut self, cx: &mut Context<Self>) {
-        let Some(fraction) = self.state.drag.take() else { return };
-        if let Some(len) = self.ctx.services.mpris.state.read(cx).active_player().and_then(|p| p.track.length) {
-            self.ctx.services.mpris.handle.seek_to(len.mul_f32(fraction));
-        }
-        cx.notify();
-    }
-
-    fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
-        let handle = &self.ctx.services.mpris.handle;
-        let active = self.ctx.services.mpris.state.read(cx).active_player().cloned();
-        let Some(p) = active else { return };
-        match ev.keystroke.key.as_str() {
-            "space" => handle.play_pause(),
-            "left" if p.can_go_previous => handle.previous(),
-            "right" if p.can_go_next => handle.next(),
-            _ => {}
+    fn classic_end_seek(&mut self, cx: &mut Context<Self>) {
+        if let Some(s) = self.state.seek.filter(|s| !s.sent) {
+            self.end_seek(s.at, cx);
         }
     }
 
-    fn header(&self, player: Option<&Player>, cx: &mut Context<Self>) -> Div {
+    fn classic_header(&self, player: Option<&Player>, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let (title, subtitle, muted) = match player {
-            Some(p) if !p.track.is_blank() => (format::title(&p.track), format::subtitle(p), false),
+            Some(p) if !p.track.is_blank() => (crate::format::title(&p.track), format::subtitle(p), false),
             Some(p) => ("Nothing playing".to_string(), p.display_name().to_string(), true),
             None => ("Nothing playing".to_string(), "no player running".to_string(), true),
         };
@@ -249,16 +165,16 @@ impl MediaPanel {
             )
     }
 
-    fn progress(&self, p: &Player, cx: &mut Context<Self>) -> Div {
+    fn classic_progress(&self, p: &Player, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let length = p.track.length;
         let can_seek = p.can_seek && length.is_some();
-        let fraction = self.state.drag.unwrap_or_else(|| p.progress());
-        let elapsed = match (self.state.drag, length) {
-            (Some(f), Some(len)) => len.mul_f32(f),
+        let fraction = self.state.seek.map_or_else(|| p.progress(), |s| s.at);
+        let elapsed = match (self.state.seek, length) {
+            (Some(s), Some(len)) => len.mul_f32(s.at),
             _ => p.position.min(length.unwrap_or(p.position)),
         };
-        let bar = self.state.bar.clone();
+        let bar = self.state.classic.bar.clone();
         let track = div()
             .relative()
             .w_full()
@@ -277,7 +193,7 @@ impl MediaPanel {
             .child(track)
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, _, cx| this.begin_seek(ev.position.x, cx)),
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| this.classic_begin_seek(ev.position.x, cx)),
             );
         div()
             .flex()
@@ -288,12 +204,12 @@ impl MediaPanel {
                 div()
                     .flex()
                     .justify_between()
-                    .child(time_text(format::clock(elapsed), cx))
-                    .child(time_text(length.map_or_else(|| "--:--".to_string(), format::clock), cx)),
+                    .child(time_text(crate::format::clock(elapsed), cx))
+                    .child(time_text(length.map_or_else(|| "--:--".to_string(), crate::format::clock), cx)),
             )
     }
 
-    fn controls(&self, p: &Player, cx: &mut Context<Self>) -> Div {
+    fn classic_controls(&self, p: &Player, cx: &mut Context<Self>) -> Div {
         let playing = p.status == PlaybackStatus::Playing;
         let can_toggle = p.can_control && if playing { p.can_pause } else { p.can_play };
         let mut prev = transport_button("media-prev", Icon::SkipBack, Kind::Ghost, p.can_go_previous, cx);
@@ -345,8 +261,8 @@ impl MediaPanel {
                         .text_color(t.fg_muted)
                         .child(SharedString::from(format::index_label(i))),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(format::title(track))))
-                .child(time_text(track.length.map_or_else(String::new, format::clock), cx));
+                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(crate::format::title(track))))
+                .child(time_text(track.length.map_or_else(String::new, crate::format::clock), cx));
             if let Some(id) = id {
                 row = row.cursor_pointer().on_click(cx.listener(move |this, _, _, _| this.ctx.services.mpris.handle.go_to(id.clone())));
             }
@@ -410,8 +326,8 @@ fn chip_name(p: &Player) -> String {
     format::chip_labels(std::slice::from_ref(p)).remove(0)
 }
 
-impl Render for MediaPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl MediaPanel {
+    pub(crate) fn render_classic(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
         let state = self.ctx.services.mpris.state.read(cx).clone();
         let player = state.active_player().cloned();
@@ -419,14 +335,13 @@ impl Render for MediaPanel {
         // ── placement: bottom = bar_h + POPUP_GAP above the status bar, left from the anchor ──
         let anchor = self.ctx.shell.modal_anchor(Self::ID, cx);
         let output_w: f32 = self.ctx.shell.modal_display(cx).map(|d| d.size().width.into()).unwrap_or(1920.0);
-        let margin = if t.layout == LayoutVariant::Floating { f32::from(t.gap) } else { 0.0 };
-        let bottom = f32::from(t.bar_h) + margin + metrics::POPUP_GAP;
-        let left = anchor.map(|a| f32::from(a.origin.x)).unwrap_or(margin);
-        let left = left.min(output_w - CARD_W - margin).max(margin);
+        let bottom = f32::from(t.bar_h) + metrics::classic::POPUP_GAP;
+        let left = anchor.map(|a| f32::from(a.origin.x)).unwrap_or(0.0);
+        let left = left.min(output_w - CARD_W).max(0.0);
 
-        let mut body = div().p(px(16.)).flex().flex_col().gap(px(14.)).child(self.header(player.as_ref(), cx));
+        let mut body = div().p(px(16.)).flex().flex_col().gap(px(14.)).child(self.classic_header(player.as_ref(), cx));
         if let Some(p) = &player {
-            body = body.child(self.progress(p, cx)).child(self.controls(p, cx));
+            body = body.child(self.classic_progress(p, cx)).child(self.classic_controls(p, cx));
             if let Some(queue) = self.queue(p, cx) {
                 body = body.child(queue);
             }
@@ -440,9 +355,9 @@ impl Render for MediaPanel {
             .track_focus(&self.state.focus)
             .key_context("Media")
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.on_key(ev, cx)))
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.drag_to(ev.position.x, cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_seek(cx)))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_seek(cx)))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.classic_drag_to(ev, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.classic_end_seek(cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.classic_end_seek(cx)))
             .absolute()
             .left(px(left))
             .bottom(px(bottom))
@@ -454,7 +369,7 @@ impl Render for MediaPanel {
         div()
             .size_full()
             .relative()
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.drag_to(ev.position.x, cx)))
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.classic_drag_to(ev, cx)))
             .child(card)
     }
 }

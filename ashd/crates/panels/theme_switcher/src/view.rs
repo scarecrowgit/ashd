@@ -91,7 +91,7 @@ impl ThemeSwitcherPanel {
 impl ThemeSwitcherPanel {
     fn card(&self, ix: usize, picture_w: f32, t: &Theme, cx: &mut Context<Self>) -> gpui::Stateful<Div> {
         let name = CARDS[ix];
-        let selected = ix == self.selected;
+        let selected = name == self.selected;
         div()
             .id(ElementId::from(("theme-card", ix as u32)))
             .relative()

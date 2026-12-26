@@ -1,165 +1,56 @@
-//! Calendar popup from the clock (det-11): month grid with ISO week numbers, an agenda for
-//! the selected day read from local `.ics` files, keyboard navigation.
-//!
-//! Owner: calendar. Contract: ARCHITECTURE.md "Panels" — `CalendarPanel` is registered by
-//! `ashd-shell` with `reg.register::<CalendarPanel>()`. Opened by the bar's clock (it asks
-//! for the `calendar` modal with the clock's bounds as anchor) and by
-//! `Request::Calendar` (`ashd calendar`).
-//!
-//! Keys: arrows move the selected day (a day outside the month switches the month),
-//! PageUp / PageDown change the month (with Shift: the year), Home jumps to today,
-//! Escape closes. Click selects a day.
-//!
-//! [`ics`] is the RFC 5545 reader (read on a background thread when the popup opens),
-//! [`model`] the date arithmetic; both are unit-tested without a display.
+//! The calendar before Lumen (det-11): "November 2026" with "Today" and the chevrons, always six
+//! weeks, and an agenda of the picked day with time ranges. It stands over the clock.
 
-pub mod ics;
-pub mod model;
-
-use std::{collections::HashSet, sync::Arc};
-
-use chrono::{Datelike as _, Duration, Local, NaiveDate};
+use chrono::{Datelike as _, Duration, NaiveDate, NaiveDateTime};
 use gpui::{
-    AnimationExt as _, Context, Div, ElementId, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, prelude::*, px,
+    AnimationExt as _, Context, Div, ElementId, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px,
 };
-use ashd_ipc::{PanelOp, Request, Response};
-use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
-use ashd_tokens::{LayoutVariant, metrics, motion};
+use ashd_shell_core::Panel as _;
+use ashd_tokens::{metrics::{self, CALENDAR_W}, motion};
 use ashd_ui::{ButtonKind, Icon, Look, anim, button_small, hover_wash, icon_button_kind, label, state_layer, theme};
 
 use crate::{
-    ics::{Calendars, Occurrence},
-    model::{GRID_WEEKS, WEEKDAYS},
+    CalendarPanel,
+    ics::Occurrence,
+    model::{self, GRID_WEEKS, MONTHS, WEEKDAYS},
+    today,
 };
 
-// Popup width (det-11: 340): the shared metric.
-pub use ashd_tokens::metrics::CALENDAR_W;
 /// Agenda rows shown before "+N more".
 const AGENDA_ROWS: usize = 5;
 
-/// Panel state (fm rule: everything this region needs lives here).
-pub struct CalendarPanelState {
-    focus: FocusHandle,
-    /// The selected day; the grid shows its month.
-    pub selected: NaiveDate,
-    /// `None` until the first read finished.
-    calendars: Option<Arc<Calendars>>,
-    /// Occurrences touching the visible grid, from [`ics::expand`].
-    occurrences: Vec<Occurrence>,
-    /// Bumped when another month is shown: the new grid fades in (140 ms). 0 = as opened.
-    page_seq: u64,
+/// `November 2026`.
+fn month_title(date: NaiveDate) -> String {
+    format!("{} {}", MONTHS[date.month0() as usize], date.year())
 }
 
-pub struct CalendarPanel {
-    pub ctx: PanelContext,
-    pub state: CalendarPanelState,
+/// `Fri 13 Nov`.
+fn day_label(date: NaiveDate) -> String {
+    const DAYS_SHORT: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    format!(
+        "{} {} {}",
+        DAYS_SHORT[date.weekday().num_days_from_monday() as usize],
+        date.day(),
+        &MONTHS[date.month0() as usize][..3]
+    )
 }
 
-fn today() -> NaiveDate {
-    Local::now().date_naive()
-}
-
-impl CalendarPanel {
-    fn is_open(&self, cx: &gpui::App) -> bool {
-        self.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID)
+/// `14:30–15:30`, `14:30` (no end), `all day`, or the continuation `until 12:00` /
+/// `from 09:00` markers for events spanning several days, as seen on `day`.
+fn time_label(o: &Occurrence, day: NaiveDate) -> String {
+    if o.all_day {
+        return "all day".into();
     }
-
-    /// Re-expand the events for the visible grid.
-    fn refresh_occurrences(&mut self) {
-        let sel = self.state.selected;
-        self.state.occurrences = match &self.state.calendars {
-            Some(c) => ics::expand(&c.events, model::grid_start(sel), model::grid_end(sel)),
-            None => Vec::new(),
-        };
-    }
-
-    /// Select `day`; recompute the occurrences when the month changed.
-    fn select(&mut self, day: NaiveDate, cx: &mut Context<Self>) {
-        let month_changed = (day.year(), day.month()) != (self.state.selected.year(), self.state.selected.month());
-        self.state.selected = day;
-        if month_changed {
-            self.state.page_seq += 1;
-            self.refresh_occurrences();
-        }
-        cx.notify();
-    }
-
-    fn on_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
-        let m = &ev.keystroke.modifiers;
-        if m.control || m.alt || m.platform {
-            return;
-        }
-        if ev.keystroke.key == "escape" {
-            self.ctx.shell.close_modal(cx);
-            return;
-        }
-        if let Some(day) = model::navigate(self.state.selected, today(), &ev.keystroke.key, m.shift) {
-            self.select(day, cx);
-        }
-    }
-
-    /// Days of the grid that carry an event.
-    fn busy_days(&self) -> HashSet<NaiveDate> {
-        let start = model::grid_start(self.state.selected);
-        (0..(GRID_WEEKS * 7) as i64)
-            .map(|i| start + Duration::days(i))
-            .filter(|d| self.state.occurrences.iter().any(|o| o.on(*d)))
-            .collect()
+    let hm = |t: NaiveDateTime| t.format("%H:%M").to_string();
+    match (o.starts_on(day), o.ends_on(day)) {
+        (true, true) if o.end > o.start => format!("{}–{}", hm(o.start), hm(o.end)),
+        (true, true) => hm(o.start),
+        (true, false) => format!("from {}", hm(o.start)),
+        (false, true) => format!("until {}", hm(o.end)),
+        (false, false) => "all day".into(),
     }
 }
-
-impl Panel for CalendarPanel {
-    const ID: PanelId = PanelId("calendar");
-    const PLACEMENT: Placement = Placement::Modal(ModalStyle { scrim: false });
-    const ANCHORS: &'static [&'static str] = &[ashd_shell_core::anchors::names::CLOCK];
-
-    fn new(ctx: PanelContext, cx: &mut Context<Self>) -> Self {
-        let state = CalendarPanelState {
-            focus: cx.focus_handle(),
-            selected: today(),
-            calendars: None,
-            occurrences: Vec::new(),
-            page_seq: 0,
-        };
-        Self { ctx, state }
-    }
-
-    fn on_request(&mut self, request: &Request, cx: &mut Context<Self>) -> Option<Response> {
-        let Request::Calendar { op } = request else { return None };
-        let open = self.is_open(cx);
-        match (op, open) {
-            (PanelOp::Open, _) | (PanelOp::Toggle, false) => {
-                let anchor = self.ctx.shell.request_anchor(cx);
-                self.ctx.shell.open_modal(Self::ID, anchor, cx);
-            }
-            (PanelOp::Close, _) | (PanelOp::Toggle, true) => self.ctx.shell.close_modal(cx),
-        }
-        Some(Response::Ok)
-    }
-
-    fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.state.focus.focus(window, cx);
-        self.state.selected = today();
-        self.state.page_seq = 0;
-        self.refresh_occurrences();
-        // The calendars are read off the main thread; the popup is usable meanwhile.
-        let task = cx.background_executor().spawn(async { ics::load_dirs(&ics::calendar_dirs()) });
-        cx.spawn(async move |this, cx| {
-            let calendars = task.await;
-            this.update(cx, |this, cx| {
-                this.state.calendars = Some(Arc::new(calendars));
-                this.refresh_occurrences();
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-}
-
-// ── view ──────────────────────────────────────────────────────────────────────
 
 /// A grid header / week-number style: mono at `size`.
 fn cell_text(text: impl Into<SharedString>, size: f32, color: gpui::Hsla, cx: &gpui::App) -> Div {
@@ -168,13 +59,13 @@ fn cell_text(text: impl Into<SharedString>, size: f32, color: gpui::Hsla, cx: &g
 }
 
 impl CalendarPanel {
-    fn header(&self, cx: &mut Context<Self>) -> Div {
+    fn classic_header(&self, cx: &mut Context<Self>) -> Div {
         let sel = self.state.selected;
         div()
             .flex()
             .items_center()
             .justify_between()
-            .child(ashd_ui::title(model::month_title(sel), cx))
+            .child(ashd_ui::title(month_title(sel), cx))
             .child(
                 div()
                     .flex()
@@ -182,26 +73,20 @@ impl CalendarPanel {
                     .gap(px(4.))
                     .child(
                         button_small("cal-today", "Today", ButtonKind::Ghost, cx)
-                            .on_click(cx.listener(|this, _, _, cx| this.select(today(), cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.pick(today(), cx))),
                     )
                     .child(
                         icon_button_kind("cal-prev", Icon::ChevronLeft, ButtonKind::Ghost, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let d = model::add_months(this.state.selected, -1);
-                                this.select(d, cx);
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.page(-1, cx))),
                     )
                     .child(
                         icon_button_kind("cal-next", Icon::ChevronRight, ButtonKind::Ghost, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let d = model::add_months(this.state.selected, 1);
-                                this.select(d, cx);
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.page(1, cx))),
                     ),
             )
     }
 
-    fn day_cell(&self, day: NaiveDate, busy: bool, today: NaiveDate, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn classic_day_cell(&self, day: NaiveDate, busy: bool, today: NaiveDate, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = theme(cx).clone();
         let selected = day == self.state.selected;
         let is_today = day == today;
@@ -240,12 +125,11 @@ impl CalendarPanel {
             .text_color(fg)
             .child(day.day().to_string())
             .child(div().size(px(3.)).flex_none().when(busy, |d| d.bg(dot)))
-            .on_click(cx.listener(move |this, _, _, cx| this.select(day, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.pick(day, cx)))
     }
 
-    fn grid(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn classic_grid(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let t = theme(cx).clone();
-        let busy = self.busy_days();
         let now = today();
         let start = model::grid_start(self.state.selected);
 
@@ -282,7 +166,7 @@ impl CalendarPanel {
             );
             for day in 0..7 {
                 let date = row_start + Duration::days(day);
-                row = row.child(self.day_cell(date, busy.contains(&date), now, cx));
+                row = row.child(self.classic_day_cell(date, self.state.busy.contains(&date), now, cx));
             }
             grid = grid.child(row);
         }
@@ -298,10 +182,10 @@ impl CalendarPanel {
         }
     }
 
-    fn agenda(&self, cx: &mut Context<Self>) -> Div {
+    fn classic_agenda(&self, cx: &mut Context<Self>) -> Div {
         let t = theme(cx).clone();
         let sel = self.state.selected;
-        let events: Vec<&Occurrence> = self.state.occurrences.iter().filter(|o| o.on(sel)).collect();
+        let events = &self.state.plans;
         let mut col = div()
             .pt(px(12.))
             .border_t_1()
@@ -315,7 +199,7 @@ impl CalendarPanel {
                     .items_center()
                     .justify_between()
                     .child(label("agenda", cx))
-                    .child(label(model::day_label(sel), cx)),
+                    .child(label(day_label(sel), cx)),
             );
         if events.is_empty() {
             let text = match &self.state.calendars {
@@ -345,7 +229,7 @@ impl CalendarPanel {
                                 .font_family(t.font_mono.clone())
                                 .text_size(px(11.))
                                 .text_color(t.fg_muted)
-                                .child(o.time_label(sel)),
+                                .child(time_label(o, sel)),
                         )
                         .child(
                             div()
@@ -367,26 +251,25 @@ impl CalendarPanel {
     }
 }
 
-impl Render for CalendarPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl CalendarPanel {
+    pub(crate) fn render_classic(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = theme(cx).clone();
 
         // Placement: bottom = bar_h + POPUP_GAP, left = the clock's left edge.
         let anchor = self.ctx.shell.modal_anchor(Self::ID, cx);
         let output_w: f32 = self.ctx.shell.modal_display(cx).map(|d| d.size().width.into()).unwrap_or(1920.0);
-        let margin = if t.layout == LayoutVariant::Floating { f32::from(t.gap) } else { 0.0 };
-        let bottom = f32::from(t.bar_h) + margin + metrics::POPUP_GAP;
-        let left = anchor.map(|a| f32::from(a.origin.x)).unwrap_or(margin);
-        let left = left.min(output_w - CALENDAR_W - margin).max(margin);
+        let bottom = f32::from(t.bar_h) + metrics::classic::POPUP_GAP;
+        let left = anchor.map(|a| f32::from(a.origin.x)).unwrap_or(0.0);
+        let left = left.min(output_w - CALENDAR_W).max(0.0);
 
         let body = div()
             .p(px(16.))
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(self.header(cx))
-            .child(self.grid(cx))
-            .child(self.agenda(cx));
+            .child(self.classic_header(cx))
+            .child(self.classic_grid(cx))
+            .child(self.classic_agenda(cx));
 
         let panel = ashd_ui::overlay_panel(cx)
             .occlude()
@@ -400,5 +283,37 @@ impl Render for CalendarPanel {
             .text_color(t.fg)
             .child(body);
         div().size_full().relative().child(panel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(m: u32, day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, m, day).unwrap()
+    }
+
+    #[test]
+    fn titles_and_labels_are_english() {
+        assert_eq!(month_title(d(11, 13)), "November 2026");
+        assert_eq!(day_label(d(11, 13)), "Fri 13 Nov");
+        assert_eq!(day_label(d(3, 2)), "Mon 2 Mar");
+    }
+
+    #[test]
+    fn times_are_ranges() {
+        let ev = |from: (u32, u32), to: (u32, u32), all_day| Occurrence {
+            summary: "x".into(),
+            location: String::new(),
+            start: d(11, from.0).and_hms_opt(from.1, 0, 0).unwrap(),
+            end: d(11, to.0).and_hms_opt(to.1, 0, 0).unwrap(),
+            all_day,
+        };
+        assert_eq!(time_label(&ev((13, 14), (13, 15), false), d(11, 13)), "14:00–15:00");
+        assert_eq!(time_label(&ev((13, 14), (13, 14), false), d(11, 13)), "14:00");
+        assert_eq!(time_label(&ev((13, 0), (14, 0), true), d(11, 13)), "all day");
+        let night = ev((13, 22), (15, 6), false);
+        assert_eq!([13, 14, 15].map(|day| time_label(&night, d(11, day))), ["from 22:00", "all day", "until 06:00"]);
     }
 }

@@ -330,12 +330,16 @@ fn passwords_never_show_in_debug_output() {
 }
 
 /// The setuid-helper transport, with `examples/polkit_fake_helper.rs` as the helper
-/// (`cargo test` builds the examples next to the test binaries).
+/// (`cargo test` builds the examples next to the test binaries, or into `CARGO_TARGET_DIR` when
+/// `CARGO_BUILD_BUILD_DIR` keeps the test binaries elsewhere).
 #[test]
 fn exec_helper_transport() {
     let exe = std::env::current_exe().unwrap();
-    let helper = exe.parent().and_then(|d| d.parent()).unwrap().join("examples/polkit_fake_helper");
-    assert!(helper.exists(), "{} not built — run the whole `cargo test -p ashd-svc-polkit`", helper.display());
+    let profile = exe.parent().and_then(|d| d.parent()).unwrap();
+    let target = std::env::var_os("CARGO_TARGET_DIR").map(|t| std::path::Path::new(&t).join(profile.file_name().unwrap()));
+    let places = [Some(profile.to_path_buf()), target].into_iter().flatten().map(|d| d.join("examples/polkit_fake_helper"));
+    let helper = places.clone().find(|p| p.exists());
+    let helper = helper.unwrap_or_else(|| panic!("none of {:?} is built: run the whole `cargo test -p ashd-svc-polkit`", places.collect::<Vec<_>>()));
     let (uid, _) = me();
     let fake = FakeHelper::start(Script::default());
     let f = fixture_with(fake, options(HelperTarget::Exec(helper)), false);

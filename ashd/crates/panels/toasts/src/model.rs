@@ -81,6 +81,11 @@ impl Tail {
         self.items.len()
     }
 
+    /// The share of its linger that is left right now.
+    pub fn left(&self, now: Instant) -> f32 {
+        (self.remaining_at(now).as_secs_f32() / TAIL_LINGER.as_secs_f32()).clamp(0.0, 1.0)
+    }
+
     fn remaining_at(&self, now: Instant) -> Duration {
         match self.running_since {
             Some(since) => self.remaining.saturating_sub(now.saturating_duration_since(since)),

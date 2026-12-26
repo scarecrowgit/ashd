@@ -492,6 +492,17 @@ impl Render for ToastsPanel {
 }
 
 impl ToastsPanel {
+    /// Child of the root in both designs: tells the panel where the pointer is.
+    pub(crate) fn sights(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.entity();
+        hand::sights(move |at, cx| {
+            this.update(cx, |this, cx| match at {
+                Some(at) => this.on_move(at, cx),
+                None => this.state.hand.left(),
+            })
+        })
+    }
+
     pub(crate) fn render_lumen(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let Some(display) = self.ctx.display.as_ref().map(|d| d.id) else { return div() };
         if self.hidden(cx) != Hidden::No || self.state.queue.is_empty() {
@@ -511,14 +522,7 @@ impl ToastsPanel {
         let place = self.ctx.shell.rest_place(display, Spot::Left, popup::TOAST_W, cx).raised(up);
         // Over a fullscreen window in the corner of the screen, next to the bar and the rail when
         // they come in: the stack moves as one, the cards keep their own glide in it.
-        let this = cx.entity();
-        let pointer = hand::sights(move |at, cx| {
-            this.update(cx, |this, cx| match at {
-                Some(at) => this.on_move(at, cx),
-                None => this.state.hand.left(),
-            })
-        });
-        div().size_full().relative().child(pointer).child(edges::glide(
+        div().size_full().relative().child(self.sights(cx)).child(edges::glide(
             display,
             Spot::Left,
             place

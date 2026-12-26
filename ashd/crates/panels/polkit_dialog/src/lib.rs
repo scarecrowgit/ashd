@@ -30,7 +30,7 @@ use gpui::{
 };
 use ashd_shell_core::{ModalRank, ModalStyle, Panel, PanelContext, PanelId, Placement};
 use ashd_svc_polkit::{AuthRequest, Phase, ProcessInfo, ProcessRole};
-use ashd_ui::{TextInput, TextInputEvent};
+use ashd_ui::{Design, TextInput, TextInputEvent, theme};
 
 actions!(polkit_dialog, [EscapeRequest]);
 
@@ -149,11 +149,7 @@ impl PolkitDialogPanel {
                     self.state.echo = req.echo;
                     self.state.input.update(cx, |i, cx| i.set_masked(!req.echo, cx));
                 }
-                let words = placeholder(req.prompt.as_deref(), req.selected_identity().map(|i| i.name.as_str()));
-                if words != self.state.placeholder {
-                    self.state.placeholder = words.clone();
-                    self.state.input.update(cx, |i, cx| i.set_placeholder(words, cx));
-                }
+                self.set_words(&req, theme(cx).design, cx);
                 if !open {
                     self.ctx.shell.open_modal(Self::ID, None, cx);
                 }
@@ -168,6 +164,18 @@ impl PolkitDialogPanel {
             }
         }
         cx.notify();
+    }
+
+    /// What the empty field says: Lumen names the user there, Classic has a label over the field.
+    fn set_words(&mut self, req: &AuthRequest, design: Design, cx: &mut Context<Self>) {
+        let words = match design {
+            Design::Classic => String::new(),
+            Design::Lumen => placeholder(req.prompt.as_deref(), req.selected_identity().map(|i| i.name.as_str())),
+        };
+        if words != self.state.placeholder {
+            self.state.placeholder = words.clone();
+            self.state.input.update(cx, |i, cx| i.set_placeholder(words, cx));
+        }
     }
 
     /// Forget the request on screen: wipe the field, fold details and the menu.
@@ -282,6 +290,15 @@ impl Panel for PolkitDialogPanel {
         self.request(cx).is_some()
     }
 
+    /// The other face over the same request: what was typed stays, an open list of users closes.
+    fn on_design(&mut self, design: Design, _: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.state.menu_open = false;
+        if let Some(req) = self.request(cx) {
+            self.set_words(&req, design, cx);
+        }
+        cx.notify();
+    }
+
     fn on_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.state.focused = None;
         if let Some(req) = self.request(cx) {
@@ -324,8 +341,8 @@ impl<T: 'static> DeferInThis<T> for Context<'_, T> {
 impl Render for PolkitDialogPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match ashd_ui::design(cx) {
-            ashd_ui::Design::Classic => self.render_classic(window, cx).into_any_element(),
-            ashd_ui::Design::Lumen => self.render_lumen(window, cx).into_any_element(),
+            Design::Classic => self.render_classic(window, cx).into_any_element(),
+            Design::Lumen => self.render_lumen(window, cx).into_any_element(),
         }
     }
 }

@@ -9,6 +9,9 @@
 //! switcher (Escape, a click outside, `ashd dismiss`, another modal) **goes back** to the theme
 //! before. The "Files" box decides whether `ashd fm` passes `--theme`.
 //!
+//! That is Lumen's face. In Classic (`classic/`) a card is not tried on: Left / Right / 1, 2 and the
+//! pointer only change the preview inside the switcher, Enter or a click applies, and it stays open.
+//!
 //! Owner: theme switcher. Consumers / persistence: `consumers.rs`; the small desktop:
 //! `picture.rs`; cards and layout: `view.rs`.
 
@@ -21,6 +24,7 @@ use gpui::{AppContext as _, Context, FocusHandle, KeyDownEvent, Window};
 use ashd_ipc::{PanelOp, Request, Response};
 use ashd_shell_core::{ModalStyle, Panel, PanelContext, PanelId, Placement};
 use ashd_tokens::ThemeName;
+use ashd_ui::Design;
 
 use consumers::{ApplyTo, Consumer};
 
@@ -52,14 +56,15 @@ impl Fitting {
 pub struct ThemeSwitcherPanel {
     pub(crate) ctx: PanelContext,
     pub(crate) focus: FocusHandle,
-    /// Index into [`CARDS`].
-    pub(crate) selected: usize,
+    /// The chosen card.
+    pub(crate) selected: ThemeName,
     fitting: Fitting,
     pub(crate) apply_to: ApplyTo,
     /// Why the theme could not be saved.
     pub(crate) failed: Option<String>,
     /// Bumped per open and close: late answers of a previous one are ignored.
     seq: u64,
+    classic: classic::ClassicState,
 }
 
 impl Panel for ThemeSwitcherPanel {
@@ -72,11 +77,12 @@ impl Panel for ThemeSwitcherPanel {
         Self {
             ctx,
             focus: cx.focus_handle(),
-            selected: index_of(current),
+            selected: current,
             fitting: Fitting::new(current),
             apply_to: ApplyTo::default(),
             failed: None,
             seq: 0,
+            classic: classic::ClassicState::new(current, cx),
         }
     }
 
@@ -96,8 +102,9 @@ impl Panel for ThemeSwitcherPanel {
         self.go_back(cx);
         let current = ashd_ui::current_theme_name(cx);
         self.fitting = Fitting::new(current);
-        self.selected = index_of(current);
+        self.selected = current;
         self.failed = None;
+        self.classic = classic::ClassicState::new(current, cx);
         // The stored checkboxes are read off the main thread.
         self.seq += 1;
         let seq = self.seq;
@@ -134,8 +141,8 @@ fn index_of(name: ThemeName) -> usize {
 impl ThemeSwitcherPanel {
     /// Try the theme of a card: the whole shell wears it, nothing is written.
     pub(crate) fn try_on(&mut self, ix: usize, cx: &mut Context<Self>) {
-        self.selected = ix.min(CARDS.len() - 1);
-        self.wear(CARDS[self.selected], cx);
+        self.selected = CARDS[ix.min(CARDS.len() - 1)];
+        self.wear(self.selected, cx);
         cx.notify();
     }
 
@@ -158,13 +165,13 @@ impl ThemeSwitcherPanel {
     fn go_back(&mut self, cx: &mut Context<Self>) {
         if let Some(name) = self.fitting.undo(ashd_ui::current_theme_name(cx)) {
             self.wear(name, cx);
-            self.selected = index_of(name);
+            self.selected = name;
         }
         self.fitting.worn = self.fitting.kept;
     }
 
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
-        self.try_on((self.selected as isize + delta).rem_euclid(CARDS.len() as isize) as usize, cx);
+        self.try_on((index_of(self.selected) as isize + delta).rem_euclid(CARDS.len() as isize) as usize, cx);
     }
 
     pub(crate) fn toggle_consumer(&mut self, consumer: Consumer, cx: &mut Context<Self>) {
@@ -187,6 +194,9 @@ impl ThemeSwitcherPanel {
         if m.control || m.alt || m.platform {
             return;
         }
+        if self.ctx.shell.face(Self::ID, cx) == Design::Classic {
+            return self.classic_key(&ev.keystroke.key, ev.is_held, cx);
+        }
         match ev.keystroke.key.as_str() {
             "left" => self.step(-1, cx),
             "right" => self.step(1, cx),
@@ -200,13 +210,14 @@ impl ThemeSwitcherPanel {
     }
 
     /// Keep the chosen theme: persist it, write the files of the checked consumers and reload them
-    /// in the background, then close. If it cannot be saved the switcher stays and says so, and
+    /// in the background, then close (the Classic switcher stays and says what it did). If it cannot be saved the switcher stays and says so, and
     /// going back is still possible.
     pub(crate) fn keep(&mut self, cx: &mut Context<Self>) {
-        let name = CARDS[self.selected];
+        let name = self.selected;
         self.wear(name, cx);
         let before = std::mem::replace(&mut self.fitting, Fitting::new(name)).kept;
         self.failed = None;
+        self.classic.applied = None;
         let (sel, seq) = (self.apply_to, self.seq);
         let task = cx.background_spawn(async move { ashd_theme::apply(name, &sel, true) });
         cx.spawn(async move |this, cx| {
@@ -224,6 +235,9 @@ impl ThemeSwitcherPanel {
                     return; // closed (and perhaps opened again) meanwhile
                 }
                 match result {
+                    Ok(a) if this.ctx.shell.face(Self::ID, cx) == Design::Classic => {
+                        this.classic.applied = Some(classic::Applied { theme: name, files: a.written.len() });
+                    }
                     Ok(_) => {
                         // Another card tried since then is still only tried: leave it open.
                         if this.fitting.worn == name && this.ctx.shell.modal(cx).is_some_and(|m| m.panel == Self::ID) {

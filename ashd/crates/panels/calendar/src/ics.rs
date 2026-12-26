@@ -71,11 +71,11 @@ impl Occurrence {
         first <= day && day <= last
     }
 
-    fn starts_on(&self, day: NaiveDate) -> bool {
+    pub(crate) fn starts_on(&self, day: NaiveDate) -> bool {
         self.start.date() == day
     }
 
-    fn ends_on(&self, day: NaiveDate) -> bool {
+    pub(crate) fn ends_on(&self, day: NaiveDate) -> bool {
         self.end <= self.start || (self.end - Duration::nanoseconds(1)).date() == day
     }
 

@@ -4,7 +4,7 @@
 #
 #   nix build .#checks.x86_64-linux.vm-login -L     # no GPU and no KVM needed, only patience
 #
-# Its neighbour greeter-pam.nix asks who gets in, with and without the face, through a scripted
+# tests/greeter-pam.nix of scarecrowgit/nixos-setup asks who gets in, with and without the face, through a scripted
 # greeter; this one asks whether the drawn greeter works on that same stack (face off, as on
 # both hosts). Real here: greetd, the generated /etc/pam.d and greeter.json, ashd-greeter from
 # the package, drawing with Vulkan on the processor (lavapipe). Stood in for:
@@ -12,7 +12,7 @@
 #     so greeter-niri.kdl is NOT covered;
 #   - the user's session: a script;
 #   - fingers: wtype.
-{ pkgs, inputs }:
+{ pkgs }:
 
 let
   inherit (pkgs) lib;
@@ -45,12 +45,10 @@ in
 pkgs.testers.runNixOSTest {
   name = "ashd-vm-login";
 
-  node.specialArgs = { inherit inputs; };
-
   nodes.machine = { config, lib, extendModules, ... }: {
     imports = [
       # The ashd.* options without the rest of the desktop, and the module under test.
-      ({ config, lib, pkgs, inputs, ... }@args: removeAttrs (import ../modules/desktop args) [ "imports" ])
+      ({ config, lib, pkgs, ... }@args: removeAttrs (import ../modules/desktop args) [ "imports" ])
       ../modules/desktop/session.nix
     ];
 

@@ -1,7 +1,7 @@
 # ashd-fm: keyboard-first GPUI file manager (flake input `fm-src`, a plain git checkout of
 # github:scarecrowgit/ashd-fm; the Nix attribute stays `fm`). Replaces packaging/install.sh
 # and the package half of packaging/integrate.sh; the system half (default handler, portal,
-# niri rule) lives in modules/apps/files.nix.
+# niri rule) lives in modules/desktop/files.nix.
 {
   lib,
   rustPlatform,

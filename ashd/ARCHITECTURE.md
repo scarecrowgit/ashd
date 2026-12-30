@@ -5,7 +5,7 @@ ashd is a Linux desktop shell in Rust on [GPUI](https://github.com/zed-industrie
 `ashd`), deployed by the NixOS flake (`../flake.nix`, `../packages/ashd`). Visual reference:
 the Lumen boards (their values live in `tokens/tokens.json` and `ashd-tokens`' `metrics`/`motion`;
 Ash has the same layout with its own palette, its accent where Lumen has the spectrum, no glow).
-The older mockups in `docs/design` (not part of the public repository) are history for the shell. GPUI specifics, the pinned rev and the gotchas that cost time (G1–G8):
+The older mockups in `docs/design` are history for the shell. GPUI specifics, the pinned rev and the gotchas that cost time (G1–G8):
 `../docs/GPUI-NOTES.md` — read it before writing GPUI code.
 
 This file describes the system as it is. Signatures quoted here are the public API other
@@ -273,7 +273,7 @@ shell calls `restore_kept` at its start, for the case that the last one ended me
 | `generated/kitty.conf` | kitty | `include ~/.local/state/ashd/generated/kitty.conf` (colours, cursor, selection, borders, flat tab bar on top, `color0..15`: board det-14; kitty.nix keeps no colours of its own) |
 | `generated/starship-palette.toml` | starship | palette table only (if you assemble the config yourself) |
 | `generated/starship.toml` | starship | `STARSHIP_CONFIG=~/.local/state/ashd/generated/starship.toml` (= `/etc/ashd/starship-base.toml` + `palette = "ashd"` + the table) |
-| `generated/nvim.lua` | nvim | nothing to wire: `modules/apps/neovim/config` (`lua/ashd`, `colors/ashd-*.lua`, `lua/lualine/themes/ashd.lua`) `dofile`s it. Data only: `return { current = "ash", themes = { ash = { bg = …, ansi = { … } }, … } }` with the palette of every theme; a running nvim watches the file and recolours itself (`require("ashd").watch()`) |
+| `generated/nvim.lua` | nvim | nothing to wire: `modules/apps/neovim/config` of nixos-setup (`lua/ashd`, `colors/ashd-*.lua`, `lua/lualine/themes/ashd.lua`) `dofile`s it. Data only: `return { current = "ash", themes = { ash = { bg = …, ansi = { … } }, … } }` with the palette of every theme; a running nvim watches the file and recolours itself (`require("ashd").watch()`) |
 | `generated/gtk.css` | GTK 3/4 | `@import url("file://…/generated/gtk.css");` in `gtk-3.0/gtk.css`, `gtk-4.0/gtk.css` |
 | `generated/niri.kdl` | niri | `include "~/.local/state/ashd/generated/niri.kdl"` (the light on the focused window: `focus-frame` with its glow, `focus-beam` always `off`; gaps, radius, canvas look, the switcher's `band`, `overview { rows }`, the cursor theme). `render::NIRI_FOCUS_LIGHT` is the switch for the blocks that only the fork's current niri knows: an older one rejects the whole file and keeps the config it has, so after an update that crosses this line log out and in |
 | `apply-to.json` | ashd-theme | — |

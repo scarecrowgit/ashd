@@ -1406,16 +1406,16 @@ mod tests {
         }
     }
 
-    /// The Lua of the Neovim config (`modules/apps/neovim/config`) holds no colour literal
-    /// and reads only palette keys of the generated module (skipped when the modules are
-    /// not next to the crate).
+    /// The Lua of the Neovim config (`modules/apps/neovim/config` of the configuration at
+    /// `$ASHD_SETUP_DIR`) holds no colour literal and reads only palette keys of the generated
+    /// module. Skipped without the variable (tests/setup-check.nix sets it).
     #[test]
     fn nvim_config_lua_uses_only_palette_keys() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../modules/apps/neovim/config");
-        if !root.exists() {
-            eprintln!("neovim config not found, skipping");
+        let Some(setup) = std::env::var_os("ASHD_SETUP_DIR") else {
+            eprintln!("ASHD_SETUP_DIR is not set, skipping");
             return;
-        }
+        };
+        let root = std::path::Path::new(&setup).join("modules/apps/neovim/config");
         let mut files = vec![];
         for (dir, prefix) in [("lua/ashd", ""), ("colors", "ashd"), ("lua/lualine/themes", "ashd")] {
             for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {

@@ -85,7 +85,7 @@ impl Kit {
             .child(at(232., 58.).child(lit(0., win(200., 116.).border_color(gpui::transparent_black())).key(("win2", round))))
             .child(at(444., 58.).child(win(100., 116.).border_color(t.line)));
         let list = lined(at(152., 40.).w(px(210.)).h(px(138.)), Edge::Right, cx).children(
-            ["Home", "nix-new", "projects", "Meetings"].into_iter().enumerate().map(|(i, n)| {
+            ["Home", "nixos-setup", "projects", "Meetings"].into_iter().enumerate().map(|(i, n)| {
                 div()
                     .id(n)
                     .relative()

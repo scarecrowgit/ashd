@@ -131,11 +131,15 @@ mod tests {
     }
 
     /// Everything the hosts pin to the dock or start by a key (`hosts/*/desktop.nix`,
-    /// `hosts/*/vars.nix`) has a glyph, read from those files. (Not in a checkout of `ashd/` alone.)
+    /// `hosts/*/vars.nix` of the configuration at `$ASHD_SETUP_DIR`) has a glyph, read from those files.
+    /// Skipped without the variable; the configuration's flake runs it (tests/setup-check.nix).
     #[test]
     fn the_apps_of_the_hosts_have_a_glyph() {
-        let hosts = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../hosts");
-        let Ok(dir) = std::fs::read_dir(hosts) else { return };
+        let Some(setup) = std::env::var_os("ASHD_SETUP_DIR") else {
+            eprintln!("ASHD_SETUP_DIR is not set, skipping");
+            return;
+        };
+        let dir = std::fs::read_dir(std::path::Path::new(&setup).join("hosts")).expect("hosts/ in ASHD_SETUP_DIR");
         let mut apps = Vec::new();
         for host in dir.map(|d| d.unwrap().path()) {
             let read = |f: &str| std::fs::read_to_string(host.join(f)).unwrap_or_default();

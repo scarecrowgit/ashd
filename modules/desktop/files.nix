@@ -1,7 +1,7 @@
 # Files: the ashd-fm file manager (packages/fm, attribute pkgs.fm) as folder handler and
 # org.freedesktop.FileManager1 service, plus the gvfs/tumbler/xarchiver plumbing; also the
 # ashd-am activity monitor (packages/am, pkgs.am).
-# The termfilechooser file-dialog wiring is in modules/desktop/portals.nix.
+# The termfilechooser file-dialog wiring is in ./portals.nix.
 { config, lib, pkgs, ... }:
 
 let
@@ -9,15 +9,15 @@ let
 in
 {
   config = lib.mkMerge [
-    {
+    (lib.mkIf cfg.enable {
       services.gvfs.enable = true; # mounts, trash, MTP
       services.tumbler.enable = true; # thumbnails
       environment.systemPackages = [ pkgs.xarchiver ]; # archive extraction helper
-    }
+    })
 
     # ashd-am, the activity monitor (packages/am, attribute pkgs.am). It sits here next to
     # the file manager as the other standalone GPUI app; it needs no system wiring.
-    (lib.mkIf cfg.enable {
+    (lib.mkIf (cfg.enable && cfg.am.enable) {
       environment.systemPackages = [ pkgs.am ];
     })
 

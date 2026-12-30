@@ -4,7 +4,7 @@ Source of truth: `modules/desktop/niri/binds.nix` (Nix data). It is rendered to 
 `binds { }` block of `/etc/niri/config.kdl` and, when `ashd.shell.enable` is set, to
 `/etc/ashd/keybinds.json` for the shell's cheatsheet (`Super+/`). This file mirrors that
 table; regenerate it from `/etc/ashd/keybinds.json` (`nix eval --raw
-'.#nixosConfigurations.Ivant-main.config.environment.etc."ashd/keybinds.json".text'`) when
+'.#nixosConfigurations.example.config.environment.etc."ashd/keybinds.json".text'`) when
 the Nix data changes. A Nix assertion fails the build if a key combination is bound twice
 (modifier order and key-name case do not matter).
 

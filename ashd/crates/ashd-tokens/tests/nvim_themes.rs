@@ -1,10 +1,11 @@
 //! Neovim, headless and isolated: `:colorscheme ashd-<theme>` for every theme against the
 //! board (docs/design/pages/det-14), the 16 terminal colours, the lualine theme, the group
 //! counts, and the live switch of a running instance. The checks are
-//! `modules/apps/neovim/tests/check_themes.lua`; this test renders the palette the CLI would
+//! `modules/apps/neovim/tests/check_themes.lua` of the configuration at `$ASHD_SETUP_DIR`; this test renders the palette the CLI would
 //! (`state::apply_to`), runs `nvim --headless` with HOME / XDG_* / ASHD_STATE_DIR in a temp
-//! directory (never the user's), and fails on any failed check. Skipped when there is no
-//! `nvim` (set `NVIM` to pick one) or when the repository files are not next to the crate.
+//! directory (never the user's), and fails on any failed check. Skipped without
+//! `ASHD_SETUP_DIR` (tests/setup-check.nix sets it); with it, a missing `nvim` (set `NVIM` to
+//! pick one) or file is a failure.
 
 use std::{
     path::{Path, PathBuf},
@@ -22,17 +23,17 @@ fn find_nvim() -> Option<PathBuf> {
 
 #[test]
 fn colourschemes_match_the_board_in_headless_nvim() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let config = root.join("modules/apps/neovim/config");
-    let script = root.join("modules/apps/neovim/tests/check_themes.lua");
-    let board = root.join("docs/design/pages/det-14-terminal-and-lazyvim-themes-interactive.html");
-    let Some(nvim) = find_nvim() else {
-        eprintln!("no nvim, skipping");
+    let Some(setup) = std::env::var_os("ASHD_SETUP_DIR").map(PathBuf::from) else {
+        eprintln!("ASHD_SETUP_DIR is not set, skipping");
         return;
     };
-    if !(config.exists() && script.exists() && board.exists()) {
-        eprintln!("repository files not found, skipping");
-        return;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let config = setup.join("modules/apps/neovim/config");
+    let script = setup.join("modules/apps/neovim/tests/check_themes.lua");
+    let board = root.join("docs/design/pages/det-14-terminal-and-lazyvim-themes-interactive.html");
+    let nvim = find_nvim().expect("nvim in PATH or $NVIM");
+    for file in [&config, &script, &board] {
+        assert!(file.exists(), "{} not found", file.display());
     }
 
     let tmp = tempfile::tempdir().unwrap();

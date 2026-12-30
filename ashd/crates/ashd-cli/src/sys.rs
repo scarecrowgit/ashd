@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn host_names() {
-        for ok in ["nixos", "Ivant-main", "box_1", "a.b", "x"] {
+        for ok in ["nixos", "My-Box", "box_1", "a.b", "x"] {
             validate_host(ok).unwrap();
         }
         for bad in ["", ".", "..", ".hidden", "a/b", "../etc", "a b", "a\nb", "ü", "/abs", "a\\b"] {

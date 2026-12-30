@@ -14,7 +14,7 @@
 #     idle = { lockAfter = "10m"; screenOffAfter = "15m"; };       # "never" or 0 disables a stage
 #     nightlight = { mode = "sun"; latitude = 52.5; longitude = 13.4; temperature = 3400; };
 #   };
-{ config, lib, hostVars, ... }:
+{ config, lib, ... }:
 
 let
   inherit (lib) mkEnableOption mkIf mkMerge mkOption types;
@@ -24,7 +24,7 @@ in
   options.ashd = {
     brightness.ddc.enable = mkEnableOption ''
       DDC/CI brightness control for external monitors: loads i2c-dev (`hardware.i2c.enable`)
-      and adds the primary user to the `i2c` group. Log out and in (or reboot) after enabling
+      and adds `ashd.user` to the `i2c` group. Log out and in (or reboot) after enabling
       it, then check with `ashd osd brightness +0`; to turn it off again set this back to
       false (and the brightness slider of the external monitor disappears)
     '';
@@ -51,8 +51,12 @@ in
 
   config = mkIf cfg.enable (mkMerge [
     (mkIf cfg.brightness.ddc.enable {
+      assertions = [{
+        assertion = cfg.user != null;
+        message = "ashd.brightness.ddc.enable needs ashd.user (it joins the i2c group).";
+      }];
       hardware.i2c.enable = true;
-      users.users.${hostVars.userName}.extraGroups = [ config.hardware.i2c.group ];
+      users.users.${toString cfg.user}.extraGroups = [ config.hardware.i2c.group ];
     })
 
     (mkIf cfg.shell.enable {

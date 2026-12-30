@@ -1,6 +1,7 @@
-# The ashd desktop: niri fork + custom Rust shell. Declares the `ashd.*` options
-# that the host sets from hostVars; every other file in this directory reads them.
-{ config, lib, pkgs, inputs, ... }:
+# The ashd desktop: niri fork + custom Rust shell. Declares the `ashd.*` options that a
+# system sets; every other file in this directory reads them. Needs the packages of
+# overlays/ashd.nix in pkgs (the flake's `nixosModules.default` brings both).
+{ config, lib, pkgs, ... }:
 
 let
   inherit (lib) mkOption mkEnableOption types;
@@ -16,6 +17,7 @@ in
     ./env.nix
     ./theme.nix
     ./power.nix
+    ./files.nix
   ];
 
   config = lib.mkIf config.ashd.enable {
@@ -27,6 +29,13 @@ in
 
   options.ashd = {
     enable = mkEnableOption "the ashd desktop (niri fork and ashd shell)";
+
+    user = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "alice";
+      description = "The user of the desktop. Needed only by `ashd.brightness.ddc.enable`, which adds it to the `i2c` group.";
+    };
 
     theme = mkOption {
       type = types.enum [ "ash" "lumen" ];
@@ -60,8 +69,8 @@ in
 
     niriPackage = mkOption {
       type = types.package;
-      default = inputs.niri.packages.${pkgs.stdenv.hostPlatform.system}.niri;
-      defaultText = lib.literalExpression "inputs.niri.packages.\${system}.niri";
+      default = pkgs.ashd-niri;
+      defaultText = lib.literalExpression "pkgs.ashd-niri";
       description = "The niri fork.";
     };
 
@@ -203,7 +212,7 @@ in
         "(?i)^(code|code-oss|code-insiders|codium|vscodium|code-url-handler)$"
         # Chromium-family browsers.
         "(?i)^(org\\.chromium\\.chromium|chromium|chromium-browser|google-chrome(-stable|-beta|-unstable)?|brave-browser|microsoft-edge(-stable|-beta|-dev)?)$"
-        # Electron apps installed on Ivant-main (hosts/Ivant-main/packages.nix). Their window
+        # Other Electron apps in use where this was made. Their window
         # classes: Mattermost, Morgen, github-desktop, LM-Studio, Multica, learnharness,
         # dolphin_anty and adspower_global (the .desktop StartupWMClass / Electron app name).
         "(?i)^(mattermost|morgen|github-desktop|lm-studio|multica|learnharness|dolphin[_-]anty|adspower[_-]global)$"
@@ -234,6 +243,12 @@ in
       type = types.bool;
       default = true;
       description = "Install ashd-fm (pkgs.fm) and register it as folder handler and FileManager1 service. Turn off if packages/fm does not build.";
+    };
+
+    am.enable = mkOption {
+      type = types.bool;
+      default = true;
+      description = "Install ashd-am, the activity monitor (pkgs.am).";
     };
 
     dock = {

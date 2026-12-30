@@ -1,0 +1,120 @@
+{
+  "nodes": {
+    "am-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798297378,
+        "narHash": "sha256-sjf14g5VOicoSJrJRFjKvh2xKEoIDSiqJccFPFvRvYQ=",
+        "owner": "scarecrowgit",
+        "repo": "ashd-am",
+        "rev": "d5245a380bd54df1ab790d9c4657c87256a72224",
+        "type": "github"
+      },
+      "original": {
+        "owner": "scarecrowgit",
+        "repo": "ashd-am",
+        "type": "github"
+      }
+    },
+    "crane": {
+      "locked": {
+        "lastModified": 1793836618,
+        "narHash": "sha256-TREenflwEjxOSq292FYwbc3kEm7TDRtXCZRNWEdjBmg=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "79fd63528501446749c09f08cad486a58c7d173e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "fm-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798318608,
+        "narHash": "sha256-3m0vwYJ6ngThxRyofv6jAebyBnI8XP5Upde6kOJ4HSk=",
+        "owner": "scarecrowgit",
+        "repo": "ashd-fm",
+        "rev": "b2b940a6e268495b91567bd4b9de59c15d7108c8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "scarecrowgit",
+        "repo": "ashd-fm",
+        "type": "github"
+      }
+    },
+    "home-manager": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1783222121,
+        "narHash": "sha256-E/ElL373TO8lQ2aMvYyzN+k4xkVaUGoRqoa8AtM71tI=",
+        "owner": "nix-community",
+        "repo": "home-manager",
+        "rev": "a1645f40777620c4bd2b6d854b290c2fc354a266",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-community",
+        "repo": "home-manager",
+        "type": "github"
+      }
+    },
+    "niri": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798453479,
+        "narHash": "sha256-APVLzDlC9n2vEKp6yXVotDeEM6sx9TJTEt/3JK5SGCQ=",
+        "owner": "scarecrowgit",
+        "repo": "niri",
+        "rev": "8f2728de15b2c721fa14bf4ff274f673a451c8c0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "scarecrowgit",
+        "ref": "ashd",
+        "repo": "niri",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1787498568,
+        "narHash": "sha256-9i/VTdusq/+NM/tz+J1Re+ojkMB8MBf0QshnYfzHz30=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "56c02bc00adcf003215cc4bd996d6efaf4cff188",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "am-src": "am-src",
+        "crane": "crane",
+        "fm-src": "fm-src",
+        "home-manager": "home-manager",
+        "niri": "niri",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

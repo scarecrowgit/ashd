@@ -27,8 +27,6 @@
 pkgs.testers.runNixOSTest {
   name = "ashd-vm-${greeterKind}";
 
-  node.specialArgs = { inherit inputs; };
-
   nodes.machine = { lib, ... }: {
     imports = [
       inputs.home-manager.nixosModules.home-manager
@@ -38,7 +36,9 @@ pkgs.testers.runNixOSTest {
     ashd = {
       enable = true;
       shell.enable = true;
-      fm.enable = false; # the fm package is not part of this test
+      # The two apps are not part of this test.
+      fm.enable = false;
+      am.enable = false;
       greeter.kind = greeterKind;
       apps = {
         terminal = "kitty";

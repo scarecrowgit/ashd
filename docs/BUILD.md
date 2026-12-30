@@ -6,7 +6,7 @@ Three pieces, three build paths:
 | --- | --- | --- |
 | Compositor: niri fork | [scarecrowgit/niri](https://github.com/scarecrowgit/niri), branch `ashd` | its own flake (`nix build .#niri` here builds the pinned revision) |
 | Shell: `ashd`, `ashd-shell`, `ashd-lock`, `ashd-greeter` | `ashd/` (Cargo workspace) | crane (`packages/ashd`), or cargo in the dev shell |
-| System: NixOS configuration | `flake.nix`, `hosts/`, `modules/` | `nixos-rebuild` |
+| Desktop: NixOS module | `flake.nix`, `modules/desktop/` | `nixos-rebuild` of the system that imports it |
 
 Everything is x86_64-linux and assumes Nix with flakes. There is no global Rust toolchain
 and no helper script anywhere: the dev shell provides cargo, and every helper is a
@@ -53,39 +53,33 @@ Only files matched by the source filter in `packages/ashd/default.nix` reach the
 Cargo sources plus `tokens/`, `assets/`, `vendor/`, `fixtures/` and `*.lua`. A file pulled
 in with `include_str!` from anywhere else builds with cargo and fails in Nix.
 
-## The system
+## The module
+
+`nixosModules.default` is `modules/desktop` plus the overlay that puts the packages above into
+`pkgs`. It is switched on by `ashd.enable` and `ashd.shell.enable`; `nixosConfigurations.example`
+(`tests/example.nix`) is the smallest system with both.
 
 ```sh
 nix flake check --no-build                        # evaluate everything, incl. keybind assertions
-sudo nixos-rebuild build  --flake .#Ivant-main    # build, activate nothing
-sudo nixos-rebuild switch --flake .#Ivant-main    # activate now
-sudo nixos-rebuild boot   --flake .#Ivant-main    # activate on the next boot
-sudo nixos-rebuild switch --rollback              # previous generation (also in the boot menu)
+nix build .#checks.x86_64-linux.niri-config       # the generated niri config parses
+nix eval --raw '.#nixosConfigurations.example.config.environment.etc."niri/config.kdl".text'   # read it
+```
+
+To try a checkout in a real system before anything is pushed, from that system's flake:
+
+```sh
+nixos-rebuild test --flake .#<host> --override-input ashd path:/path/to/ashd
 ```
 
 `switch` is safe from inside the session: greetd is not restarted, niri reloads its config,
 and the shell is a user service that restarts on its own. Use `boot` when the login manager
-itself changes (the first migration replaced SDDM, and `switch` would have killed the
-session).
-
-For another machine, add `hosts/<name>/` (copy `Ivant-main`, replace
-`hardware-configuration.nix` with the output of `ashd sys generate-hardware-config <name>`
-or `nixos-generate-config --show-hardware-config`, edit `vars.nix`). Hosts are discovered
-from the directory names. The desktop is switched on by `ashd.enable` and
-`ashd.shell.enable` (`hosts/Ivant-main/desktop.nix` shows every option in use).
+itself changes.
 
 The dock's pinned apps (`ashd.dock.pinned`) are only the default. Right-click an app in the dock
 ("Pin to dock" / "Unpin from dock") or run `ashd dock list | pin <app> | unpin <app> | reset`
 (`<app>` = desktop id with or without `.desktop`): the first change copies the Nix list to
 `~/.local/state/ashd/dock.json`, which then decides; the running shell follows it at once.
 `ashd dock reset` deletes the file, so a `nixos-rebuild` that changes the option shows again.
-
-Check the generated niri config without starting anything:
-
-```sh
-nix eval --raw '.#nixosConfigurations.Ivant-main.config.environment.etc."niri/config.kdl".text' > /tmp/config.kdl
-$(nix build .#niri --no-link --print-out-paths)/bin/niri validate -c /tmp/config.kdl
-```
 
 ## Developing the shell
 
@@ -170,14 +164,28 @@ show the desktop: niri has no output without GPU acceleration, so rendering is c
 `cargo xtask ci` instead. `.#checks.x86_64-linux.vm-greeter` is the same test with the
 graphical greeter and cannot pass in a VM for the same reason.
 
-Who gets in at the login screen, with greetd's real PAM stacks and logind, with and without the face:
+The drawn login screen, in both themes, on greetd's real PAM stack:
 
 ```sh
-nix build .#checks.x86_64-linux.greeter-pam -L --no-link   # each proven case prints a PROVEN line
+nix build .#checks.x86_64-linux.vm-login -L --no-link
 ```
 
-It needs no GPU and passes without KVM too (5 to 8 minutes then). Run it after every change of
-`modules/desktop/session.nix` or `hosts/surface/face.nix`: a mistake there leaves only the ttys.
+Who gets in with and without the face is proven where the face is set up:
+`checks.x86_64-linux.greeter-pam` of
+[scarecrowgit/nixos-setup](https://github.com/scarecrowgit/nixos-setup). Run it there, with
+`--override-input ashd path:<this checkout>`, after every change of `modules/desktop/session.nix`:
+a mistake there leaves only the ttys.
+
+## Tests that read a configuration
+
+Three tests of `ashd-tokens` compare the shell with the system that uses it: every app its hosts
+pin has a glyph, and its Neovim config takes all colours from the palette. They read
+`$ASHD_SETUP_DIR` and skip themselves without it. `lib.setupCheck` runs them; nixos-setup has it
+as `checks.x86_64-linux.ashd-setup`. By hand:
+
+```sh
+ASHD_SETUP_DIR=/path/to/nixos-setup cargo test -p ashd-tokens    # needs nvim in PATH
+```
 
 ## First boot checklist
 
@@ -209,25 +217,3 @@ Things only real hardware can show:
 Monitor modes: leave the refresh rate out (`mode = "1920x1080"`) to get the highest one. A
 rate must match a mode from `niri msg outputs` to three decimals; anything else silently
 falls back to the preferred mode.
-
-## Publishing
-
-The public repository ([scarecrowgit/ashd](https://github.com/scarecrowgit/ashd)) is this
-tree without `docs/design` (the design mockups), on its own history. To publish the
-current `HEAD` as the next commit there, from a checkout that has the `ashd` remote:
-
-```sh
-git fetch ashd main
-idx=$(mktemp -u)
-GIT_INDEX_FILE=$idx git read-tree HEAD
-GIT_INDEX_FILE=$idx git rm -r -q --cached --ignore-unmatch docs/design
-tree=$(GIT_INDEX_FILE=$idx git write-tree); rm -f $idx
-git push ashd "$(git commit-tree $tree -p ashd/main -m 'describe the change')":main
-```
-
-Check afterwards that it evaluates to the same system as the local tree:
-
-```sh
-nix eval --raw github:scarecrowgit/ashd#nixosConfigurations.Ivant-main.config.system.build.toplevel.outPath
-nix eval --raw .#nixosConfigurations.Ivant-main.config.system.build.toplevel.outPath
-```

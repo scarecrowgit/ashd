@@ -12,7 +12,7 @@ let
     dock = lib.unique (map (cmd: "${cmd}.desktop") [ cfg.apps.terminal cfg.apps.browser cfg.apps.fileManager ] ++ cfg.dock.pinned);
     apps = {
       inherit (cfg.apps) terminal browser;
-      # `ashd fm` passes the current theme to ashd-fm (see modules/apps/files.nix).
+      # `ashd fm` passes the current theme to ashd-fm (see ./files.nix).
       fileManager = if cfg.apps.fileManager == "ashd-fm" then "ashd fm" else cfg.apps.fileManager;
     };
     reduceMotion = cfg.shell.reduceMotion;

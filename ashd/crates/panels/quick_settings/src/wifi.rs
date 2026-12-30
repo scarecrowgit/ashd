@@ -1,12 +1,14 @@
 //! The Wi-Fi page (SettingsPages "Wi-Fi", "Wi-Fi password"): one row per network (the service
 //! merges the access points of one network and leaves hidden ones out), the connected one first.
 //! A row is signal, name over its state and band, lock, so a long name ends in an ellipsis and
-//! never moves the lock. The password field opens under the row it is for. At most [`MAX_ROWS`]
+//! never moves the lock. The password field opens under the row it is for; for a saved network that
+//! did not let us in as well, so that a wrong password can be put right. Under the pointer a saved
+//! network has "Forget" in the place of its lock. At most [`MAX_ROWS`]
 //! rows are seen at once; more scroll inside that height, with a thin thumb. Under the list:
 //! "Looking for networks…" while a scan runs, and "Hidden network", which asks for a name.
 
 use gpui::{AnyElement, ClickEvent, Context, Div, ElementId, Focusable as _, InteractiveElement as _, IntoElement as _, ParentElement as _, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, div, prelude::*, px};
-use ashd_svc_network::{AccessPoint, NetworkState};
+use ashd_svc_network::{AccessPoint, NetworkState, ProfileKind, Security, WifiState};
 use ashd_shell_core::Panel as _;
 use ashd_ui::{Design, Icon, icon, kit, theme};
 
@@ -23,6 +25,8 @@ pub(crate) const MAX_ROWS: usize = 6;
 pub(crate) const LIST_MAX_H: f32 = MAX_ROWS as f32 * ROW_H;
 /// The password block under a row, for the thumb before the first layout has measured it.
 const PASSWORD_BLOCK_H: f32 = 124.0;
+/// The end of a saved network's row: the lock, or "Forget" under the pointer.
+const FORGET_W: f32 = 44.0;
 const THUMB_W: f32 = 2.0;
 const THUMB_MIN: f32 = 18.0;
 
@@ -85,14 +89,39 @@ pub(crate) enum RowAction {
     AskPassword,
 }
 
-pub(crate) fn row_action(ap: &AccessPoint) -> RowAction {
+/// `refused`: the last attempt to join it failed. Its saved password is then asked for again;
+/// a company network (802.1X) has more than a password, so its profile is only tried again.
+pub(crate) fn row_action(ap: &AccessPoint, refused: bool) -> RowAction {
     if ap.active {
         RowAction::Disconnect
-    } else if ap.known || !ap.secured() {
+    } else if !ap.secured() || (ap.known && !(refused && ap.security != Security::Enterprise)) {
         RowAction::Connect
     } else {
         RowAction::AskPassword
     }
+}
+
+/// How the attempt to join the saved network `ssid` stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tried {
+    Waiting,
+    Joined,
+    Refused,
+}
+
+pub(crate) fn tried(w: &WifiState, ssid: &str) -> Tried {
+    if w.active().is_some_and(|a| a.ssid == ssid) {
+        Tried::Joined
+    } else if w.connecting.as_deref() != Some(ssid) && w.failure_of(ssid).is_some() {
+        Tried::Refused
+    } else {
+        Tried::Waiting
+    }
+}
+
+/// A saved network that is not in use can be forgotten from its row.
+pub(crate) fn forgettable(ap: &AccessPoint) -> bool {
+    ap.known && !ap.active
 }
 
 impl QuickSettingsPanel {
@@ -101,21 +130,57 @@ impl QuickSettingsPanel {
         // A second click on the row closes its field.
         let again = self.state.conn.wifi_pick.as_deref() == Some(ap.ssid.as_str());
         self.close_password(window, cx);
-        match row_action(ap) {
+        self.state.conn.wifi_tried = None;
+        let refused = self.ctx.services.network.state.read(cx).wifi.as_ref().is_some_and(|w| w.failure_of(&ap.ssid).is_some());
+        match row_action(ap, refused) {
             RowAction::Disconnect => handle.wifi_disconnect(),
-            RowAction::Connect => handle.wifi_connect(&ap.ssid, None),
-            RowAction::AskPassword if again => {}
-            RowAction::AskPassword => {
-                self.state.conn.hidden = None;
-                let hint = match self.ctx.shell.face(Self::ID, cx) {
-                    Design::Classic => "password",
-                    Design::Lumen => "",
-                };
-                let input = self.text_input(hint, true, |this, window, cx| this.join(window, cx), |this, window, cx| this.close_password(window, cx), window, cx);
-                input.focus_handle(cx).focus(window, cx);
-                self.state.conn.wifi_pick = Some(ap.ssid.clone());
-                self.state.conn.wifi_input = Some(input);
+            RowAction::Connect => {
+                if ap.secured() && ap.security != Security::Enterprise {
+                    self.state.conn.wifi_tried = Some(ap.ssid.clone());
+                }
+                handle.wifi_connect(&ap.ssid, None);
             }
+            RowAction::AskPassword if again => {}
+            RowAction::AskPassword => self.ask_password(&ap.ssid, window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Open the password field under the row of `ssid`, with the keyboard in it.
+    fn ask_password(&mut self, ssid: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.conn.hidden = None;
+        let hint = match self.ctx.shell.face(Self::ID, cx) {
+            Design::Classic => "password",
+            Design::Lumen => "",
+        };
+        let input = self.text_input(hint, true, |this, window, cx| this.join(window, cx), |this, window, cx| this.close_password(window, cx), window, cx);
+        input.focus_handle(cx).focus(window, cx);
+        self.state.conn.wifi_pick = Some(ssid.into());
+        self.state.conn.wifi_input = Some(input);
+    }
+
+    /// A saved network that was picked here did not let us in: ask for its password, once, and
+    /// not over another field that was opened meanwhile.
+    pub(crate) fn follow_attempt(&mut self, w: &WifiState, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ssid) = self.state.conn.wifi_tried.clone() else { return };
+        let how = tried(w, &ssid);
+        if how == Tried::Waiting {
+            return;
+        }
+        self.state.conn.wifi_tried = None;
+        if how == Tried::Refused && self.state.conn.wifi_pick.is_none() && self.state.conn.hidden.is_none() {
+            self.ask_password(&ssid, window, cx);
+        }
+    }
+
+    /// Drop the saved profile of a network, its password with it.
+    pub(crate) fn forget_network(&mut self, ssid: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.state.conn.wifi_pick.as_deref() == Some(ssid) {
+            self.close_password(window, cx);
+        }
+        let net = &self.ctx.services.network;
+        for p in net.state.read(cx).profiles.iter().filter(|p| p.kind == ProfileKind::Wifi && p.id == ssid) {
+            net.handle.forget_profile(&p.uuid);
         }
         cx.notify();
     }
@@ -179,6 +244,7 @@ impl QuickSettingsPanel {
         if self.state.conn.wifi_pick.is_some() && w.active().map(|a| &a.ssid) == self.state.conn.wifi_pick.as_ref() {
             self.close_password(window, cx);
         }
+        self.follow_attempt(w, window, cx);
         let mut out = Vec::new();
         if w.aps.is_empty() {
             out.push(sec().pt(px(4.)).pb(px(12.)).child(kit::body("No networks nearby.", cx).text_color(t.fg_muted)).into_any_element());
@@ -246,20 +312,33 @@ impl QuickSettingsPanel {
                 .child(div().absolute().top_0().left_0().opacity(0.28).child(icon(Icon::Wifi, 20.).text_color(t.fg_muted)))
                 .child(div().absolute().top_0().left_0().child(icon(lit, 20.).text_color(t.fg_muted)));
             let name = kit::body(ap.ssid.clone(), cx).when(ap.active, |d| d.text_color(t.strong).font_weight(gpui::FontWeight::MEDIUM));
+            let lock = ap.secured().then(|| icon(Icon::Lock, 16.).flex_none().text_color(t.fg_muted));
+            let end = if forgettable(ap) {
+                let ssid = ap.ssid.clone();
+                let forget = kit::link(("wifi-forget", ix), "Forget").focusable(false).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.forget_network(&ssid, window, cx);
+                }));
+                let out = div().absolute().inset_0().flex().items_center().justify_end().invisible().group_hover("wifi-row", |s| s.visible()).child(forget);
+                let lock = div().group_hover("wifi-row", |s| s.invisible()).children(lock);
+                Some(div().relative().flex_none().w(px(FORGET_W)).h(px(20.)).flex().items_center().justify_end().child(lock).child(out).into_any_element())
+            } else {
+                lock.map(|l| l.into_any_element())
+            };
             let ap_c = ap.clone();
             let row = kit::item(ElementId::from(("wifi-ap", ix)), false)
                 .focusable(true)
                 .min_h(px(ROW_H))
                 .lead(signal)
                 .child(div().flex_1().min_w(px(0.)).flex().flex_col().child(kit::clip(name)).child(kit::clip(kit::meta(state_text(ap, connecting), cx))))
-                .children(ap.secured().then(|| icon(Icon::Lock, 16.).flex_none().text_color(t.fg_muted)))
+                .children(end)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_network(&ap_c, window, cx)));
-            let mut entry = div().flex().flex_col().child(row);
+            let mut entry = div().flex().flex_col().child(div().group("wifi-row").child(row));
             if self.state.conn.wifi_pick.as_deref() == Some(ap.ssid.as_str())
                 && let Some(input) = self.state.conn.wifi_input.clone()
             {
                 field_open = true;
-                entry = entry.child(self.password_block(&input, w.failed.as_deref().filter(|_| !connecting), connecting, window, cx));
+                entry = entry.child(self.password_block(&input, ap, w.failure_of(&ap.ssid).filter(|_| !connecting), connecting, window, cx));
             }
             list = list.child(rows::in_view(("wifi-row", ix), entry, &scroll, window, cx));
         }
@@ -284,8 +363,9 @@ impl QuickSettingsPanel {
         )
     }
 
-    /// "Password", the field, Connect and Cancel, under the row they are for (4 12 14 44).
-    fn password_block(&mut self, input: &gpui::Entity<ashd_ui::TextInput>, failed: Option<&str>, connecting: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// "Password", the field, Connect and Cancel, under the row they are for (4 12 14 44); Forget
+    /// at the other end when the network is saved.
+    fn password_block(&mut self, input: &gpui::Entity<ashd_ui::TextInput>, ap: &AccessPoint, failed: Option<&str>, connecting: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let strong = theme(cx).strong;
         div()
             .flex()
@@ -299,10 +379,16 @@ impl QuickSettingsPanel {
             .child(
                 div()
                     .flex()
+                    .items_center()
                     .gap(px(8.))
                     .mt(px(10.))
                     .child(kit::button("wifi-join", "Connect").primary().small().disabled(connecting).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.join(window, cx))))
-                    .child(kit::button("wifi-cancel", "Cancel").small().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_password(window, cx)))),
+                    .child(kit::button("wifi-cancel", "Cancel").small().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_password(window, cx))))
+                    .children(forgettable(ap).then(|| {
+                        let ssid = ap.ssid.clone();
+                        let forget = kit::link("wifi-forget-picked", "Forget").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.forget_network(&ssid, window, cx)));
+                        div().flex_1().flex().justify_end().child(forget)
+                    })),
             )
     }
 }
@@ -345,15 +431,32 @@ mod tests {
     #[test]
     fn row_actions() {
         let w = scenario("wifi").unwrap().wifi.unwrap();
-        assert_eq!(row_action(&w.aps[0]), RowAction::Disconnect);
+        assert_eq!(row_action(&w.aps[0], false), RowAction::Disconnect);
         // studio-5G: secured and unknown → password field.
-        assert_eq!(row_action(&w.aps[1]), RowAction::AskPassword);
+        assert_eq!(row_action(&w.aps[1], false), RowAction::AskPassword);
         // cafe-guest: open → connect straight away.
         assert_eq!(w.aps[2].security, Security::Open);
-        assert_eq!(row_action(&w.aps[2]), RowAction::Connect);
+        assert_eq!(row_action(&w.aps[2], false), RowAction::Connect);
+        assert_eq!(row_action(&w.aps[2], true), RowAction::Connect, "no password to ask for");
         let mut known = w.aps[1].clone();
         known.known = true;
-        assert_eq!(row_action(&known), RowAction::Connect);
+        assert_eq!(row_action(&known, false), RowAction::Connect);
+        // Saved with a wrong password: the field again, not the same password again.
+        assert_eq!(row_action(&known, true), RowAction::AskPassword);
+        known.security = Security::Enterprise;
+        assert_eq!(row_action(&known, true), RowAction::Connect);
+    }
+
+    #[test]
+    fn a_saved_network_that_refuses_us_asks_for_its_password() {
+        let mut w = scenario("wifi-refused").unwrap().wifi.unwrap();
+        assert_eq!(tried(&w, "studio-5G"), Tried::Refused);
+        assert_eq!(tried(&w, "home"), Tried::Joined);
+        assert_eq!(tried(&w, "DIRECT-printer"), Tried::Waiting, "the failure is of another network");
+        assert_eq!((w.failure_of("studio-5G").is_some(), w.failure_of("DIRECT-printer")), (true, None));
+        w.connecting = Some("studio-5G".into());
+        assert_eq!(tried(&w, "studio-5G"), Tried::Waiting);
+        assert_eq!(w.aps.iter().map(forgettable).collect::<Vec<_>>(), [false, true, false, true]);
     }
 
     #[test]

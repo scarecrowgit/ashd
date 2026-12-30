@@ -39,6 +39,9 @@ pub(crate) struct ConnState {
     /// SSID whose password field is open.
     pub wifi_pick: Option<String>,
     pub wifi_input: Option<Entity<TextInput>>,
+    /// SSID of a saved network that was asked to connect from here: when it does not let us in,
+    /// its password field opens.
+    pub wifi_tried: Option<String>,
     /// "Hidden network": name and password.
     pub hidden: Option<(Entity<TextInput>, Entity<TextInput>)>,
     /// Scroll position of the Wi-Fi list.

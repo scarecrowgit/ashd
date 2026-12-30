@@ -26,7 +26,8 @@
 //!   the UI can be screenshotted in each state: `connected`, `connecting`, `limited`,
 //!   `unplugged`, `offline`, `vpn`, `nm` (NetworkManager-style with profiles and Wi-Fi),
 //!   `nm-vpn` (the same with one VPN on and one off),
-//!   `wifi`, `wifi-password` (connecting with the inline password field), `wifi-few` (3
+//!   `wifi`, `wifi-password` (connecting with the inline password field), `wifi-refused` (a
+//!   saved network whose password is wrong), `wifi-few` (3
 //!   networks), `wifi-many` (24 access points: hidden ones, twins, long names),
 //!   `wifi-disconnected`, `wifi-off`, `apply` (the "Keep these network settings?" banner),
 //!   `empty`. With a mock nothing is read.

@@ -424,6 +424,8 @@ fn interval(sampling: bool) -> Duration {
 struct Live {
     ov: Overlay,
     connecting_since: Option<Instant>,
+    /// The device was seen on its way into `ov.connecting`.
+    connecting_seen: bool,
     scan_until: Option<Instant>,
     last_scan: i64,
     /// The trial profile created by `ApplyStatic` (deleted on revert).
@@ -433,6 +435,23 @@ struct Live {
     scan_requested: Option<Instant>,
 }
 
+impl Live {
+    fn start_connecting(&mut self, ssid: &str, now: Instant) {
+        self.stop_connecting();
+        self.ov.failed = None;
+        self.ov.failed_ssid = None;
+        self.ov.connecting = Some(ssid.into());
+        self.connecting_since = Some(now);
+    }
+
+    fn stop_connecting(&mut self) {
+        self.ov.connecting = None;
+        self.connecting_since = None;
+        self.connecting_seen = false;
+    }
+}
+
+const REFUSED: &str = "could not connect — wrong password?";
 const SCAN_MAX: Duration = Duration::from_secs(8);
 const CONNECT_MAX: Duration = Duration::from_secs(45);
 
@@ -578,25 +597,30 @@ fn settle(live: &mut Live, nm: &NmSnapshot, now: Instant) {
             }
             live.last_scan = w.last_scan;
         }
-        if live.ov.connecting.is_some() {
-            let since = live.connecting_since.unwrap_or(now);
-            match w.state {
-                nm::DEV_ACTIVATED => {
-                    live.ov.connecting = None;
-                    live.connecting_since = None;
-                }
-                nm::DEV_FAILED => {
-                    live.ov.failed = Some("could not connect — wrong password?".into());
-                    live.ov.connecting = None;
-                    live.connecting_since = None;
-                }
-                _ if now.duration_since(since) > CONNECT_MAX => {
-                    live.ov.failed = Some("connection timed out".into());
-                    live.ov.connecting = None;
-                    live.connecting_since = None;
-                }
-                _ => {}
-            }
+        let on = nm.connection_of(w);
+        // Joined after all: what went wrong with it before is over.
+        if w.state == nm::DEV_ACTIVATED && on.is_some() && on == live.ov.failed_ssid.as_deref() {
+            live.ov.failed = None;
+            live.ov.failed_ssid = None;
+        }
+        let Some(ssid) = live.ov.connecting.clone() else { return };
+        let ours = on == Some(ssid.as_str());
+        live.connecting_seen |= ours && matches!(w.state, nm::DEV_PREPARE..=nm::DEV_SECONDARIES);
+        let since = live.connecting_since.unwrap_or(now);
+        let failed = match w.state {
+            nm::DEV_ACTIVATED if ours => None,
+            nm::DEV_FAILED if ours || on.is_none() => Some(REFUSED),
+            // It was being joined and now it is not. "Failed" lasts only a moment, so the next
+            // thing that is read may be the network NetworkManager went back to.
+            _ if live.connecting_seen && !ours => Some(REFUSED),
+            _ if now.duration_since(since) > CONNECT_MAX => Some("connection timed out"),
+            // The network before this one may still be up, or on its way down.
+            _ => return,
+        };
+        live.stop_connecting();
+        if let Some(why) = failed {
+            live.ov.failed = Some(why.into());
+            live.ov.failed_ssid = Some(ssid);
         }
     }
 }
@@ -630,7 +654,17 @@ async fn execute(cmd: Command, conn: &Connection, nm_snap: &NmSnapshot, live: &m
                 None => cmds.connect_device(&ifname).await,
             }
         }
-        Command::ForgetProfile { uuid } => cmds.forget_profile(&uuid).await,
+        Command::ForgetProfile { uuid } => {
+            let id = nm_snap.profiles.iter().find(|(_, p)| p.uuid == uuid).map(|(_, p)| p.id.as_str());
+            if id.is_some() && id == live.ov.connecting.as_deref() {
+                live.stop_connecting();
+            }
+            if id.is_some() && id == live.ov.failed_ssid.as_deref() {
+                live.ov.failed = None;
+                live.ov.failed_ssid = None;
+            }
+            cmds.forget_profile(&uuid).await
+        }
         Command::ApplyStatic(cfg) => {
             let previous = nm_snap.devices.iter().find(|d| d.ifname == cfg.ifname).and_then(|d| d.active_uuid.clone());
             match cmds.apply_static(&cfg).await {
@@ -657,7 +691,13 @@ async fn execute(cmd: Command, conn: &Connection, nm_snap: &NmSnapshot, live: &m
             revert(conn, nm_snap, live).await;
             Ok(())
         }
-        Command::WifiSetEnabled(on) => cmds.wifi_set_enabled(on).await,
+        Command::WifiSetEnabled(on) => {
+            // Turned off in the middle of an attempt: nothing failed.
+            if !on {
+                live.stop_connecting();
+            }
+            cmds.wifi_set_enabled(on).await
+        }
         Command::WifiScan => {
             // Opening the list asks for a scan; reopening it at once must not hammer
             // NetworkManager (the list is re-read either way).
@@ -683,30 +723,27 @@ async fn execute(cmd: Command, conn: &Connection, nm_snap: &NmSnapshot, live: &m
             }
         }
         Command::WifiConnect { ssid, password } => {
-            live.ov.failed = None;
-            live.ov.connecting = Some(ssid.clone());
-            live.connecting_since = Some(now);
+            live.start_connecting(&ssid, now);
             let r = cmds.wifi_connect(&ssid, password.as_ref()).await;
             // `password` (Zeroizing) is dropped here.
             if r.is_err() {
-                live.ov.connecting = None;
-                live.connecting_since = None;
+                live.stop_connecting();
             }
             r
         }
         Command::WifiConnectHidden { ssid, password } => {
-            live.ov.failed = None;
-            live.ov.connecting = Some(ssid.clone());
-            live.connecting_since = Some(now);
+            live.start_connecting(&ssid, now);
             let r = cmds.wifi_connect_hidden(&ssid, password.as_ref()).await;
             if r.is_err() {
-                live.ov.connecting = None;
-                live.connecting_since = None;
+                live.stop_connecting();
             }
             r
         }
         Command::SetVpn { name, on } => cmds.set_vpn(&name, on).await,
-        Command::WifiDisconnect => cmds.wifi_disconnect().await,
+        Command::WifiDisconnect => {
+            live.stop_connecting();
+            cmds.wifi_disconnect().await
+        }
     };
     if let Err(e) = result {
         tracing::warn!("network: command failed: {e}");
@@ -717,6 +754,53 @@ async fn execute(cmd: Command, conn: &Connection, nm_snap: &NmSnapshot, live: &m
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// wlan0 in `state`, on the connection `on`.
+    fn wifi_at(state: u32, on: Option<&str>) -> NmSnapshot {
+        NmSnapshot {
+            devices: vec![nm::NmDevice { path: "/d/2".into(), ifname: "wlan0".into(), dtype: nm::DEVICE_TYPE_WIFI, state, active_id: on.map(Into::into), active_uuid: on.map(|o| format!("u-{o}")) }],
+            wifi: Some(nm::NmWifi { device_path: "/d/2".into(), ifname: "wlan0".into(), state, ..Default::default() }),
+            ..Default::default()
+        }
+    }
+
+    fn joining(ssid: &str, now: Instant) -> Live {
+        Live { ov: Overlay { connecting: Some(ssid.into()), ..Default::default() }, connecting_since: Some(now), ..Default::default() }
+    }
+
+    #[test]
+    fn a_refused_network_is_a_failure_also_when_another_one_takes_over() {
+        // The device is in "failed" only for a moment: the next thing that is read can already
+        // be the network NetworkManager went back to.
+        for (state, on) in [(nm::DEV_FAILED, Some("cafe")), (nm::DEV_ACTIVATED, Some("SVETA")), (nm::DEV_PREPARE, Some("SVETA")), (nm::DEV_DISCONNECTED, None)] {
+            let now = Instant::now();
+            let mut live = joining("cafe", now);
+            settle(&mut live, &wifi_at(nm::DEV_NEED_AUTH, Some("cafe")), now);
+            assert_eq!((live.ov.connecting.as_deref(), &live.ov.failed), (Some("cafe"), &None));
+            settle(&mut live, &wifi_at(state, on), now);
+            assert!(live.ov.connecting.is_none(), "{state} {on:?}");
+            assert!(live.ov.failed.is_some(), "{state} {on:?}: the failure was lost");
+            assert_eq!(live.ov.failed_ssid.as_deref(), Some("cafe"));
+            // It stays until the network lets us in.
+            settle(&mut live, &wifi_at(nm::DEV_ACTIVATED, Some("SVETA")), now);
+            assert!(live.ov.failed.is_some());
+            settle(&mut live, &wifi_at(nm::DEV_ACTIVATED, Some("cafe")), now);
+            assert_eq!((&live.ov.failed, &live.ov.failed_ssid), (&None, &None));
+        }
+    }
+
+    #[test]
+    fn the_network_before_does_not_end_the_attempt() {
+        let now = Instant::now();
+        let mut live = joining("cafe", now);
+        // Asked, but the device still is, or was, on the old one.
+        for (state, on) in [(nm::DEV_ACTIVATED, Some("SVETA")), (110, Some("SVETA")), (nm::DEV_DISCONNECTED, None), (nm::DEV_PREPARE, Some("cafe"))] {
+            settle(&mut live, &wifi_at(state, on), now);
+            assert_eq!((live.ov.connecting.as_deref(), &live.ov.failed), (Some("cafe"), &None), "{state} {on:?}");
+        }
+        settle(&mut live, &wifi_at(nm::DEV_ACTIVATED, Some("cafe")), now);
+        assert_eq!((&live.ov.connecting, &live.ov.failed), (&None, &None));
+    }
 
     fn signal(path: &str, iface: &str, member: &str, body: &(impl serde::Serialize + zbus::zvariant::DynamicType)) -> Message {
         Message::signal(path, iface, member).unwrap().build(body).unwrap()

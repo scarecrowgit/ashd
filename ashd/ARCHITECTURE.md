@@ -799,7 +799,7 @@ niri on `Request::Lock` and on the power bridge's lock events.
 | `ASHD_FAKE_POWER=1` | logind / power panels log instead of suspend/reboot/power-off/logout; theme reload off |
 | `ASHD_NO_RELOAD=1` | theme changes never signal kitty / niri |
 | `ASHD_STATE_DIR`, `ASHD_ETC_DIR`, `ASHD_SOCKET` | state dir, `/etc/ashd` replacement, IPC socket |
-| `ASHD_NET_MOCK=<scenario>` | network service serves a canned state (`connected`, `nm`, `wifi`, `wifi-few`, `wifi-many`, `wifi-disconnected`, `wifi-off`, `limited`, …: `mock::SCENARIOS`); Disconnect/Connect raise link events |
+| `ASHD_NET_MOCK=<scenario>` | network service serves a canned state (`connected`, `nm`, `wifi`, `wifi-refused`, `wifi-few`, `wifi-many`, `wifi-disconnected`, `wifi-off`, `limited`, …: `mock::SCENARIOS`); Disconnect/Connect raise link events |
 | `ASHD_BT_MOCK=<scenario>` | canned Bluetooth state |
 | `ASHD_FAKE_BRIGHTNESS=n`, `ASHD_FAKE_NIGHTLIGHT=1` | fake displays / gamma (with `ASHD_NESTED=1`) |
 | `ASHD_POLKIT_AGENT=ashd`, `ASHD_POLKIT_BUS`, `ASHD_POLKIT_HELPER` | polkit agent on / mock bus + helper (`polkit_mock` example) |

@@ -2,7 +2,8 @@
 //! network (the service merges access points of one network and leaves hidden ones out),
 //! the connected one first. A row is signal bars | name | state | lock, each in its own
 //! column, so a long name ends in an ellipsis and never moves the right-hand columns; an
-//! inline masked password field opens under the row being connected. At most
+//! inline masked password field opens under the row being connected, and under a saved one that
+//! did not let us in. Under the pointer a saved network has a bin in the place of its lock. At most
 //! [`MAX_ROWS`] rows are visible: the list scrolls inside that height, with a scrollbar
 //! thumb while there is more. Needs NetworkManager (the service only reports Wi-Fi then).
 
@@ -15,7 +16,7 @@ use ashd_tokens::metrics;
 use ashd_ui::{Icon, hover_wash, icon, label, theme};
 
 use super::network::{Tone, caps, card_with, field, tiny_icon_button, tone_color};
-use crate::{QuickSettingsPanel, wifi::scroll_thumb};
+use crate::{QuickSettingsPanel, wifi::{forgettable, scroll_thumb}};
 
 /// Bar heights of the signal meter (px).
 const BAR_H: [f32; 4] = [4., 7., 10., 13.];
@@ -84,6 +85,7 @@ impl QuickSettingsPanel {
         {
             self.close_password(window, cx);
         }
+        self.follow_attempt(&w, window, cx);
         let t = theme(cx).clone();
         let s2 = t.surface_2;
 
@@ -119,10 +121,21 @@ impl QuickSettingsPanel {
                     d.child(div().w(px(3.)).h(px(BAR_H[i])).bg(if (i as u8) < ap.bars() { t.fg } else { t.line }))
                 });
                 let tag = row_tag(ap, connecting).map(|(text, tone)| caps(text, tone_color(&t, tone), cx).whitespace_nowrap());
+                let forget = forgettable(ap).then(|| {
+                    let ssid = ap.ssid.clone();
+                    // 22 px over the 12 px column of the lock.
+                    div().absolute().right(px(-5.)).top(px(-5.)).invisible().group_hover("wifi-row", |s| s.visible()).child(
+                        tiny_icon_button(ElementId::from(("wifi-forget", ix as u32)), Icon::Trash, t.fg_muted, cx).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.forget_network(&ssid, window, cx);
+                        })),
+                    )
+                });
                 let ap_c = ap.clone();
                 rows = rows.child(
                     div()
                         .id(ElementId::from(("wifi-ap", ix as u32)))
+                        .group("wifi-row")
                         .relative()
                         .flex_none()
                         .h(px(ROW_H))
@@ -147,11 +160,15 @@ impl QuickSettingsPanel {
                         .child(div().w(px(TAG_W)).flex_none().flex().justify_end().children(tag))
                         .child(
                             div()
+                                .relative()
                                 .w(px(LOCK_W))
+                                .h(px(LOCK_W))
                                 .flex_none()
-                                .flex()
-                                .justify_center()
-                                .when(ap.secured(), |d| d.child(icon(Icon::Lock, LOCK_W).text_color(t.fg_muted))),
+                                .when(ap.secured(), |d| {
+                                    let lock = div().child(icon(Icon::Lock, LOCK_W).text_color(t.fg_muted));
+                                    d.child(if forget.is_some() { lock.group_hover("wifi-row", |s| s.invisible()) } else { lock })
+                                })
+                                .children(forget),
                         )
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_network(&ap_c, window, cx))),
                 );
@@ -159,8 +176,8 @@ impl QuickSettingsPanel {
                     password_open = true;
                     let status: gpui::AnyElement = if connecting {
                         div().text_color(t.fg_muted).child(format!("Connecting to {}…", ap.ssid)).into_any_element()
-                    } else if let Some(err) = &w.failed {
-                        div().text_color(t.err).child(err.clone()).into_any_element()
+                    } else if let Some(err) = w.failure_of(&ap.ssid) {
+                        div().text_color(t.err).child(err.to_string()).into_any_element()
                     } else {
                         div().text_color(t.fg_muted).child("Enter the password and press Enter").into_any_element()
                     };

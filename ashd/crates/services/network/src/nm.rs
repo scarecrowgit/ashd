@@ -120,6 +120,13 @@ pub struct NmSnapshot {
     pub active_vpns: Vec<String>,
 }
 
+impl NmSnapshot {
+    /// Name of the connection the Wi-Fi device is on, or is walking through.
+    pub fn connection_of(&self, w: &NmWifi) -> Option<&str> {
+        self.devices.iter().find(|d| d.path == w.device_path)?.active_id.as_deref()
+    }
+}
+
 // ── reading ──────────────────────────────────────────────────────────────────
 
 fn s_of(v: &OwnedValue) -> Option<String> {
@@ -310,6 +317,8 @@ pub struct Overlay {
     /// SSID a connect command is in flight for.
     pub connecting: Option<String>,
     pub failed: Option<String>,
+    /// SSID `failed` is about.
+    pub failed_ssid: Option<String>,
     pub pending_apply: Option<PendingApply>,
     pub error: Option<String>,
 }
@@ -409,6 +418,8 @@ pub fn overlay(state: &mut NetworkState, nm: &NmSnapshot, ov: &Overlay) {
         let linked = w.state == DEV_ACTIVATED && !kernel_down;
         let connected_ap = if linked { w.active_ap.as_deref() } else { None };
         let aps = merge_access_points(&w.aps, connected_ap, &known);
+        // An attempt nobody asked for here (NetworkManager's own) failed just now.
+        let own_failure = (w.state == DEV_FAILED && ov.failed.is_none()).then(|| nm.connection_of(w).map(Into::into));
         WifiState {
             device: w.ifname.clone(),
             enabled: nm.wireless_enabled,
@@ -416,10 +427,11 @@ pub fn overlay(state: &mut NetworkState, nm: &NmSnapshot, ov: &Overlay) {
             aps,
             connecting: ov.connecting.clone().or_else(|| {
                 (matches!(w.state, DEV_PREPARE..=DEV_SECONDARIES)).then(|| {
-                    nm.devices.iter().find(|d| d.path == w.device_path).and_then(|d| d.active_id.clone()).unwrap_or_default()
+                    nm.connection_of(w).unwrap_or_default().to_string()
                 })
             }),
-            failed: ov.failed.clone().or_else(|| (w.state == DEV_FAILED).then(|| "connection failed".to_string())),
+            failed: ov.failed.clone().or_else(|| own_failure.is_some().then(|| "connection failed".to_string())),
+            failed_ssid: own_failure.unwrap_or_else(|| ov.failed_ssid.clone()),
         }
     });
 }
@@ -698,8 +710,24 @@ impl Commands<'_> {
             .map_err(|e| e.to_string())
     }
 
-    /// Connect to `ssid`: a saved profile is activated as is; otherwise a profile with the
-    /// given passphrase is created and activated in one NetworkManager call.
+    /// Give a saved WPA profile another passphrase and leave the rest of it alone. `false` for
+    /// a profile that has no such passphrase (open, WEP, 802.1X).
+    async fn set_passphrase(&self, profile: &str, password: &Zeroizing<String>) -> zbus::Result<bool> {
+        const IFACE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+        let mut settings = self.call(profile, IFACE, "GetSettings", &()).await?.body().deserialize::<Settings>()?;
+        let Some(sec) = settings.get_mut("802-11-wireless-security") else { return Ok(false) };
+        if !matches!(sec.text("key-mgmt").as_deref(), Some("wpa-psk" | "sae")) {
+            return Ok(false);
+        }
+        sec.insert("psk".into(), s(password.as_str()));
+        // Kept by NetworkManager itself: there is no agent here to ask for it.
+        sec.remove("psk-flags");
+        self.call(profile, IFACE, "Update", &(settings,)).await?;
+        Ok(true)
+    }
+
+    /// Connect to `ssid`: a saved profile is activated, with the given passphrase put into it
+    /// first; otherwise a profile is created and activated in one NetworkManager call.
     pub async fn wifi_connect(&self, ssid: &str, password: Option<&Zeroizing<String>>) -> Result<(), String> {
         let w = self.nm.wifi.as_ref().ok_or("no Wi-Fi device")?;
         let ap = w
@@ -716,8 +744,13 @@ impl Commands<'_> {
         if security != Security::Open && password.is_none() {
             return Err("password required".into());
         }
-        // Replace a stale saved profile (wrong password before) instead of piling them up.
         if let Some((pp, _)) = saved {
+            if let Some(password) = password
+                && self.set_passphrase(pp, password).await.map_err(|e| e.to_string())?
+            {
+                return self.activate(pp, &w.device_path, &ap.path).await.map_err(|e| e.to_string());
+            }
+            // Replace a stale saved profile instead of piling them up.
             self.delete_path(pp).await;
         }
         let settings = wifi_profile_settings(ssid, security, password, &new_uuid());

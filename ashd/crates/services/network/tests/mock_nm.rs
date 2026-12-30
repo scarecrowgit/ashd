@@ -126,6 +126,19 @@ impl Profile {
     fn delete(&self) {
         self.log.lock().unwrap().push(format!("Delete {}", self.path));
     }
+    fn update(&self, properties: Settings) {
+        let text = |section: &str, key: &str| {
+            properties.get(section).and_then(|s| s.get(key)).and_then(|v| v.downcast_ref::<&str>().ok()).unwrap_or("-").to_string()
+        };
+        self.log.lock().unwrap().push(format!(
+            "Update {} uuid={} key-mgmt={} psk={} method={}",
+            self.path,
+            text("connection", "uuid"),
+            text("802-11-wireless-security", "key-mgmt"),
+            text("802-11-wireless-security", "psk"),
+            text("ipv4", "method"),
+        ));
+    }
 }
 
 fn profile_settings(id: &str, uuid: &str, ty: &str, ifname: Option<&str>, method: &str, address: Option<(&str, u32)>, autoconnect: bool) -> Settings {
@@ -140,6 +153,13 @@ fn profile_settings(id: &str, uuid: &str, ty: &str, ifname: Option<&str>, method
         ipv4.insert("address-data".into(), val(vec![item]));
     }
     HashMap::from([("connection".to_string(), conn), ("ipv4".to_string(), ipv4)])
+}
+
+/// A saved WPA network. NetworkManager leaves the password out of `GetSettings`.
+fn wifi_profile(id: &str, uuid: &str) -> Settings {
+    let mut st = profile_settings(id, uuid, "802-11-wireless", None, "auto", None, true);
+    st.insert("802-11-wireless-security".into(), HashMap::from([("key-mgmt".into(), val("wpa-psk"))]));
+    st
 }
 
 struct Device {
@@ -295,7 +315,7 @@ fn fixture(fake: bool, connectivity: u32, safe_apply: Duration) -> Fixture {
                 Profile { log: log.clone(), path: PROFILE_LAB, settings: profile_settings("Lab", "u-lab", "802-3-ethernet", Some("enp5s0"), "manual", Some(("10.0.0.5", 24)), false) },
             )
             .unwrap()
-            .serve_at(PROFILE_WIFI, Profile { log: log.clone(), path: PROFILE_WIFI, settings: profile_settings("home", "u-wifi", "802-11-wireless", None, "auto", None, true) })
+            .serve_at(PROFILE_WIFI, Profile { log: log.clone(), path: PROFILE_WIFI, settings: wifi_profile("home", "u-wifi") })
             .unwrap()
             // The trial profile AddAndActivateConnection "creates" (deletable, not listed).
             .serve_at("/org/freedesktop/NetworkManager/Settings/9", Profile { log: log.clone(), path: "/org/freedesktop/NetworkManager/Settings/9", settings: Settings::new() })
@@ -466,6 +486,17 @@ fn wifi_connect_hands_the_password_to_networkmanager_only() {
     f.handle.wifi_connect("cafe-guest", None);
     let line = wait_log(&f.log, "AddAndActivateConnection id=cafe-guest");
     assert!(line.contains("psk=-"), "{line}");
+}
+
+#[test]
+fn a_new_password_goes_into_the_saved_profile() {
+    let f = fixture(false, 4, Duration::from_secs(15));
+    wait_for(&f.rx, "ready", |s| s.wifi.is_some());
+    f.handle.wifi_connect("home", Some(Zeroizing::new("hunter22".to_string())));
+    // Only the password changes: what else the user set up in the profile stays.
+    assert_eq!(wait_log(&f.log, "Update"), format!("Update {PROFILE_WIFI} uuid=u-wifi key-mgmt=wpa-psk psk=hunter22 method=auto"));
+    assert_eq!(wait_log(&f.log, "ActivateConnection /org"), format!("ActivateConnection {PROFILE_WIFI} {DEV_WIFI} {AP_HOME}"));
+    assert_eq!((count(&f.log, "Delete"), count(&f.log, "AddAndActivate")), (0, 0));
 }
 
 #[test]

@@ -352,11 +352,17 @@ pub struct WifiState {
     pub connecting: Option<String>,
     /// Last connect failure ("wrong password?").
     pub failed: Option<String>,
+    /// SSID the last connect failure is about.
+    pub failed_ssid: Option<String>,
 }
 
 impl WifiState {
     pub fn active(&self) -> Option<&AccessPoint> {
         self.aps.iter().find(|a| a.active)
+    }
+    /// Why the last attempt to join `ssid` did not work, if it is the one that failed.
+    pub fn failure_of(&self, ssid: &str) -> Option<&str> {
+        self.failed.as_deref().filter(|_| self.failed_ssid.as_deref() == Some(ssid))
     }
 }
 

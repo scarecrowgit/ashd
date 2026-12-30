@@ -358,7 +358,7 @@ impl QuickSettingsPanel {
             }
             (Page::Wifi, "password") => {
                 let net = self.ctx.services.network.state.read(cx);
-                let ap = net.wifi.as_ref().and_then(|w| w.aps.iter().find(|a| wifi::row_action(a) == wifi::RowAction::AskPassword)).cloned();
+                let ap = net.wifi.as_ref().and_then(|w| w.aps.iter().find(|a| wifi::row_action(a, w.failure_of(&a.ssid).is_some()) == wifi::RowAction::AskPassword)).cloned();
                 if let Some(ap) = ap {
                     self.pick_network(&ap, window, cx);
                 }

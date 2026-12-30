@@ -24,6 +24,7 @@ pub const SCENARIOS: &[&str] = &[
     "nm-vpn",
     "wifi",
     "wifi-password",
+    "wifi-refused",
     "wifi-few",
     "wifi-many",
     "wifi-disconnected",
@@ -159,6 +160,7 @@ fn wifi_state(connected: Option<&str>) -> WifiState {
         ],
         connecting: None,
         failed: None,
+        failed_ssid: None,
     }
 }
 
@@ -206,7 +208,7 @@ fn crowded_wifi() -> WifiState {
         })
         .collect();
     // Associated with the weaker twin of "Coffee Lab Guest" (path /ap/0).
-    WifiState { device: "wlan0".into(), enabled: true, scanning: false, aps: crate::nm::merge_access_points(&aps, Some("/ap/0"), &["Coffee Lab Guest", "Office-Staff"]), connecting: None, failed: None }
+    WifiState { device: "wlan0".into(), enabled: true, scanning: false, aps: crate::nm::merge_access_points(&aps, Some("/ap/0"), &["Coffee Lab Guest", "Office-Staff"]), connecting: None, failed: None, failed_ssid: None }
 }
 
 /// The canned state of a scenario.
@@ -300,7 +302,7 @@ pub fn scenario(name: &str) -> Option<NetworkState> {
             }
             s
         }
-        "wifi" | "wifi-password" => {
+        "wifi" | "wifi-password" | "wifi-refused" => {
             let e = wired(false);
             let w = wifi_iface(true);
             let p = primary(&w, LinkStatus::Connected, Some("home"), vec![], None);
@@ -312,6 +314,15 @@ pub fn scenario(name: &str) -> Option<NetworkState> {
             let mut wifi = wifi_state(Some("home"));
             if name == "wifi-password" {
                 wifi.connecting = Some("studio-5G".into());
+            }
+            if name == "wifi-refused" {
+                // Saved with a password that is wrong; the printer is saved and fine.
+                wifi.failed = Some("could not connect — wrong password?".into());
+                wifi.failed_ssid = Some("studio-5G".into());
+                for ap in wifi.aps.iter_mut().filter(|a| matches!(a.ssid.as_str(), "studio-5G" | "DIRECT-printer")) {
+                    ap.known = true;
+                    s.profiles.push(Profile { id: ap.ssid.clone(), uuid: format!("u-{}", ap.ssid), kind: ProfileKind::Wifi, autoconnect: true, ..Default::default() });
+                }
             }
             s.wifi = Some(wifi);
             s
@@ -512,7 +523,17 @@ fn apply_command(s: &mut NetworkState, cmd: Command, sampling: &mut bool, connec
             });
             s.pending_apply = Some(PendingApply { profile: cfg.name, revert_to: prev, deadline: Instant::now() + Duration::from_secs(SAFE_APPLY_SECS) });
         }
-        Command::ForgetProfile { uuid } => s.profiles.retain(|p| p.uuid != uuid),
+        Command::ForgetProfile { uuid } => {
+            let id = s.profiles.iter().find(|p| p.uuid == uuid).map(|p| p.id.clone());
+            s.profiles.retain(|p| p.uuid != uuid);
+            if let (Some(id), Some(w)) = (id, s.wifi.as_mut()) {
+                w.aps.iter_mut().filter(|a| a.ssid == id).for_each(|a| a.known = false);
+                if w.failed_ssid.as_ref() == Some(&id) {
+                    w.failed = None;
+                    w.failed_ssid = None;
+                }
+            }
+        }
         Command::WifiSetEnabled(on) => {
             if let Some(w) = s.wifi.as_mut() {
                 w.enabled = on;
@@ -527,6 +548,7 @@ fn apply_command(s: &mut NetworkState, cmd: Command, sampling: &mut bool, connec
             if let Some(w) = s.wifi.as_mut() {
                 w.connecting = Some(ssid.clone());
                 w.failed = None;
+                w.failed_ssid = None;
             }
             *connect_at = Some((Instant::now(), ssid));
         }
@@ -534,6 +556,7 @@ fn apply_command(s: &mut NetworkState, cmd: Command, sampling: &mut bool, connec
             if let Some(w) = s.wifi.as_mut() {
                 w.connecting = Some(ssid.clone());
                 w.failed = None;
+                w.failed_ssid = None;
                 let security = if password.is_some() { Security::Psk } else { Security::Open };
                 if !w.aps.iter().any(|a| a.ssid == ssid) {
                     w.aps.push(ap(&ssid, 70, security, 5240, false, false));

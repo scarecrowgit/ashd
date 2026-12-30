@@ -316,7 +316,7 @@ pub fn scenario(name: &str) -> Option<NetworkState> {
                 wifi.connecting = Some("studio-5G".into());
             }
             if name == "wifi-refused" {
-                // Saved with a password that is wrong; the printer is saved and fine.
+                // Saved with a password that is wrong; the printer is saved and not tried yet.
                 wifi.failed = Some("could not connect — wrong password?".into());
                 wifi.failed_ssid = Some("studio-5G".into());
                 for ap in wifi.aps.iter_mut().filter(|a| matches!(a.ssid.as_str(), "studio-5G" | "DIRECT-printer")) {
@@ -394,6 +394,8 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<N
     let mut event_seq = 0u64;
     let mut connect_at: Option<(Instant, String)> = None;
     let mut scan_at: Option<Instant> = None;
+    // `wifi-refused`: a saved password is always the wrong one.
+    let mut refuse = false;
     let _ = state.force_send(s.clone());
     loop {
         let wake = Instant::now() + SAMPLE_INTERVAL;
@@ -409,6 +411,9 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<N
                 if matches!(cmd, Command::WifiScan) && s.wifi.as_ref().is_some_and(|w| w.enabled && !w.scanning) {
                     scan_at = Some(Instant::now());
                 }
+                if let Command::WifiConnect { password, .. } = &cmd {
+                    refuse = name == "wifi-refused" && password.is_none();
+                }
                 apply_command(&mut s, cmd, &mut sampling, &mut connect_at, &mut event_seq);
             }
             None => {}
@@ -416,7 +421,11 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<N
         if let Some((at, ssid)) = &connect_at
             && at.elapsed() > Duration::from_secs(3)
         {
-            finish_connect(&mut s, ssid);
+            if refuse {
+                refuse_connect(&mut s, ssid);
+            } else {
+                finish_connect(&mut s, ssid);
+            }
             connect_at = None;
         }
         if let Some(at) = scan_at
@@ -448,6 +457,14 @@ pub(crate) async fn run(name: &str, commands: Receiver<Command>, state: Sender<N
         }
         s.sampling = sampling;
         let _ = state.force_send(s.clone());
+    }
+}
+
+fn refuse_connect(s: &mut NetworkState, ssid: &str) {
+    if let Some(w) = s.wifi.as_mut() {
+        w.connecting = None;
+        w.failed = Some("could not connect — wrong password?".into());
+        w.failed_ssid = Some(ssid.into());
     }
 }
 

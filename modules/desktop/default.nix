@@ -205,6 +205,7 @@ in
       default = [
         # Claude desktop reports com.anthropic.Claude (claude, claude-desktop in older builds).
         "(?i)^(com\\.anthropic\\.claude|claude|claude-desktop)$"
+        "(?i)^antigravity-app$"
         "(?i)^(md\\.obsidian\\.obsidian|obsidian)$"
         "(?i)^(com\\.discordapp\\.discord|discord|vesktop)$"
         "(?i)^(com\\.spotify\\.client|spotify)$"

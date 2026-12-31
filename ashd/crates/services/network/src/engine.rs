@@ -163,6 +163,11 @@ impl Core {
         }
     }
 
+    /// The machine goes to sleep or has resumed: see [`Flap::quiet`].
+    pub fn quiet_links(&mut self, now: Instant) {
+        self.flap.quiet(now);
+    }
+
     /// Read everything and derive the state.
     pub fn tick(&mut self, t: &Tick<'_>) -> NetworkState {
         let snap = sysfs::read_snapshot(&self.paths, &*self.addrs);

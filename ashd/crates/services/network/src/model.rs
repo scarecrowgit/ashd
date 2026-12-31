@@ -448,6 +448,10 @@ pub enum LinkEventKind {
 /// A down/up within this window is one change.
 pub const FLAP_WINDOW: Duration = Duration::from_secs(5);
 
+/// How long links may take to come back after a resume before their absence is reported
+/// (Wi-Fi usually needs 2 to 4 s, up to about 20 s in another place).
+pub const SLEEP_QUIET: Duration = Duration::from_secs(30);
+
 /// Everything a consumer needs; a full snapshot, published after every change.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NetworkState {

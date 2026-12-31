@@ -80,6 +80,8 @@ pub(crate) const SIG_NM_BACK: u8 = 4;
 pub(crate) const SIG_RESUMED: u8 = 8;
 /// The connection is gone (the signal streams ended).
 pub(crate) const SIG_CLOSED: u8 = 16;
+/// The machine is about to suspend.
+pub(crate) const SIG_SLEEP: u8 = 32;
 
 /// What a signal means for the loop.
 pub(crate) fn classify(msg: &Message) -> u8 {
@@ -96,7 +98,8 @@ pub(crate) fn classify(msg: &Message) -> u8 {
             _ => 0,
         },
         (Some("org.freedesktop.login1.Manager"), Some("PrepareForSleep")) => match msg.body().deserialize::<bool>() {
-            // Going to sleep: nothing to do (NetworkManager's own signals follow).
+            // Going to sleep: nothing to read (NetworkManager's own signals follow).
+            Ok(true) => SIG_SLEEP,
             Ok(false) => SIG_RESUMED,
             _ => 0,
         },
@@ -519,6 +522,9 @@ async fn run_nm(
                 if bits & SIG_CLOSED != 0 {
                     return Ok(Exit::Reconnect);
                 }
+                if bits & (SIG_SLEEP | SIG_RESUMED) != 0 {
+                    core.quiet_links(now);
+                }
                 if bits & SIG_NM_GONE != 0 {
                     tracing::info!("network: NetworkManager left the bus");
                     return Ok(Exit::Rechoose);
@@ -819,7 +825,7 @@ mod tests {
         let other = signal("/org/freedesktop/DBus", DBUS, "NameOwnerChanged", &("org.bluez", "", ":1.5"));
         assert_eq!(classify(&other), 0);
         let sleep = |going: bool| signal("/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PrepareForSleep", &(going,));
-        assert_eq!(classify(&sleep(true)), 0);
+        assert_eq!(classify(&sleep(true)), SIG_SLEEP);
         assert_eq!(classify(&sleep(false)), SIG_RESUMED);
     }
 
